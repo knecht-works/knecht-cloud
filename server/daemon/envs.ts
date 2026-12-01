@@ -18,6 +18,7 @@ import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, mo
 import { listRunSessionIds, sessionHasActiveRun } from '#server/stores/runs'
 import { lastSuccessfulSessionStep, listRunIdsWithRunningSteps } from '#server/stores/run-steps'
 import { listRunningFollowupSessionIds, sessionHasActiveFollowup } from '#server/stores/followups'
+import { bootSlot, withBootSlot } from '#server/daemon/boot-gate'
 import { abortOperation, asOperation, envOperation, inMailbox, mailboxDrained, operationSignal, relabelOperation } from '#server/daemon/session-env'
 
 export { envOperation as envTransition } from '#server/daemon/session-env'
@@ -85,6 +86,7 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
   const exec = async (command: string[], env?: Record<string, string>) => (await streamInSandbox(sessionId, command, log, env, plan.signal)).code
   // The dev server stays untagged: it outlives the run that started it.
   const runExec = (command: string[]) => exec(command, plan.runId === undefined ? undefined : runTag(plan.runId))
+  const releaseBootSlot = await bootSlot(sessionId, log, plan.signal)
   warmPreviewCertificates(sessionId)
   const showStopping = () => relabelOperation(sessionId, 'booting', 'stopping')
   plan.signal?.addEventListener('abort', showStopping, { once: true })
@@ -141,6 +143,7 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
   }
   finally {
     plan.signal?.removeEventListener('abort', showStopping)
+    releaseBootSlot()
   }
 }
 
@@ -194,7 +197,7 @@ async function reboot(sessionId: number): Promise<void> {
 
 async function startSandbox(sessionId: number, tier: SessionTier, fresh: boolean, log?: (text: string) => void, signal?: AbortSignal): Promise<void> {
   if (tier === 'preview') {
-    if (fresh || !await envStackRunning(sessionId)) await startEnvStack(sessionId, log, signal)
+    if (fresh || !await envStackRunning(sessionId)) await withBootSlot(sessionId, log ?? (() => {}), signal, () => startEnvStack(sessionId, log, signal))
     return
   }
   if (fresh) await removeWorkspace(sessionId)
@@ -338,7 +341,7 @@ export function applyEnvDefinition(sessionId: number, log: (text: string) => voi
   return inMailbox(sessionId, null, async () => {
     const session = getSessionRow(sessionId)
     if (session?.envState !== 'up') return
-    await (session.tier === 'preview' ? startEnvStack(sessionId, log) : removeWorkspace(sessionId))
+    await (session.tier === 'preview' ? withBootSlot(sessionId, log, undefined, () => startEnvStack(sessionId, log)) : removeWorkspace(sessionId))
   })
 }
 
@@ -392,7 +395,7 @@ async function reconcileSession(sessionId: number): Promise<void> {
   if (session.envOperation) return finishInterrupted(sessionId, session.envOperation)
   try {
     if (session.tier === 'preview') {
-      await startEnvStack(sessionId)
+      await withBootSlot(sessionId, () => {}, undefined, () => startEnvStack(sessionId))
       touchSessionPreview(sessionId)
     }
     // A code session owns no ddev stack; one still running was started without its boot.

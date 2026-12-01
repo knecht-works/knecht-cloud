@@ -60,6 +60,22 @@ export function inMailbox<T>(sessionId: number, operation: EnvTransition | null,
   return run
 }
 
+export function showWaiting(sessionId: number): () => void {
+  const box = mailboxes.get(sessionId)
+  // Unlabelled work (reconcile, a sandbox on a running stack) has nothing to cancel back to, and
+  // a persisted label would make the next start stop a session that is up.
+  if (!box?.operation) return () => {}
+  const outer = box.operation
+  box.operation = 'waiting'
+  updateSession(sessionId, { envOperation: 'waiting' })
+  return () => {
+    // A cancel relabelled it to stopping meanwhile.
+    if (box.operation !== 'waiting') return
+    box.operation = outer
+    updateSession(sessionId, { envOperation: outer })
+  }
+}
+
 export function operationSignal(sessionId: number): AbortSignal | undefined {
   return mailboxes.get(sessionId)?.running?.signal
 }

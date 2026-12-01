@@ -22,6 +22,7 @@ import { getWorkflowRow } from '#server/stores/workflows'
 import { getSessionRow, updateSession, sessionBase } from '#server/stores/sessions'
 import { appendRunLog, claimQueuedRun, finishRun, getRun, runLogBytes, updateRun } from '#server/stores/runs'
 import { diagnoseRunFailure } from '#server/daemon/failure-diagnosis'
+import { stepTimeout } from '#server/daemon/step-timeout'
 import { listTopLevelWorkflowSteps, listWorkflowStepOutputs, createRunStep, updateRunStep, deleteWorkflowStepsFrom, type NewRunStep } from '#server/stores/run-steps'
 
 const MAX_OUTPUT_BYTES = 64 * 1024
@@ -314,8 +315,8 @@ function runActionTimed(
   rt: ActionRuntime,
   timeoutSeconds: number,
 ): Promise<Record<string, unknown> | undefined> {
-  const timeout = AbortSignal.timeout(timeoutSeconds * 1000)
-  const signal = AbortSignal.any([rt.signal, timeout])
+  const timeout = stepTimeout(timeoutSeconds)
+  const signal = AbortSignal.any([rt.signal, timeout.signal])
   const timedRt: ActionRuntime = {
     ...rt,
     signal,
@@ -323,10 +324,13 @@ function runActionTimed(
   }
   return new Promise((resolve, reject) => {
     const onTimeout = () => reject(new Error(`Step timed out after ${timeoutSeconds}s`))
-    timeout.addEventListener('abort', onTimeout, { once: true })
-    action.run(step, timedRt)
+    timeout.signal.addEventListener('abort', onTimeout, { once: true })
+    timeout.run(() => action.run(step, timedRt))
       .then(resolve, reject)
-      .finally(() => timeout.removeEventListener('abort', onTimeout))
+      .finally(() => {
+        timeout.signal.removeEventListener('abort', onTimeout)
+        timeout.clear()
+      })
   })
 }
 

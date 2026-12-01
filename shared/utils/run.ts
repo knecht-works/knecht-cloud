@@ -11,10 +11,10 @@ export type RunDiagnosis
   = | { state: 'pending' }
     | { state: 'done', summary: string, steps: { id: number, stepId: string, label: string }[] }
 
-export const ENV_TRANSITIONS = ['booting', 'stopping', 'rebooting', 'restoring', 'archiving', 'expiring'] as const
+export const ENV_TRANSITIONS = ['waiting', 'booting', 'stopping', 'rebooting', 'restoring', 'archiving', 'expiring'] as const
 export type EnvTransition = (typeof ENV_TRANSITIONS)[number]
 
-const CANCELLABLE: EnvTransition[] = ['booting', 'rebooting', 'restoring']
+const CANCELLABLE: EnvTransition[] = ['waiting', 'booting', 'rebooting', 'restoring']
 
 export function cancellable(operation: EnvTransition | null): boolean {
   return !!operation && CANCELLABLE.includes(operation)
