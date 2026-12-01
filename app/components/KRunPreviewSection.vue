@@ -30,7 +30,7 @@ const emit = defineEmits<{
 }>()
 
 const toastError = useToastError()
-const reviving = computed(() => props.busy === 'booting' || props.busy === 'rebooting' || props.busy === 'restoring')
+const reviving = computed(() => props.busy === 'waiting' || props.busy === 'booting' || props.busy === 'rebooting' || props.busy === 'restoring')
 
 async function reboot() {
   const restoring = props.envState === 'archived'

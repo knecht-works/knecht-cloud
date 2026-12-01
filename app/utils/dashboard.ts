@@ -47,6 +47,7 @@ export const IDLE_STATUS_META: RunStatusMeta = {
 const ENV_LABEL: Partial<Record<EnvState, string>> = { stopped: 'Stopped', archived: 'Archived' }
 
 const TRANSITION_LABEL: Record<EnvTransition, string> = {
+  waiting: 'Waiting',
   booting: 'Booting',
   stopping: 'Stopping',
   rebooting: 'Rebooting',
@@ -231,6 +232,7 @@ interface SessionStatusRun {
 
 export function sessionStatusLine(r: SessionStatusRun | null | undefined): string {
   if (!r) return 'No runs yet. Start a workflow to boot this project.'
+  if (r.envTransition === 'waiting') return 'Other previews are booting. This one starts as soon as enough memory is free.'
   if (r.status === 'running' || r.status === 'queued') return `Working on ${r.workflow} right now.`
   if (r.status === 'failed') {
     if (r.failureDiagnosis?.state === 'pending') return 'Knecht is looking into why the last run failed.'

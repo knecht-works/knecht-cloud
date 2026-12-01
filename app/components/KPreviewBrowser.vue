@@ -19,6 +19,10 @@ const props = withDefaults(defineProps<{
 })
 
 const BUSY_COPY: Record<NonNullable<typeof props.busy>, { address: string, text: string }> = {
+  waiting: {
+    address: 'Knecht is waiting for memory…',
+    text: 'Other previews are booting right now. This one starts as soon as enough memory is free.',
+  },
   booting: {
     address: 'Knecht is preparing the preview…',
     text: 'Knecht is booting the project. The preview appears here as soon as it\'s ready.',
