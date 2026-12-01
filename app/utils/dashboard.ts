@@ -233,7 +233,8 @@ interface SessionStatusRun {
 export function sessionStatusLine(r: SessionStatusRun | null | undefined): string {
   if (!r) return 'No runs yet. Start a workflow to boot this project.'
   if (r.envTransition === 'waiting') return 'Other previews are booting. This one starts as soon as enough memory is free.'
-  if (r.status === 'running' || r.status === 'queued') return `Working on ${r.workflow} right now.`
+  if (r.status === 'queued') return `${r.workflow} is queued and starts once the runs ahead of it finish.`
+  if (r.status === 'running') return `Working on ${r.workflow} right now.`
   if (r.status === 'failed') {
     if (r.failureDiagnosis?.state === 'pending') return 'Knecht is looking into why the last run failed.'
     return r.failureDiagnosis?.summary ?? 'The last run failed. Open it to see why.'
