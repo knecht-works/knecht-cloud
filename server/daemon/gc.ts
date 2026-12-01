@@ -19,8 +19,8 @@ import { useStorage } from 'nitropack/runtime'
 
 const TOOL_CALL_RETENTION_MS = 90 * 24 * 60 * 60_000
 const PACKAGE_CACHE_MAX_AGE_DAYS = 30
-// Resumable uploads write their chunks into a .part file, so a recent one is still in progress.
-const UPLOAD_IDLE_MS = 60 * 60_000
+// A recent file may belong to an upload in progress, or one that finished after `projects` was read.
+const DUMP_FILE_GRACE_MS = 60 * 60_000
 // pnpm and bun stores are left alone: both trust their index over the files on disk.
 const PACKAGE_CACHE_DIRS = ['npm/_cacache', 'composer', 'yarn']
 
@@ -174,9 +174,10 @@ function reapStaleDumpFiles(projects: { id: number, dbDumpPath: string | null }[
     const dir = join(dataDir(), 'dumps', String(project.id))
     if (!existsSync(dir)) continue
     const keep = project.dbDumpPath ? basename(project.dbDumpPath) : null
-    const files = readdirSync(dir, { withFileTypes: true })
-      .filter(entry => entry.isFile())
-      .map(entry => ({ name: entry.name, mtimeMs: statSync(join(dir, entry.name)).mtimeMs }))
+    const files = readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const stat = entry.isFile() ? statSync(join(dir, entry.name), { throwIfNoEntry: false }) : undefined
+      return stat ? [{ name: entry.name, mtimeMs: stat.mtimeMs }] : []
+    })
     for (const name of staleDumpFiles(files, keep, Date.now())) {
       rmSync(join(dir, name), { force: true })
       removed.push(join(String(project.id), name))
@@ -187,7 +188,7 @@ function reapStaleDumpFiles(projects: { id: number, dbDumpPath: string | null }[
 
 export function staleDumpFiles(files: { name: string, mtimeMs: number }[], keep: string | null, now: number): string[] {
   return files
-    .filter(f => f.name !== keep && !(f.name.endsWith('.part') && now - f.mtimeMs < UPLOAD_IDLE_MS))
+    .filter(f => f.name !== keep && now - f.mtimeMs >= DUMP_FILE_GRACE_MS)
     .map(f => f.name)
 }
 
