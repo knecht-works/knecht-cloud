@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { execa } from 'execa'
 import semver from 'semver'
@@ -19,6 +19,8 @@ import { useStorage } from 'nitropack/runtime'
 
 const TOOL_CALL_RETENTION_MS = 90 * 24 * 60 * 60_000
 const PACKAGE_CACHE_MAX_AGE_DAYS = 30
+// Resumable uploads write their chunks into a .part file, so a recent one is still in progress.
+const UPLOAD_IDLE_MS = 60 * 60_000
 // pnpm and bun stores are left alone: both trust their index over the files on disk.
 const PACKAGE_CACHE_DIRS = ['npm/_cacache', 'composer', 'yarn']
 
@@ -172,13 +174,21 @@ function reapStaleDumpFiles(projects: { id: number, dbDumpPath: string | null }[
     const dir = join(dataDir(), 'dumps', String(project.id))
     if (!existsSync(dir)) continue
     const keep = project.dbDumpPath ? basename(project.dbDumpPath) : null
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isFile() || entry.name === keep) continue
-      rmSync(join(dir, entry.name), { force: true })
-      removed.push(join(String(project.id), entry.name))
+    const files = readdirSync(dir, { withFileTypes: true })
+      .filter(entry => entry.isFile())
+      .map(entry => ({ name: entry.name, mtimeMs: statSync(join(dir, entry.name)).mtimeMs }))
+    for (const name of staleDumpFiles(files, keep, Date.now())) {
+      rmSync(join(dir, name), { force: true })
+      removed.push(join(String(project.id), name))
     }
   }
   return removed
+}
+
+export function staleDumpFiles(files: { name: string, mtimeMs: number }[], keep: string | null, now: number): string[] {
+  return files
+    .filter(f => f.name !== keep && !(f.name.endsWith('.part') && now - f.mtimeMs < UPLOAD_IDLE_MS))
+    .map(f => f.name)
 }
 
 function removeMatching(dir: string, pattern: RegExp, isOrphan: (id: number) => boolean): string[] {
