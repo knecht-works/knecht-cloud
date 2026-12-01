@@ -47,7 +47,7 @@ const emit = defineEmits<{ cancel: [] }>()
       size="xs"
       class="mt-2"
     />
-    <p class="mt-2 min-h-8 text-left text-xs leading-4 text-muted">
+    <p class="mt-2 text-left text-xs leading-4 text-muted">
       {{ progress.detail }}
     </p>
   </div>
