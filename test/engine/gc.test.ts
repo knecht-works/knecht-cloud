@@ -114,10 +114,11 @@ describe('staleDumpFiles', () => {
   const now = Date.UTC(2026, 11, 1, 12)
   const minutesAgo = (m: number) => now - m * 60_000
 
-  it('keeps the current dump and an upload still being written, and names the rest', () => {
+  it('keeps the current dump and recently written files, and names the rest', () => {
     expect(staleDumpFiles([
       { name: 'current.sql', mtimeMs: minutesAgo(600) },
-      { name: 'old.sql', mtimeMs: minutesAgo(5) },
+      { name: 'old.sql', mtimeMs: minutesAgo(120) },
+      { name: 'just-uploaded.sql', mtimeMs: minutesAgo(1) },
       { name: 'uploading.sql.part', mtimeMs: minutesAgo(5) },
       { name: 'abandoned.sql.part', mtimeMs: minutesAgo(120) },
     ], 'current.sql', now)).toEqual(['old.sql', 'abandoned.sql.part'])
