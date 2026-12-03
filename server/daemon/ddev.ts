@@ -145,8 +145,7 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   const known = new Map(Object.entries(session))
   const environment: string[] = []
   for (const e of envVars) {
-    // Quotes break ddev's generated compose YAML; an unescaped `$` is
-    // interpolated by compose against the HOST environment.
+    // An unescaped `$` is interpolated by compose against the HOST environment.
     const value = translate(expandEnvRefs(unquote(e.value), known))
     known.set(e.key, value)
     environment.push(`${e.key}=${value.replace(/\$/g, () => '$$')}`)
@@ -174,7 +173,7 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
     if (loopback.forward) daemons.push({ name: 'knecht-loopback', command: `knecht-forward ${loopback.forward.from} ${loopback.forward.to}`, directory: WEB_PROJECT_DIR })
   }
   if (daemons.length) doc.web_extra_daemons = daemons
-  if (environment.length) doc.web_environment = environment
+  if (environment.length) doc.web_environment = environment.map(escapeForDdevCompose)
   const marker = '#ddev-silent-no-warn\n'
   changed = syncKnechtConfig(join(ddevDir, KNECHT_CONFIG_FILE), marker + stringify(doc)) || changed
   changed = syncFile(join(ddevDir, KNECHT_COMPOSE_FILE), marker + stringify(composeOverride({
@@ -186,6 +185,15 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   if (env.hasDb.value && !env.database.value?.startsWith('postgres:')) changed = writeLowmemDbConfig(checkoutDir, marker) || changed
   changed = writeBrowserImageFile(ddevDir, hasPreview) || changed
   return { injected: envVars.length, devServerPort: devServer?.port ?? null, changed }
+}
+
+// ddev pastes each entry between double quotes into its compose YAML without escaping it.
+function escapeForDdevCompose(entry: string): string {
+  return entry.replace(/["\\]/g, '\\$&')
+}
+
+export function unescapeDdevCompose(entry: string): string {
+  return entry.replace(/\\(["\\])/g, '$1')
 }
 
 interface PreviewLoopback {

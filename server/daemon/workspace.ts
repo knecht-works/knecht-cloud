@@ -8,7 +8,7 @@ import { writeBridgeCredentialHelper } from '#server/utils/agent-bridge'
 import { sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
-import { KNECHT_CONFIG_FILE, LOG_DRIVER, LOG_OPTIONS, PACKAGE_CACHE_MOUNT, WEB_MEM_LIMIT, WEB_PIDS_LIMIT, webVolumes } from '#server/daemon/ddev'
+import { KNECHT_CONFIG_FILE, LOG_DRIVER, LOG_OPTIONS, PACKAGE_CACHE_MOUNT, unescapeDdevCompose, WEB_MEM_LIMIT, WEB_PIDS_LIMIT, webVolumes } from '#server/daemon/ddev'
 import { attachKnecht, ddevWebImage, ensurePackageCache, forgetPreview, knechtContainer, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
 
 export const WORKSPACE_LABEL = 'works.knecht.workspace'
@@ -165,8 +165,8 @@ export function readWebEnvironment(checkoutDir: string, projectKeys: Set<string>
   if (!knecht) throw new Error(`The checkout has no Knecht environment config in ${join(checkoutDir, '.ddev')}`)
   const environment = [...repo?.web_environment ?? [], ...knecht.web_environment ?? []]
     .filter(e => !PREVIEW_ENV.test(e) || projectKeys.has(e.slice(0, e.indexOf('='))))
-  // Compose escapes `$` as `$$`; an env file takes values literally.
-  return [...ddevProjectEnv({ ...repo, ...knecht }), ...environment].map(e => e.replaceAll('$$', '$'))
+  // An env file takes values literally, without compose's `$$` or ddev's YAML escapes.
+  return [...ddevProjectEnv({ ...repo, ...knecht }), ...environment].map(e => unescapeDdevCompose(e).replaceAll('$$', '$'))
 }
 
 // What ddev sets in every web container; the shim and CMS settings files read it.

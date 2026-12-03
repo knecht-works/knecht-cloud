@@ -63,7 +63,7 @@ describe('writeDdevConfig', () => {
     expect(doc.web_environment).toEqual([
       'PRIMARY_SITE_URL=https://demo.ddev.site',
       'PLAIN=value',
-      'HALF="unbalanced',
+      'HALF=\\"unbalanced',
       'KNECHT_PREVIEW_URL=http://7.preview.knecht.test',
       'KNECHT_INTERNAL_URL=http://localhost',
       ...previewDdevEnv,
@@ -321,6 +321,15 @@ describe('env value references', () => {
       'PASS=pa$$$$word',
       'OTHER=$$UNKNOWN',
     ])
+  })
+
+  it('escapes quotes and backslashes so the value survives ddev pasting it between double quotes', async () => {
+    const dir = checkout()
+    const values = ['{"a": "b", "n": [1, 2]}', 'it\'s "x"', 'C:\\path\\n', 'foo #bar: baz']
+    await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: values.map((value, i) => ({ key: `V${i}`, value })), urlMode: 'env' })
+    const entries = parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8')).web_environment.slice(0, values.length) as string[]
+    const compose = parse(entries.map(e => `- "${e}"`).join('\n'))
+    expect(compose).toEqual(values.map((value, i) => `V${i}=${value}`))
   })
 })
 
