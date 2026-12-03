@@ -540,6 +540,45 @@ describe('archive and restore', () => {
     expect(readFileSync(join(dir, 'vendor', 'lib.php'), 'utf8')).toBe('lib\n')
   })
 
+  it('leaves out the dependency and cache dirs the .gitignore ignores, in any pattern style', async () => {
+    const { session, dir } = stoppedCheckout('/node_modules/*\nweb/cpresources/\n/storage\n/web/uploads\nconfig/license.key\n.env\n')
+    for (const path of ['node_modules/pkg/index.js', 'web/cpresources/a.css', 'storage/runtime/x', 'storage/backups/db.sql', 'web/uploads/logo.png', 'config/license.key', '.env']) {
+      mkdirSync(join(dir, path, '..'), { recursive: true })
+      writeFileSync(join(dir, path), 'x\n')
+    }
+    await archiveEnv(session.id)
+    await rehydrateEnv(session.id)
+    expect(existsSync(join(dir, 'node_modules', 'pkg'))).toBe(false)
+    expect(existsSync(join(dir, 'web', 'cpresources'))).toBe(false)
+    expect(existsSync(join(dir, 'storage', 'runtime'))).toBe(false)
+    for (const path of ['storage/backups/db.sql', 'web/uploads/logo.png', 'config/license.key', '.env']) {
+      expect(readFileSync(join(dir, path), 'utf8')).toBe('x\n')
+    }
+  })
+
+  it('still leaves out a dependency dir when the repo tracks a dir of the same name further down', async () => {
+    const { session, dir } = stoppedCheckout('/vendor\n')
+    mkdirSync(join(dir, 'web', 'js', 'vendor'), { recursive: true })
+    writeFileSync(join(dir, 'web', 'js', 'vendor', 'lib.js'), 'js\n')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-qm', 'frontend vendor')
+    await archiveEnv(session.id)
+    await rehydrateEnv(session.id)
+    expect(existsSync(join(dir, 'vendor'))).toBe(false)
+    expect(readFileSync(join(dir, 'web', 'js', 'vendor', 'lib.js'), 'utf8')).toBe('js\n')
+  })
+
+  it('keeps a dependency dir that holds a file the repo tracks despite the .gitignore', async () => {
+    const { session, dir } = stoppedCheckout('/node_modules\n')
+    mkdirSync(join(dir, 'node_modules', 'patched'), { recursive: true })
+    writeFileSync(join(dir, 'node_modules', 'patched', 'index.js'), 'patched\n')
+    git(dir, 'add', '-f', 'node_modules/patched/index.js')
+    git(dir, 'commit', '-qm', 'vendored patch')
+    await archiveEnv(session.id)
+    await rehydrateEnv(session.id)
+    expect(readFileSync(join(dir, 'node_modules', 'patched', 'index.js'), 'utf8')).toBe('patched\n')
+  })
+
   it('restores an archive in the earlier .git-plus-patch format inside the workspace', async () => {
     const { session, dir } = stoppedCheckout('')
     const head = git(dir, 'rev-parse', 'HEAD')
