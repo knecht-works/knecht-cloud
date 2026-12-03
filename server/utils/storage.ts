@@ -1,4 +1,5 @@
-import { mkdirSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 export function dataDir(): string {
@@ -28,6 +29,19 @@ export function toolsDir(): string {
 
 export function sessionArchiveDir(sessionId: number): string {
   return join(dataDir(), 'archives', `run-${sessionId}`)
+}
+
+// Renamed into place, so a half-written archive never looks restorable. Unique per attempt: a tar
+// that outlived a daemon restart keeps writing its own file, never the one the retry renames.
+export function partialArchive(dir: string, name: string): string {
+  return join(dir, `${name}.${randomUUID()}.partial`)
+}
+
+export function removePartialArchives(dir: string): void {
+  if (!existsSync(dir)) return
+  for (const name of readdirSync(dir)) {
+    if (name.endsWith('.partial')) rmSync(join(dir, name), { force: true })
+  }
 }
 
 export function projectDumpDir(projectId: number): string {
