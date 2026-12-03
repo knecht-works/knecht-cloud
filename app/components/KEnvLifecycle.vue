@@ -58,7 +58,7 @@ defineEmits<{
   <template v-else-if="envState === 'down'">
     <p class="max-w-100 text-2sm text-muted">
       This run's environment and its archive are gone, so there is nothing left to
-      restore. Run the workflow again to get a fresh environment.
+      restore.{{ workflowId ? ' Run the workflow again to get a fresh environment.' : '' }}
     </p>
     <UTooltip
       text="The workflow was deleted"
