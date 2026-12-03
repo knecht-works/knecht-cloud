@@ -6,8 +6,6 @@ import { requireRun } from '#server/stores/runs'
 import { defineEventHandler, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
 
-// The stop step is not skipped: stopping is what exports the database the
-// archive needs.
 export default defineEventHandler(async (event) => {
   const id = requireIntParam(event)
   const run = requireRun(id)

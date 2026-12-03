@@ -29,7 +29,7 @@ const BUSY_COPY: Record<NonNullable<typeof props.busy>, { address: string, text:
   },
   stopping: {
     address: 'Knecht is stopping the environment…',
-    text: 'Knecht is stopping the environment. The database is exported on the way down.',
+    text: 'Knecht is stopping the environment. Its code and database stay as they are.',
   },
   rebooting: {
     address: 'Knecht is rebooting the environment…',
