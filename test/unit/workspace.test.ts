@@ -41,6 +41,11 @@ describe('readWebEnvironment', () => {
     expect(environment.filter(e => e.startsWith('KNECHT_'))).toEqual([])
   })
 
+  it('gives the workspace a JSON value as the project wrote it', async () => {
+    const dir = await configured([{ key: 'CONFIG', value: '{"path": "C:\\\\x", "cost": "$5"}' }])
+    expect(readWebEnvironment(dir)).toContain('CONFIG={"path": "C:\\\\x", "cost": "$5"}')
+  })
+
   it('keeps a preview variable the project sets itself', async () => {
     const dir = await configured([{ key: 'KNECHT_PREVIEW_URL', value: 'https://staging.example.com' }])
     expect(readWebEnvironment(dir, new Set(['KNECHT_PREVIEW_URL']))).toContain('KNECHT_PREVIEW_URL=https://staging.example.com')

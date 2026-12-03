@@ -7,7 +7,7 @@ export function envVarsToText(vars: EnvVar[]): string {
   return vars.map(v => `${v.key}=${v.value}`).join('\n')
 }
 
-// One layer of quotes is stripped: they would break ddev's generated docker-compose YAML.
+// One layer of quotes is stripped, as a .env file does.
 export function parseEnvText(text: string): EnvVar[] {
   return text.split('\n')
     .map(line => line.trim())
