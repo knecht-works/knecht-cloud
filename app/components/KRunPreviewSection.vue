@@ -18,6 +18,7 @@ const props = defineProps<{
   hasEnv: boolean
   previewLost: boolean
   bootUnfinished: boolean
+  archiveExpiresAt: string | null
   previewOnline: boolean
   isLive: boolean
   busy: EnvTransition | null
@@ -83,6 +84,7 @@ async function runAgain() {
       :workflow-id="workflowId"
       :preview-lost="previewLost"
       :boot-unfinished="bootUnfinished"
+      :archive-expires-at="archiveExpiresAt"
       :reviving="reviving"
       :restarting="restarting"
       @revive="reboot"

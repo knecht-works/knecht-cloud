@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { EnvAction, EnvState } from '#shared/utils/run'
+import { computed } from 'vue'
 import { UButton, UTooltip } from '#components'
 
 const props = defineProps<{
@@ -8,11 +9,16 @@ const props = defineProps<{
   workflowId: number | null
   previewLost: boolean
   bootUnfinished: boolean
+  archiveExpiresAt: string | null
   reviving: boolean
   restarting: boolean
 }>()
 
 const can = (action: EnvAction) => props.actions.includes(action)
+
+const archiveKeptUntil = computed(() => props.archiveExpiresAt
+  ? new Date(props.archiveExpiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  : null)
 
 defineEmits<{
   revive: []
@@ -36,7 +42,8 @@ defineEmits<{
   </template>
   <template v-else-if="envState === 'archived'">
     <p class="max-w-100 text-2sm text-muted">
-      This environment was archived. Its exact code state and database are kept,
+      This environment was archived. Its exact code state and database are kept
+      {{ archiveKeptUntil ? `until ${archiveKeptUntil}` : 'until you delete the session' }},
       and restoring rebuilds it in a few minutes.
     </p>
     <UButton

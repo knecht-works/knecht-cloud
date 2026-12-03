@@ -1,4 +1,4 @@
-import { envTransition, previewLost } from '#server/daemon/envs'
+import { archiveExpiresAt, envTransition, previewLost } from '#server/daemon/envs'
 import { getRunView, latestSessionPrUrl } from '#server/stores/runs'
 import { getProject } from '#server/stores/projects'
 import { gitProvider } from '#server/git'
@@ -24,5 +24,5 @@ export default defineEventHandler((event) => {
   const operation = envTransition(run.sessionId)
   const lost = previewLost(run.sessionId)
   const env = { envState: view.envState, operation, working: sessionHasActiveWork(run.sessionId), hasEnv: view.hasEnv, previewReady: view.previewReady, previewLost: lost }
-  return { ...view, branchUrl, envTransition: operation, previewLost: lost, envActions: envActions(env), bootUnfinished: bootUnfinished(env), sessionPrUrl: latestSessionPrUrl(run.sessionId) }
+  return { ...view, branchUrl, envTransition: operation, previewLost: lost, envActions: envActions(env), bootUnfinished: bootUnfinished(env), sessionPrUrl: latestSessionPrUrl(run.sessionId), archiveExpiresAt: archiveExpiresAt(run.sessionId) }
 })
