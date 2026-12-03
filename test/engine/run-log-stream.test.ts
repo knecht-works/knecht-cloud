@@ -22,4 +22,9 @@ describe('run log stream', () => {
     expect(readRunLog(run.id, 8)).toEqual({ text: 'ok\n', end: 11 })
     expect(readRunLog(run.id, 11)).toEqual({ text: '', end: 11 })
   })
+
+  it('reads a run that has not logged anything yet', () => {
+    const run = makeRun(makeProject(), [])
+    expect(readRunLog(run.id, 0)).toEqual({ text: '', end: 0 })
+  })
 })
