@@ -3,7 +3,7 @@ import { createServer, type AddressInfo, type Server } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parse, stringify } from 'yaml'
-import { unquote, type EnvVar } from '#shared/utils/env'
+import type { EnvVar } from '#shared/utils/env'
 import { resolveEnv, type DdevDatabase, type EnvOverrides, type ResolvedEnv } from '#shared/utils/env-spec'
 import { PREVIEW_FORWARD_PORT, previewHostname, previewLabel } from '#shared/utils/preview-host'
 import { checkoutReader, detectEnv, GENERATED_MARKER, parseDdevConfig, type DdevConfigFile } from '#server/utils/env-detect'
@@ -146,7 +146,7 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   const environment: string[] = []
   for (const e of envVars) {
     // An unescaped `$` is interpolated by compose against the HOST environment.
-    const value = translate(expandEnvRefs(unquote(e.value), known))
+    const value = translate(expandEnvRefs(e.value, known))
     known.set(e.key, value)
     environment.push(`${e.key}=${value.replace(/\$/g, () => '$$')}`)
   }

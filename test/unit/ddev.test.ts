@@ -45,7 +45,7 @@ const previewDdevEnv = [
 ]
 
 describe('writeDdevConfig', () => {
-  it('renames the project per run and injects env vars with one quote layer stripped', async () => {
+  it('renames the project per run and injects env vars as the editor stored them', async () => {
     const dir = checkout()
     const written = await writeDdevConfig(dir, {
       sessionId: 7,
@@ -61,7 +61,7 @@ describe('writeDdevConfig', () => {
     const doc = parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8'))
     expect(doc.name).toBe('knecht-run-7')
     expect(doc.web_environment).toEqual([
-      'PRIMARY_SITE_URL=https://demo.ddev.site',
+      'PRIMARY_SITE_URL=\\"https://demo.ddev.site\\"',
       'PLAIN=value',
       'HALF=\\"unbalanced',
       'KNECHT_PREVIEW_URL=http://7.preview.knecht.test',

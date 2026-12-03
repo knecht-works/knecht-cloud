@@ -14,7 +14,7 @@ host_https_port: "<port>"
 host_mailpit_port: "<port>"
 web_environment:
   - PRIMARY_SITE_URL=http://7.preview.knecht.test
-  - X=1
+  - X=\\"1\\"
   - KNECHT_PREVIEW_URL=http://7.preview.knecht.test
   - KNECHT_INTERNAL_URL=http://localhost
   - KNECHT_URL_ALPHA=http://alpha--7.preview.knecht.test
