@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { execa } from 'execa'
+import ignore from 'ignore'
 import type { NewSession, Project } from '#server/db/schema'
 import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
 import { getSettings } from '#server/utils/settings'
@@ -520,13 +521,51 @@ async function snapshotSession(sessionId: number): Promise<void> {
   writeFileSync(snapshotMarker(sessionId), '')
 }
 
-const REINSTALLABLE_DIRS = ['vendor', 'node_modules']
+// The restore's boot reinstalls or regenerates these. Other ignored files (uploads, a license key, a .env) can be the only copy.
+const REGENERABLE_DIRS = ['vendor', 'node_modules', 'web/cpresources', 'storage/runtime', 'storage/logs']
 
-// Only when the repo ignores them: a committed vendor/ must survive the restore.
-function ignoredReinstallableDirs(dir: string): string[] {
+// Only when the root .gitignore ignores all of it and git tracks nothing in it: a committed vendor/ must survive the restore.
+function regenerableIgnoredDirs(dir: string): string[] {
   const gitignore = join(dir, '.gitignore')
-  const lines = existsSync(gitignore) ? readFileSync(gitignore, 'utf8').split('\n').map(l => l.trim()) : []
-  return REINSTALLABLE_DIRS.filter(name => [name, `${name}/`, `/${name}`, `/${name}/`].some(p => lines.includes(p)))
+  const tracked = trackedPaths(dir)
+  if (!existsSync(gitignore) || tracked === null) return []
+  const matcher = ignore().add(readFileSync(gitignore, 'utf8'))
+  const ignored = (path: string, isDir: boolean) => matcher.ignores(isDir ? `${path}/` : path)
+  return REGENERABLE_DIRS.filter(name =>
+    existsSync(join(dir, name))
+    && (ignored(name, true) || readdirSync(join(dir, name), { withFileTypes: true }).every(e => ignored(`${name}/${e.name}`, e.isDirectory())))
+    && !tracked.some(path => path.startsWith(`${name}/`)))
+}
+
+// Read from the index file, never with git. Versions 2 and 3 store each path whole; anything else counts as unreadable.
+function trackedPaths(dir: string): string[] | null {
+  try {
+    const index = readFileSync(join(dir, '.git', 'index'))
+    const version = index.readUInt32BE(4)
+    if (index.toString('latin1', 0, 4) !== 'DIRC' || (version !== 2 && version !== 3)) return null
+    const paths: string[] = []
+    let offset = 12
+    for (let i = index.readUInt32BE(8); i > 0; i--) {
+      const extended = (index.readUInt16BE(offset + 60) & 0x4000) !== 0
+      const start = offset + (extended ? 64 : 62)
+      const end = index.indexOf(0, start)
+      if (end === -1) return null
+      paths.push(index.toString('utf8', start, end))
+      offset += (end - offset + 8) & ~7
+    }
+    return paths
+  }
+  catch {
+    return null
+  }
+}
+
+let anchorPrefix: Promise<string> | undefined
+
+// GNU tar matches ./vendor only at the root; bsdtar (macOS) also drops web/js/vendor unless the pattern starts with ^.
+function rootAnchor(): Promise<string> {
+  anchorPrefix ??= execa('tar', ['--version']).then(r => r.stdout.includes('bsdtar') ? '^./' : './')
+  return anchorPrefix
 }
 
 // Plain tar, never git: the sandbox can write .git, and host-side git would run its hooks and config.
@@ -537,7 +576,8 @@ async function snapshotCheckout(sessionId: number): Promise<void> {
   const archiveDir = sessionArchiveDir(sessionId)
   mkdirSync(archiveDir, { recursive: true })
   // .knecht is separate so a retried restore keeps the live agent state.
-  const excludes = ['.knecht', ...ignoredReinstallableDirs(dir)].map(name => `--exclude=./${name}`)
+  const anchor = await rootAnchor()
+  const excludes = ['.knecht', ...regenerableIgnoredDirs(dir)].map(name => `--exclude=${anchor}${name}`)
   // Renamed into place: a half-written archive must not look restorable.
   const partial = join(archiveDir, 'checkout.tar.gz.partial')
   await execa('tar', ['-czf', partial, ...excludes, '-C', dir, '.'])
