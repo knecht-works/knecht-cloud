@@ -62,9 +62,11 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, label: 
     return answerDevServerPreflight(event, sessionId)
   }
   const env = getSessionRow(sessionId)
+  // Nothing is left to protect, and a login would only lead to the same dead end.
+  if (!env) return previewGone(event)
   const shared = getQuery(event)[SHARE_PARAM]
-  if (env && typeof shared === 'string') return acceptShareLink(event, env, shared, !!session?.user)
-  if (!internal && !(env && guestAllowed(env, shareCookie))) {
+  if (typeof shared === 'string') return acceptShareLink(event, env, shared, !!session?.user)
+  if (!internal && !guestAllowed(env, shareCookie)) {
     if (!session?.user) {
       const reqUrl = getRequestURL(event)
       if (!String(getRequestHeader(event, 'accept') ?? '').includes('text/html')) {
@@ -87,9 +89,6 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, label: 
     }
   }
 
-  if (!env) {
-    throw createError({ statusCode: 404, statusMessage: 'Session not found' })
-  }
   if (env.envState === 'stopped' || env.envState === 'archived') return wakePreview(event, env, !internal && !session?.user)
   if (env.envState !== 'up') {
     throw createError({ statusCode: 503, statusMessage: 'Environment is not running' })
@@ -263,6 +262,16 @@ function statusPage(title: string, text: string, refresh: boolean): string {
 
 const WAKING_PAGE = statusPage('Starting preview', 'This preview was asleep and is starting now. The page reloads by itself once it is ready, which can take a few minutes.', true)
 const STOPPED_PAGE = statusPage('Preview stopped', 'This preview was stopped. Start it again from its session in Knecht.', false)
+const GONE_PAGE = statusPage('Preview no longer available', 'This preview is no longer available.', false)
+
+function previewGone(event: H3Event): Promise<void> {
+  if (!String(getRequestHeader(event, 'accept') ?? '').includes('text/html')) {
+    throw createError({ statusCode: 404, statusMessage: 'Session not found' })
+  }
+  setResponseStatus(event, 404)
+  setResponseHeaders(event, { 'cache-control': 'no-store' })
+  return send(event, GONE_PAGE, 'text/html; charset=utf-8')
+}
 
 // Only a person opening the page wakes it: the HMR ping, polling and assets of a tab left open
 // on a stopped preview would otherwise undo every Stop.

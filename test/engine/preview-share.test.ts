@@ -23,6 +23,7 @@ const { proxyRunPreview } = await import('#server/utils/preview-proxy')
 const { cookieValue, shareSession, shareToken } = await import('#server/utils/preview-share')
 const { updateSettings } = await import('#server/utils/settings')
 const share = (await import('#server/api/sessions/[id]/share.post')).default
+const { deleteSession } = await import('#server/stores/sessions')
 
 afterEach(() => {
   updateSettings({ previewAccess: 'login', shareLinkHours: 24, idleStopMinutes: 1440, previewRetentionDays: 7 })
@@ -164,6 +165,19 @@ describe('preview access', () => {
   it('never wakes a stopped preview for a visitor who is not let in', async () => {
     await visit(previewSession(makeProject(), 'stopped').id)
     expect(reviveEnv).not.toHaveBeenCalled()
+  })
+
+  it('tells a visitor of a deleted session that the preview is gone instead of asking for a login', async () => {
+    const session = previewSession()
+    const { token } = shareSession(session.id, makeProject())
+    deleteSession(session.id)
+
+    for (const res of [await visit(session.id, { path: `/?knecht-share=${token}` }), await visit(session.id, { shareCookie: token })]) {
+      expect(res.status).toBe(404)
+      expect(res.location).toBeUndefined()
+      expect(res.body).toContain('no longer available')
+    }
+    expect((await visit(session.id, { headers: { accept: 'application/json' } })).status).toBe(404)
   })
 })
 
