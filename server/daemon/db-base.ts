@@ -11,7 +11,7 @@ import { projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { gitProvider } from '#server/git'
 import { advanceProjectDbBase, getProject, listBuildingDbBases, setProjectDbBase } from '#server/stores/projects'
 import { ddevErrorLine } from '#server/utils/ddev-error'
-import { dataDir, projectDumpDir, sessionSandboxName } from '#server/utils/storage'
+import { dataDir, partialArchive, projectDumpDir, sessionSandboxName } from '#server/utils/storage'
 import { freeHostPorts, readDdevConfig } from '#server/daemon/ddev'
 import { DDEV_ENV, ddevDefaultDatabase, ddevWebImage } from '#server/daemon/sandbox'
 
@@ -139,9 +139,9 @@ export async function archiveDbVolume(sessionId: number, archiveDir: string): Pr
     const volume = `${sessionSandboxName(sessionId)}-${kind}`
     if (!await execa('docker', ['volume', 'inspect', volume]).then(() => true, () => false)) continue
     const file = dbArchiveName(kind)
-    // Renamed into place: a half-written archive must not look restorable.
-    await runAsRoot('tar', [`${volume}:/from:ro`, `${archiveDir}:/to`], ['-czf', `/to/${file}.partial`, '-C', '/from', '.'])
-    renameSync(join(archiveDir, `${file}.partial`), join(archiveDir, file))
+    const partial = partialArchive(archiveDir, file)
+    await runAsRoot('tar', [`${volume}:/from:ro`, `${archiveDir}:/to`], ['-czf', `/to/${basename(partial)}`, '-C', '/from', '.'])
+    renameSync(partial, join(archiveDir, file))
     return
   }
 }

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
@@ -538,6 +538,20 @@ describe('archive and restore', () => {
     await archiveEnv(session.id)
     await rehydrateEnv(session.id)
     expect(readFileSync(join(dir, 'vendor', 'lib.php'), 'utf8')).toBe('lib\n')
+  })
+
+  it('keeps the archive intact when a tar from before a daemon restart still writes', async () => {
+    const { session } = stoppedCheckout('')
+    const archiveDir = sessionArchiveDir(session.id)
+    mkdirSync(archiveDir, { recursive: true })
+    const orphan = openSync(join(archiveDir, 'checkout.tar.gz.partial'), 'w')
+    writeSync(orphan, Buffer.alloc(1_000_000))
+    await archiveEnv(session.id)
+    const archive = readFileSync(join(archiveDir, 'checkout.tar.gz'))
+    writeSync(orphan, 'the rest of the old tar')
+    closeSync(orphan)
+    expect(readFileSync(join(archiveDir, 'checkout.tar.gz'))).toEqual(archive)
+    expect(readdirSync(archiveDir).filter(name => name.endsWith('.partial'))).toEqual([])
   })
 
   it('leaves out the dependency and cache dirs the .gitignore ignores, in any pattern style', async () => {

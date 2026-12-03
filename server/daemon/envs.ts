@@ -6,7 +6,7 @@ import type { NewSession, Project } from '#server/db/schema'
 import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
 import { getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
-import { projectDumpDir, sessionArchiveDir, sessionCheckoutDir } from '#server/utils/storage'
+import { partialArchive, projectDumpDir, removePartialArchives, sessionArchiveDir, sessionCheckoutDir } from '#server/utils/storage'
 import { configureSessionEnv } from '#server/daemon/ddev'
 import { archiveDbVolume, archivedDbVolume, cloneDbBase, readyDbBase, restoreDbVolume, type ReadyDbBase } from '#server/daemon/db-base'
 import { devServerOutput, noteDevServerUse, restartDevServer, waitForDevServer } from '#server/daemon/dev-server'
@@ -515,6 +515,7 @@ function snapshotMarker(sessionId: number): string {
 // A restore keeps the archive, so the marker of an earlier archive is cleared first.
 async function snapshotSession(sessionId: number): Promise<void> {
   rmSync(snapshotMarker(sessionId), { force: true })
+  removePartialArchives(sessionArchiveDir(sessionId))
   await snapshotCheckout(sessionId)
   await snapshotDb(sessionId)
   mkdirSync(sessionArchiveDir(sessionId), { recursive: true })
@@ -578,12 +579,13 @@ async function snapshotCheckout(sessionId: number): Promise<void> {
   // .knecht is separate so a retried restore keeps the live agent state.
   const anchor = await rootAnchor()
   const excludes = ['.knecht', ...regenerableIgnoredDirs(dir)].map(name => `--exclude=${anchor}${name}`)
-  // Renamed into place: a half-written archive must not look restorable.
-  const partial = join(archiveDir, 'checkout.tar.gz.partial')
+  const partial = partialArchive(archiveDir, 'checkout.tar.gz')
   await execa('tar', ['-czf', partial, ...excludes, '-C', dir, '.'])
   renameSync(partial, join(archiveDir, 'checkout.tar.gz'))
   if (existsSync(join(dir, '.knecht'))) {
-    await execa('tar', ['-czf', join(archiveDir, 'knecht-state.tar.gz'), '-C', dir, '.knecht'])
+    const statePartial = partialArchive(archiveDir, 'knecht-state.tar.gz')
+    await execa('tar', ['-czf', statePartial, '-C', dir, '.knecht'])
+    renameSync(statePartial, join(archiveDir, 'knecht-state.tar.gz'))
   }
 }
 

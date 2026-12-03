@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { gzipSync } from 'node:zlib'
 import AdmZip from 'adm-zip'
@@ -17,6 +17,11 @@ async function run(file: string, args: string[], options?: { cwd?: string, cance
   const line = [file, ...args].join(' ')
   commands.push(line)
   if (args[0] === 'exec') return { stdout: importPosition }
+  const packed = args.indexOf('-czf')
+  if (packed >= 0) {
+    const toMount = args.find(a => a.endsWith(':/to'))!.slice(0, -':/to'.length)
+    writeFileSync(join(toMount, basename(args[packed + 1]!)), '')
+  }
   if (args[0] === 'import-db' && importGate) {
     await Promise.race([importGate, new Promise((_, reject) => options?.cancelSignal?.addEventListener('abort', () => reject(new Error('cancelled'))))])
   }
@@ -119,11 +124,10 @@ describe('database volume archive', () => {
   it('packs the session\'s db volume, whichever database it holds', async () => {
     const dir = join(projectDumpDir(0), '..', 'archive-pack')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'db-postgres.tar.gz.partial'), '')
     missingVolumes.add('knecht-run-8-mariadb')
     await archiveDbVolume(8, dir)
-    expect(commands.at(-1)).toBe(`docker run --rm --user 0:0 --entrypoint tar -v knecht-run-8-postgres:/from:ro -v ${dir}:/to ddev/ddev-webserver:test -czf /to/db-postgres.tar.gz.partial -C /from .`)
-    expect(existsSync(join(dir, 'db-postgres.tar.gz'))).toBe(true)
+    expect(commands.at(-1)).toMatch(new RegExp(`^docker run --rm --user 0:0 --entrypoint tar -v knecht-run-8-postgres:/from:ro -v ${dir}:/to ddev/ddev-webserver:test -czf /to/db-postgres\\.tar\\.gz\\.[0-9a-f-]+\\.partial -C /from \\.$`))
+    expect(readdirSync(dir)).toEqual(['db-postgres.tar.gz'])
   })
 
   it('unpacks an archive into a fresh volume of the same kind', async () => {
