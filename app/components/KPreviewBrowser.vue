@@ -41,7 +41,7 @@ const BUSY_COPY: Record<NonNullable<typeof props.busy>, { address: string, text:
   },
   archiving: {
     address: 'Knecht is archiving the environment…',
-    text: 'Knecht is archiving the environment. Its code state and database are kept.',
+    text: 'Knecht is archiving the environment. Its code state and database are saved so it can be restored.',
   },
   expiring: {
     address: 'Knecht is deleting the archive…',

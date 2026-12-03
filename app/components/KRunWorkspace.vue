@@ -131,6 +131,7 @@ const headerEvents = {
       :has-env="run.hasEnv || run.previewLost"
       :preview-lost="run.previewLost"
       :boot-unfinished="run.bootUnfinished"
+      :archive-expires-at="run.archiveExpiresAt"
       :preview-online="!!previewOnline"
       :is-live="isLive"
       :busy="busy"

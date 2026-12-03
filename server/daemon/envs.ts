@@ -604,6 +604,14 @@ async function snapshotDb(sessionId: number): Promise<void> {
   }
 }
 
+// When reapExpiredArchives deletes this session's archive, or null if it never will.
+export function archiveExpiresAt(sessionId: number): Date | null {
+  const { archiveRetentionDays } = getSettings()
+  const session = getSessionRow(sessionId)
+  if (archiveRetentionDays <= 0 || session?.envState !== 'archived' || !session.previewLastSeen) return null
+  return new Date(session.previewLastSeen.getTime() + archiveRetentionDays * 86_400_000)
+}
+
 export async function reapExpiredArchives(): Promise<void> {
   const { archiveRetentionDays } = getSettings()
   if (archiveRetentionDays <= 0) return
