@@ -19,7 +19,6 @@ import type { StepStatus } from '~/utils/step-status'
 import { RAIL_CTX } from '~/composables/useWorkflowRail'
 import { runDuration, triggerMeta } from '~/utils/dashboard'
 import KCodeInput from '~/components/KCodeInput.vue'
-import KPageHeader from '~/components/KPageHeader.vue'
 import KToggle from '~/components/KToggle.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
 import KTriggerSegments from '~/components/KTriggerSegments.vue'
@@ -29,7 +28,7 @@ import KPanel from '~/components/KPanel.vue'
 import WorkflowStepLibrary from '~/components/workflow/StepLibrary.vue'
 import KTriggerCreateModal from '~/components/KTriggerCreateModal.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
-import { UBreadcrumb, UButton, UTooltip, UIcon, UPopover, USelectMenu, UFormField, UDropdownMenu, NuxtLink } from '#components'
+import { UButton, UTooltip, UIcon, UPopover, USelectMenu, UFormField, UDropdownMenu, NuxtLink } from '#components'
 
 const route = useRoute()
 const toast = useToast()
@@ -434,16 +433,33 @@ const pr = computed(() => {
 
 <template>
   <div>
-    <div class="flex min-h-10 items-center justify-between gap-4">
-      <UBreadcrumb :items="[{ label: 'Workflows', to: '/workflows' }, { label: meta.name || saved?.name || '…' }]">
-        <template #separator>
-          <span class="k-mono text-xs text-dimmed">/</span>
-        </template>
-      </UBreadcrumb>
-      <div
-        v-if="!notFound"
-        class="flex flex-none items-center gap-2.5"
-      >
+    <div
+      v-if="!notFound"
+      class="flex min-h-10 items-center justify-between gap-4"
+    >
+      <div class="flex min-w-0 flex-1 items-center gap-3">
+        <KStepIcon
+          icon="i-lucide-workflow"
+          color="var(--text-primary)"
+          :size="40"
+          :radius="8"
+        />
+        <input
+          v-if="editable"
+          v-model="meta.name"
+          placeholder="Workflow name"
+          spellcheck="false"
+          aria-label="Workflow name"
+          class="k-mono min-w-0 flex-1 bg-transparent text-2xl font-semibold tracking-tight text-highlighted outline-none placeholder:text-dimmed"
+        >
+        <h1
+          v-else
+          class="k-mono min-w-0 flex-1 truncate text-2xl font-semibold tracking-tight text-highlighted"
+        >
+          {{ meta.name }}
+        </h1>
+      </div>
+      <div class="flex flex-none items-center gap-2.5">
         <template v-if="mode === 'running'">
           <UButton
             size="lg"
@@ -672,10 +688,25 @@ const pr = computed(() => {
         </template>
       </div>
     </div>
+    <template v-if="!notFound">
+      <input
+        v-if="editable"
+        v-model="meta.description"
+        placeholder="Short description (optional)"
+        aria-label="Workflow description"
+        class="mt-1 w-full bg-transparent pl-13 text-2sm text-muted outline-none placeholder:text-dimmed"
+      >
+      <p
+        v-else-if="meta.description"
+        class="mt-1 truncate pl-13 text-2sm text-muted"
+      >
+        {{ meta.description }}
+      </p>
+    </template>
 
     <div
       v-if="notFound"
-      class="k-card mt-4 flex flex-col items-center gap-3 px-6 py-14 text-center"
+      class="k-card flex flex-col items-center gap-3 px-6 py-14 text-center"
     >
       <UIcon
         name="i-lucide-workflow"
@@ -692,42 +723,8 @@ const pr = computed(() => {
 
     <template v-else>
       <!-- Sidebar sizing matches projects/[id]/index.vue, keep them in sync. -->
-      <div class="mt-6 grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_clamp(340px,26vw,560px)]">
+      <div class="mt-5 grid grid-cols-1 items-start gap-4.5 lg:grid-cols-[minmax(0,1fr)_clamp(340px,26vw,560px)]">
         <div class="min-w-0">
-          <KPageHeader
-            class="mb-6"
-            icon="i-lucide-workflow"
-            icon-color="var(--text-primary)"
-            :icon-size="52"
-          >
-            <input
-              v-if="editable"
-              v-model="meta.name"
-              placeholder="Workflow name"
-              spellcheck="false"
-              aria-label="Workflow name"
-              class="k-mono w-full bg-transparent text-2xl font-semibold tracking-tight text-highlighted outline-none placeholder:text-dimmed"
-            >
-            <h1
-              v-else
-              class="k-mono min-w-0 truncate text-2xl font-semibold tracking-tight text-highlighted"
-            >
-              {{ meta.name }}
-            </h1>
-            <template #meta>
-              <input
-                v-if="editable"
-                v-model="meta.description"
-                placeholder="Short description (optional)"
-                class="w-full bg-transparent text-2sm text-muted outline-none placeholder:text-dimmed"
-              >
-              <span
-                v-else-if="meta.description"
-                class="truncate text-2sm text-muted"
-              >{{ meta.description }}</span>
-            </template>
-          </KPageHeader>
-
           <div
             v-if="mode === 'running'"
             class="mb-4.5 overflow-hidden rounded-lg border"
@@ -1112,7 +1109,7 @@ const pr = computed(() => {
           </div>
         </div>
 
-        <div class="lg:sticky lg:top-4">
+        <div class="lg:sticky lg:top-5">
           <WorkflowStepLibrary
             :editable="editable"
             @add="addStep"
