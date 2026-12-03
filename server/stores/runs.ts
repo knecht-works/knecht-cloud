@@ -269,7 +269,8 @@ export function readRunLog(runId: number, fromByte: number, toByte?: number): Ru
     .from(schema.runs)
     .where(eq(schema.runs.id, runId))
     .get()
-  return { text: row ? Buffer.from(row.tail).toString('utf8') : '', end: row?.end ?? fromByte }
+  // SQLite slices an empty blob to NULL.
+  return { text: row?.tail ? Buffer.from(row.tail).toString('utf8') : '', end: row?.end ?? fromByte }
 }
 
 export function runsChanged(ids: number[]): void {
