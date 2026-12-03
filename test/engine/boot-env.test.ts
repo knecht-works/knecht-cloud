@@ -66,6 +66,10 @@ vi.mock('#server/daemon/dev-server', () => ({
   },
   waitForDevServer: (sessionId: number, port: number, signal?: AbortSignal) => waitForDevServer(sessionId, port, signal),
 }))
+const webContainerFailure = vi.fn(async (_sessionId: number, _since: Date, _opts: { startFailed: boolean }) => '')
+vi.mock('#server/daemon/web-container', () => ({
+  webContainerFailure: (sessionId: number, since: Date, opts: { startFailed: boolean }) => webContainerFailure(sessionId, since, opts),
+}))
 
 const origin = vi.hoisted(() => ({ url: '' }))
 vi.mock('#server/git', async () => {
@@ -95,6 +99,7 @@ beforeEach(() => {
   stopEnvStack.mockClear()
   waitForDevServer.mockReset()
   devServerOutput.mockReset()
+  webContainerFailure.mockReset()
 })
 
 describe('bootEnv', () => {
@@ -223,6 +228,40 @@ describe('bootEnv', () => {
     await expect(bootEnv(session.id, { dbFile: null, projectCommands: '', log: text => log.push(text) })).rejects.toThrow()
     expect(devServerOutput).toHaveBeenCalledWith(session.id, expect.any(Date))
     expect(log.join('')).toContain('rate limit exceeded')
+  })
+})
+
+describe('a dead web container', () => {
+  it('logs why the web container died before the failed boot removes it', async () => {
+    const session = freshSession(makeProject({ bootCommands: 'npm run build' }))
+    failing.add('bash -lc npm run build')
+    webContainerFailure.mockImplementationOnce(async () => {
+      expect(stopEnvStack).not.toHaveBeenCalled()
+      return '\n▶ The web container ran out of memory (limit 2g), so a process in it was killed\n'
+    })
+    const log: string[] = []
+    await expect(bootEnv(session.id, { dbFile: null, projectCommands: 'npm run build', log: text => log.push(text) })).rejects.toThrow()
+    expect(webContainerFailure).toHaveBeenCalledWith(session.id, expect.any(Date), { startFailed: false })
+    expect(log.join('')).toContain('ran out of memory')
+    expect(stopEnvStack).toHaveBeenCalledWith(session.id)
+  })
+
+  it('marks a failed ddev start so the container output is read even while it runs', async () => {
+    const session = freshSession(makeProject())
+    startEnvStack.mockRejectedValueOnce(new Error('ddev start exited with code 1'))
+    await expect(bootEnv(session.id, { dbFile: null, projectCommands: '' })).rejects.toThrow('ddev start')
+    expect(webContainerFailure).toHaveBeenCalledWith(session.id, expect.any(Date), { startFailed: true })
+  })
+
+  it('reads nothing when the boot was cancelled', async () => {
+    const session = freshSession(makeProject())
+    const cancel = new AbortController()
+    startEnvStack.mockImplementationOnce(async () => {
+      cancel.abort(new Error('cancelled'))
+      throw new Error('cancelled')
+    })
+    await expect(bootEnv(session.id, { dbFile: null, projectCommands: '', signal: cancel.signal })).rejects.toThrow()
+    expect(webContainerFailure).not.toHaveBeenCalled()
   })
 })
 
