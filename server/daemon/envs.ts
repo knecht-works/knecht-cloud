@@ -20,6 +20,7 @@ import { listRunSessionIds, sessionHasActiveRun } from '#server/stores/runs'
 import { lastSuccessfulSessionStep, listRunIdsWithRunningSteps } from '#server/stores/run-steps'
 import { listRunningFollowupSessionIds, sessionHasActiveFollowup } from '#server/stores/followups'
 import { bootSlot, withBootSlot } from '#server/daemon/boot-gate'
+import { webContainerFailure } from '#server/daemon/web-container'
 import { abortOperation, asOperation, envOperation, inMailbox, mailboxDrained, operationSignal, relabelOperation } from '#server/daemon/session-env'
 
 export { envOperation as envTransition } from '#server/daemon/session-env'
@@ -91,6 +92,8 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
   warmPreviewCertificates(sessionId)
   const showStopping = () => relabelOperation(sessionId, 'booting', 'stopping')
   plan.signal?.addEventListener('abort', showStopping, { once: true })
+  const since = new Date()
+  let started = false
   try {
     if (plan.dbArchive) {
       log(`\n▶ Restoring the archived database\n`)
@@ -102,6 +105,7 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     }
     plan.signal?.throwIfAborted()
     await startEnvStack(sessionId, log, plan.signal)
+    started = true
     if (plan.dbFile) {
       log(`\n▶ import-db (${basename(plan.dbFile)})\n`)
       const code = await runExec(['ddev', 'import-db', `--file=${plan.dbFile}`])
@@ -114,13 +118,13 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     const port = getSessionRow(sessionId)?.previewPort
     if (port != null) {
       log(`\n▶ Starting the dev server on port ${port}\n`)
-      const since = new Date()
+      const devServerSince = new Date()
       try {
         await restartDevServer(exec)
         await waitForDevServer(sessionId, port, plan.signal)
       }
       catch (e) {
-        const output = await devServerOutput(sessionId, since).catch(() => '')
+        const output = await devServerOutput(sessionId, devServerSince).catch(() => '')
         if (output.trim()) log(`\n▶ Dev server output (last lines)\n${output.trimEnd()}\n`)
         throw e
       }
@@ -131,9 +135,10 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     envEvent(sessionId, 'boot')
   }
   catch (e) {
-    await stopEnvStack(sessionId).catch(() => {})
     // A step timeout aborts the same signal, but it is a failure.
     const cancelled = plan.signal?.aborted && plan.signal.reason?.name !== 'TimeoutError' && !!getSessionRow(sessionId)
+    if (!cancelled) log(await webContainerFailure(sessionId, since, { startFailed: !started }).catch(() => ''))
+    await stopEnvStack(sessionId).catch(() => {})
     // A failed boot leaves nothing running.
     if (!cancelled || before?.tier !== 'code') {
       await removeWorkspace(sessionId).catch(() => {})
