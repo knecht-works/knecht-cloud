@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { Octokit } from 'octokit'
 import semver from 'semver'
 import { FRAMEWORKS } from '#shared/utils/frameworks'
@@ -106,7 +107,7 @@ export async function backfillFrameworks(projects: Project[]): Promise<void> {
 
 // A run checking out the default branch is the moment an upgrade is known to have landed.
 export async function refreshFramework(project: Project): Promise<void> {
-  const { framework, frameworkVersion } = await gitProvider(project).projectMeta(project, project.defaultBranch)
-  if (framework === project.framework && frameworkVersion === project.frameworkVersion) return
-  setProjectMeta(project.id, { framework, frameworkVersion })
+  const meta = await gitProvider(project).projectMeta(project, project.defaultBranch)
+  if (meta.framework === project.framework && meta.frameworkVersion === project.frameworkVersion && isDeepStrictEqual(meta.ddevEnv, project.ddevEnv)) return
+  setProjectMeta(project.id, meta)
 }
