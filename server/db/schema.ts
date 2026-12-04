@@ -7,6 +7,7 @@ import { INTEGRATION_IDS, OBJECT_KINDS, REPO_PROVIDERS, TRACKER_IDS, TRIGGER_SOU
 import type { Step } from '../../shared/utils/workflow'
 import { PREVIEW_ACCESS } from '../../shared/utils/preview-access'
 import { MCP_AUTH_MODES } from '../../shared/utils/mcp'
+import type { ProjectSecurity } from '../../shared/utils/security'
 
 export interface DdevEnv {
   webserver: string | null
@@ -431,6 +432,18 @@ export const projectAiSettings = sqliteTable('project_ai_settings', {
 })
 
 export type ProjectAiSettings = typeof projectAiSettings.$inferSelect
+
+// The last security plan of a project, so a restart does not make the next visit plan from scratch.
+export const securityPlans = sqliteTable('security_plans', {
+  // PRAGMA foreign_keys is off, so the cascade is declarative; deleteProjectCascade removes the row.
+  projectId: integer('project_id')
+    .primaryKey()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  // The repo, default branch and lockfile and manifest SHAs the plan was made from.
+  key: text('key').notNull(),
+  plan: text('plan', { mode: 'json' }).$type<ProjectSecurity>().notNull(),
+  plannedAt: integer('planned_at', { mode: 'timestamp' }).notNull(),
+})
 
 export interface McpHeader {
   name: string

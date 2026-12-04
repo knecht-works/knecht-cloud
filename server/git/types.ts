@@ -40,4 +40,8 @@ export interface GitProvider {
   projectMeta(repo: GitRepo, ref?: string): Promise<ProjectMeta>
   // The files directly in `dir` by name; empty when the directory does not exist.
   readDir(repo: GitRepo, dir: string, ref?: string): Promise<Record<string, string>>
+  // Null when the file does not exist.
+  readFile(repo: GitRepo, path: string, ref?: string): Promise<string | null>
+  // The blob SHA of every file directly in `dir` by name; empty when the directory does not exist.
+  fileShas(repo: GitRepo, dir: string, ref?: string): Promise<Record<string, string>>
 }

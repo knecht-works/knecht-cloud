@@ -5,9 +5,12 @@ import { formatDatabase, projectDetectedEnv, resolveEnv } from '#shared/utils/en
 import { useRoute, useRequestURL, navigateTo } from '#imports'
 import { useProject } from '~/composables/useProjects'
 import { useRuns, useRunStatsBy } from '~/composables/useRuns'
-import { computed } from 'vue'
+import { useProjectSecurity } from '~/composables/useProjectSecurity'
+import { computed, ref } from 'vue'
+import type { Severity } from '@knecht-works/bote'
+import { SECURITY_FIX_KINDS, SEVERITY_ORDER, worstSeverity, type SecurityFix } from '#shared/utils/security'
 import type { RouteLocationRaw } from 'vue-router'
-import { groupRunsBySession, projectStatusMeta, sessionObjectMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, sessionStatusLine, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
+import { groupRunsBySession, projectStatusMeta, sessionObjectMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, sessionStatusLine, frameworkMeta, timeAgo, triggerMeta, severityMeta, securityGroupMeta } from '~/utils/dashboard'
 import { integrationUi } from '~/utils/integrations'
 import { useWorkflows, useTriggers } from '~/composables/useWorkflows'
 import { workflowRunnable } from '~/utils/workflow-steps'
@@ -15,6 +18,7 @@ import { useStartRun } from '~/composables/useStartRun'
 import { invalidate } from '~/composables/useLiveTopics'
 import KPanel from '~/components/KPanel.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
+import KStatusDot from '~/components/KStatusDot.vue'
 import KRunSparkline from '~/components/KRunSparkline.vue'
 import KRunStatsText from '~/components/KRunStatsText.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
@@ -31,6 +35,7 @@ if (route.query.run || route.query.session) {
 
 const { data: project } = await useProject(id)
 const { data: runs } = await useRuns(id)
+const { data: security, status: securityStatus } = useProjectSecurity(id)
 
 const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
 const sessionTo = (g: { sessionId: number }) => ({ path: sessionsPath, query: { session: String(g.sessionId) } })
@@ -105,6 +110,49 @@ const environmentFacts = computed(() => {
     { label: 'Node', text: ddev ? e?.nodeVersion : env.nodeVersion.value },
   ].filter(f => f.text)
 })
+
+const multiplePlans = computed(() => (security.value?.plans.length ?? 0) > 1)
+const fixGroups = computed(() => (security.value?.plans ?? []).flatMap(plan =>
+  SECURITY_FIX_KINDS.map((kind) => {
+    const fixes = plan.fixes.filter(f => f.kind === kind).map(f => ({ ...f, key: `${plan.manager}:${f.package}:${f.installed}` }))
+    return { manager: plan.manager, kind, key: `${plan.manager}:${kind}`, fixes, severity: worstSeverity(fixes), ...securityGroupMeta(kind, plan.manager) }
+  }))
+  .filter(g => g.fixes.length))
+const allFixes = computed(() => fixGroups.value.flatMap(g => g.fixes))
+const issueCount = computed(() => new Set(allFixes.value.flatMap(f => [...f.closes, ...f.remaining].map(i => i.id))).size)
+// An issue counts as closed only when no other copy or fix leaves it open.
+const closable = computed(() => {
+  const updating = allFixes.value.filter(f => f.kind === 'update' || f.kind === 'transitive')
+  const open = new Set(allFixes.value.flatMap(f => [...f.remaining, ...(updating.includes(f) ? [] : f.closes)].map(i => i.id)))
+  return new Set(updating.flatMap(f => f.closes.map(i => i.id)).filter(id => !open.has(id))).size
+})
+const securityEmptyText = computed(() => {
+  if (securityStatus.value === 'error') return 'Could not check for security issues.'
+  if (!security.value) return 'Checking the lockfiles…'
+  return security.value.plans.length ? 'No known security issues.' : 'No lockfile on the default branch.'
+})
+const expanded = ref(new Set<string>())
+function toggleUpdate(key: string) {
+  const next = new Set(expanded.value)
+  if (!next.delete(key)) next.add(key)
+  expanded.value = next
+}
+function fixLine(f: SecurityFix) {
+  const parts = [f.closes.length ? `${f.blockedBy ? 'Would close' : 'Closes'} ${severityCounts(f.closes)}` : '']
+  if (f.kind === 'unfixed') parts.push(`${severityCounts(f.remaining)} without a fixed release`)
+  if (f.blockedBy) parts.push(`${f.blockedBy.package} ${f.blockedBy.version} needs ${f.blockedBy.on} ${f.blockedBy.constraint}`)
+  if (f.constraint) parts.push(`Constraint ${f.constraint} has to allow it first`)
+  if (f.unlocks?.length) parts.push(`Also updates ${f.unlocks.map(u => u.package).join(', ')}`)
+  if (f.remaining.length && f.kind !== 'unfixed') parts.push(`${f.remaining.length} still open`)
+  return parts.filter(Boolean).join(' · ')
+}
+function severityCounts(issues: { severity: Severity }[]) {
+  return SEVERITY_ORDER
+    .map(s => ({ s, n: issues.filter(i => i.severity === s).length }))
+    .filter(c => c.n > 0)
+    .map(c => `${c.n} ${severityMeta(c.s).label.toLowerCase()}`)
+    .join(', ')
+}
 
 const { data: workflowList } = useWorkflows()
 const { data: triggers } = useTriggers()
@@ -360,6 +408,130 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
             </dd>
           </template>
         </dl>
+      </KPanel>
+
+      <KPanel
+        title="Security"
+        icon="i-lucide-shield-alert"
+        :accent="issueCount ? 'var(--status-error)' : undefined"
+        :pad="0"
+      >
+        <p
+          v-if="!issueCount"
+          class="px-5 py-4.25 text-2sm text-muted"
+        >
+          {{ securityEmptyText }}
+        </p>
+        <div
+          v-else
+          class="@container"
+        >
+          <p class="px-5 pt-4.25 text-2sm text-muted">
+            {{ issueCount }} known {{ issueCount === 1 ? 'issue' : 'issues' }}, {{ closable }} closed by updating
+          </p>
+          <div class="k-scrollbar-slim max-h-96 overflow-y-auto py-3">
+            <div class="ml-5 flex w-[calc(100cqw-2.5rem)] flex-col gap-4">
+              <section
+                v-for="g in fixGroups"
+                :key="g.key"
+              >
+                <h4 class="k-mono text-2xs uppercase tracking-widest text-toned">
+                  {{ g.title }}<template v-if="multiplePlans">
+                    · {{ g.manager }}
+                  </template>
+                </h4>
+                <p
+                  v-if="g.hint"
+                  class="mt-1 text-2xs text-dimmed"
+                >
+                  {{ g.hint }}
+                  <code
+                    v-if="g.command"
+                    class="k-mono text-toned"
+                  >{{ g.command }}</code>
+                </p>
+                <button
+                  v-if="g.kind === 'transitive'"
+                  type="button"
+                  class="group flex w-full items-center gap-3 py-1.5 text-left text-xs text-default hover:text-highlighted"
+                  :aria-expanded="expanded.has(g.key)"
+                  @click="toggleUpdate(g.key)"
+                >
+                  <KStatusDot
+                    :color="severityMeta(g.severity).dot"
+                    :glow="false"
+                    :size="7"
+                  />
+                  <span class="min-w-0 flex-1 truncate">
+                    {{ g.fixes.length }} {{ g.fixes.length === 1 ? 'package' : 'packages' }}, closes {{ severityCounts(g.fixes.flatMap(f => f.closes)) }}
+                  </span>
+                  <UIcon
+                    name="i-lucide-chevron-down"
+                    class="size-3.5 flex-none text-dimmed transition-transform"
+                    :class="expanded.has(g.key) ? 'rotate-180' : ''"
+                  />
+                </button>
+                <div
+                  v-for="f in g.kind === 'transitive' && !expanded.has(g.key) ? [] : g.fixes"
+                  :key="f.key"
+                >
+                  <button
+                    type="button"
+                    class="group flex w-full min-w-0 items-center gap-3 py-1.5 text-left"
+                    :aria-expanded="expanded.has(f.key)"
+                    @click="toggleUpdate(f.key)"
+                  >
+                    <KStatusDot
+                      :color="severityMeta(f.severity).dot"
+                      :glow="false"
+                      :size="7"
+                    />
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate text-xs text-default transition-colors group-hover:text-highlighted">
+                        {{ f.package }}
+                        <span class="k-mono text-dimmed">{{ f.installed }}</span>
+                        <template v-if="f.target">
+                          <span class="text-dimmed"> → </span>
+                          <span class="k-mono text-highlighted">{{ f.target }}</span>
+                        </template>
+                      </span>
+                      <span class="line-clamp-2 text-2xs text-dimmed">{{ fixLine(f) }}</span>
+                    </span>
+                    <UIcon
+                      name="i-lucide-chevron-down"
+                      class="size-3.5 flex-none text-dimmed transition-transform"
+                      :class="expanded.has(f.key) ? 'rotate-180' : ''"
+                    />
+                  </button>
+                  <ul
+                    v-if="expanded.has(f.key)"
+                    class="mb-2 ml-5 flex flex-col gap-1.5 border-l border-muted py-1 pl-3"
+                  >
+                    <li
+                      v-for="i in [...f.closes, ...f.remaining]"
+                      :key="i.id"
+                    >
+                      <a
+                        :href="i.url"
+                        target="_blank"
+                        rel="noopener"
+                        class="flex min-w-0 items-center gap-2 text-2xs text-toned transition-colors hover:text-highlighted"
+                        :class="f.closes.includes(i) ? '' : 'opacity-55'"
+                      >
+                        <KStatusDot
+                          :color="severityMeta(i.severity).dot"
+                          :glow="false"
+                          :size="5"
+                        />
+                        <span class="truncate">{{ i.title }}</span>
+                      </a>
+                    </li>
+                  </ul>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
       </KPanel>
 
       <KPanel

@@ -3,6 +3,8 @@ import type { EnvState, EnvTransition, RunDiagnosis } from '#shared/utils/run'
 import { INTEGRATION_IDS, type IntegrationId, type ObjectKind } from '#shared/utils/integrations'
 import { FRAMEWORKS } from '#shared/utils/frameworks'
 import { INTEGRATION_UI, integrationUi, type SessionObjectMeta } from '~/utils/integrations'
+import type { Severity } from '@knecht-works/bote'
+import type { LockManager, SecurityFixKind } from '#shared/utils/security'
 
 export type RunStatus = 'queued' | 'running' | 'success' | 'failed' | 'cancelled'
 
@@ -262,6 +264,37 @@ export function frameworkMeta(type?: string | null): FrameworkMeta {
   const t = type.toLowerCase()
   const fw = FRAMEWORKS.find(f => f.id === t || (f.id === 'drupal' && t.startsWith('drupal')))
   return { label: fw?.label ?? type.toUpperCase(), color: fw?.color ?? 'var(--text-toned)' }
+}
+
+const SEVERITY_META: Record<Severity, RunStatusMeta> = {
+  critical: { dot: 'error', pulse: false, text: 'var(--status-error)', label: 'Critical' },
+  high: { dot: 'error', pulse: false, text: 'var(--status-error)', label: 'High' },
+  moderate: { dot: 'orange', pulse: false, text: 'var(--accent-orange)', label: 'Moderate' },
+  low: { dot: 'neutral', pulse: false, text: 'var(--status-neutral)', label: 'Low' },
+  unknown: { dot: 'neutral', pulse: false, text: 'var(--status-neutral)', label: 'Unknown' },
+}
+
+export function severityMeta(severity: Severity): RunStatusMeta {
+  return SEVERITY_META[severity]
+}
+
+const UPDATE_COMMAND: Record<LockManager, string> = {
+  composer: 'composer update',
+  npm: 'npm update',
+  pnpm: 'pnpm update',
+  yarn: 'yarn install',
+}
+
+export function securityGroupMeta(kind: SecurityFixKind, manager: LockManager): { title: string, command: string | null, hint: string | null } {
+  switch (kind) {
+    case 'update': return { title: `Update in ${manager === 'composer' ? 'composer.json' : 'package.json'}`, command: null, hint: null }
+    case 'transitive': return manager === 'yarn'
+      ? { title: 'Plain update', command: UPDATE_COMMAND.yarn, hint: 'Remove these packages and the ones requiring them from yarn.lock, then run' }
+      : { title: 'Plain update', command: UPDATE_COMMAND[manager], hint: 'Fixed by running' }
+    case 'blocked': return { title: 'Held back', command: null, hint: 'No release of the requiring package allows the fix yet.' }
+    case 'unresolved': return { title: 'Needs a manual look', command: null, hint: 'Depends on a package the registry does not know, or on dropping a dependency.' }
+    case 'unfixed': return { title: 'No fix released yet', command: null, hint: null }
+  }
 }
 
 // det = deterministic, out = output, flow = if/loop
