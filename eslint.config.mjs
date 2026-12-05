@@ -1,4 +1,5 @@
 import withNuxt from './.nuxt/eslint.config.mjs'
+import { noSectionDividers } from './eslint/comment-rules.mjs'
 import { buttonClasses, controlRowSize, defaultControlSize, iconOrLabel, labeledControl, themedOnly } from './eslint/form-rules.mjs'
 
 // Every query goes through a store, so live updates cannot be skipped.
@@ -46,6 +47,11 @@ export default withNuxt(
     ignores: ['server/stores/**', 'server/db/**'],
     plugins: { knecht: { rules: { 'store-queries': storeQueries } } },
     rules: { 'knecht/store-queries': 'error' },
+  },
+  {
+    files: ['app/**/*.{ts,vue}', 'server/**/*.ts', 'shared/**/*.ts', 'test/**/*.ts'],
+    plugins: { 'knecht-comments': { rules: { 'no-section-dividers': noSectionDividers } } },
+    rules: { 'knecht-comments/no-section-dividers': 'error' },
   },
   {
     files: ['app/**/*.vue'],

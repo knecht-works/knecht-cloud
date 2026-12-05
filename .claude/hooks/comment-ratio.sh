@@ -38,5 +38,5 @@ ratio=$(( comments * 100 / total ))
 
 jq -n --arg r "$ratio" --arg c "$comments" --arg t "$total" '{
   decision: "block",
-  reason: ("Comment check: " + $c + " of " + $t + " added lines in the uncommitted diff are comments (" + $r + "%, limit 15%). Re-read CLAUDE.md section 7 and remove every comment in your diff that restates the code, narrates history, or introduces a section. Keep only non-obvious WHY comments. Then stop.")
+  reason: ("Comment check: " + $c + " of " + $t + " added lines in the uncommitted diff are comments (" + $r + "%, limit 15%). Remove every comment in your diff that restates the code, narrates history, or introduces a section. Keep only non-obvious WHY comments. Then stop.")
 }'
