@@ -87,13 +87,20 @@ describe('links in replies', () => {
     '[a](java&#x73;cript:alert(1))',
     '<javascript:alert(1)>',
     '[a](data:text/html,x)',
+    '[a](&#106;avascript:alert(1))',
+    '[a](java%73cript:alert(1))',
+    '[a](vbscript:msgbox(1))',
+    '[a][1]\n\n[1]: javascript:alert(1)',
   ])('keeps only the text of %s', (markdown) => {
     const html = markdownToHtml(markdown)
     expect(html).not.toContain('href=')
   })
 
-  it('keeps only the alt text of an image with a script source', () => {
-    expect(markdownToHtml('![shot](javascript:alert(1))')).toBe('<p>shot</p>')
+  it.each([
+    '![shot](javascript:alert(1))',
+    '![shot](data:image/png;base64,AAAA)',
+  ])('keeps only the alt text of %s', (markdown) => {
+    expect(markdownToHtml(markdown)).toBe('<p>shot</p>')
   })
 
   it('keeps web, mail and relative links', () => {
