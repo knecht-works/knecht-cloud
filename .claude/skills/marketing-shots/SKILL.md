@@ -83,15 +83,13 @@ GitHub label and branch lists load by repo name, which the parody names break;
 ## Run it
 
 1. The dev server must run (`npm run dev:vm:marketing`, port 3333). Get a
-   session cookie with the `dashboard-auth` skill, written as a curl jar into
-   the work dir:
+   session cookie as a curl jar in the work dir:
 
    ```bash
    WORK=<scratchpad>/shots && mkdir -p $WORK/new
    cp .claude/skills/marketing-shots/scripts/*.mjs $WORK/
    (cd $WORK && npm init -y >/dev/null && npm i playwright >/dev/null)
-   set -a; . ./.env; set +a
-   curl -s -c $WORK/jar.txt "http://lvh.me:3333/_test/login?secret=$KNECHT_TEST_AUTH"
+   bash scripts/dev-login.sh $WORK/jar.txt
    ```
 
 2. Check the ids in `scripts/shots.mjs` against the dev DB first

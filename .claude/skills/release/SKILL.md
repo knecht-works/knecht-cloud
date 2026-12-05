@@ -73,7 +73,7 @@ it up.
      ("Trigger filters accept * wildcards"), not with "Fixed" or "Added".
    - Keep the section headings exactly as above, without emoji. Omit empty sections. No commit hashes, no PR links, no Co-Authored
      lines.
-   - No em-dashes anywhere (CLAUDE.md §5).
+   - No em-dashes anywhere.
 
 4. **Put them in the PR.** Write the draft to a temp file and set it as the
    body of the `releases/vX.Y.Z` PR (`gh pr edit releases/vX.Y.Z --body-file`),
