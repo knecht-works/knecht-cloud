@@ -28,11 +28,14 @@ export function useSessionLogs(sessionId: number, runs: () => SessionRun[], foll
 
   const streamedLog = useRunLog(streamedId)
   const streamedSteps = shallowRef<{ runId: number, steps: (typeof data.value)[number]['steps'] } | null>(null)
+  // The initial load and a live event can overlap; a slower, older response must not overwrite a newer one.
+  let latest = 0
   async function loadStreamedSteps() {
     const runId = streamedId.value
     if (!runId) return
+    const request = ++latest
     const steps = await $fetch(`/api/runs/${runId}/steps`)
-    if (runId === streamedId.value) streamedSteps.value = { runId, steps }
+    if (request === latest && runId === streamedId.value) streamedSteps.value = { runId, steps }
   }
   if (import.meta.client) watch(streamedId, loadStreamedSteps, { immediate: true })
   onLiveTopics(() => streamedId.value ? [liveTopics.run(streamedId.value)] : [], loadStreamedSteps)
