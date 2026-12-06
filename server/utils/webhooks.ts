@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createError, getHeader, readRawBody, type H3Event } from 'h3'
 import type { Integration } from '#server/integrations'
+import { onDefaultBranchPush } from '#server/utils/security'
 import { integrationRole, isTrackerId } from '#shared/utils/integrations'
 import { stopEnv } from '#server/daemon/envs'
 import { handleMention } from '#server/utils/mentions'
@@ -48,6 +49,8 @@ export async function handleWebhook(integration: Integration, event: H3Event) {
     outcome = await handleMention(integration, project, delivery.comment)
     console.log(`${integration.id} webhook: ${delivery.summary} from ${project.fullName} → ${outcome}`)
   }
+
+  if (delivery.pushed && delivery.pushed === project.defaultBranch) onDefaultBranchPush(project)
 
   const synced = delivery.statusChange && syncObjectStatus(project.id, delivery.statusChange.object, delivery.statusChange.status)
 

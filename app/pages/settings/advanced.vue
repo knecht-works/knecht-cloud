@@ -7,6 +7,7 @@ import { computed, ref, watch } from 'vue'
 import { useAutosave } from '~/composables/useAutosave'
 import KSettingsEnvironments from '~/components/KSettingsEnvironments.vue'
 import KSettingsPreviews from '~/components/KSettingsPreviews.vue'
+import KSettingsSecurity from '~/components/KSettingsSecurity.vue'
 import KSettingsAutoUpdate from '~/components/KSettingsAutoUpdate.vue'
 import KSaveStatus from '~/components/KSaveStatus.vue'
 import KSettingRow from '~/components/KSettingRow.vue'
@@ -54,6 +55,7 @@ watch(sshTarget, () => {
   <div class="flex flex-col gap-4.5">
     <KSettingsEnvironments :editable="isOwner" />
     <KSettingsPreviews :editable="isOwner" />
+    <KSettingsSecurity :editable="isOwner" />
     <KSettingsAutoUpdate :editable="isOwner" />
     <KPanel
       title="Remote access"

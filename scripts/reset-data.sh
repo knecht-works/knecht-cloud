@@ -60,6 +60,7 @@ DELETE FROM runs;
 DELETE FROM triggers;
 DELETE FROM workflows;
 DELETE FROM projects;
+DELETE FROM security_plans;
 UPDATE settings SET workflows_seeded = 0;
 SQL
 fi

@@ -76,6 +76,7 @@ export const github: Integration = {
         const object = name === 'issues' ? githubObject('issue', payload.issue) : githubObject('pull_request', payload.pull_request)
         if (object) delivery.statusChange = { object, status: action === 'closed' ? 'closed' : 'open' }
       }
+      if (name === 'push' && payload.ref?.startsWith('refs/heads/')) delivery.pushed = payload.ref.slice('refs/heads/'.length)
       delivery.event = { name, payload }
       return delivery
     },

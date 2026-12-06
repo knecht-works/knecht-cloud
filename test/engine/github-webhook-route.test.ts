@@ -16,6 +16,8 @@ vi.mock('#server/utils/github-app', () => ({
   },
 }))
 vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+const onDefaultBranchPush = vi.fn()
+vi.mock('#server/utils/security', () => ({ onDefaultBranchPush }))
 
 const { saveGithubAppCredentials } = await import('#server/utils/github-credentials')
 const { github } = await import('#server/integrations/github')
@@ -116,12 +118,17 @@ describeIntegrationWebhook<Project, GithubDelivery>({
 })
 
 describe('github webhook route, vendor specifics', () => {
-  it('ignores push deliveries', async () => {
+  it('fires no trigger on a push, but plans the security of a push to the default branch again', async () => {
     const project = makeProject()
     const trigger = makeGithubTrigger([project.id])
-    const res = await deliver('push', { ref: 'refs/heads/main', repository: repo(project) })
+    const res = await deliver('push', { ref: `refs/heads/${project.defaultBranch}`, repository: repo(project) })
     expect(res.status).toBe(200)
     expect(runsOf(trigger.id)).toHaveLength(0)
+    expect(onDefaultBranchPush).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: project.id }))
+
+    onDefaultBranchPush.mockClear()
+    await deliver('push', { ref: 'refs/heads/feature', repository: repo(project) })
+    expect(onDefaultBranchPush).not.toHaveBeenCalled()
   })
 
   it('fires a pull_request trigger on the base filter and checks out the head', async () => {

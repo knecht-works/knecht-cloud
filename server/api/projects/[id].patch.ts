@@ -4,6 +4,7 @@ import { refreshFramework } from '#server/utils/framework'
 import { gitProvider } from '#server/git'
 import { defineEventHandler, readBody, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
+import { onSecurityChecksChanged } from '#server/utils/security'
 
 export default defineEventHandler(async (event) => {
   const id = requireIntParam(event)
@@ -33,6 +34,7 @@ export default defineEventHandler(async (event) => {
   }
   // The framework is read from the default branch.
   if (branchChanged) refreshFramework(updated).catch(() => {})
+  if (branchChanged || result.data.securityNpm !== undefined || result.data.securityNpmDir !== undefined) onSecurityChecksChanged(updated)
 
   return updated
 })

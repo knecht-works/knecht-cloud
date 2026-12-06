@@ -8,6 +8,7 @@ import type { TriggerMatch } from '#server/integrations/types'
 export interface GithubPayload {
   action?: string
   repository?: { id?: number, full_name?: string }
+  ref?: string
   sender?: { login?: string }
   pull_request?: GithubSubject & {
     draft?: boolean

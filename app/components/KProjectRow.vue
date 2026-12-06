@@ -2,12 +2,14 @@
 import type { ProjectActivity, ProjectRunSummary } from '~/utils/dashboard'
 import type { RunStats } from '#shared/utils/run-stats'
 import type { IntegrationId } from '#shared/utils/integrations'
+import type { SecuritySummary } from '#shared/utils/security'
 import { computed } from 'vue'
 import { projectStatusMeta, projectIntegrations } from '~/utils/dashboard'
 import KProjectTitle from '~/components/KProjectTitle.vue'
 import KRunSparkline from '~/components/KRunSparkline.vue'
 import KRunStatsText from '~/components/KRunStatsText.vue'
 import KIntegrationIcons from '~/components/KIntegrationIcons.vue'
+import KSecurityCount from '~/components/KSecurityCount.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import { UIcon, UTooltip, NuxtLink } from '#components'
 
@@ -23,6 +25,7 @@ const props = defineProps<{
   activity?: ProjectActivity | null
   links?: Partial<Record<IntegrationId, string>>
   repoProvider: IntegrationId
+  security?: SecuritySummary | null
 }>()
 
 const status = computed(() => projectStatusMeta(props.latest))
@@ -81,6 +84,10 @@ const status = computed(() => projectStatusMeta(props.latest))
           />{{ activity?.prs ?? 0 }}
         </span>
       </UTooltip>
+      <KSecurityCount
+        :summary="security"
+        class="w-8"
+      />
     </div>
 
     <KIntegrationIcons
