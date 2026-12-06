@@ -62,7 +62,10 @@ export function detectEnv(readFile: ReadFile): DetectedEnv {
     fields.hasDb = { value: cfg.hasDb, source: '.ddev/config.yaml' }
     fields.hosts = { value: cfg.hosts, source: '.ddev/config.yaml' }
     if (cfg.phpVersion) fields.phpVersion = { value: cfg.phpVersion, source: '.ddev/config.yaml' }
-    if (cfg.nodeVersion) fields.nodeVersion = { value: cfg.nodeVersion, source: '.ddev/config.yaml' }
+    // DDEV's "auto" takes the version from .nvmrc.
+    const nvmrc = cfg.nodeVersion === 'auto' ? normalizeNodeVersion(readFile('.nvmrc') ?? '') : null
+    if (nvmrc) fields.nodeVersion = { value: nvmrc, source: '.nvmrc' }
+    else if (cfg.nodeVersion) fields.nodeVersion = { value: cfg.nodeVersion, source: '.ddev/config.yaml' }
     return { source: 'ddev', fields, warnings }
   }
 
