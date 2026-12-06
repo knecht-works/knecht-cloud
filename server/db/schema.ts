@@ -7,6 +7,8 @@ import { INTEGRATION_IDS, OBJECT_KINDS, REPO_PROVIDERS, TRACKER_IDS, TRIGGER_SOU
 import type { Step } from '../../shared/utils/workflow'
 import { PREVIEW_ACCESS } from '../../shared/utils/preview-access'
 import { MCP_AUTH_MODES } from '../../shared/utils/mcp'
+import type { ProjectPlan } from '@knecht-works/bote'
+import { ALERT_SEVERITIES } from '../../shared/utils/security'
 
 export interface DdevEnv {
   webserver: string | null
@@ -66,6 +68,11 @@ export const projects = sqliteTable('projects', {
   previewPort: integer('preview_port'),
   previewAccess: text('preview_access', { enum: PREVIEW_ACCESS }),
   shareLinkHours: integer('share_link_hours'),
+
+  // null takes the global setting.
+  securityMinSeverity: text('security_min_severity', { enum: ALERT_SEVERITIES }),
+  securityNpm: integer('security_npm', { mode: 'boolean' }),
+  securityNpmDir: text('security_npm_dir').notNull().default(''),
 
   mentionsEnabled: integer('mentions_enabled', { mode: 'boolean' }).notNull().default(true),
   mentionPreview: integer('mention_preview', { mode: 'boolean' }).notNull().default(true),
@@ -393,6 +400,9 @@ export const settings = sqliteTable('settings', {
   previewAccess: text('preview_access', { enum: PREVIEW_ACCESS }).notNull().default('login'),
   shareLinkHours: integer('share_link_hours'),
 
+  securityMinSeverity: text('security_min_severity', { enum: ALERT_SEVERITIES }).notNull().default('high'),
+  securityNpm: integer('security_npm', { mode: 'boolean' }).notNull().default(false),
+
   aiProvider: text('ai_provider').notNull().default('opencode'),
   aiRegion: text('ai_region', { enum: ['eu', 'us'] }).notNull().default('eu'),
   aiKeyEnc: text('ai_key_enc'),
@@ -431,6 +441,18 @@ export const projectAiSettings = sqliteTable('project_ai_settings', {
 })
 
 export type ProjectAiSettings = typeof projectAiSettings.$inferSelect
+
+// The last security plan of a project, so a restart does not make the next visit plan from scratch.
+export const securityPlans = sqliteTable('security_plans', {
+  // PRAGMA foreign_keys is off, so the cascade is declarative; deleteProjectCascade removes the row.
+  projectId: integer('project_id')
+    .primaryKey()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  // The repo, default branch and lockfile and manifest SHAs the plan was made from.
+  key: text('key').notNull(),
+  plan: text('plan', { mode: 'json' }).$type<ProjectPlan>().notNull(),
+  plannedAt: integer('planned_at', { mode: 'timestamp' }).notNull(),
+})
 
 export interface McpHeader {
   name: string

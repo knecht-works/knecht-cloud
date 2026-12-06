@@ -3,6 +3,7 @@ import { AGENT_INSTRUCTIONS_MAX, SETTINGS_LIMITS } from '#shared/utils/settings-
 import { DDEV_DATABASES, DDEV_PHP_VERSIONS, NODE_VERSION_PATTERN, PACKAGE_MANAGERS } from '#shared/utils/env-spec'
 import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
 import { PREVIEW_ACCESS } from '#shared/utils/preview-access'
+import { ALERT_SEVERITIES } from '#shared/utils/security'
 import { normalizeSharedFolder } from '#server/utils/storage'
 import { createError } from 'h3'
 
@@ -37,6 +38,17 @@ export const projectConfigSchema = z.object({
   previewPort: z.number().int().min(1).max(65535).nullable().optional(),
   previewAccess: z.enum(PREVIEW_ACCESS).nullable().optional(),
   shareLinkHours: z.number().int().min(SETTINGS_LIMITS.shareLinkHours.min).max(SETTINGS_LIMITS.shareLinkHours.max).nullable().optional(),
+  securityMinSeverity: z.enum(ALERT_SEVERITIES).nullable().optional(),
+  securityNpm: z.boolean().nullable().optional(),
+  securityNpmDir: z.string().max(200).transform((dir, ctx) => {
+    if (!dir.trim()) return ''
+    const normalized = normalizeSharedFolder(dir)
+    if (normalized === null) {
+      ctx.addIssue({ code: 'custom', message: 'Invalid folder path' })
+      return z.NEVER
+    }
+    return normalized
+  }).optional(),
 })
 
 export function assertDevServerConfig(config: { devServer?: string | null, previewPort?: number | null }): void {

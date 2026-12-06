@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { AI_PROVIDERS, type AiProviderId, LANGDOCK_REGIONS, MODEL_NAME_RE } from '#shared/utils/ai'
 import { PREVIEW_ACCESS } from '#shared/utils/preview-access'
+import { ALERT_SEVERITIES } from '#shared/utils/security'
 import { AGENT_INSTRUCTIONS_MAX, SETTINGS_LIMITS, SSH_TARGET_RE } from '#shared/utils/settings-limits'
 import { getSettings, publicSettings, type SettingsPatch, updateSettings } from '#server/utils/settings'
 import { settingsPreset } from '#server/utils/settings-preset'
@@ -10,6 +11,7 @@ import { assertAiKeyAccepted } from '#server/utils/ai-key'
 import { encrypt } from '#server/utils/crypto'
 import { detachFromGlobalProvider } from '#server/stores/project-ai-settings'
 import { requireOwner } from '#server/utils/owner'
+import { onSecurityChecksChanged } from '#server/utils/security'
 import { defineEventHandler, readBody, createError } from 'h3'
 
 // PATCH /api/settings → update the tunable settings. Each field is optional so
@@ -41,6 +43,8 @@ const bodySchema = z.object({
   // 5-field cron schedule for automatic updates; '' turns them off.
   autoUpdateCron: z.string().trim().max(100).optional(),
   prereleaseUpdates: z.boolean().optional(),
+  securityMinSeverity: z.enum(ALERT_SEVERITIES).optional(),
+  securityNpm: z.boolean().optional(),
 })
 
 export default defineEventHandler(async (event) => {
@@ -85,6 +89,7 @@ export default defineEventHandler(async (event) => {
   const previous = getSettings()
   const updated = updateSettings(settingsPatch)
   if (updated.aiProvider !== previous.aiProvider) detachFromGlobalProvider(previous)
+  if (updated.securityNpm !== previous.securityNpm) onSecurityChecksChanged()
   return publicSettings(updated)
 })
 

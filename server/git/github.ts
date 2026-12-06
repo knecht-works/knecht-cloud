@@ -42,4 +42,29 @@ export const githubProvider: GitProvider = {
   async readDir(repo, dir, ref) {
     return readRepoDir(await getInstallationClient(repo.owner, repo.name), repo.owner, repo.name, dir, ref)
   },
+
+  async readFile(repo, path, ref) {
+    const octokit = await getInstallationClient(repo.owner, repo.name)
+    try {
+      // Raw, because the JSON form leaves out the content of files over 1 MB, which many lockfiles are.
+      const { data } = await octokit.rest.repos.getContent({ owner: repo.owner, repo: repo.name, path, ref, mediaType: { format: 'raw' } })
+      return data as unknown as string
+    }
+    catch (e) {
+      if ((e as { status?: number }).status === 404) return null
+      throw e
+    }
+  },
+
+  async fileShas(repo, dir, ref) {
+    const octokit = await getInstallationClient(repo.owner, repo.name)
+    try {
+      const { data } = await octokit.rest.repos.getContent({ owner: repo.owner, repo: repo.name, path: dir, ref })
+      return Array.isArray(data) ? Object.fromEntries(data.filter(e => e.type === 'file').map(e => [e.name, e.sha])) : {}
+    }
+    catch (e) {
+      if ((e as { status?: number }).status === 404) return {}
+      throw e
+    }
+  },
 }
