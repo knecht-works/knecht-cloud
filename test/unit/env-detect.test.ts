@@ -151,6 +151,11 @@ describe('detectEnv', () => {
       expect(detectEnv(read).fields.hasDb).toEqual({ value: false, source: '.ddev/config.yaml' })
     })
 
+    it('resolves nodejs_version auto from .nvmrc like ddev does', () => {
+      const files: Record<string, string> = { '.ddev/config.yaml': 'name: demo\nnodejs_version: auto\n', '.nvmrc': 'lts/jod\n' }
+      expect(detectEnv(path => files[path] ?? null).fields.nodeVersion).toEqual({ value: '22', source: '.nvmrc' })
+    })
+
     it('keeps an unparseable tracked config a ddev project, with a warning and nothing else', () => {
       const { source, fields, warnings } = detectEnv(fixture('ddev-broken'))
       expect(source).toBe('ddev')
