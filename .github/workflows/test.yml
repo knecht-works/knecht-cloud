@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -34,6 +36,8 @@ jobs:
       - run: npm install -g npm@11.9.0
       - run: npm ci
       - run: npm run lint
+      - if: github.event_name == 'pull_request'
+        run: node scripts/check-commit-msg.mjs --range "origin/${{ github.base_ref }}..HEAD"
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

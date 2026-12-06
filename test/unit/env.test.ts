@@ -11,11 +11,13 @@ describe('parseEnvText', () => {
   it('drops a comment after an unquoted value, as docker compose does', () => {
     expect(value('CRAFT_ENVIRONMENT=dev   # dev, staging or production')).toBe('dev')
     expect(value('EMPTY= # nothing yet')).toBe('')
+    expect(value('A=x\t# after a tab')).toBe('x')
   })
 
   it('keeps a # without a space before it', () => {
     expect(value('DB_PASSWORD=abc#123')).toBe('abc#123')
     expect(value('COLOR=#ff0000')).toBe('#ff0000')
+    expect(value('URL=https://x.dev/page#anchor')).toBe('https://x.dev/page#anchor')
   })
 
   it('keeps everything inside quotes and drops a comment after them', () => {

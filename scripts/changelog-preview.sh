@@ -4,7 +4,7 @@
 # Curated notes win: if the release PR (branch releases/<tag>; an RC tag looks
 # up its stable tag) has a body, that body is the release notes, images
 # included. The /release skill drafts it. Otherwise the notes are built from
-# conventional commits (CLAUDE.md §6): only feat/fix subjects make it in, oldest first, grouped
+# conventional commits (CLAUDE.md, scripts/check-commit-msg.mjs): only feat/fix subjects make it in, oldest first, grouped
 # under Breaking changes / New / Fixed. A commit with a
 # "Changelog: skip" trailer stays out.
 #
