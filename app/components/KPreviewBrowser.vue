@@ -4,6 +4,7 @@ import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRequestURL } from '#imports'
 import { previewLabel, previewHostname, isWebUrl, parsePreviewHost } from '#shared/utils/preview-host'
 import { useResizableHeight } from '~/composables/useResizableHeight'
+import KMascotVideo from '~/components/KMascotVideo.vue'
 import KResizeHandle from '~/components/KResizeHandle.vue'
 import { UButton, UIcon, UDropdownMenu, UTooltip } from '#components'
 
@@ -368,16 +369,8 @@ const hostItems = computed(() => props.hosts.map(host => ({
         v-else-if="busyCopy"
         class="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center"
       >
-        <img
-          src="/mascot/mascotRight.png"
-          alt="Knecht"
-          class="h-24 w-auto drop-shadow-mascot"
-        >
-        <p class="flex items-center gap-2 text-2sm text-muted">
-          <UIcon
-            name="i-lucide-loader-circle"
-            class="size-4 animate-spin text-dimmed"
-          />
+        <KMascotVideo name="mascotWorking" />
+        <p class="text-2sm text-muted">
           {{ busyCopy.text }}
         </p>
       </div>
