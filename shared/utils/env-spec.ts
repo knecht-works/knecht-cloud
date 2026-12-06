@@ -77,7 +77,7 @@ export const DDEV_DATABASE_GROUPS = (Object.keys(DDEV_DATABASE_VERSIONS) as Data
   .map(type => DDEV_DATABASE_VERSIONS[type].map(version => `${type}:${version}` as DdevDatabase))
 export const DDEV_DATABASES = DDEV_DATABASE_GROUPS.flat() as [DdevDatabase, ...DdevDatabase[]]
 
-const DATABASE_NAMES: Record<DatabaseType, string> = { mariadb: 'MariaDB', mysql: 'MySQL', postgres: 'PostgreSQL' }
+export const DATABASE_NAMES: Record<DatabaseType, string> = { mariadb: 'MariaDB', mysql: 'MySQL', postgres: 'PostgreSQL' }
 
 export function formatDatabase(database: DdevDatabase): string {
   const [type, version] = database.split(':') as [DatabaseType, string]
