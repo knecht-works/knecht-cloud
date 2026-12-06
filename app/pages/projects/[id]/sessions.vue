@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { liveTopics } from '#shared/utils/live-topics'
-import { useRoute, useState, navigateTo, $fetch } from '#imports'
+import { useRoute, navigateTo, $fetch } from '#imports'
 import { useRuns } from '~/composables/useRuns'
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { groupRunsBySession } from '~/utils/dashboard'
 import { invalidate } from '~/composables/useLiveTopics'
 import KRunWorkspace from '~/components/KRunWorkspace.vue'
 import KPreviewBrowser from '~/components/KPreviewBrowser.vue'
-import KStatusDot from '~/components/KStatusDot.vue'
 import KSessionNav from '~/components/KSessionNav.vue'
 import KSessionStatus from '~/components/KSessionStatus.vue'
 
@@ -17,7 +16,6 @@ const id = Number(route.params.id)
 const { data: runs } = await useRuns(id)
 
 const projectRuns = computed(() => runs.value ?? [])
-const latest = computed(() => projectRuns.value[0] ?? null)
 
 const sessionGroups = computed(() => groupRunsBySession(projectRuns.value))
 
@@ -87,32 +85,19 @@ onBeforeUnmount(() => {
 watch(() => [route.query.session, route.query.run], () => {
   const q = sessionFromQuery()
   if (q !== null) selectedSessionId.value = q
-  if (q !== null && q === latest.value?.sessionId) lastSeenLatestId.value = latest.value.id
   syncQuery()
 })
-
-const lastSeenLatestId = ref(latest.value?.id ?? null)
-// A run the user started is opened right away; announcing it first makes the list jump twice.
-const startedRunId = useState<number | null>('started-run', () => null)
-const newRun = computed(() =>
-  latest.value && latest.value.sessionId !== selectedSessionId.value
-  && latest.value.id !== lastSeenLatestId.value && latest.value.id !== startedRunId.value
-    ? latest.value
-    : null)
 
 watch(runs, () => {
   if (selectedSessionId.value === offListRun.value?.sessionId) return
   if (selectedSessionId.value !== null && !sessionGroups.value.some(g => g.sessionId === selectedSessionId.value)) {
     selectedSessionId.value = defaultSessionId()
-    lastSeenLatestId.value = latest.value?.id ?? null
     navigateTo({ query: { ...route.query, run: undefined, session: undefined } }, { replace: true })
   }
 })
 
 async function onRunStarted(runId: number) {
-  startedRunId.value = runId
   await invalidate(liveTopics.runs)
-  lastSeenLatestId.value = runId
   await navigateTo({ query: { ...route.query, session: undefined, run: String(runId) } }, { replace: true })
 }
 
@@ -134,19 +119,6 @@ async function onRunDeleted() {
         class="flex h-80 flex-col px-5 lg:sticky lg:top-2 lg:h-[var(--nav-h,calc(100dvh-0.5rem))]"
         :style="navHeight ? { '--nav-h': `${navHeight}px` } : undefined"
       >
-        <button
-          v-if="newRun"
-          type="button"
-          class="mx-1 mb-1 flex cursor-pointer items-center gap-1.5 self-start rounded-full border border-(--primary-border) px-2.5 py-1 text-2xs text-primary transition-colors hover:text-highlighted"
-          @click="selectSession(newRun.sessionId)"
-        >
-          <KStatusDot
-            color="primary"
-            pulse
-            :size="5"
-          />
-          New run #{{ newRun.id }}
-        </button>
         <p
           v-if="!projectRuns.length"
           class="px-3 py-2 text-2sm text-muted"
