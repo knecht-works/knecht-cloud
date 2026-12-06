@@ -1,6 +1,6 @@
 import { ACTION_KINDS, affects, createPlanner, loadNotices, PROJECT_FILES, watchNotices, type Ecosystem, type Notice, type ProjectAction, type ProjectFiles, type ProjectPlan } from '@knecht-works/bote'
 import { gitProvider } from '#server/git'
-import type { Project } from '#server/db/schema'
+import type { Project, Trigger } from '#server/db/schema'
 import { liveTopics } from '#shared/utils/live-topics'
 import { ACTION_LABELS, securityChecks, type ProjectSecurity, type SecurityChecks, type SecurityPlanView } from '#shared/utils/security'
 import { getSettings } from '#server/utils/settings'
@@ -8,6 +8,8 @@ import { emitTopics } from '#server/utils/live'
 import { emptyInputs, type TriggerInputs } from '#server/utils/inputs'
 import { getProject } from '#server/stores/projects'
 import { getSecurityPlan, listSecurityPlans, saveSecurityPlan } from '#server/stores/security-plans'
+import { listActiveTriggers } from '#server/stores/triggers'
+import { getWorkflowRow, getWorkflowRowByName } from '#server/stores/workflows'
 
 // New releases can free a held back fix, so a plan is made again once a day even without a push or a notice.
 export const PLAN_STALE_MS = 24 * 60 * 60 * 1000
@@ -30,6 +32,7 @@ export function watchSecurityNotices(onNotice: (notice: Notice) => void): () => 
 }
 
 const planning = new Map<number, Promise<ProjectPlan>>()
+const queued = new Map<number, { project: Project, force: boolean, promise: Promise<ProjectPlan> }>()
 
 export function projectChecks(project: Project): SecurityChecks {
   return securityChecks(project, getSettings())
@@ -56,49 +59,96 @@ async function makePlan(project: Project, force: boolean): Promise<ProjectPlan> 
     ecosystems,
   })
   saveSecurityPlan(project.id, key, plan, new Date())
-  emitTopics(liveTopics.project(project.id), liveTopics.projects)
+  emitTopics(liveTopics.projects)
   return plan
 }
 
-// One plan per project at a time; a later request joins the running one.
+const FAIL_BACKOFF_MS = 5 * 60 * 1000
+const failed = new Map<number, { message: string, at: number }>()
+
+// One plan per project at a time; a later request queues one follow-up pass with the latest project state.
 export function planSecurity(project: Project, { force = false } = {}): Promise<ProjectPlan> {
   const running = planning.get(project.id)
-  if (running) return running
-  const next = makePlan(project, force).finally(() => planning.delete(project.id))
+  if (running) {
+    const existing = queued.get(project.id)
+    if (existing) {
+      existing.project = project
+      existing.force ||= force
+      return existing.promise
+    }
+    const entry: { project: Project, force: boolean, promise: Promise<ProjectPlan> } = {
+      project,
+      force,
+      promise: running.catch(() => null).then(() => {
+        queued.delete(project.id)
+        return planSecurity(entry.project, { force: entry.force })
+      }),
+    }
+    queued.set(project.id, entry)
+    return entry.promise
+  }
+  const next = makePlan(project, force)
+    .then(
+      (plan) => {
+        failed.delete(project.id)
+        return plan
+      },
+      (error: Error) => {
+        failed.set(project.id, { message: error.message, at: Date.now() })
+        throw error
+      },
+    )
+    .finally(() => {
+      planning.delete(project.id)
+      if (!queued.has(project.id)) emitTopics(liveTopics.project(project.id))
+    })
   planning.set(project.id, next)
   emitTopics(liveTopics.project(project.id))
   return next
 }
 
-const failed = new Map<number, string>()
-
 function planInBackground(project: Project, force = false): Promise<ProjectPlan | null> {
-  return planSecurity(project, { force }).then(
-    (plan) => {
-      failed.delete(project.id)
-      return plan
-    },
-    (error: Error) => {
-      failed.set(project.id, error.message)
-      console.warn(`[security] planning ${project.fullName} failed: ${error.message}`)
-      emitTopics(liveTopics.project(project.id))
-      return null
-    },
-  )
+  return planSecurity(project, { force }).catch((error: Error) => {
+    console.warn(`[security] planning ${project.fullName} failed: ${error.message}`)
+    return null
+  })
 }
 
 export function projectSecurity(project: Project): ProjectSecurity {
   const stored = getSecurityPlan(project.id)
-  if (!planning.has(project.id) && (!stored || Date.now() - stored.plannedAt.getTime() > PLAN_STALE_MS)) void planInBackground(project)
+  const lastFailure = failed.get(project.id)
+  const coolingDown = !!lastFailure && Date.now() - lastFailure.at < FAIL_BACKOFF_MS
+  if (!planning.has(project.id) && !queued.has(project.id) && !stored && !coolingDown) void planInBackground(project)
   const { installed: _installed, ignoreIds: _ignoreIds, ...plan } = stored?.plan ?? {}
   const checks = projectChecks(project)
   return {
     plan: stored ? plan as SecurityPlanView : null,
     checks,
     plannedAt: stored ? Math.floor(stored.plannedAt.getTime() / 1000) : null,
-    planning: planning.has(project.id),
-    error: failed.get(project.id) ?? null,
+    planning: planning.has(project.id) || queued.has(project.id),
+    error: lastFailure?.message ?? null,
+    automation: securityAutomation(project),
+    sharedWorkflow: sharedSecurityWorkflow(),
   }
+}
+
+export function securityTriggerOf(project: Project): Trigger | null {
+  return listActiveTriggers('security').find(t => t.projectIds.includes(project.id)) ?? null
+}
+
+function securityAutomation(project: Project): ProjectSecurity['automation'] {
+  const trigger = securityTriggerOf(project)
+  const workflow = trigger && getWorkflowRow(trigger.workflowId)
+  return workflow ? { workflowId: workflow.id, workflowName: workflow.name } : null
+}
+
+export const SECURITY_WORKFLOW_NAME = 'Security updates'
+
+// The workflow of the oldest security trigger, so projects join one automation; else one Knecht set up earlier.
+function sharedSecurityWorkflow(): ProjectSecurity['sharedWorkflow'] {
+  const trigger = listActiveTriggers('security').sort((a, b) => a.id - b.id)[0]
+  const workflow = (trigger && getWorkflowRow(trigger.workflowId)) || getWorkflowRowByName(SECURITY_WORKFLOW_NAME)
+  return workflow ? { workflowId: workflow.id, workflowName: workflow.name } : null
 }
 
 export function onDefaultBranchPush(project: Project): void {
@@ -118,17 +168,47 @@ export function replanStale(): void {
   }
 }
 
-// A notice that is new to a plan plans the project again; onNew hears of each project it now affects.
-export function onSecurityNotice(notice: Notice, onNew: (project: Project, plan: ProjectPlan) => void): void {
+const pendingNew = new Map<number, Notice[]>()
+
+function noticeForProject(project: Project, storedPlan: ProjectPlan, notice: Notice, onNew: (project: Project, plan: ProjectPlan, noticeIds: string[]) => void): void {
+  // A known notice that changed can bring a fixed release, so it plans again too.
+  const known = storedPlan.issues.some(i => i.id === notice.id)
+  if (!known && (notice.withdrawn || !affects(storedPlan, notice))) return
+  if (known) {
+    void planInBackground(project, true)
+    return
+  }
+  const batch = pendingNew.get(project.id)
+  if (batch) {
+    if (!batch.some(n => n.id === notice.id)) batch.push(notice)
+    return
+  }
+  pendingNew.set(project.id, [notice])
+  void planInBackground(project, true).then((plan) => {
+    const collected = pendingNew.get(project.id) ?? []
+    pendingNew.delete(project.id)
+    if (!plan) return
+    const affected = collected.filter(n => plan.issues.some(i => i.id === n.id)).map(n => n.id)
+    if (affected.length) onNew(project, plan, affected)
+    for (const missed of collected.filter(n => n.seq > plan.seq)) noticeForProject(project, plan, missed, onNew)
+  })
+}
+
+// A notice that is new to a plan plans the project again; onNew hears once per plan of every new notice it now affects.
+export function onSecurityNotice(notice: Notice, onNew: (project: Project, plan: ProjectPlan, noticeIds: string[]) => void): void {
   for (const row of listSecurityPlans()) {
-    // A known notice that changed can bring a fixed release, so it plans again too.
-    const known = row.plan.issues.some(i => i.id === notice.id)
-    if (!known && (notice.withdrawn || !affects(row.plan, notice))) continue
     const project = getProject(row.projectId)
-    if (!project) continue
-    void planInBackground(project, true).then((plan) => {
-      if (plan && !known && plan.issues.some(i => i.id === notice.id)) onNew(project, plan)
-    })
+    if (project) noticeForProject(project, row.plan, notice, onNew)
+  }
+}
+
+function httpsUrl(raw: string): string {
+  try {
+    const url = new URL(raw)
+    return url.protocol === 'https:' ? url.href : ''
+  }
+  catch {
+    return ''
   }
 }
 
@@ -146,6 +226,7 @@ export function securityInputs(plan: ProjectPlan, actions: ProjectAction[], even
   const ids = [...new Set(actions.flatMap(a => [...a.closes, ...a.open]))]
   const issues = plan.issues.filter(i => ids.includes(i.id))
   const commands = new Map(plan.lockfiles.map(l => [l.manager, l.command]))
+  const packagesOf = (id: string) => [...new Set(actions.filter(a => a.closes.includes(id) || a.open.includes(id)).map(a => a.package))]
   const body = [
     ...ACTION_KINDS.flatMap((kind) => {
       const list = actions.filter(a => a.kind === kind)
@@ -157,7 +238,12 @@ export function securityInputs(plan: ProjectPlan, actions: ProjectAction[], even
       })
     }),
     'Issues:',
-    ...issues.map(i => `- ${i.id} (${i.severity}): ${i.title} ${i.url}`),
+    // Omit third-party advisory titles: inputs.body goes straight into an auto-started AI step prompt.
+    ...issues.map((i) => {
+      const pkgs = packagesOf(i.id).join(', ')
+      const url = httpsUrl(i.url)
+      return `- ${i.id} (${i.severity}${pkgs ? `, ${pkgs}` : ''})${url ? `: ${url}` : ''}`
+    }),
   ].join('\n')
   const first = issues[0]
   return {
@@ -165,7 +251,7 @@ export function securityInputs(plan: ProjectPlan, actions: ProjectAction[], even
     identifier: issues.map(i => i.id).join(', '),
     title: issues.length === 1 ? first!.title : `${issues.length} security issues`,
     body,
-    url: issues.length === 1 ? first!.url : '',
+    url: issues.length === 1 ? httpsUrl(first!.url) : '',
     status: first?.severity ?? '',
     labels: [...new Set(actions.map(a => a.package))],
   }

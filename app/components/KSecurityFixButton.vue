@@ -1,19 +1,42 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import type { ProjectSecurity } from '#shared/utils/security'
 import { useSecurityFix } from '~/composables/useProjectSecurity'
-import { UButton } from '#components'
+import { UButton, UDropdownMenu } from '#components'
 
-const props = defineProps<{ projectId: number, neutral?: boolean }>()
+const props = defineProps<{ projectId: number, security: ProjectSecurity, neutral?: boolean }>()
 
-const { busy, fixInSession } = useSecurityFix(props.projectId)
+const { busy, fixInSession, runWorkflow, joinWorkflow, createWorkflow } = useSecurityFix(props.projectId)
+
+const items = computed(() => {
+  const own = props.security.automation
+  if (own) {
+    return [
+      { label: `Run workflow "${own.workflowName}"`, icon: 'i-lucide-play', onSelect: runWorkflow },
+      { label: 'Fix in a new session', icon: 'i-lucide-messages-square', onSelect: fixInSession },
+    ]
+  }
+  const shared = props.security.sharedWorkflow
+  return [
+    ...(shared ? [{ label: `Add to existing workflow "${shared.workflowName}"`, icon: 'i-lucide-zap', onSelect: () => joinWorkflow(shared.workflowId) }] : []),
+    { label: 'Create a new update workflow', icon: 'i-lucide-plus', onSelect: createWorkflow },
+    { label: 'Fix in a new session', icon: 'i-lucide-messages-square', onSelect: fixInSession },
+  ]
+})
 </script>
 
 <template>
-  <UButton
-    label="Fix it"
-    size="sm"
-    :color="neutral ? 'neutral' : 'primary'"
-    :variant="neutral ? 'outline' : 'solid'"
-    :loading="busy"
-    @click="fixInSession"
-  />
+  <UDropdownMenu
+    :items="items"
+    :content="{ align: 'end' }"
+  >
+    <UButton
+      label="Fix it"
+      trailing-icon="i-lucide-chevron-down"
+      size="sm"
+      :color="neutral ? 'neutral' : 'primary'"
+      :variant="neutral ? 'outline' : 'solid'"
+      :loading="busy"
+    />
+  </UDropdownMenu>
 </template>

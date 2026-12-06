@@ -68,14 +68,14 @@ const CONTEXT_VARS: StepVar[] = [
 ]
 
 export const TRIGGER_VARS: StepVar[] = [
-  { path: 'inputs.title', hint: 'Issue/PR/ticket title' },
-  { path: 'inputs.body', hint: 'Issue/PR/ticket body' },
-  { path: 'inputs.identifier', hint: 'Issue/PR number or ticket key' },
-  { path: 'inputs.url', hint: 'Link to the issue, PR or ticket' },
+  { path: 'inputs.title', hint: 'Issue/PR/ticket or advisory title' },
+  { path: 'inputs.body', hint: 'Issue/PR/ticket body, or the updates that close an advisory' },
+  { path: 'inputs.identifier', hint: 'Issue/PR number, ticket key or advisory ids' },
+  { path: 'inputs.url', hint: 'Link to the issue, PR, ticket or advisory' },
   { path: 'inputs.event', hint: 'e.g. pull_request, issues, or a ticket\'s created, assigned, labeled, entered' },
-  { path: 'inputs.status', hint: 'open/closed, or the ticket status' },
+  { path: 'inputs.status', hint: 'open/closed, the ticket status, or the advisory severity' },
   { path: 'inputs.assignee', hint: 'Assignee as shown in the tool' },
-  { path: 'inputs.labels', hint: 'Labels: a list in Loop and If, "a, b" in text' },
+  { path: 'inputs.labels', hint: 'Labels, or the packages to update: a list in Loop and If, "a, b" in text' },
   { path: 'inputs.author', hint: 'Who opened it' },
 ]
 

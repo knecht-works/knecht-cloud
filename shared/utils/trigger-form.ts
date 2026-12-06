@@ -44,6 +44,7 @@ export interface TriggerKindDef {
   label: string
   events: TriggerEventDef[]
   filters: TriggerFilterDef[]
+  conditions?: TriggerCondition[]
   scope?: TriggerScopeDef
 }
 
@@ -78,7 +79,7 @@ export function defaultTriggerConfig(form: TriggerFormDef, kind = form[0]!.kind)
   return {
     kind: def.kind,
     event: e.value ? { type: e.type, values: [e.value.default ?? e.value.options?.[0]?.value ?? ''] } : { type: e.type },
-    conditions: [],
+    conditions: def.conditions ?? [],
   }
 }
 
