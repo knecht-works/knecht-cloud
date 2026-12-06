@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { ProjectAction, ProjectIssue, Severity } from '@knecht-works/bote'
-import { UIcon, UTooltip } from '#components'
+import { NuxtLink, UIcon, UTooltip } from '#components'
 import { actionKey, type ProjectSecurity } from '#shared/utils/security'
 import KSecurityFixButton from '~/components/KSecurityFixButton.vue'
 import { SEVERITY_COLOR, severityMeta, timeAgo } from '~/utils/dashboard'
@@ -418,6 +418,7 @@ const npmMissing = computed(() => {
           <KSecurityFixButton
             v-if="fixable"
             :project-id="projectId"
+            :security="security!"
             neutral
           />
         </div>
@@ -492,6 +493,24 @@ const npmMissing = computed(() => {
             <span class="block text-lg font-semibold text-highlighted">{{ stayOpenCount }}</span>
             <span class="text-xs text-dimmed">Not updatable</span>
           </div>
+        </div>
+        <div
+          v-if="security?.automation"
+          class="mt-4 flex text-xs"
+        >
+          <p
+            class="flex min-w-0 items-center gap-1.5 text-dimmed"
+            title="Runs when new advisories come in"
+          >
+            <UIcon
+              name="i-lucide-zap"
+              class="size-3.5 flex-none"
+            />
+            <span class="truncate">Connected with "<NuxtLink
+              :to="`/workflows/${security.automation.workflowId}`"
+              class="text-toned transition-colors hover:text-highlighted"
+            >{{ security.automation.workflowName }}</NuxtLink>" workflow</span>
+          </p>
         </div>
       </div>
       <slot />

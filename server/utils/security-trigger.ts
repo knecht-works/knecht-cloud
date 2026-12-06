@@ -1,4 +1,31 @@
+import type { ProjectPlan } from '@knecht-works/bote'
+import type { Project, WorkflowRow } from '#server/db/schema'
+import type { TriggerConfig } from '#shared/utils/trigger-form'
+import { isAlert, PROJECT_MINIMUM } from '#shared/utils/security'
 import type { Step } from '#shared/utils/workflow'
+import { conditionsPass, listedOnlyKeys, triggerEvent } from '#server/integrations/trigger-config'
+import { listActiveTriggers } from '#server/stores/triggers'
+import { createWorkflow, uniqueWorkflowName } from '#server/stores/workflows'
+import { fixActions, projectChecks, SECURITY_WORKFLOW_NAME, securityInputs } from '#server/utils/security'
+import { fireTrigger } from '#server/utils/triggers'
+import { securityTriggerForm } from '#server/utils/security-trigger-form'
+
+const EXACT = listedOnlyKeys(securityTriggerForm[0]!.filters)
+
+export function fireSecurityTriggers(project: Project, plan: ProjectPlan, noticeId: string): number[] {
+  const issue = plan.issues.find(i => i.id === noticeId)
+  const actions = plan.actions.filter(a => a.closes.includes(noticeId) || a.open.includes(noticeId))
+  if (!issue || !actions.length) return []
+  const checks = projectChecks(project)
+  const severity = isAlert(issue.severity, checks.minSeverity) ? [issue.severity, PROJECT_MINIMUM] : [issue.severity]
+  const fields = { severity, fix: actions.map(a => a.kind), package: actions.map(a => a.package) }
+  return listActiveTriggers('security', null)
+    .filter((t) => {
+      const config = t.config as unknown as TriggerConfig
+      return t.projectIds.includes(project.id) && triggerEvent(config, 'published') && conditionsPass(config, fields, EXACT)
+    })
+    .flatMap(t => fireTrigger(t, { projectIds: [project.id], inputs: securityInputs(plan, [...new Set([...actions, ...fixActions(plan)])], 'published', checks.npmDir), version: noticeId }))
+}
 
 export const SECURITY_WORKFLOW_STEPS: Step[] = [
   { type: 'ddev-start', id: 'boot', label: 'Boot the site' },
@@ -24,3 +51,12 @@ export const SECURITY_WORKFLOW_STEPS: Step[] = [
     else: [],
   },
 ]
+
+export function createSecurityWorkflow(): WorkflowRow {
+  return createWorkflow({
+    name: uniqueWorkflowName(SECURITY_WORKFLOW_NAME),
+    description: 'Make the dependency updates that close known security issues and open a pull request.',
+    steps: SECURITY_WORKFLOW_STEPS,
+    publishedAt: new Date(),
+  })
+}

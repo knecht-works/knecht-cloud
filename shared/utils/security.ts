@@ -10,6 +10,15 @@ export interface ProjectSecurity {
   plannedAt: number | null
   planning: boolean
   error: string | null
+  // The workflow the project's security trigger runs.
+  automation: SecurityWorkflowRef | null
+  // The workflow a project without automation is offered to join.
+  sharedWorkflow: SecurityWorkflowRef | null
+}
+
+export interface SecurityWorkflowRef {
+  workflowId: number
+  workflowName: string
 }
 
 export interface SecuritySummary {
@@ -34,6 +43,8 @@ export type AlertSeverity = typeof ALERT_SEVERITIES[number]
 
 // Unknown ranks between high and moderate, as bote sorts it.
 const RANK: Record<Severity, number> = { critical: 0, high: 1, unknown: 2, moderate: 3, low: 4 }
+// A security trigger's severity filter value that follows the project's minimum severity setting.
+export const PROJECT_MINIMUM = 'project-minimum'
 
 export const isAlert = (severity: Severity, min: AlertSeverity): boolean => RANK[severity] <= RANK[min]
 

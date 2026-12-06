@@ -40,7 +40,7 @@ const id = computed(() => Number(route.params.id))
 const { data: workflows } = await useWorkflows()
 const { data: projectRows } = useProjects()
 const projects = computed(() => projectRows.value.map(p => ({ ...p, label: p.fullName })))
-const { data: allTriggers } = useTriggers()
+const { data: allTriggers, status: triggersStatus } = useTriggers()
 
 const saved = computed(() => workflows.value?.find(w => w.id === id.value) ?? null)
 const notFound = computed(() => !saved.value)
@@ -167,8 +167,22 @@ function editTrigger(t: (typeof workflowTriggers)['value'][number]) {
   editingTrigger.value = t
   triggerModalOpen.value = true
 }
+// Coming from a project's Automate button: its security trigger opens with the project added.
+const presetTrigger = ref<{ source: 'security', projectIds: number[] } | null>(null)
+watch([saved, allTriggers, triggersStatus], () => {
+  const projectId = Number(route.query.project)
+  // allTriggers defaults to [] until the fetch lands, which would hide the existing trigger and create a second one.
+  if (route.query.trigger !== 'security' || !projectId || !saved.value || triggersStatus.value !== 'success') return
+  const existing = workflowTriggers.value.find(t => t.source === 'security')
+  if (existing) editingTrigger.value = { ...existing, projectIds: [...new Set([...existing.projectIds, projectId])] }
+  else presetTrigger.value = { source: 'security', projectIds: [projectId] }
+  triggerModalOpen.value = true
+  void navigateTo({ query: { ...route.query, trigger: undefined, project: undefined } }, { replace: true })
+}, { immediate: true })
 watch(triggerModalOpen, (isOpen) => {
-  if (!isOpen) editingTrigger.value = null
+  if (isOpen) return
+  editingTrigger.value = null
+  presetTrigger.value = null
 })
 
 async function toggleTrigger(t: { id: number, active: boolean }) {
@@ -1123,6 +1137,8 @@ const pr = computed(() => {
     <KTriggerCreateModal
       v-model:open="triggerModalOpen"
       :preset-workflow-id="saved?.id"
+      :preset-source="presetTrigger?.source"
+      :preset-project-ids="presetTrigger?.projectIds"
       :trigger="editingTrigger"
       @created="invalidate(liveTopics.triggers)"
     />

@@ -1,6 +1,6 @@
 import { ACTION_KINDS, affects, createPlanner, loadNotices, PROJECT_FILES, watchNotices, type Ecosystem, type Notice, type ProjectAction, type ProjectFiles, type ProjectPlan } from '@knecht-works/bote'
 import { gitProvider } from '#server/git'
-import type { Project } from '#server/db/schema'
+import type { Project, Trigger } from '#server/db/schema'
 import { liveTopics } from '#shared/utils/live-topics'
 import { ACTION_LABELS, securityChecks, type ProjectSecurity, type SecurityChecks, type SecurityPlanView } from '#shared/utils/security'
 import { getSettings } from '#server/utils/settings'
@@ -8,6 +8,8 @@ import { emitTopics } from '#server/utils/live'
 import { emptyInputs, type TriggerInputs } from '#server/utils/inputs'
 import { getProject } from '#server/stores/projects'
 import { getSecurityPlan, listSecurityPlans, saveSecurityPlan } from '#server/stores/security-plans'
+import { listActiveTriggers } from '#server/stores/triggers'
+import { getWorkflowRow, getWorkflowRowByName } from '#server/stores/workflows'
 
 // New releases can free a held back fix, so a plan is made again once a day even without a push or a notice.
 export const PLAN_STALE_MS = 24 * 60 * 60 * 1000
@@ -98,7 +100,28 @@ export function projectSecurity(project: Project): ProjectSecurity {
     plannedAt: stored ? Math.floor(stored.plannedAt.getTime() / 1000) : null,
     planning: planning.has(project.id),
     error: failed.get(project.id) ?? null,
+    automation: securityAutomation(project),
+    sharedWorkflow: sharedSecurityWorkflow(),
   }
+}
+
+export function securityTriggerOf(project: Project): Trigger | null {
+  return listActiveTriggers('security').find(t => t.projectIds.includes(project.id)) ?? null
+}
+
+function securityAutomation(project: Project): ProjectSecurity['automation'] {
+  const trigger = securityTriggerOf(project)
+  const workflow = trigger && getWorkflowRow(trigger.workflowId)
+  return workflow ? { workflowId: workflow.id, workflowName: workflow.name } : null
+}
+
+export const SECURITY_WORKFLOW_NAME = 'Security updates'
+
+// The workflow of the oldest security trigger, so projects join one automation; else one Knecht set up earlier.
+function sharedSecurityWorkflow(): ProjectSecurity['sharedWorkflow'] {
+  const trigger = listActiveTriggers('security').sort((a, b) => a.id - b.id)[0]
+  const workflow = (trigger && getWorkflowRow(trigger.workflowId)) || getWorkflowRowByName(SECURITY_WORKFLOW_NAME)
+  return workflow ? { workflowId: workflow.id, workflowName: workflow.name } : null
 }
 
 export function onDefaultBranchPush(project: Project): void {

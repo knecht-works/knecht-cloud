@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { eq } from 'drizzle-orm'
 import type { Ecosystem, Notice, Release } from '@knecht-works/bote'
+import { db, schema } from '#server/db'
 import { makeProject } from '../helpers/db'
 
 let files: Record<string, string> = {}
@@ -28,6 +30,7 @@ vi.mock('@knecht-works/bote', async (importOriginal) => {
 
 const { planSecurity, projectChecks, projectSecurity, onSecurityNotice, onDefaultBranchPush, securityFixInputs } = await import('#server/utils/security')
 const { getProject } = await import('#server/stores/projects')
+const { createSecurityWorkflow, fireSecurityTriggers } = await import('#server/utils/security-trigger')
 const { getSecurityPlan, saveSecurityPlan, securitySummaries } = await import('#server/stores/security-plans')
 const { updateSettings } = await import('#server/utils/settings')
 
@@ -64,6 +67,14 @@ function craftProject() {
   releases['guzzlehttp/psr7'] = [{ version: '2.6.0', requires: {} }, { version: '2.7.1', requires: {} }]
   return makeProject({ framework: 'craftcms' })
 }
+
+let workflows = 0
+function securityTrigger(projectIds: number[], conditions: unknown[] = []) {
+  const workflow = db.insert(schema.workflows).values({ name: `security-${++workflows}`, steps: [{ type: 'bash', command: 'true', id: 'run' }], publishedAt: new Date() }).returning().get()
+  db.insert(schema.triggers).values({ source: 'security', workflowId: workflow.id, projectIds, config: { kind: 'advisory', event: { type: 'published' }, conditions } }).run()
+  return workflow
+}
+const runsOf = (workflowId: number) => db.select().from(schema.runs).where(eq(schema.runs.workflowId, workflowId)).all()
 
 describe('project security', () => {
   beforeEach(() => {
@@ -127,6 +138,34 @@ describe('project security', () => {
     expect(reported).not.toHaveBeenCalled()
   })
 
+  it('starts the security workflows of the project with the actions for the notice', async () => {
+    const project = craftProject()
+    const other = makeProject()
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'))
+    const plan = await planSecurity(project)
+    const matching = securityTrigger([project.id], [{ field: 'severity', op: 'is', values: ['critical'] }])
+    const tooLow = securityTrigger([project.id], [{ field: 'severity', op: 'is', values: ['low'] }])
+    const elsewhere = securityTrigger([other.id])
+    const projectMinimum = securityTrigger([project.id], [{ field: 'severity', op: 'is', values: ['project-minimum'] }])
+
+    fireSecurityTriggers(project, plan, 'TWIG-1')
+
+    expect(runsOf(tooLow.id)).toEqual([])
+    expect(runsOf(elsewhere.id)).toEqual([])
+    const [run] = runsOf(matching.id)
+    expect(run!.inputs).toMatchObject({ event: 'published', identifier: 'TWIG-1', title: 'Issue in twig/twig', status: 'critical', url: 'https://example.test/TWIG-1', labels: ['craftcms/cms'] })
+    expect(run!.inputs.body).toContain('craftcms/cms 5.10.9 -> 5.11.5; brings twig/twig 3.27.0 -> 3.31.1')
+    expect(run!.inputs.body).toContain('then `composer update`')
+    expect(runsOf(projectMinimum.id)).toHaveLength(1)
+
+    updateSettings({ securityMinSeverity: 'critical' })
+    notices.push(notice('PSR7-1', 'guzzlehttp/psr7', '2.7.1', 'Packagist', 'high'))
+    const unfiltered = securityTrigger([project.id])
+    fireSecurityTriggers(project, await planSecurity(project, { force: true }), 'PSR7-1')
+    expect(runsOf(unfiltered.id)).toHaveLength(1)
+    expect(runsOf(projectMinimum.id)).toHaveLength(1)
+  })
+
   it('checks npm in a PHP project when the project or the global setting asks, from the folder it names', async () => {
     const project = craftProject()
     notices.push(notice('LODASH-1', 'lodash', '4.17.21', 'npm'))
@@ -168,6 +207,24 @@ describe('project security', () => {
 
     notices.length = 0
     expect(securityFixInputs(await planSecurity(project, { force: true }), projectChecks(getProject(project.id)!))).toBeNull()
+  })
+
+  it('offers the workflow of the oldest security trigger to join, else one Knecht set up', async () => {
+    db.delete(schema.triggers).run()
+    const project = craftProject()
+    expect(projectSecurity(project)).toMatchObject({ automation: null })
+
+    const own = createSecurityWorkflow()
+    const { publishStepsSchema } = await import('#server/workflows/schema')
+    expect(publishStepsSchema.safeParse(own.steps).success).toBe(true)
+    expect(createSecurityWorkflow().name).not.toBe(own.name)
+    expect(projectSecurity(project).sharedWorkflow?.workflowName).toMatch(/^Security updates/)
+
+    const shared = securityTrigger([project.id])
+    expect(projectSecurity(project)).toMatchObject({
+      automation: { workflowId: shared.id, workflowName: shared.name },
+      sharedWorkflow: { workflowId: shared.id, workflowName: shared.name },
+    })
   })
 
   it('plans again a plan stored before planProject and forgets the plan with its project', async () => {
