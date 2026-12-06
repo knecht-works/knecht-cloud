@@ -42,6 +42,7 @@ const projectNav = computed(() => {
   const base = `/projects/${p.id}`
   return [
     { label: 'Sessions', icon: 'i-lucide-messages-square', to: `${base}/sessions`, active: route.path.startsWith(`${base}/sessions`) },
+    { label: 'Health', icon: 'i-lucide-heart-pulse', to: `${base}/health`, active: route.path.startsWith(`${base}/health`) },
     { label: 'Settings', icon: 'i-lucide-settings', to: `${base}/settings`, active: route.path.startsWith(`${base}/settings`) },
   ]
 })
