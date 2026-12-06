@@ -8,10 +8,10 @@ const TYPES = ['feat', 'fix', 'chore', 'refactor', 'test', 'docs', 'ci']
 const HEADER = new RegExp(`^(${TYPES.join('|')})(\\([a-z0-9-]+\\))?!?: \\S`)
 
 export function commitProblems(message) {
-  const lines = message.split('\n').filter(l => !l.startsWith('#'))
+  const lines = message.split(/^# -+ >8 -+$/m)[0].split('\n').filter(l => !l.startsWith('#'))
   const subject = lines[0] ?? ''
   const problems = []
-  if (/^(fixup|squash|amend)! /.test(subject)) return problems
+  if (/^((fixup|squash|amend)! |Merge |Revert ")/.test(subject)) return problems
   if (!HEADER.test(subject)) problems.push(`Subject must be "<type>: <subject>" with type one of ${TYPES.join(', ')}.`)
   if (/^(feat|fix)\b/.test(subject) && subject.length >= 90) problems.push(`feat/fix subject is ${subject.length} characters, keep it under 90 (details go in the body).`)
   if (/^(feat|fix)[^:]*: [a-z]/.test(subject)) problems.push('feat/fix subjects are user-facing sentences: start with a capital letter.')

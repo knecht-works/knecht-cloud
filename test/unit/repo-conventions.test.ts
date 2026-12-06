@@ -27,6 +27,9 @@ describe('commit messages', () => {
     'chore: bump deps',
     'feat!: Triggers need a project link',
     'fixup! refactor: anything goes here',
+    'Merge branch \'main\' into feat/x',
+    'Revert "feat: Workflows can be exported and imported as YAML"',
+    'chore: Tidy\n# ------------------------ >8 ------------------------\n-old \u2014 text\n+Co-Authored-By: Claude',
   ])('accepts %s', msg => expect(commitProblems(msg)).toEqual([]))
 
   it.each([
