@@ -3,6 +3,7 @@ import type { EnvState, EnvTransition, RunDiagnosis } from '#shared/utils/run'
 import { INTEGRATION_IDS, type IntegrationId, type ObjectKind } from '#shared/utils/integrations'
 import { FRAMEWORKS } from '#shared/utils/frameworks'
 import { INTEGRATION_UI, integrationUi, type SessionObjectMeta } from '~/utils/integrations'
+import type { Severity } from '@knecht-works/bote'
 
 export type RunStatus = 'queued' | 'running' | 'success' | 'failed' | 'cancelled'
 
@@ -262,6 +263,27 @@ export function frameworkMeta(type?: string | null): FrameworkMeta {
   const t = type.toLowerCase()
   const fw = FRAMEWORKS.find(f => f.id === t || (f.id === 'drupal' && t.startsWith('drupal')))
   return { label: fw?.label ?? type.toUpperCase(), color: fw?.color ?? 'var(--text-toned)' }
+}
+
+const SEVERITY_META: Record<Severity, RunStatusMeta> = {
+  critical: { dot: 'error', pulse: false, text: 'var(--status-error)', label: 'Critical' },
+  high: { dot: 'error', pulse: false, text: 'var(--status-error)', label: 'High' },
+  moderate: { dot: 'orange', pulse: false, text: 'var(--accent-orange)', label: 'Moderate' },
+  low: { dot: 'neutral', pulse: false, text: 'var(--status-neutral)', label: 'Low' },
+  unknown: { dot: 'neutral', pulse: false, text: 'var(--status-neutral)', label: 'Unknown' },
+}
+
+// Critical and high share the error color, so high is drawn lighter to tell them apart in the security bar and lists.
+export const SEVERITY_COLOR: Record<Severity, string> = {
+  critical: 'var(--status-error)',
+  high: 'color-mix(in srgb, var(--status-error) 55%, transparent)',
+  moderate: 'var(--accent-orange)',
+  low: 'var(--status-neutral)',
+  unknown: 'color-mix(in srgb, var(--status-neutral) 45%, transparent)',
+}
+
+export function severityMeta(severity: Severity): RunStatusMeta {
+  return SEVERITY_META[severity]
 }
 
 // det = deterministic, out = output, flow = if/loop
