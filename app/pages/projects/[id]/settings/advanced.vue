@@ -8,6 +8,7 @@ import { useAutosave } from '~/composables/useAutosave'
 import { computed, ref, watch } from 'vue'
 import KSaveStatus from '~/components/KSaveStatus.vue'
 import KSettingsPreviews from '~/components/KSettingsPreviews.vue'
+import KSettingsSecurity from '~/components/KSettingsSecurity.vue'
 import KSettingRow from '~/components/KSettingRow.vue'
 import KPanel from '~/components/KPanel.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
@@ -74,6 +75,10 @@ async function removeProject() {
     class="flex flex-col gap-4.5"
   >
     <KSettingsPreviews
+      :project="project"
+      editable
+    />
+    <KSettingsSecurity
       :project="project"
       editable
     />

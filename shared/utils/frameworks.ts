@@ -1,3 +1,5 @@
+import type { Ecosystem } from '@knecht-works/bote'
+
 export interface Framework {
   id: string
   label: string
@@ -31,4 +33,11 @@ export const FRAMEWORKS: Framework[] = [
 
 export function frameworkUrlMode(id: string | null | undefined): 'env' | 'rewrite' {
   return FRAMEWORKS.find(f => f.id === id)?.urlMode ?? 'env'
+}
+
+// The ecosystem that runs in production: an npm vulnerability in a PHP site's build tooling never reaches the live app.
+export function frameworkEcosystem(id: string | null | undefined): Ecosystem | null {
+  const framework = id ? FRAMEWORKS.find(f => f.id === id) : undefined
+  if (!framework) return null
+  return framework.npm ? 'npm' : 'Packagist'
 }
