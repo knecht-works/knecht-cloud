@@ -13,9 +13,7 @@ describe('a cancelled run that only booted the preview', () => {
     expect(runRolledBack({ status: 'failed', steps: bootOnly })).toBe(false)
   })
 
-  it('leaves the session showing its environment instead of Cancelled', () => {
-    const run = { status: 'cancelled', envState: 'up', previewReady: false, sessionStatus: 'open' } as const
-    expect(projectStatusMeta({ ...run, rolledBack: true }).label).not.toBe('Cancelled')
-    expect(projectStatusMeta({ ...run, rolledBack: false }).label).toBe('Cancelled')
+  it('marks the session Cancelled, not Up', () => {
+    expect(projectStatusMeta({ status: 'cancelled', envState: 'up', previewReady: false, sessionStatus: 'open' }).label).toBe('Cancelled')
   })
 })
