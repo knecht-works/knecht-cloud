@@ -131,6 +131,7 @@ const TRIGGER_SOURCE_META: Record<string, TriggerSourceMeta> = {
   git: { icon: 'i-lucide-git-branch', label: 'Git', color: 'var(--text-toned)' },
   tracker: { icon: 'i-lucide-ticket', label: 'Issue tracker', color: 'var(--accent-violet)' },
   mention: { icon: 'i-lucide-at-sign', label: 'Mention', color: 'var(--accent-violet)' },
+  security: { icon: 'i-lucide-shield-alert', label: 'Security', color: 'var(--status-error)' },
   ...Object.fromEntries(INTEGRATION_IDS.map((id) => {
     const { icon, label, color } = INTEGRATION_UI[id]
     return [id, { icon, label, color }]

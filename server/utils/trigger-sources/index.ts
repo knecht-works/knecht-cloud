@@ -4,6 +4,7 @@ import type { TrackerId, TriggerSource } from '#shared/utils/integrations'
 import { triggerEventLabel, triggerSummary, type TriggerConfig, type TriggerFormDef, type TriggerSegment } from '#shared/utils/trigger-form'
 import { INTEGRATIONS, type Integration } from '#server/integrations'
 import { gitTriggerForm } from '#server/integrations/git-trigger-form'
+import { securityTriggerForm } from '#server/utils/security-trigger-form'
 import { triggerConfigSchema } from '#server/integrations/trigger-config'
 import { projectLinks } from '#server/stores/project-links'
 import { getProject } from '#server/stores/projects'
@@ -81,10 +82,16 @@ const git: TriggerSourceDef = {
   validateProjects: ids => (ids.every(id => getProject(id)) ? null : 'Unknown project'),
 }
 
+const security: TriggerSourceDef = {
+  ...formSource('security', null, securityTriggerForm),
+  validateProjects: ids => (!ids.length ? 'A security trigger needs at least one project' : ids.every(id => getProject(id)) ? null : 'Unknown project'),
+}
+
 export const TRIGGER_SOURCE_DEFS: readonly TriggerSourceDef[] = [
   schedule,
   manual,
   git,
+  security,
   ...INTEGRATIONS.flatMap((i): TriggerSourceDef[] => (i.trigger
     ? [{
         ...formSource('tracker', i.id as TrackerId, i.trigger.form),

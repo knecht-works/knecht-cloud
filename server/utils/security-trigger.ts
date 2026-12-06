@@ -1,26 +1,73 @@
+import type { ProjectPlan } from '@knecht-works/bote'
+import type { Project, WorkflowRow } from '#server/db/schema'
+import type { TriggerConfig } from '#shared/utils/trigger-form'
+import { isAlert, PROJECT_MINIMUM } from '#shared/utils/security'
 import type { Step } from '#shared/utils/workflow'
+import { conditionsPass, listedOnlyKeys, triggerEvent } from '#server/integrations/trigger-config'
+import { listActiveTriggers } from '#server/stores/triggers'
+import { createWorkflow, uniqueWorkflowName } from '#server/stores/workflows'
+import { fixActions, projectChecks, SECURITY_WORKFLOW_NAME, securityInputs } from '#server/utils/security'
+import { fireTrigger } from '#server/utils/triggers'
+import { securityTriggerForm } from '#server/utils/security-trigger-form'
+
+const EXACT = listedOnlyKeys(securityTriggerForm[0]!.filters)
+
+export function fireSecurityTriggers(project: Project, plan: ProjectPlan, noticeIds: string[]): number[] {
+  const matched = noticeIds.flatMap((id) => {
+    const issue = plan.issues.find(i => i.id === id)
+    const actions = plan.actions.filter(a => a.closes.includes(id) || a.open.includes(id))
+    return issue && actions.length ? [{ issue, actions }] : []
+  })
+  if (!matched.length) return []
+  const checks = projectChecks(project)
+  const allActions = [...new Set([...matched.flatMap(m => m.actions), ...fixActions(plan)])]
+  const version = [...new Set(matched.map(m => m.issue.id))].sort().join(',')
+  return listActiveTriggers('security', null)
+    .filter((t) => {
+      const config = t.config as unknown as TriggerConfig
+      if (!t.projectIds.includes(project.id) || !triggerEvent(config, 'published')) return false
+      return matched.some(({ issue, actions }) => {
+        const severity = isAlert(issue.severity, checks.minSeverity) ? [issue.severity, PROJECT_MINIMUM] : [issue.severity]
+        const fields = { severity, fix: actions.map(a => a.kind), package: actions.map(a => a.package) }
+        return conditionsPass(config, fields, EXACT)
+      })
+    })
+    .flatMap(t => fireTrigger(t, { projectIds: [project.id], inputs: securityInputs(plan, allActions, 'published', checks.npmDir), version }))
+}
 
 export const SECURITY_WORKFLOW_STEPS: Step[] = [
-  { type: 'ddev-start', id: 'boot', label: 'Boot the site' },
-  { type: 'create-branch', id: 'branch', name: 'knecht/security-{{ run.id }}' },
+  { type: 'ddev-start', id: 'boot', label: 'Boot the site', description: 'Start the site and database for the update and browser check' },
+  { type: 'create-branch', id: 'branch', name: 'knecht/security-{{ run.id }}', description: 'Branch off the default branch for this security run' },
   {
     type: 'ai',
     id: 'update',
     label: 'Make the updates',
-    prompt: 'Close these security issues with dependency updates. Update only the packages they need: name them in the update command (`composer update <packages>` without `--with-dependencies`) and add another package only when the package manager says it must move. Stay on the current major version of every package unless the package that closes an issue requires the next one. Never make an update that breaks the site: read the release notes of every package that moves beyond a patch release, and leave out an update whose breaking changes you cannot handle safely, saying why. The updates below are a suggestion: if one does not resolve, find one that does. Then check in the browser, not with curl, that the site still works: open the home page, click through at least three pages linked from it, open the control panel login if the site has one, and read the browser console and the application logs for errors. If the site has fewer pages, say which ones you checked. Commit in the style of the repository; use --no-verify only if a hook fails for a reason unrelated to the change. Do not push or open a pull request.\n\n{{ inputs.body }}',
+    description: 'Update affected packages, read changelogs, check the site and commit',
+    prompt: 'Close the security issues below with dependency updates. Also close what `npx -y @knecht-works/bote@0.2.1 check <dir> --fail-on low --signals all` and `composer audit` or `npm audit` report, but only for the package managers named below; leave the others untouched. Run these checks first; change nothing only when neither they nor the list below leave anything you can close.\n\n- Name the packages in every update command (`composer update <packages>`, `npm update <packages>`); never a bare update, `-W`, `--with-dependencies`, `npm audit fix` or a lockfile edited by hand. Add a package only when the package manager refuses without it.\n- Stay on the installed major unless only the next major has the fix.\n- No advisory ignores, overrides, resolutions, `--force` or platform changes. Leave what cannot be closed open.\n- Before committing, list every package whose locked minor or major version changed (`git diff` of the lockfiles; 0.x minors count), including ones pulled in, and print the changelog of each (vendor/, node_modules/, the GitHub releases, or else the GitHub compare view between the two tags). Revert every bump whose changes you have not printed or whose breaking change you cannot handle.\n- Apply the updates (migrations and project config, e.g. `ddev craft up`; rebuild the assets when npm packages changed), then check the site in the browser, not with curl: the home page, 3 pages linked from it (all of them if it links fewer; a 404 does not count), the control panel login if there is one and a page using each updated plugin, if any. Read the console and the application logs.\n- Run the checks again and commit everything the update changed, including generated config such as Craft\'s config/project or a Drupal config export, so `git status` is clean (`--no-verify` only when a hook fails for an unrelated reason). Do not push.\n- Summarize the updates, the changelogs you printed, the pages you visited and every finding the checks still report for these package managers, each with the reason it stays open. Claim nothing you did not do.\n\n{{ inputs.body }}',
     output: 'summary: string\ncommitted: boolean',
   },
   {
     type: 'if',
     id: 'committed',
     label: 'Anything committed?',
+    description: 'Only open a pull request when updates were committed',
     conditions: [[{ left: '{{ steps.update.json.committed }}', op: 'eq', right: 'true' }]],
     then: [{
       type: 'create-pr',
       id: 'pr',
+      description: 'Push the branch and open a pull request with the update summary',
       title: 'Security updates',
       body: '{{ steps.update.json.summary }}\n\n{{ inputs.body }}',
     }],
     else: [],
   },
 ]
+
+export function createSecurityWorkflow(): WorkflowRow {
+  return createWorkflow({
+    name: uniqueWorkflowName(SECURITY_WORKFLOW_NAME),
+    description: 'Make the dependency updates that close known security issues and open a pull request.',
+    steps: SECURITY_WORKFLOW_STEPS,
+    publishedAt: new Date(),
+  })
+}
