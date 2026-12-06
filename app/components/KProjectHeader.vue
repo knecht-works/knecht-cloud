@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 import { frameworkMeta } from '~/utils/dashboard'
 import KStartSessionModal from '~/components/KStartSessionModal.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
-import { NuxtLink, UButton, UIcon, UTooltip } from '#components'
+import { useRoute } from '#imports'
+import { NuxtLink, UButton, UDropdownMenu, UIcon, UTooltip } from '#components'
 
 const props = defineProps<{
   project: {
@@ -22,6 +23,17 @@ const startOpen = ref(false)
 
 const fw = computed(() => frameworkMeta(props.project.framework))
 const repoName = computed(() => props.project.fullName.split('/').pop() ?? 'Project')
+
+const route = useRoute()
+const sections = computed(() => {
+  const base = `/projects/${props.project.id}`
+  return [
+    { label: 'Sessions', icon: 'i-lucide-messages-square', to: `${base}/sessions` },
+    { label: 'Health', icon: 'i-lucide-heart-pulse', to: `${base}/health` },
+    { label: 'Settings', icon: 'i-lucide-settings', to: `${base}/settings` },
+  ].map(s => ({ ...s, active: route.path.startsWith(s.to) }))
+})
+const section = computed(() => sections.value.find(s => s.active))
 </script>
 
 <template>
@@ -50,26 +62,47 @@ const repoName = computed(() => props.project.fullName.split('/').pop() ?? 'Proj
             <NuxtLink
               :to="`/projects/${project.id}`"
               class="-mx-1.5 block truncate rounded-md px-1.5 ring-inset"
+              :class="section && 'text-dimmed transition-colors hover:text-muted'"
             >
               {{ repoName }}
             </NuxtLink>
           </h1>
         </UTooltip>
-        <a
-          :href="project.repoUrl"
-          target="_blank"
-          rel="noopener"
-          :aria-label="`${project.fullName} on GitHub`"
-          class="flex flex-none text-dimmed transition-colors hover:text-muted"
+        <span
+          v-if="section"
+          class="flex flex-none items-center gap-3 text-2xl font-semibold tracking-tight text-highlighted"
         >
-          <UIcon
-            name="i-simple-icons-github"
-            class="size-4"
-          />
-        </a>
+          <span class="text-dimmed">\</span>
+          <UDropdownMenu
+            :items="sections"
+            :content="{ align: 'start' }"
+          >
+            <button
+              type="button"
+              class="-mx-1.5 flex items-center gap-1.5 rounded-md px-1.5 ring-inset"
+            >
+              {{ section.label }}
+              <UIcon
+                name="i-lucide-chevron-down"
+                class="size-4 text-dimmed"
+              />
+            </button>
+          </UDropdownMenu>
+        </span>
       </div>
 
-      <div class="flex-none">
+      <div class="flex flex-none items-center gap-2.5">
+        <UTooltip text="Open on GitHub">
+          <UButton
+            size="lg"
+            color="neutral"
+            variant="ghost"
+            icon="i-simple-icons-github"
+            :to="project.repoUrl"
+            target="_blank"
+            :aria-label="`${project.fullName} on GitHub`"
+          />
+        </UTooltip>
         <UTooltip text="Open a session on this project, with or without a workflow">
           <UButton
             size="lg"
