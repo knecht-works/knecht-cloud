@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { INTEGRATION_IDS, integrationRole, isTrackerId, type IntegrationId, type TriggerSource } from '#shared/utils/integrations'
+import type { TriggerFormDef } from '#shared/utils/trigger-form'
 import { computed, ref, watch } from 'vue'
 import { useToast, useFetch, $fetch } from '#imports'
 import { useToastError } from '~/composables/useToastError'
@@ -14,6 +15,7 @@ import { USelectMenu, UFormField, UIcon, NuxtLink, UButton, UModal } from '#comp
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
   presetWorkflowId?: number
+  presetSource?: 'security'
   presetProjectIds?: number[]
   trigger?: {
     id: number
@@ -33,11 +35,12 @@ const editing = computed(() => !!props.trigger)
 const toast = useToast()
 const toastError = useToastError()
 
-type Tile = IntegrationId | 'schedule' | 'manual'
-const isIntegrationTile = (key: Tile): key is IntegrationId => key !== 'schedule' && key !== 'manual'
+type Tile = IntegrationId | 'schedule' | 'manual' | 'security'
+const isIntegrationTile = (key: Tile): key is IntegrationId => key !== 'schedule' && key !== 'manual' && key !== 'security'
 const TILES: { key: Tile, label: string, icon: string }[] = [
   { key: 'schedule', label: 'Schedule', icon: 'i-lucide-clock' },
   { key: 'manual', label: 'Manual', icon: 'i-lucide-mouse-pointer-click' },
+  { key: 'security', label: 'Security', icon: 'i-lucide-shield-alert' },
   ...INTEGRATION_IDS.map(id => ({ key: id, ...integrationUi(id) })),
 ]
 
@@ -56,7 +59,17 @@ const attempted = ref(false)
 
 const source = computed<TriggerSource>(() => (isIntegrationTile(tile.value) ? integrationRole(tile.value) : tile.value))
 const integration = computed(() => integrations.value.find(i => i.id === tile.value) ?? null)
-const form = computed(() => (source.value === 'git' ? forms.value?.git : integration.value?.triggerForm) ?? null)
+function triggerFormFor(src: TriggerSource): TriggerFormDef | null {
+  switch (src) {
+    case 'git': return forms.value?.git ?? null
+    case 'security': return forms.value?.security ?? null
+    case 'tracker': return integration.value?.triggerForm ?? null
+    case 'schedule':
+    case 'manual': return null
+    default: return src satisfies never
+  }
+}
+const form = computed(() => triggerFormFor(source.value))
 
 const projectItems = computed(() => (projects.value ?? []).map(p => ({ label: p.fullName, value: p.id })))
 const selectedProjects = computed(() => (projects.value ?? []).filter(p => projectIds.value.includes(p.id)))
@@ -137,7 +150,7 @@ async function create() {
 watch(open, (isOpen) => {
   if (isOpen) {
     if (props.trigger) {
-      tile.value = props.trigger.via ?? (props.trigger.source === 'manual' ? 'manual' : 'schedule')
+      tile.value = props.trigger.via ?? (props.trigger.source === 'manual' || props.trigger.source === 'security' ? props.trigger.source : 'schedule')
       workflowId.value = props.trigger.workflowId
       projectIds.value = [...props.trigger.projectIds]
       config.value = props.trigger.source === 'schedule'
@@ -147,6 +160,7 @@ watch(open, (isOpen) => {
       return
     }
     if (props.presetWorkflowId) workflowId.value = props.presetWorkflowId
+    if (props.presetSource) tile.value = props.presetSource
     if (props.presetProjectIds?.length) projectIds.value = [...props.presetProjectIds]
     return
   }
@@ -156,7 +170,7 @@ watch(open, (isOpen) => {
   config.value = {}
   branch.value = null
   attempted.value = false
-})
+}, { immediate: true })
 </script>
 
 <template>

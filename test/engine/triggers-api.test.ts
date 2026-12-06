@@ -122,6 +122,16 @@ describe('POST /api/triggers', () => {
     expect(res.json).toMatchObject({ source: 'manual', via: null, event: 'Run on demand', projectIds: projects.map(p => p.id) })
   })
 
+  it('creates a security trigger for at least one project and describes its conditions', async () => {
+    const project = makeProject()
+    const config = { kind: 'advisory', event: { type: 'published' }, conditions: allOf({ severity: ['critical', 'high'] }) }
+    expect((await post({ source: 'security', workflowId: makeWorkflow().id, projectIds: [], config })).status).toBe(400)
+    expect((await post({ source: 'security', workflowId: makeWorkflow().id, projectIds: [project.id], config: { ...config, conditions: allOf({ severity: ['urgent'] }) } })).status).toBe(400)
+    const res = await post({ source: 'security', workflowId: makeWorkflow().id, projectIds: [project.id], config })
+    expect(res.status).toBe(200)
+    expect(res.json).toMatchObject({ source: 'security', via: null, event: 'On new advisory' })
+  })
+
   it('creates a jira trigger only for projects linked to a Jira project', async () => {
     const wf = makeWorkflow()
     const linked = makeProject()

@@ -50,6 +50,7 @@ const counts = computed(() => {
       v-if="fixable"
       class="flex-none"
       :project-id="projectId"
+      :security="security!"
       neutral
     />
   </div>

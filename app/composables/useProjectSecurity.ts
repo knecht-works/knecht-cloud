@@ -6,7 +6,7 @@ import { $fetch, navigateTo, useFetch } from '#imports'
 
 export function useProjectSecurity(id: number) {
   const key = `project-security:${id}`
-  useLiveTopics(key, [liveTopics.project(id)])
+  useLiveTopics(key, [liveTopics.project(id), liveTopics.triggers])
   return useFetch(`/api/projects/${id}/security`, { key })
 }
 
@@ -33,5 +33,19 @@ export function useSecurityFix(id: number) {
     await navigateTo({ path: `/projects/${id}/sessions`, query: { run: String(runId) } })
   }, 'Could not start the fix')
 
-  return { busy, fixInSession }
+  const runWorkflow = () => run(async () => {
+    const { runId } = await $fetch(`/api/projects/${id}/security/run`, { method: 'POST' })
+    await invalidate(liveTopics.runs)
+    await navigateTo({ path: `/projects/${id}/sessions`, query: { run: String(runId) } })
+  }, 'Could not run the workflow')
+
+  // The workflow page opens its security trigger with this project added.
+  const joinWorkflow = (workflowId: number) => navigateTo({ path: `/workflows/${workflowId}`, query: { trigger: 'security', project: String(id) } })
+
+  const createWorkflow = () => run(async () => {
+    const workflow = await $fetch('/api/workflows/security', { method: 'POST' })
+    await joinWorkflow(workflow.id)
+  }, 'Could not create the update workflow')
+
+  return { busy, fixInSession, runWorkflow, joinWorkflow, createWorkflow }
 }

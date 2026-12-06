@@ -10,7 +10,7 @@ defineProps<{
 const video = useTemplateRef<HTMLVideoElement>('video')
 watch(video, (el, _old, onCleanup) => {
   if (!el) return
-  const timer = setTimeout(() => el.play(), 1000)
+  const timer = setTimeout(() => el.play().catch(() => {}), 1000)
   onCleanup(() => clearTimeout(timer))
 })
 </script>
