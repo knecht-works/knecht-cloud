@@ -42,6 +42,8 @@ export interface WebhookDelivery {
   comment?: WebhookComment
   statusChange?: { object: SessionObject, status: 'open' | 'closed' }
   event?: { name: string, payload: unknown }
+  // The branch a push went to.
+  pushed?: string
   summary: string
 }
 

@@ -1,5 +1,6 @@
 import type { Ref } from 'vue'
 import type { PreviewAccess } from '#shared/utils/preview-access'
+import type { AlertSeverity } from '#shared/utils/security'
 import { useFetch, $fetch } from '#imports'
 
 export interface DashboardSettings {
@@ -22,6 +23,8 @@ export interface DashboardSettings {
   autoUpdateCron: string
   prereleaseUpdates: boolean
   presetKeys: string[]
+  securityMinSeverity: AlertSeverity
+  securityNpm: boolean
 }
 
 export function useSettings() {

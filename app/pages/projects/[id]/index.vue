@@ -5,6 +5,7 @@ import { formatDatabase, projectDetectedEnv, resolveEnv } from '#shared/utils/en
 import { useRoute, useRequestURL, navigateTo } from '#imports'
 import { useProject } from '~/composables/useProjects'
 import { useRuns, useRunStatsBy } from '~/composables/useRuns'
+import { useProjectSecurity } from '~/composables/useProjectSecurity'
 import { computed } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { groupRunsBySession, projectStatusMeta, sessionObjectMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, sessionStatusLine, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
@@ -15,6 +16,7 @@ import { useStartRun } from '~/composables/useStartRun'
 import { invalidate } from '~/composables/useLiveTopics'
 import KPanel from '~/components/KPanel.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
+import KSecurityTeaser from '~/components/KSecurityTeaser.vue'
 import KRunSparkline from '~/components/KRunSparkline.vue'
 import KRunStatsText from '~/components/KRunStatsText.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
@@ -31,6 +33,7 @@ if (route.query.run || route.query.session) {
 
 const { data: project } = await useProject(id)
 const { data: runs } = await useRuns(id)
+const { data: security } = useProjectSecurity(id)
 
 const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
 const sessionTo = (g: { sessionId: number }) => ({ path: sessionsPath, query: { session: String(g.sessionId) } })
@@ -136,6 +139,10 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
   >
     <!-- Sidebar sizing matches workflows/[id].vue, keep them in sync. -->
     <div class="flex min-w-0 flex-col gap-4.5">
+      <KSecurityTeaser
+        :project-id="id"
+        :security="security"
+      />
       <KPanel
         v-if="!latestGroup || !latest"
         title="Sessions"
@@ -363,7 +370,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
       </KPanel>
 
       <KPanel
-        title="Automation"
+        title="Workflows"
         icon="i-lucide-zap"
         accent="var(--accent-violet)"
         :pad="0"

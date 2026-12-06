@@ -1,0 +1,184 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Ecosystem, Notice, Release } from '@knecht-works/bote'
+import { makeProject } from '../helpers/db'
+
+let files: Record<string, string> = {}
+const readFile = vi.fn(async (_: unknown, path: string) => files[path] ?? null)
+// The content stands in for the blob SHA: it changes exactly when the file does.
+const fileShas = async (_: unknown, dir: string) => Object.fromEntries(Object.entries(files)
+  .filter(([path]) => path.slice(0, Math.max(0, path.lastIndexOf('/'))) === dir)
+  .map(([path, content]) => [path.slice(path.lastIndexOf('/') + 1), content]))
+vi.mock('#server/git', () => ({ gitProvider: () => ({ readFile, fileShas }) }))
+
+let releases: Record<string, Release[]> = {}
+const notices: Notice[] = []
+// The worker would load the releases from the registry, so the tests plan in process.
+vi.mock('@knecht-works/bote', async (importOriginal) => {
+  const bote = await importOriginal<typeof import('@knecht-works/bote')>()
+  return {
+    ...bote,
+    loadNotices: async () => notices,
+    createPlanner: () => ({
+      plan: (files: Parameters<typeof bote.planProject>[0], opts: Omit<Parameters<typeof bote.planProject>[1], 'versions'>) =>
+        bote.planProject(files, { ...opts, versions: async (_, name) => releases[name] ?? [] }),
+      close: () => {},
+    }),
+  }
+})
+
+const { planSecurity, projectChecks, projectSecurity, onSecurityNotice, onDefaultBranchPush, securityFixInputs } = await import('#server/utils/security')
+const { getProject } = await import('#server/stores/projects')
+const { getSecurityPlan, saveSecurityPlan, securitySummaries } = await import('#server/stores/security-plans')
+const { updateSettings } = await import('#server/utils/settings')
+
+function notice(id: string, name: string, fixed: string, ecosystem: Ecosystem = 'Packagist', severity: Notice['severity'] = 'high'): Notice {
+  return {
+    id,
+    ids: [id],
+    related: [],
+    kind: 'advisory',
+    affected: [{ ecosystem, name, ranges: [{ introduced: '0', fixed }], rangeConfidence: 'parsed', affectedRaw: null, patchedRaw: null, affectedText: `< ${fixed}`, patched: [fixed] }],
+    severity,
+    sourceSeverity: severity,
+    title: `Issue in ${name}`,
+    titleSource: 'generated',
+    url: `https://example.test/${id}`,
+    sources: [],
+    license: 'NOASSERTION',
+    publishedAt: '2026-01-01T00:00:00Z',
+    modifiedAt: '2026-01-01T00:00:00Z',
+    withdrawn: false,
+    seq: notices.length + 1,
+  }
+}
+
+function craftProject() {
+  files['composer.json'] = JSON.stringify({ require: { 'craftcms/cms': '^5.0' } })
+  files['composer.lock'] = JSON.stringify({ packages: [
+    { name: 'craftcms/cms', version: '5.10.9', require: { 'twig/twig': '~3.27.0', 'guzzlehttp/psr7': '^2.0' } },
+    { name: 'twig/twig', version: '3.27.0' },
+    { name: 'guzzlehttp/psr7', version: '2.6.0' },
+  ] })
+  releases['craftcms/cms'] = [{ version: '5.10.9', requires: { 'twig/twig': '~3.27.0' } }, { version: '5.11.5', requires: { 'twig/twig': '~3.31.0' } }]
+  releases['twig/twig'] = [{ version: '3.27.0', requires: {} }, { version: '3.31.1', requires: {} }]
+  releases['guzzlehttp/psr7'] = [{ version: '2.6.0', requires: {} }, { version: '2.7.1', requires: {} }]
+  return makeProject({ framework: 'craftcms' })
+}
+
+describe('project security', () => {
+  beforeEach(() => {
+    files = {}
+    releases = {}
+    readFile.mockClear()
+    notices.length = 0
+    updateSettings({ securityMinSeverity: 'high', securityNpm: false })
+  })
+
+  it('plans in the background and answers with the stored plan, leaving npm build tooling of a PHP project out', async () => {
+    const project = craftProject()
+    files['package-lock.json'] = JSON.stringify({ packages: { '': {} } })
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1'), notice('PSR7-1', 'guzzlehttp/psr7', '2.7.1'))
+
+    expect(projectSecurity(project)).toMatchObject({ plan: null, planning: true })
+    await planSecurity(project)
+
+    const { plan, planning } = projectSecurity(project)
+    expect(planning).toBe(false)
+    expect(plan!.lockfiles.map(l => l.manager)).toEqual(['composer'])
+    expect(plan!.actions.map(a => [a.kind, a.package, a.target, a.closes])).toEqual([
+      ['update', 'craftcms/cms', '5.11.5', ['TWIG-1']],
+      ['refresh', 'guzzlehttp/psr7', '2.7.1', ['PSR7-1']],
+    ])
+    expect(plan).not.toHaveProperty('installed')
+    expect(securitySummaries(() => 'low').get(project.id)).toEqual({ issues: 2, closable: 2, severity: 'high' })
+  })
+
+  it('plans again on a push only when a project file changed', async () => {
+    const project = craftProject()
+    await planSecurity(project)
+    readFile.mockClear()
+
+    onDefaultBranchPush(project)
+    await planSecurity(project)
+    expect(readFile).not.toHaveBeenCalled()
+
+    files['composer.lock'] = JSON.stringify({ packages: [{ name: 'twig/twig', version: '3.27.0' }] })
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1'))
+    onDefaultBranchPush(project)
+    expect((await planSecurity(project)).issues.map(i => i.id)).toEqual(['TWIG-1'])
+  })
+
+  it('plans again when a new notice affects the project and reports it, but not for an unrelated one', async () => {
+    const project = craftProject()
+    await planSecurity(project)
+    const reported = vi.fn()
+
+    notices.push(notice('OTHER-1', 'vendor/other', '1.0.0'))
+    onSecurityNotice(notices.at(-1)!, reported)
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1'))
+    onSecurityNotice(notices.at(-1)!, reported)
+
+    await vi.waitFor(() => expect(reported).toHaveBeenCalledOnce())
+    expect(reported.mock.calls[0]![1].issues.map((i: { id: string }) => i.id)).toEqual(['TWIG-1'])
+
+    reported.mockClear()
+    onSecurityNotice(notices.at(-1)!, reported)
+    await planSecurity(project)
+    expect(reported).not.toHaveBeenCalled()
+  })
+
+  it('checks npm in a PHP project when the project or the global setting asks, from the folder it names', async () => {
+    const project = craftProject()
+    notices.push(notice('LODASH-1', 'lodash', '4.17.21', 'npm'))
+    releases.lodash = [{ version: '4.17.20', requires: {} }, { version: '4.17.21', requires: {} }]
+    const npmFiles = (dir: string) => {
+      files[`${dir}package.json`] = JSON.stringify({ dependencies: { lodash: '^4.17.0' } })
+      files[`${dir}package-lock.json`] = JSON.stringify({ lockfileVersion: 3, packages: { '': { dependencies: { lodash: '^4.17.0' } }, 'node_modules/lodash': { version: '4.17.20' } } })
+    }
+    npmFiles('frontend/')
+    const { updateProjectConfig } = await import('#server/stores/projects')
+
+    const inFrontend = updateProjectConfig(project.id, { securityNpm: true, securityNpmDir: 'frontend' })!
+    expect((await planSecurity(inFrontend)).lockfiles.map(l => l.manager)).toEqual(['composer', 'npm'])
+    expect(projectSecurity(inFrontend).plan!.issues.map(i => i.id)).toEqual(['LODASH-1'])
+
+    const atRoot = updateProjectConfig(project.id, { securityNpm: null, securityNpmDir: '' })!
+    expect((await planSecurity(atRoot)).lockfiles.map(l => l.manager)).toEqual(['composer'])
+    npmFiles('')
+    updateSettings({ securityNpm: true })
+    expect((await planSecurity(atRoot)).lockfiles.map(l => l.manager)).toEqual(['composer', 'npm'])
+    expect(projectSecurity(atRoot).checks).toMatchObject({ composer: true, npm: true, npmDir: '' })
+  })
+
+  it('counts the issues at or above the minimum severity and fixes every closable update', async () => {
+    const project = craftProject()
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'), notice('PSR7-1', 'guzzlehttp/psr7', '2.7.1', 'Packagist', 'low'))
+    const plan = await planSecurity(project)
+    const { updateProjectConfig } = await import('#server/stores/projects')
+    const minOf = () => projectChecks(getProject(project.id)!).minSeverity
+
+    expect(securitySummaries(minOf).get(project.id)).toEqual({ issues: 1, closable: 1, severity: 'critical' })
+    expect(projectSecurity(project).plan!.issues).toHaveLength(2)
+    const prompt = securityFixInputs(plan, projectChecks(project))!.body
+    expect(prompt).toContain('craftcms/cms 5.10.9 -> 5.11.5')
+    expect(prompt).toContain('guzzlehttp/psr7 2.6.0 -> 2.7.1')
+
+    updateProjectConfig(project.id, { securityMinSeverity: 'low' })
+    expect(securitySummaries(minOf).get(project.id)).toEqual({ issues: 2, closable: 2, severity: 'critical' })
+
+    notices.length = 0
+    expect(securityFixInputs(await planSecurity(project, { force: true }), projectChecks(getProject(project.id)!))).toBeNull()
+  })
+
+  it('plans again a plan stored before planProject and forgets the plan with its project', async () => {
+    const project = craftProject()
+    saveSecurityPlan(project.id, 'old', { plans: [] } as never, new Date())
+    expect(getSecurityPlan(project.id)).toBeUndefined()
+    expect(securitySummaries(() => 'low').has(project.id)).toBe(false)
+
+    await planSecurity(project)
+    const { deleteProjectCascade } = await import('#server/stores/projects')
+    deleteProjectCascade(project.id, [])
+    expect(getSecurityPlan(project.id)).toBeUndefined()
+  })
+})

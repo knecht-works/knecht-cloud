@@ -155,6 +155,7 @@ const open = ref(false)
         :stats="statsByProject.get(p.id) ?? null"
         :activity="activityByProject.get(p.id) ?? null"
         :links="p.links"
+        :security="p.security"
         :repo-provider="p.repoProvider"
       />
 
@@ -197,6 +198,7 @@ const open = ref(false)
         :stats="statsByProject.get(p.id) ?? null"
         :activity="activityByProject.get(p.id) ?? null"
         :links="p.links"
+        :security="p.security"
         :repo-provider="p.repoProvider"
       />
 
