@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
+import { readRunLog } from '#server/stores/runs'
 import type { Step } from '#shared/utils/workflow'
 import { checkoutDirOf } from '../helpers/local-sandbox'
 import { attachTestObject, getRun, getSessionRow, getSteps, makeProject, makeRun } from '../helpers/db'
@@ -57,10 +58,11 @@ describe('ai step over ACP', () => {
     const { run, step } = await runAi({})
     expect(run.status).toBe('success')
     expect(step.outputs).toEqual({ text: 'Hello from stub (fresh)' })
-    expect(run.log).toContain('read: Read AGENTS.md')
-    expect(run.log).toContain('run: npm test')
-    expect(run.log).toContain('Thinking about it.')
-    expect(run.log).not.toContain('secret file contents')
+    const log = readRunLog(run.id, 0).text
+    expect(log).toContain('read: Read AGENTS.md')
+    expect(log).toContain('run: npm test')
+    expect(log).toContain('Thinking about it.')
+    expect(log).not.toContain('secret file contents')
   })
 
   it('writes the agent config the sandbox reads: model and open permissions', async () => {
@@ -75,7 +77,7 @@ describe('ai step over ACP', () => {
     const { run } = await runAi({}, project)
     const config = JSON.parse(await import('node:fs/promises').then(fs => fs.readFile(`${checkoutDirOf(run.id)}/.knecht/opencode/opencode.json`, 'utf8')))
     expect(config).toMatchObject({ model: 'openai/gpt-5', small_model: 'openai/gpt-5-mini' })
-    expect(run.log).toContain('▶ ai (openai/gpt-5)')
+    expect(readRunLog(run.id, 0).text).toContain('▶ ai (openai/gpt-5)')
   })
 
   it('answers a permission request with allow', async () => {
@@ -95,7 +97,7 @@ describe('ai step over ACP', () => {
     const run = makeRun(project, [{ type: 'ai', id: 'first', prompt: 'one' }, { type: 'ai', id: 'second', prompt: 'two' }])
     await startRun(run.id, project)
     expect(getRun(run.id).status).toBe('success')
-    expect(getRun(run.id).log).not.toContain('Could not resume')
+    expect(readRunLog(run.id, 0).text).not.toContain('Could not resume')
     expect(getSessionRow(run.sessionId).agentSessionId).toBe('ses_stub_1')
   })
 
@@ -104,7 +106,7 @@ describe('ai step over ACP', () => {
     const run = makeRun(project, [{ type: 'ai', id: 'agent', prompt: 'do the thing' }])
     db.update(schema.sessions).set({ agentSessionId: 'ses_stub_known', agentHandover: 'summary' }).where(eq(schema.sessions.id, run.sessionId)).run()
     await startRun(run.id, project)
-    expect(getRun(run.id).log).not.toContain('Could not resume')
+    expect(readRunLog(run.id, 0).text).not.toContain('Could not resume')
     expect(getSessionRow(run.sessionId)).toMatchObject({ agentSessionId: 'ses_stub_known', agentHandover: null })
   })
 
@@ -161,7 +163,7 @@ describe('ai step over ACP', () => {
     attachTestObject(run.sessionId, { integration: 'jira', kind: 'issue', key: 'DOWN-1' })
     await startRun(run.id, project)
     expect(getRun(run.id)).toMatchObject({ status: 'success' })
-    expect(getRun(run.id).log).toContain('Could not refresh ticket DOWN-1: Jira is unreachable')
+    expect(readRunLog(run.id, 0).text).toContain('Could not refresh ticket DOWN-1: Jira is unreachable')
   })
 
   it('fails the step when the agent process dies', async () => {
@@ -186,7 +188,7 @@ describe('ai step over ACP', () => {
     const project = makeProject()
     const run = makeRun(project, [{ type: 'ai', id: 'agent', prompt: 'HANG' }])
     const done = startRun(run.id, project)
-    for (let i = 0; i < 100 && !getRun(run.id).log.includes('Read AGENTS.md'); i++) await new Promise(r => setTimeout(r, 50))
+    for (let i = 0; i < 100 && !readRunLog(run.id, 0).text.includes('Read AGENTS.md'); i++) await new Promise(r => setTimeout(r, 50))
     expect(cancelRun(run.id)).toBe(true)
     await done
     expect(getRun(run.id).status).toBe('cancelled')
@@ -265,7 +267,7 @@ describe('follow-ups over ACP', () => {
     expect(session().agentSessionId).toBe('ses_stub_known')
     // The chat has its own transcript: nothing of it lands in the run log or as a step row.
     expect(getSteps(run.id).filter(s => s.origin === 'followup')).toHaveLength(0)
-    expect(getRun(run.id).log).not.toContain('Hello from stub (loaded)')
+    expect(readRunLog(run.id, 0).text).not.toContain('Hello from stub (loaded)')
   })
 
   it('switches a resumed session to the turn\'s model override', async () => {

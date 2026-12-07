@@ -6,6 +6,8 @@ import { eq } from 'drizzle-orm'
 import type { ActionRuntime } from '#server/workflows/actions'
 import type { Project } from '#server/db/schema'
 import { getSessionRow, makeProject, makeRun, makeSession } from '../helpers/db'
+import { appendRunLog, readRunLog } from '#server/stores/runs'
+import { runLogArchivePath, runLogPath } from '#server/utils/run-logs'
 import { remoteWithMain } from '../helpers/git-remote'
 
 const calls: string[] = []
@@ -709,5 +711,19 @@ describe('archiveEnv', () => {
     await archiveEnv(session.id)
     expect(calls).toEqual([])
     expect(getSessionRow(session.id).envState).toBe('up')
+  })
+
+  it('compresses the session run logs on archive and keeps them readable', async () => {
+    const project = makeProject()
+    const session = makeSession(project, { envState: 'stopped' })
+    const run = makeRun(project, [], { sessionId: session.id, status: 'success' })
+    appendRunLog(run.id, 'build output\n')
+
+    await archiveEnv(session.id)
+
+    expect(getSessionRow(session.id).envState).toBe('archived')
+    expect(existsSync(runLogPath(run.id))).toBe(false)
+    expect(existsSync(runLogArchivePath(run.id))).toBe(true)
+    expect(readRunLog(run.id, 0)).toEqual({ text: 'build output\n', end: 13 })
   })
 })

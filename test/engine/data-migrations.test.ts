@@ -1,10 +1,13 @@
+import { existsSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { asc, eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
 import { runDataMigrations } from '#server/db/data-migrations'
+import { runLogArchivePath, runLogPath } from '#server/utils/run-logs'
+import { readRunLog } from '#server/stores/runs'
 import { getTriggerSource } from '#server/utils/trigger-sources'
 import type { Step } from '#shared/utils/workflow'
-import { makeProject, makeRun } from '../helpers/db'
+import { makeProject, makeRun, makeSession } from '../helpers/db'
 
 // The engine setup runs the SQL migrations but not runDataMigrations, so they execute here.
 
@@ -288,5 +291,34 @@ describe('0010_single_event_triggers', () => {
     expect(one).toEqual({ id: 'one', type: 'ai', prompt: 'You are careful.\n\nFix it.' })
     expect((loop as Extract<Step, { type: 'loop' }>).steps[0]).toEqual({ id: 'two', type: 'ai', prompt: 'Check it.' })
     expect(three).toEqual({ id: 'three', type: 'ai', prompt: 'Plain.' })
+  })
+})
+
+describe('0012_run_log_files', () => {
+  it('moves existing run logs to files, compresses archived sessions, and clears the column', () => {
+    const project = makeProject()
+    const active = makeSession(project, { envState: 'up' })
+    const archived = makeSession(project, { envState: 'archived' })
+    const activeRun = makeRun(project, [], { sessionId: active.id, log: 'größe\nline 2\n' })
+    const archivedRun = makeRun(project, [], { sessionId: archived.id, log: 'archived log\n' })
+    const emptyRun = makeRun(project, [], { sessionId: active.id, log: '' })
+
+    rerun('0012_run_log_files')
+
+    expect(existsSync(runLogPath(activeRun.id))).toBe(true)
+    expect(existsSync(runLogArchivePath(archivedRun.id))).toBe(true)
+    expect(existsSync(runLogPath(emptyRun.id))).toBe(false)
+    expect(readRunLog(activeRun.id, 0)).toEqual({ text: 'größe\nline 2\n', end: 15 })
+    expect(readRunLog(archivedRun.id, 0)).toEqual({ text: 'archived log\n', end: 13 })
+
+    const dbLog = (id: number) => db.select({ log: schema.runs.log }).from(schema.runs).where(eq(schema.runs.id, id)).get()!.log
+    expect(dbLog(activeRun.id)).toBe('')
+    expect(dbLog(archivedRun.id)).toBe('')
+
+    // Re-running does not overwrite an existing log file on disk.
+    db.update(schema.runs).set({ log: 'stale\n' }).where(eq(schema.runs.id, activeRun.id)).run()
+    rerun('0012_run_log_files')
+    expect(readRunLog(activeRun.id, 0)).toEqual({ text: 'größe\nline 2\n', end: 15 })
+    expect(dbLog(activeRun.id)).toBe('')
   })
 })
