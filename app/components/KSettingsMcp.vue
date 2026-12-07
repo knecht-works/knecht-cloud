@@ -9,7 +9,7 @@ import KPanel from '~/components/KPanel.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KMcpServerModal from '~/components/KMcpServerModal.vue'
 import KStatusDot from '~/components/KStatusDot.vue'
-import { NuxtLink, UBadge, UButton, UDropdownMenu, UIcon, USwitch, UTooltip } from '#components'
+import { NuxtLink, NuxtTime, UBadge, UButton, UDropdownMenu, UIcon, USwitch, UTooltip } from '#components'
 
 const props = defineProps<{ projectId?: number }>()
 
@@ -40,15 +40,18 @@ function openModal(server: McpServerView | null, catalogId: string | null = null
   modalOpen.value = true
 }
 
-type Status = { color: 'primary' | 'neutral' | 'error', text: string }
+type Status = { color: 'primary' | 'neutral' | 'error', text: string, connectedAt?: string }
 function status(server: McpServerView): Status {
   if (!server.enabled) return { color: 'neutral', text: 'Off' }
   if (server.auth === 'token') return { color: 'primary', text: 'Token' }
   if (server.auth === 'none') return { color: 'primary', text: server.headers.length ? 'Headers' : 'No authentication' }
   if (server.oauth.error) return { color: 'error', text: server.oauth.error }
   if (!server.oauth.connected) return { color: 'neutral', text: 'Not connected yet' }
-  const at = new Date(server.oauth.connectedAt!).toLocaleDateString()
-  return { color: 'primary', text: server.oauth.connectedBy ? `OAuth, connected by ${server.oauth.connectedBy} on ${at}` : `OAuth, connected on ${at}` }
+  return {
+    color: 'primary',
+    text: server.oauth.connectedBy ? `OAuth, connected by ${server.oauth.connectedBy} on` : 'OAuth, connected on',
+    connectedAt: server.oauth.connectedAt ?? undefined,
+  }
 }
 
 function rowStatus(server: McpServerView, global: boolean): Status {
@@ -227,7 +230,13 @@ async function remove() {
             <span
               class="truncate"
               :class="rowStatus(server, global).color === 'error' ? 'text-error' : 'text-muted'"
-            >{{ rowStatus(server, global).text }}</span>
+            >
+              {{ rowStatus(server, global).text }}
+              <NuxtTime
+                v-if="rowStatus(server, global).connectedAt"
+                :datetime="rowStatus(server, global).connectedAt!"
+              />
+            </span>
           </span>
         </component>
         <template v-if="global">
