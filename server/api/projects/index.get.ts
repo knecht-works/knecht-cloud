@@ -3,6 +3,7 @@ import { backfillFrameworks } from '#server/utils/framework'
 import { faviconUrl } from '#server/utils/favicon'
 import { withLinks } from '#server/stores/project-links'
 import { securitySummaries } from '#server/stores/security-plans'
+import { ensureSecurityPlans } from '#server/utils/security'
 import { gitProvider } from '#server/git'
 import { getSettings } from '#server/utils/settings'
 import { securityChecks } from '#shared/utils/security'
@@ -18,6 +19,7 @@ export default defineEventHandler(async () => {
     const project = byId.get(id)
     return project ? securityChecks(project, settings).minSeverity : settings.securityMinSeverity
   })
+  ensureSecurityPlans(projects, security)
   return withLinks(projects).map(({ envVars: _envVars, ...p }) => ({
     ...p,
     favicon: faviconUrl(p),
