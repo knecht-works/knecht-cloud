@@ -310,9 +310,10 @@ export const followups = sqliteTable('followups', {
   objectId: integer('object_id')
     .references(() => sessionObjects.id, { onDelete: 'set null' }),
   replyTo: text('reply_to', { mode: 'json' }).$type<{ thread: string | null, person: { id: string, name: string } }>(),
-  origin: text('origin', { enum: ['dashboard', 'mention', 'agent'] })
+  origin: text('origin', { enum: ['dashboard', 'mention', 'agent', 'workflow'] })
     .notNull()
     .default('dashboard'),
+  freshContext: integer('fresh_context', { mode: 'boolean' }).notNull().default(false),
   status: text('status', { enum: ['queued', 'running', 'success', 'failed'] })
     .notNull()
     .default('queued'),

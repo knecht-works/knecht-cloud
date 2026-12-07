@@ -9,7 +9,7 @@ import { handBackObject, takeObject } from '#server/integrations/assignee'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import { agentRepliedSince, taskBriefing, workObject, withSessionLinks } from '#server/utils/sessions'
 import { transcriptSink } from '#server/utils/agent-items'
-import { emitFollowup } from '#server/utils/transcript'
+import { emitFollowup, finishFollowup } from '#server/utils/transcript'
 import { notice } from '#server/daemon/agent'
 import { currentBranch } from '#server/daemon/git'
 import { reviveEnv } from '#server/daemon/envs'
@@ -20,7 +20,7 @@ import { getProject } from '#server/stores/projects'
 import { getSessionRow, isBaseBranch, requireSession, updateSession } from '#server/stores/sessions'
 import { appendRunLog, getRun, latestWorkflowRun, runLogBytes, updateRun, startQueuedRun, finishActiveRun, cancelActiveMentionRuns } from '#server/stores/runs'
 import { createRunStep, updateRunStep } from '#server/stores/run-steps'
-import { getFollowup, updateFollowup, claimQueuedFollowup, cancelActiveFollowups, queuedAgentFollowup } from '#server/stores/followups'
+import { getFollowup, claimQueuedFollowup, cancelActiveFollowups, queuedAgentFollowup } from '#server/stores/followups'
 
 const controllers = new Map<number, AbortController>()
 
@@ -208,9 +208,4 @@ export function cancelFollowupWork(sessionId: number, runId?: number): number {
   cancelActiveMentionRuns(runId === undefined ? { sessionId } : { runId })
   cancelFollowup(sessionId)
   return flipped.length
-}
-
-function finishFollowup(id: number, status: 'success' | 'failed', error?: string): void {
-  updateFollowup(id, { status, error: error ?? null, finishedAt: new Date() })
-  emitFollowup(id)
 }

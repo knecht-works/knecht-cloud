@@ -16,6 +16,7 @@ export default defineEventHandler((event) => {
   const followup = getFollowup(id)
   if (!followup) throw createError({ statusCode: 404, statusMessage: 'Follow-up not found' })
   if (followup.status !== 'failed') throw createError({ statusCode: 409, statusMessage: 'Only a failed turn can be retried' })
+  if (followup.origin === 'workflow') throw createError({ statusCode: 409, statusMessage: 'A workflow step is retried with its run' })
 
   const run = requireRun(followup.runId)
   const session = requireSession(followup.sessionId)
