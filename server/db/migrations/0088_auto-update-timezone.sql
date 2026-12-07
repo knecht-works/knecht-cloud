@@ -1,0 +1,1 @@
+ALTER TABLE `settings` ADD `auto_update_timezone` text DEFAULT '' NOT NULL;

@@ -6,27 +6,31 @@ import { availableUpdate } from '#server/utils/version'
 import { defineNitroPlugin } from 'nitropack/runtime'
 
 let lastCron = ''
+let lastTz: string | null = null
 let nextFireAt: Date | null = null
 let due = false
 let attempted: string | null = null
 
 async function tick(): Promise<void> {
-  const cron = getSettings().autoUpdateCron.trim()
-  if (cron !== lastCron) {
+  const settings = getSettings()
+  const cron = settings.autoUpdateCron.trim()
+  const tz = settings.autoUpdateTimezone.trim() || null
+  if (cron !== lastCron || tz !== lastTz) {
     lastCron = cron
+    lastTz = tz
     due = false
-    if (cron && !isValidCron(cron)) {
-      console.error(`[auto-update] invalid cron '${cron}', automatic updates are off`)
+    if (cron && !isValidCron(cron, tz)) {
+      console.error(`[auto-update] invalid cron '${cron}'${tz ? ` (${tz})` : ''}, automatic updates are off`)
       nextFireAt = null
     }
     else {
-      nextFireAt = cron ? nextRun(cron) : null
+      nextFireAt = cron ? nextRun(cron, new Date(), tz) : null
     }
   }
   if (!cron) return
   if (nextFireAt && nextFireAt <= new Date()) {
     due = true
-    nextFireAt = nextRun(cron)
+    nextFireAt = nextRun(cron, new Date(), tz)
   }
   if (!due) return
 
