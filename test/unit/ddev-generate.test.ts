@@ -209,12 +209,12 @@ describe('configureSessionEnv', () => {
 })
 
 describe('devDaemonCommand', () => {
-  it('wraps the command in a login shell and survives both quoting layers', () => {
-    expect(devDaemonCommand('npm run dev')).toBe(`bash -lc 'npm run dev'`)
+  it('wraps the command in knecht-run and a login shell and survives both quoting layers', () => {
+    expect(devDaemonCommand('npm run dev')).toBe(`exec knecht-run bash -lc 'npm run dev'`)
     // Single quotes close and reopen the inner string; backslash, double quotes and $ are
     // escaped once more for ddev's outer `bash -c "..."`, which unescapes them first.
     expect(devDaemonCommand(`node -e 'console.log("$HOME")'`))
-      .toBe(String.raw`bash -lc 'node -e '\\''console.log(\"\$HOME\")'\\'''`)
-    expect(devDaemonCommand('echo `date` \\n')).toBe(String.raw`bash -lc 'echo \`date\` \\n'`)
+      .toBe(String.raw`exec knecht-run bash -lc 'node -e '\\''console.log(\"\$HOME\")'\\'''`)
+    expect(devDaemonCommand('echo `date` \\n')).toBe(String.raw`exec knecht-run bash -lc 'echo \`date\` \\n'`)
   })
 })

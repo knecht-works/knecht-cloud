@@ -1,22 +1,30 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { execa } from 'execa'
 import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
-import { DEV_DAEMON_GROUP, previewTargetPort } from '#server/daemon/ddev'
+import { DEV_DAEMON, previewTargetPort } from '#server/daemon/ddev'
 import { resolvePreview, webContainerName } from '#server/daemon/sandbox'
 import { devServerOrigin, devServerUseNote } from '#server/utils/dev-origin'
 import { fetchFrom } from '#server/utils/favicon'
 import { getSessionRow } from '#server/stores/sessions'
 
-// ddev starts the daemon group before the boot commands install its
-// dependencies, so supervisord gives up on it and every boot path restarts it.
+// ddev starts webextradaemons before boot commands run; stopping knecht-dev first keeps it
+// from starting mid-install or colliding with a restart after setup finishes.
+const SUPERVISOR_NOT_RUNNING = 7
 
 const DEV_SERVER_TIMEOUT_MS = 120_000
 const POLL_MS = 2_000
 const OUTPUT_TAIL_LINES = 40
 
-export async function restartDevServer(exec: (command: string[]) => Promise<number>): Promise<void> {
-  const code = await exec(['supervisorctl', 'restart', `${DEV_DAEMON_GROUP}:*`])
-  if (code !== 0) throw new Error(`Could not restart the dev server (supervisorctl exited with code ${code})`)
+export async function stopDevServer(exec: (command: string[]) => Promise<number>): Promise<void> {
+  const code = await exec(['supervisorctl', 'stop', DEV_DAEMON])
+  if (code !== 0 && code !== SUPERVISOR_NOT_RUNNING) {
+    throw new Error(`Could not stop the dev server (supervisorctl exited with code ${code})`)
+  }
+}
+
+export async function startDevServer(exec: (command: string[]) => Promise<number>): Promise<void> {
+  const code = await exec(['supervisorctl', 'start', DEV_DAEMON])
+  if (code !== 0) throw new Error(`Could not start the dev server (supervisorctl exited with code ${code})`)
 }
 
 // supervisord writes the daemon's stdout to the web container's own, not to the exec stream.
