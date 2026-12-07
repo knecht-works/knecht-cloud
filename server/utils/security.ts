@@ -7,7 +7,7 @@ import { getSettings } from '#server/utils/settings'
 import { refreshFramework } from '#server/utils/framework'
 import { emitTopics } from '#server/utils/live'
 import { emptyInputs, type TriggerInputs } from '#server/utils/inputs'
-import { getProject } from '#server/stores/projects'
+import { getProject, listProjects } from '#server/stores/projects'
 import { getSecurityPlan, listSecurityPlans, saveSecurityPlan } from '#server/stores/security-plans'
 import { listActiveTriggers } from '#server/stores/triggers'
 import { getWorkflowRow, getWorkflowRowByName } from '#server/stores/workflows'
@@ -117,11 +117,25 @@ function planInBackground(project: Project, force = false): Promise<ProjectPlan 
   })
 }
 
+function coolingDown(projectId: number): boolean {
+  const lastFailure = failed.get(projectId)
+  return !!lastFailure && Date.now() - lastFailure.at < FAIL_BACKOFF_MS
+}
+
+function planIfMissing(project: Project, hasPlan: boolean): void {
+  if (!hasPlan && !planning.has(project.id) && !queued.has(project.id) && !coolingDown(project.id)) void planInBackground(project)
+}
+
+export function ensureSecurityPlans(projects: Project[], planned?: { has(id: number): boolean }): void {
+  for (const project of projects) {
+    planIfMissing(project, planned ? planned.has(project.id) : !!getSecurityPlan(project.id))
+  }
+}
+
 export function projectSecurity(project: Project): ProjectSecurity {
   const stored = getSecurityPlan(project.id)
   const lastFailure = failed.get(project.id)
-  const coolingDown = !!lastFailure && Date.now() - lastFailure.at < FAIL_BACKOFF_MS
-  if (!planning.has(project.id) && !queued.has(project.id) && !stored && !coolingDown) void planInBackground(project)
+  planIfMissing(project, !!stored)
   const { installed: _installed, ignoreIds: _ignoreIds, ...plan } = stored?.plan ?? {}
   const checks = projectChecks(project)
   return {
@@ -165,9 +179,11 @@ export function onSecurityChecksChanged(project?: Project): void {
 }
 
 export function replanStale(): void {
-  for (const row of listSecurityPlans()) {
-    const project = getProject(row.projectId)
-    if (project && Date.now() - row.plannedAt.getTime() > PLAN_STALE_MS) void planInBackground(project, true)
+  const plans = new Map(listSecurityPlans().map(row => [row.projectId, row]))
+  for (const project of listProjects()) {
+    const row = plans.get(project.id)
+    if (!row) planIfMissing(project, false)
+    else if (Date.now() - row.plannedAt.getTime() > PLAN_STALE_MS) void planInBackground(project, true)
   }
 }
 

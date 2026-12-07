@@ -29,10 +29,10 @@ vi.mock('@knecht-works/bote', async (importOriginal) => {
   }
 })
 
-const { planSecurity, projectChecks, projectSecurity, onSecurityNotice, onDefaultBranchPush, securityFixInputs, securityInputs } = await import('#server/utils/security')
+const { PLAN_STALE_MS, ensureSecurityPlans, planSecurity, projectChecks, projectSecurity, onSecurityNotice, onDefaultBranchPush, replanStale, securityFixInputs, securityInputs } = await import('#server/utils/security')
 const { getProject } = await import('#server/stores/projects')
 const { createSecurityWorkflow, fireSecurityTriggers } = await import('#server/utils/security-trigger')
-const { getSecurityPlan, securitySummaries } = await import('#server/stores/security-plans')
+const { getSecurityPlan, saveSecurityPlan, securitySummaries } = await import('#server/stores/security-plans')
 const { updateSettings } = await import('#server/utils/settings')
 
 function notice(id: string, name: string, fixed: string, ecosystem: Ecosystem = 'Packagist', severity: Notice['severity'] = 'high'): Notice {
@@ -363,5 +363,45 @@ describe('project security', () => {
     const { deleteProjectCascade } = await import('#server/stores/projects')
     deleteProjectCascade(project.id, [])
     expect(getSecurityPlan(project.id)).toBeUndefined()
+  })
+
+  it('plans missing projects on demand and skips ones already planned or backing off', async () => {
+    const fresh = craftProject()
+    const missing = makeProject({ framework: 'craftcms' })
+    const failing = makeProject({ framework: 'craftcms' })
+    await planSecurity(fresh)
+
+    readFile.mockRejectedValueOnce(new Error('GitHub access revoked'))
+    ensureSecurityPlans([failing])
+    await vi.waitFor(() => expect(projectSecurity(failing)).toMatchObject({ planning: false, error: 'GitHub access revoked' }))
+
+    fileShas.mockClear()
+    ensureSecurityPlans([fresh, missing, failing], new Set([fresh.id]))
+    await vi.waitFor(() => expect(getSecurityPlan(missing.id)).toBeDefined())
+
+    expect(fileShas).toHaveBeenCalledTimes(1)
+    expect(fileShas.mock.calls[0]![0]).toMatchObject({ id: missing.id })
+  })
+
+  it('plans unscanned projects and replans stale ones during the periodic sweep, leaving fresh ones alone', async () => {
+    const fresh = craftProject()
+    const stale = makeProject({ framework: 'craftcms' })
+    const missing = makeProject({ framework: 'craftcms' })
+    await planSecurity(fresh)
+    const stalePlan = await planSecurity(stale)
+    const staleRow = getSecurityPlan(stale.id)!
+    saveSecurityPlan(stale.id, staleRow.key, stalePlan, new Date(Date.now() - PLAN_STALE_MS - 1000))
+
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1'))
+    fileShas.mockClear()
+    replanStale()
+
+    await vi.waitFor(() => {
+      expect(getSecurityPlan(missing.id)).toBeDefined()
+      expect(getSecurityPlan(stale.id)!.plan.issues.map(i => i.id)).toEqual(['TWIG-1'])
+    })
+    expect(getSecurityPlan(fresh.id)!.plan.issues).toEqual([])
+    const called = fileShas.mock.calls.map(c => (c[0] as { id: number }).id).filter(id => id === fresh.id || id === stale.id || id === missing.id)
+    expect(called.sort((a, b) => a - b)).toEqual([stale.id, missing.id].sort((a, b) => a - b))
   })
 })
