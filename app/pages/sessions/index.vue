@@ -2,7 +2,7 @@
 import { sessionWorkspacePath } from '#shared/utils/routes'
 import { computeRunStats } from '#shared/utils/run-stats'
 import { useRuns, useRunStats } from '~/composables/useRuns'
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { formatDuration, groupRunsBySession } from '~/utils/dashboard'
 import KTopBar from '~/components/KTopBar.vue'
 import KMiniBars from '~/components/KMiniBars.vue'
@@ -13,7 +13,12 @@ import KSessionList from '~/components/KSessionList.vue'
 const { data: runs } = await useRuns()
 
 const { data: statsRuns } = useRunStats()
-const stats = computed(() => computeRunStats(statsRuns.value ?? [], new Date()))
+// Stats bucket by the viewer's local days, which the server can't know, so they wait for hydration.
+const hydrated = ref(false)
+onMounted(() => {
+  hydrated.value = true
+})
+const stats = computed(() => hydrated.value ? computeRunStats(statsRuns.value ?? [], new Date()) : computeRunStats([], new Date(0)))
 
 function deltaColor(delta: number, higherIsBetter: boolean) {
   return (delta > 0) === higherIsBetter ? 'var(--primary)' : 'var(--status-error)'
