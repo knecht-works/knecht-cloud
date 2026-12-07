@@ -33,7 +33,7 @@ const arcs = computed(() => {
 
 <template>
   <div class="flex items-center gap-8">
-    <div class="relative my-4 size-28 flex-none">
+    <div class="relative size-28 flex-none">
       <svg
         viewBox="0 0 36 36"
         class="size-full -rotate-90"
