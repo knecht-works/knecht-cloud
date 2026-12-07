@@ -44,6 +44,7 @@ func main() {
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
+	startedAt := time.Now()
 	if err := cmd.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		if sleepOrStop(crashBackoff, sigCh) {
@@ -84,8 +85,10 @@ func main() {
 
 	code := exitCode(waitErr)
 	if code != 0 {
-		if sleepOrStop(crashBackoff, sigCh) {
-			os.Exit(0)
+		if remaining := crashBackoff - time.Since(startedAt); remaining > 0 {
+			if sleepOrStop(remaining, sigCh) {
+				os.Exit(0)
+			}
 		}
 	}
 	os.Exit(code)
