@@ -1,5 +1,6 @@
 import { listProjects } from '#server/stores/projects'
 import { backfillFrameworks } from '#server/utils/framework'
+import { faviconUrl } from '#server/utils/favicon'
 import { withLinks } from '#server/stores/project-links'
 import { securitySummaries } from '#server/stores/security-plans'
 import { gitProvider } from '#server/git'
@@ -17,5 +18,10 @@ export default defineEventHandler(async () => {
     const project = byId.get(id)
     return project ? securityChecks(project, settings).minSeverity : settings.securityMinSeverity
   })
-  return withLinks(projects).map(p => ({ ...p, repoUrl: gitProvider(p).repoUrl(p), security: security.get(p.id) ?? null }))
+  return withLinks(projects).map(({ envVars: _envVars, ...p }) => ({
+    ...p,
+    favicon: faviconUrl(p),
+    repoUrl: gitProvider(p).repoUrl(p),
+    security: security.get(p.id) ?? null,
+  }))
 })
