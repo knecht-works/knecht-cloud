@@ -1,6 +1,8 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { db, schema } from '#server/db/index'
 import { writeRunLogFile } from '#server/utils/run-logs'
+import { SECURITY_WORKFLOW_NAME } from '#server/utils/security'
+import { createSecurityWorkflow } from '#server/utils/security-trigger'
 import { stripLegacyModelPrefix } from '#shared/utils/ai'
 import { TRACKER_IDS } from '#shared/utils/integrations'
 import type { TriggerCondition } from '#shared/utils/trigger-form'
@@ -20,6 +22,7 @@ const MIGRATIONS: { name: string, run: () => void }[] = [
   { name: '0010_single_event_triggers', run: singleEventTriggers },
   { name: '0011_fold_step_prompts', run: foldStepPrompts },
   { name: '0012_run_log_files', run: runLogFiles },
+  { name: '0013_security_workflow', run: securityWorkflow },
 ]
 
 export function runDataMigrations(): void {
@@ -31,6 +34,13 @@ export function runDataMigrations(): void {
     migration.run()
     db.insert(schema.dataMigrations).values({ name: migration.name }).run()
   }
+}
+
+// Installs that already automate security updates, or created the workflow by hand, keep theirs.
+function securityWorkflow(): void {
+  const hasTrigger = db.select({ id: schema.triggers.id }).from(schema.triggers).where(eq(schema.triggers.source, 'security')).get()
+  const hasWorkflow = db.select({ id: schema.workflows.id }).from(schema.workflows).where(eq(schema.workflows.name, SECURITY_WORKFLOW_NAME)).get()
+  if (!hasTrigger && !hasWorkflow) createSecurityWorkflow()
 }
 
 // Export each run's log to disk before clearing the column so an interrupted migration resumes cleanly.
