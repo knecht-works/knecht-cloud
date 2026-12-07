@@ -7,5 +7,6 @@ export default defineNitroPlugin(() => {
     const runIds = fireSecurityTriggers(project, plan, noticeIds)
     if (runIds.length) console.log(`[security] ${noticeIds.join(', ')} affects ${project.fullName} → run(s) ${runIds.join(', ')}`)
   }))
+  replanStale()
   setInterval(replanStale, 60 * 60 * 1000)
 })

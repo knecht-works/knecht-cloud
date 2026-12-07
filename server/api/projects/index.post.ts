@@ -5,6 +5,7 @@ import { frameworkUrlMode } from '#shared/utils/frameworks'
 import type { ProjectMeta } from '#server/utils/framework'
 import { gitProvider } from '#server/git'
 import { assertDevServerConfig, projectConfigSchema } from '#server/utils/project-config'
+import { ensureSecurityPlans } from '#server/utils/security'
 import { defineEventHandler, readBody, createError } from 'h3'
 
 const bodySchema = z.object({
@@ -36,5 +37,7 @@ export default defineEventHandler(async (event) => {
     // Connect anyway, the backfill retries.
   }
 
-  return createProject({ ...result.data, ...meta, urlMode: frameworkUrlMode(meta?.framework) })
+  const project = createProject({ ...result.data, ...meta, urlMode: frameworkUrlMode(meta?.framework) })
+  ensureSecurityPlans([project])
+  return project
 })
