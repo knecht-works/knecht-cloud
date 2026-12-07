@@ -77,6 +77,18 @@ describe('knecht-run', () => {
     expect(Date.now() - sentAt).toBeLessThan(1000)
   })
 
+  it('caps crash backoff by child runtime so a 1.3s crash still exits before ddev startsecs=3', async () => {
+    const startedAt = Date.now()
+    const proc = spawn(binary, [process.execPath, '-e', 'setTimeout(() => process.exit(1), 1300)'], {
+      stdio: ['ignore', 'ignore', 'inherit'],
+    })
+    const code = await new Promise<number | null>(resolve => proc.once('exit', c => resolve(c)))
+    const elapsed = Date.now() - startedAt
+    expect(code).toBe(1)
+    expect(elapsed).toBeGreaterThanOrEqual(1900)
+    expect(elapsed).toBeLessThan(2800)
+  })
+
   it('passes exit code 0 and stdout straight through', async () => {
     const proc = spawn(binary, [process.execPath, '-e', 'process.stdout.write("ok")'], { stdio: ['ignore', 'pipe', 'inherit'] })
     let out = ''
