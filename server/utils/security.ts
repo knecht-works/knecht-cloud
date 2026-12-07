@@ -18,7 +18,7 @@ export const PLAN_STALE_MS = 24 * 60 * 60 * 1000
 const planner = createPlanner()
 let feed: ReturnType<typeof watchNotices> | null = null
 
-// Without the stream (tests, KNECHT_SECURITY=off) every plan loads the notices itself.
+// Without the stream (tests) every plan loads the notices itself.
 export function watchSecurityNotices(onNotice: (notice: Notice) => void): () => void {
   const since = listSecurityPlans().reduce((min, row) => Math.min(min, row.plan.seq), Number.POSITIVE_INFINITY)
   feed = watchNotices({
