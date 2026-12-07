@@ -22,7 +22,7 @@ const stayOpenCount = computed(() => {
 
 <template>
   <div class="k-card p-4.5">
-    <div class="mb-2 flex min-h-8 items-center justify-between gap-3">
+    <div class="mb-2 flex items-start justify-between gap-3" :class="!fixable && 'mb-4'">
       <UTooltip
         :text="checkedAt"
         :disabled="!checkedAt"
@@ -46,7 +46,7 @@ const stayOpenCount = computed(() => {
     <KSecurityDonut :issues="plan.issues" />
     <div
       v-if="stayOpenCount"
-      class="mt-4 grid grid-cols-2 gap-2"
+      class="mt-6 grid grid-cols-2 gap-2"
     >
       <div class="rounded-md border border-muted px-3 py-2">
         <span class="block text-lg font-semibold text-primary">{{ plan.issues.length - stayOpenCount }}</span>
@@ -59,7 +59,7 @@ const stayOpenCount = computed(() => {
     </div>
     <div
       v-if="security.automation"
-      class="mt-4 flex text-xs"
+      class="mt-6 flex text-xs"
     >
       <p
         class="flex min-w-0 items-center gap-1.5 text-dimmed"
