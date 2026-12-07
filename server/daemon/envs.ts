@@ -9,7 +9,7 @@ import { gitProvider } from '#server/git'
 import { partialArchive, projectDumpDir, removePartialArchives, sessionArchiveDir, sessionCheckoutDir } from '#server/utils/storage'
 import { configureSessionEnv } from '#server/daemon/ddev'
 import { archiveDbVolume, archivedDbVolume, cloneDbBase, readyDbBase, restoreDbVolume, type ReadyDbBase } from '#server/daemon/db-base'
-import { devServerOutput, noteDevServerUse, restartDevServer, waitForDevServer } from '#server/daemon/dev-server'
+import { devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
 import { prepareSessionCheckout } from '#server/daemon/git'
 import { ensureWorkspaceUp, removeWorkspace, runOnCheckout } from '#server/daemon/workspace'
 import { envStackRunning, forgetPreview, removeEnvStack, runTag, startEnvStack, stopEnvStack, streamInSandbox } from '#server/daemon/sandbox'
@@ -87,6 +87,7 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
   const before = getSessionRow(sessionId)
   const log = plan.log ?? (() => {})
   const exec = async (command: string[], env?: Record<string, string>) => (await streamInSandbox(sessionId, command, log, env, plan.signal)).code
+  const silentExec = async (command: string[]) => (await streamInSandbox(sessionId, command, () => {}, undefined, plan.signal)).code
   // The dev server stays untagged: it outlives the run that started it.
   const runExec = (command: string[]) => exec(command, plan.runId === undefined ? undefined : runTag(plan.runId))
   const releaseBootSlot = await bootSlot(sessionId, log, plan.signal)
@@ -107,6 +108,8 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     plan.signal?.throwIfAborted()
     await startEnvStack(sessionId, log, plan.signal)
     started = true
+    const port = getSessionRow(sessionId)?.previewPort
+    if (port != null) await stopDevServer(silentExec)
     if (plan.dbFile) {
       log(`\n▶ import-db (${basename(plan.dbFile)})\n`)
       const code = await runExec(['ddev', 'import-db', `--file=${plan.dbFile}`])
@@ -116,12 +119,11 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     await runSetupCommands(plan.projectCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
     if (plan.stepCommands?.trim()) log(`\nAdditional setup commands (this workflow's boot step):\n`)
     await runSetupCommands(plan.stepCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
-    const port = getSessionRow(sessionId)?.previewPort
     if (port != null) {
       log(`\n▶ Starting the dev server on port ${port}\n`)
       const devServerSince = new Date()
       try {
-        await restartDevServer(exec)
+        await startDevServer(exec)
         await waitForDevServer(sessionId, port, plan.signal)
       }
       catch (e) {

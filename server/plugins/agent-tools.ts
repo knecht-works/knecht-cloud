@@ -22,8 +22,8 @@ export default defineNitroPlugin(() => {
   void warmUpDdev()
   void stageAgentTools().catch(e =>
     console.error('agent tools staging failed:', (e as Error).message))
-  void stageForwarder().catch(e =>
-    console.error('knecht-forward staging failed:', (e as Error).message))
+  void stageSandboxBinaries().catch(e =>
+    console.error('sandbox binaries staging failed:', (e as Error).message))
   void stageIde().catch(e =>
     console.error('openvscode-server staging failed:', (e as Error).message))
 })
@@ -31,7 +31,8 @@ export default defineNitroPlugin(() => {
 // v2 changes the config format and the ACP behaviour; bump only after testing against it.
 const OPENCODE_VERSION = '1.18.32'
 
-const FORWARD_BINARY = '/usr/local/lib/knecht/knecht-forward'
+const SANDBOX_BIN_DIR = '/usr/local/lib/knecht'
+const SANDBOX_BINARIES = ['knecht-forward', 'knecht-run']
 
 const GLOBAL_CONFIG: Record<string, unknown> = {
   omit_containers: ['ddev-router', 'ddev-ssh-agent'],
@@ -82,12 +83,14 @@ async function stageAgentTools(): Promise<void> {
   }
 }
 
-async function stageForwarder(): Promise<void> {
+async function stageSandboxBinaries(): Promise<void> {
   const tools = toolsDir()
   await mkdir(tools, { recursive: true })
   // Writing into a binary a sandbox is running fails with ETXTBSY; a new inode leaves it alone.
-  const forward = join(tools, 'knecht-forward')
-  await copyFile(FORWARD_BINARY, `${forward}.tmp`)
-  chmodSync(`${forward}.tmp`, 0o755)
-  await rename(`${forward}.tmp`, forward)
+  for (const name of SANDBOX_BINARIES) {
+    const dest = join(tools, name)
+    await copyFile(join(SANDBOX_BIN_DIR, name), `${dest}.tmp`)
+    chmodSync(`${dest}.tmp`, 0o755)
+    await rename(`${dest}.tmp`, dest)
+  }
 }
