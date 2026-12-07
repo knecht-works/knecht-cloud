@@ -10,7 +10,7 @@ mkdirSync(dirname(dbPath), { recursive: true })
 
 const sqlite = new Database(dbPath)
 sqlite.pragma('journal_mode = WAL')
-// No fsync per commit: every log chunk is one. A power loss can drop the last commits, never corrupt the file.
+// No fsync per commit: a power loss can drop the last commits, never corrupt the file.
 sqlite.pragma('synchronous = NORMAL')
 sqlite.pragma(`journal_size_limit = ${64 * 1024 * 1024}`)
 
