@@ -3,7 +3,7 @@
 # ─── Knecht image (the control plane) ─────────────────────────────────────────
 # Stages:
 #   build    compiles the Nuxt app → .output (devDeps stay here, never shipped)
-#   forward  compiles knecht-forward, the static port forwarder of the sandboxes
+#   forward  compiles knecht-forward and knecht-run, the static sandbox binaries
 #   tooling  shared runtime base: git, docker CLI, ddev CLI, the node user
 #   prod     tooling + built app; runs Nitro. The default/shipped image.
 # (Local dev doesn't use this image: it runs `npm run dev:vm` in the dev VM.)
@@ -29,13 +29,16 @@ RUN npm i -g npm@${NPM_VERSION} && npm ci && npm run build
 # Result: /app/.output (a self-contained Nitro node server)
 
 
-# ═══ forward: the sandbox port forwarder ══════════════════════════════════════
-# Static, so it runs in any project's web image. The image's own arch is the
+# ═══ forward: the sandbox port forwarder and process supervisor ═══════════════
+# Static, so they run in any project's web image. The image's own arch is the
 # sandboxes' arch: they run on the same daemon.
 FROM golang:1.25-bookworm AS forward
-WORKDIR /src
+WORKDIR /src/knecht-forward
 COPY cmd/knecht-forward/ .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /knecht-forward .
+WORKDIR /src/knecht-run
+COPY cmd/knecht-run/ .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /knecht-run .
 
 
 # ═══ tooling: shared runtime base ═════════════════════════════════════════════
@@ -76,6 +79,7 @@ RUN npm i -g npm@${NPM_VERSION}
 
 # 3b) Staged into the tools dir at boot (server/plugins/agent-tools.ts).
 COPY --from=forward /knecht-forward /usr/local/lib/knecht/knecht-forward
+COPY --from=forward /knecht-run /usr/local/lib/knecht/knecht-run
 
 # 4) Run as non-root: node's built-in `node` user, whose uid compose replaces
 #    with KNECHT_UID (the sandbox image bakes its inner user to the same uid so

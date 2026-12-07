@@ -210,13 +210,13 @@ host_https_port: "<port>"
 host_mailpit_port: "<port>"
 web_extra_daemons:
   - name: knecht-dev
-    command: bash -lc 'npm run dev'
+    command: exec knecht-run bash -lc 'npm run dev'
     directory: /var/www/html
   - name: knecht-forward
-    command: knecht-forward 41000 3000
+    command: exec knecht-forward 41000 3000
     directory: /var/www/html
   - name: knecht-loopback
-    command: knecht-forward 80 3000
+    command: exec knecht-forward 80 3000
     directory: /var/www/html
 web_environment:
   - KNECHT_PREVIEW_URL=http://42.preview.knecht.test

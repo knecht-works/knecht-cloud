@@ -107,7 +107,7 @@ describe('writeDdevConfig', () => {
         'VIRTUAL_HOST=knecht-run-7.ddev.site,7.preview.lvh.me,alpha--7.preview.lvh.me',
       ])
       // The site calls its own preview URL from inside the container: the hostnames point back at it and the dashboard port reaches nginx.
-      expect(doc.web_extra_daemons).toEqual([{ name: 'knecht-loopback', command: 'knecht-forward 3333 80', directory: '/var/www/html' }])
+      expect(doc.web_extra_daemons).toEqual([{ name: 'knecht-loopback', command: 'exec knecht-forward 3333 80', directory: '/var/www/html' }])
       const compose = parse(readFileSync(join(dir, '.ddev', 'docker-compose.zzz-knecht.yaml'), 'utf8'))
       expect(compose.services.web.extra_hosts).toEqual(['7.preview.lvh.me:127.0.0.1', 'alpha--7.preview.lvh.me:127.0.0.1'])
     }

@@ -60,14 +60,16 @@ vi.mock('#server/daemon/db-base', () => ({
 const waitForDevServer = vi.fn(async (_sessionId: number, _port: number, _signal?: AbortSignal) => {})
 const noteDevServerUse = vi.fn(async (_sessionId: number, _log: (text: string) => void) => {})
 const devServerOutput = vi.fn(async (_sessionId: number, _since: Date) => '')
-vi.mock('#server/daemon/dev-server', () => ({
-  devServerOutput: (sessionId: number, since: Date) => devServerOutput(sessionId, since),
-  noteDevServerUse: (sessionId: number, log: (text: string) => void) => noteDevServerUse(sessionId, log),
-  restartDevServer: async (exec: (command: string[]) => Promise<number>) => {
-    if (await exec(['supervisorctl', 'restart', 'webextradaemons:*']) !== 0) throw new Error('Could not restart the dev server')
-  },
-  waitForDevServer: (sessionId: number, port: number, signal?: AbortSignal) => waitForDevServer(sessionId, port, signal),
-}))
+vi.mock('#server/daemon/dev-server', async () => {
+  const actual = await vi.importActual<typeof import('#server/daemon/dev-server')>('#server/daemon/dev-server')
+  return {
+    devServerOutput: (sessionId: number, since: Date) => devServerOutput(sessionId, since),
+    noteDevServerUse: (sessionId: number, log: (text: string) => void) => noteDevServerUse(sessionId, log),
+    startDevServer: actual.startDevServer,
+    stopDevServer: actual.stopDevServer,
+    waitForDevServer: (sessionId: number, port: number, signal?: AbortSignal) => waitForDevServer(sessionId, port, signal),
+  }
+})
 const webContainerFailure = vi.fn(async (_sessionId: number, _since: Date, _opts: { startFailed: boolean }) => '')
 vi.mock('#server/daemon/web-container', () => ({
   webContainerFailure: (sessionId: number, since: Date, opts: { startFailed: boolean }) => webContainerFailure(sessionId, since, opts),
@@ -110,10 +112,11 @@ describe('bootEnv', () => {
     await bootEnv(session.id, { dbFile: '/dumps/db.sql.gz', projectCommands: 'pnpm install', stepCommands: 'pnpm run build' })
     expect(calls).toEqual([
       'ddev start',
+      'supervisorctl stop webextradaemons:knecht-dev',
       'ddev import-db --file=/dumps/db.sql.gz',
       'bash -lc pnpm install',
       'bash -lc pnpm run build',
-      'supervisorctl restart webextradaemons:*',
+      'supervisorctl start webextradaemons:knecht-dev',
       'workspace removed',
     ])
     expect(waitForDevServer).toHaveBeenCalledWith(session.id, 3000, undefined)
@@ -127,7 +130,8 @@ describe('bootEnv', () => {
     expect(envs.get('ddev import-db --file=/dumps/db.sql.gz')).toEqual(tag)
     expect(envs.get('bash -lc pnpm install')).toEqual(tag)
     expect(envs.get('bash -lc pnpm run build')).toEqual(tag)
-    expect(envs.get('supervisorctl restart webextradaemons:*')).toBeUndefined()
+    expect(envs.get('supervisorctl stop webextradaemons:knecht-dev')).toBeUndefined()
+    expect(envs.get('supervisorctl start webextradaemons:knecht-dev')).toBeUndefined()
   })
 
   it('copies the project\'s base database before ddev starts instead of importing', async () => {
@@ -136,8 +140,9 @@ describe('bootEnv', () => {
     expect(calls).toEqual([
       'clone knecht-base-1-x-mariadb',
       'ddev start',
+      'supervisorctl stop webextradaemons:knecht-dev',
       'bash -lc pnpm install',
-      'supervisorctl restart webextradaemons:*',
+      'supervisorctl start webextradaemons:knecht-dev',
       'workspace removed',
     ])
   })
@@ -220,7 +225,7 @@ describe('bootEnv', () => {
   })
 
   it.each([
-    ['exits right away', () => { failing.add('supervisorctl restart webextradaemons:*') }],
+    ['exits right away', () => { failing.add('supervisorctl start webextradaemons:knecht-dev') }],
     ['never answers', () => { waitForDevServer.mockRejectedValueOnce(new Error('did not answer')) }],
   ])('logs the dev server\'s own output when it %s', async (_case, breakDevServer) => {
     const session = freshSession(makeProject())
