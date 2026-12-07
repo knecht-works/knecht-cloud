@@ -1,5 +1,6 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { db, schema } from '#server/db/index'
+import { writeRunLogFile } from '#server/utils/run-logs'
 import { stripLegacyModelPrefix } from '#shared/utils/ai'
 import { TRACKER_IDS } from '#shared/utils/integrations'
 import type { TriggerCondition } from '#shared/utils/trigger-form'
@@ -18,6 +19,7 @@ const MIGRATIONS: { name: string, run: () => void }[] = [
   { name: '0009_trigger_roles', run: triggerRoles },
   { name: '0010_single_event_triggers', run: singleEventTriggers },
   { name: '0011_fold_step_prompts', run: foldStepPrompts },
+  { name: '0012_run_log_files', run: runLogFiles },
 ]
 
 export function runDataMigrations(): void {
@@ -28,6 +30,21 @@ export function runDataMigrations(): void {
     if (applied.has(migration.name)) continue
     migration.run()
     db.insert(schema.dataMigrations).values({ name: migration.name }).run()
+  }
+}
+
+// Export each run's log to disk before clearing the column so an interrupted migration resumes cleanly.
+function runLogFiles(): void {
+  const rows = db.select({ id: schema.runs.id, envState: schema.sessions.envState })
+    .from(schema.runs)
+    .leftJoin(schema.sessions, eq(schema.runs.sessionId, schema.sessions.id))
+    .where(sql`length(${schema.runs.log}) > 0`)
+    .all()
+  for (const { id, envState } of rows) {
+    const row = db.select({ log: schema.runs.log }).from(schema.runs).where(eq(schema.runs.id, id)).get()
+    if (!row?.log) continue
+    writeRunLogFile(id, row.log, { compress: envState === 'archived' })
+    db.update(schema.runs).set({ log: '' }).where(eq(schema.runs.id, id)).run()
   }
 }
 

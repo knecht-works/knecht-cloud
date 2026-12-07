@@ -1,6 +1,9 @@
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { runLogsDir } from '#server/utils/run-logs'
 
-const { staleBuilders, staleDumpFiles, staleImages, staleReleaseImages, staleSessionVolumes } = await import('#server/daemon/gc')
+const { reapOrphanRunLogs, staleBuilders, staleDumpFiles, staleImages, staleReleaseImages, staleSessionVolumes } = await import('#server/daemon/gc')
 
 const keep = { ddevTag: 'v1.25.5', sessions: new Set([216]), building: (tag: string) => tag.includes('knecht-base-31-live') }
 
@@ -122,5 +125,39 @@ describe('staleDumpFiles', () => {
       { name: 'uploading.sql.part', mtimeMs: minutesAgo(5) },
       { name: 'abandoned.sql.part', mtimeMs: minutesAgo(120) },
     ], 'current.sql', now)).toEqual(['old.sql', 'abandoned.sql.part'])
+  })
+})
+
+describe('reapOrphanRunLogs', () => {
+  it('removes orphan plain, archived and stale partial log files while keeping live and fresh ones', () => {
+    const dir = runLogsDir()
+    mkdirSync(dir, { recursive: true })
+    const now = Date.now()
+    const write = (name: string, ageMs = 0) => {
+      const p = join(dir, name)
+      writeFileSync(p, 'x')
+      if (ageMs) {
+        const t = (now - ageMs) / 1000
+        utimesSync(p, t, t)
+      }
+      return p
+    }
+
+    const livePlain = write('10.log')
+    const liveGz = write('11.log.gz')
+    const orphanPlain = write('12.log')
+    const orphanGz = write('13.log.gz')
+    const freshPartial = write('14.log.gz.abc.partial', 60_000)
+    const stalePartial = write('15.log.gz.def.partial', 2 * 60 * 60_000)
+
+    const removed = reapOrphanRunLogs(new Set([10, 11]), now)
+    expect(removed).toEqual(expect.arrayContaining(['12.log', '13.log.gz', '15.log.gz.def.partial']))
+    expect(removed).toHaveLength(3)
+    expect(existsSync(livePlain)).toBe(true)
+    expect(existsSync(liveGz)).toBe(true)
+    expect(existsSync(freshPartial)).toBe(true)
+    expect(existsSync(orphanPlain)).toBe(false)
+    expect(existsSync(orphanGz)).toBe(false)
+    expect(existsSync(stalePartial)).toBe(false)
   })
 })

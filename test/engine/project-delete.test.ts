@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { eq, type SQL } from 'drizzle-orm'
 import { db, schema } from '#server/db'
 import { dataDir } from '#server/utils/storage'
+import { runLogPath } from '#server/utils/run-logs'
+import { appendRunLog } from '#server/stores/runs'
 import { getSteps, makeProject, makeRun, makeSession } from '../helpers/db'
 
 vi.mock('#server/daemon/git', async (importOriginal) => {
@@ -44,9 +46,12 @@ describe('deleteProject', () => {
 
     const runA = makeRun(project, [], { status: 'success' })
     const runB = makeRun(project, [], { status: 'failed' })
+    appendRunLog(runA.id, 'log A\n')
+    appendRunLog(runB.id, 'log B\n')
     db.insert(schema.runSteps).values({ runId: runA.id, stepIndex: 0, stepId: 'x', type: 'bash', status: 'success' }).run()
     db.insert(schema.followups).values({ sessionId: runA.sessionId, runId: runA.id, prompt: 'again', origin: 'followup', status: 'success' }).run()
     const otherRun = makeRun(other, [], { status: 'success' })
+    appendRunLog(otherRun.id, 'other log\n')
 
     const workflow = db.insert(schema.workflows).values({ name: 'wf', steps: [] }).returning().get()
     const trigger = db.insert(schema.triggers).values({ source: 'schedule', cron: '0 9 * * *', workflowId: workflow.id, projectIds: [project.id, other.id] }).returning().get()
@@ -70,10 +75,13 @@ describe('deleteProject', () => {
     await background
     expect(tornDown).toEqual(expect.arrayContaining([runA.sessionId, runB.sessionId]))
     for (const dir of dirs) expect(existsSync(dir)).toBe(false)
+    expect(existsSync(runLogPath(runA.id))).toBe(false)
+    expect(existsSync(runLogPath(runB.id))).toBe(false)
 
     expect(count(schema.runs, eq(schema.runs.id, otherRun.id))).toBe(1)
     expect(count(schema.sessions, eq(schema.sessions.id, otherRun.sessionId))).toBe(1)
     expect(existsSync(otherDir)).toBe(true)
+    expect(existsSync(runLogPath(otherRun.id))).toBe(true)
     expect(tornDown).not.toContain(otherRun.sessionId)
   })
 

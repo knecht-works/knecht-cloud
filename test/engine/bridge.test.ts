@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
 import { execa } from 'execa'
+import { readRunLog } from '#server/stores/runs'
 import { attachTestObject, makeProject, makeRun, makeSession } from '../helpers/db'
 
 const comments: { issue: number, body: string }[] = []
@@ -289,7 +290,7 @@ describe('agent bridge', () => {
     const { project, run, sessionId } = objectSession({ status: 'running' })
     const queued = makeRun(project, [], { sessionId, status: 'queued' })
     await call(sessionId, { op: 'comment', body: 'Done.' })
-    const logOf = (id: number) => db.select({ log: schema.runs.log }).from(schema.runs).where(eq(schema.runs.id, id)).get()!.log
+    const logOf = (id: number) => readRunLog(id, 0).text
     expect(logOf(run.id)).toContain('agent-reply: commented on issue #5')
     expect(logOf(queued.id)).not.toContain('agent-reply')
   })
@@ -300,7 +301,7 @@ describe('agent bridge', () => {
     expect(res.status).toBe(200)
     expect(res.text).toBe('posted the reply on issue #5: https://x/comment/1\n')
     expect(comments.at(-1)).toEqual({ issue: 5, body: 'All done.' })
-    const log = db.select({ log: schema.runs.log }).from(schema.runs).where(eq(schema.runs.id, run.id)).get()!.log
+    const log = readRunLog(run.id, 0).text
     expect(log).toContain('agent-reply: commented on issue #5')
   })
 
@@ -496,7 +497,7 @@ describe('agent bridge on a Jira ticket', () => {
     expect(res.status).toBe(200)
     expect(res.text).toBe('moved to "In Review" on ticket PROJ-1\n')
     expect(jiraApi.transitions.at(-1)).toEqual({ key: 'PROJ-1', id: '21' })
-    const log = db.select({ log: schema.runs.log }).from(schema.runs).where(eq(schema.runs.id, run.id)).get()!.log
+    const log = readRunLog(run.id, 0).text
     expect(log).toContain('agent-status: moved to "In Review" on ticket PROJ-1')
 
     const unknown = await call(sessionId, { op: 'status', status: 'Shipped' })

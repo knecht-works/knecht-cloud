@@ -16,7 +16,8 @@ import { envStackRunning, forgetPreview, removeEnvStack, runTag, startEnvStack, 
 import { warmPreviewCertificates } from '#server/utils/preview-certs'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, updateSession, touchSessionPreview } from '#server/stores/sessions'
-import { listRunSessionIds, sessionHasActiveRun } from '#server/stores/runs'
+import { listRunSessionIds, listSessionRunIds, sessionHasActiveRun } from '#server/stores/runs'
+import { archiveRunLogs } from '#server/utils/run-logs'
 import { lastSuccessfulSessionStep, listRunIdsWithRunningSteps } from '#server/stores/run-steps'
 import { listRunningFollowupSessionIds, sessionHasActiveFollowup } from '#server/stores/followups'
 import { bootSlot, withBootSlot } from '#server/daemon/boot-gate'
@@ -509,6 +510,7 @@ export async function archiveEnv(sessionId: number, { byHand = false } = {}): Pr
     if (!stillIn(sessionId, 'stopped') || sessionHasActiveRun(sessionId) || sessionHasActiveFollowup(sessionId)) return
     await snapshotSession(sessionId)
     await teardownSession(sessionId)
+    await archiveRunLogs(listSessionRunIds(sessionId))
     envEvent(sessionId, 'archive', byHand ? { wakeOnVisit: false } : {})
   })
 }
