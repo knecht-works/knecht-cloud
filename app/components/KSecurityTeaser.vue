@@ -4,7 +4,7 @@ import type { Severity } from '@knecht-works/bote'
 import { isAlert, type ProjectSecurity } from '#shared/utils/security'
 import { severityMeta } from '~/utils/dashboard'
 import KSecurityFixButton from '~/components/KSecurityFixButton.vue'
-import { NuxtLink, UIcon } from '#components'
+import KAlertBanner from '~/components/KAlertBanner.vue'
 
 const props = defineProps<{ projectId: number, security: ProjectSecurity | null | undefined }>()
 
@@ -25,33 +25,23 @@ const counts = computed(() => {
 </script>
 
 <template>
-  <div
+  <KAlertBanner
     v-if="alerts.length"
-    class="k-card flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4"
-    style="border-color: var(--status-error)"
+    icon="i-lucide-shield-alert"
+    :icon-color="severityMeta(alerts[0]!.severity).text"
+    :title="`${alerts.length} security ${alerts.length === 1 ? 'issue' : 'issues'}`"
+    :to="`/projects/${projectId}/health`"
   >
-    <UIcon
-      name="i-lucide-shield-alert"
-      class="size-5 flex-none"
-      :style="{ color: severityMeta(alerts[0]!.severity).text }"
-    />
-    <NuxtLink
-      :to="`/projects/${projectId}/health`"
-      class="group min-w-0 flex-1"
-    >
-      <p class="text-sm font-medium text-highlighted">
-        {{ alerts.length }} security {{ alerts.length === 1 ? 'issue' : 'issues' }}
-      </p>
-      <p class="text-xs text-dimmed transition-colors group-hover:text-muted">
-        {{ [...counts, fixable === alerts.length ? 'all fixable by updating' : `${fixable} fixable by updating`].join(' · ') }}
-      </p>
-    </NuxtLink>
-    <KSecurityFixButton
+    {{ [...counts, fixable === alerts.length ? 'all fixable by updating' : `${fixable} fixable by updating`].join(' · ') }}
+    <template
       v-if="fixable"
-      class="flex-none"
-      :project-id="projectId"
-      :security="security!"
-      neutral
-    />
-  </div>
+      #actions
+    >
+      <KSecurityFixButton
+        :project-id="projectId"
+        :security="security!"
+        neutral
+      />
+    </template>
+  </KAlertBanner>
 </template>
