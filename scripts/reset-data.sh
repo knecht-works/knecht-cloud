@@ -61,6 +61,7 @@ DELETE FROM triggers;
 DELETE FROM workflows;
 DELETE FROM projects;
 DELETE FROM security_plans;
+DELETE FROM data_migrations WHERE name = '0013_security_workflow';
 UPDATE settings SET workflows_seeded = 0;
 SQL
 fi
