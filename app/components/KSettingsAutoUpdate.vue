@@ -16,7 +16,7 @@ const browserTz = ref('')
 onMounted(() => {
   browserTz.value = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
 })
-const displayTimezone = computed(() => settings.value?.autoUpdateTimezone || browserTz.value || 'server')
+const displayTimezone = computed(() => settings.value?.autoUpdateTimezone || (settings.value?.autoUpdateCron ? 'server' : browserTz.value) || 'server')
 watch(settings, (s) => {
   if (!s) return
   autoUpdateCron.value = s.autoUpdateCron
