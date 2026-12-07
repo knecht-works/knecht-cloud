@@ -120,14 +120,17 @@ export async function archiveRunLogs(runIds: number[]): Promise<void> {
   for (const runId of runIds) {
     const plain = runLogPath(runId)
     if (!existsSync(plain)) continue
+    let tmp: string | undefined
     try {
       const compressed = await gzipAsync(await readFile(plain))
-      const tmp = partialArchive(dir, `${runId}.log.gz`)
+      tmp = partialArchive(dir, `${runId}.log.gz`)
       await writeFile(tmp, compressed)
       await rename(tmp, runLogArchivePath(runId))
+      tmp = undefined
       await rm(plain, { force: true })
     }
     catch (e) {
+      if (tmp) await rm(tmp, { force: true }).catch(() => {})
       if (!isMissing(e)) throw e
     }
   }
