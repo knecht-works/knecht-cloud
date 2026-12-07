@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import type { Project } from '#server/db/schema'
+import { readRunLog } from '#server/stores/runs'
 import { attachTestObject, getSessionRow, makeMember, makeProject, makeRun, sessionObjectOf } from '../helpers/db'
 
 const reactions: number[] = []
@@ -133,7 +134,7 @@ describe('handleMention', () => {
     await handleMention(project, payload('@knecht-test please fix'))
     const run = bootRun(project)
     expect(run).toMatchObject({ workflow: 'Checkout', workflowId: null, steps: [] })
-    expect(run.log).toContain(`Skipped the setup workflow '${workflow.name}'`)
+    expect(readRunLog(run.id, 0).text).toContain(`Skipped the setup workflow '${workflow.name}'`)
   })
 
   it('a second mention while the boot run is pending adds only a mention run', async () => {

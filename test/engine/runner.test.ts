@@ -8,6 +8,7 @@ import type { Step } from '#shared/utils/workflow'
 import { checkoutDirOf } from '../helpers/local-sandbox'
 import { eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
+import { readRunLog } from '#server/stores/runs'
 import { attachTestObject, getRun, getSessionRow, getSteps, makeProject, makeRun, makeSession, requeue } from '../helpers/db'
 
 vi.mock('#server/daemon/git', async (importOriginal) => {
@@ -108,12 +109,12 @@ describe('runner', () => {
     db.update(schema.runs).set({ objectId: pr.id }).where(eq(schema.runs.id, review.id)).run()
     await startRun(review.id, project)
     expect(jira.assigned).toEqual([])
-    expect(getRun(review.id).log).not.toContain('Knecht holds')
+    expect(readRunLog(review.id, 0).text).not.toContain('Knecht holds')
 
     const assigned = ticket({ actor: { id: 'user-3', name: 'Sam' } })
     await startRun(assigned.id, project)
     expect(jira.assigned).toEqual(['knecht', 'user-3'])
-    expect(getRun(assigned.id).log).toContain('handed PROJ-1 back to Sam')
+    expect(readRunLog(assigned.id, 0).text).toContain('handed PROJ-1 back to Sam')
 
     // Started by hand: whoever held the ticket before gets it back.
     jira.assigned.length = 0
@@ -136,7 +137,7 @@ describe('runner', () => {
     expect(jira.assigned).toEqual(['knecht'])
     await startRun(next.id, project)
     expect(jira.assigned).toEqual(['knecht', 'user-3'])
-    expect(getRun(next.id).log).toContain('handed PROJ-4 back to Sam')
+    expect(readRunLog(next.id, 0).text).toContain('handed PROJ-4 back to Sam')
 
     // Somebody took it from Knecht meanwhile: it stays theirs.
     jira.assigned.length = 0
@@ -148,7 +149,7 @@ describe('runner', () => {
     jira.assignee = { accountId: 'user-2', displayName: 'Bob' }
     await running
     expect(jira.assigned).toEqual(['knecht'])
-    expect(getRun(taken.id).log).toContain('left PROJ-5 with Bob')
+    expect(readRunLog(taken.id, 0).text).toContain('left PROJ-5 with Bob')
 
     // The review on the PR the ticket's run opened ends the session's work: the ticket goes back too.
     jira.assigned.length = 0
@@ -162,7 +163,7 @@ describe('runner', () => {
     expect(jira.assigned).toEqual(['knecht'])
     await startRun(reviewOfPr.id, project)
     expect(jira.assigned).toEqual(['knecht', 'user-3'])
-    expect(getRun(reviewOfPr.id).log).toContain(`handed ${shippedTicket.key} back to Sam`)
+    expect(readRunLog(reviewOfPr.id, 0).text).toContain(`handed ${shippedTicket.key} back to Sam`)
     jiraConnection.remove()
   })
 
@@ -356,7 +357,7 @@ describe('runner', () => {
     cancelRun(run.id)
     await done
     expect(getRun(run.id).status).toBe('cancelled')
-    expect(getRun(run.id).log).not.toContain('✓ Done')
+    expect(readRunLog(run.id, 0).text).not.toContain('✓ Done')
     expect(stopRunProcesses).toHaveBeenCalledWith(run.sessionId, run.id)
   })
 
@@ -387,7 +388,7 @@ describe('runner', () => {
     const [a, b] = steps
     expect(a!.logStart).toBeGreaterThan(0)
     expect(b!.logStart!).toBeGreaterThan(a!.logStart!)
-    const bytes = Buffer.from(run.log, 'utf8')
+    const bytes = Buffer.from(readRunLog(run.id, 0).text, 'utf8')
     for (const row of steps) {
       expect(bytes.subarray(row.logStart!).toString('utf8').startsWith('\n▶ ')).toBe(true)
     }

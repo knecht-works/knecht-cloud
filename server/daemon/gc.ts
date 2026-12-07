@@ -11,7 +11,9 @@ import { DB_BASE_PREFIX, dbBaseBuilding } from '#server/daemon/db-base'
 import { envTransition } from '#server/daemon/envs'
 import { removeWorkspace, WORKSPACE_LABEL, workspaceContainerName } from '#server/daemon/workspace'
 import { listSessionIds, listSessionsInEnvState } from '#server/stores/sessions'
+import { listRunIds } from '#server/stores/runs'
 import { deleteToolCallsBefore } from '#server/stores/tool-calls'
+import { runLogsDir } from '#server/utils/run-logs'
 import { clearModelCatalogCache } from '#server/utils/ai-catalog'
 import { ANY_RELEASE_TAG_RE, clearVersionCache, currentVersion } from '#server/utils/version'
 import { IMAGE as RELEASE_IMAGE } from '#server/daemon/update'
@@ -28,6 +30,7 @@ export interface GcResult {
   sandboxes: string[]
   checkouts: string[]
   archives: string[]
+  runLogs: string[]
   dumpDirs: string[]
   dumpFiles: string[]
   dbBases: string[]
@@ -44,11 +47,12 @@ export async function collectGarbage(categories: readonly GcCategory[] = GC_AUTO
   const projects = listProjects()
   const liveProjects = new Set(projects.map(p => p.id))
 
-  const result: GcResult = { sandboxes: [], checkouts: [], archives: [], dumpDirs: [], dumpFiles: [], dbBases: [], sharedDirs: [], memoryDirs: [], images: [], packageCache: [], dockerPruned: [], appCache: [] }
+  const result: GcResult = { sandboxes: [], checkouts: [], archives: [], runLogs: [], dumpDirs: [], dumpFiles: [], dbBases: [], sharedDirs: [], memoryDirs: [], images: [], packageCache: [], dockerPruned: [], appCache: [] }
   if (categories.includes('sessions')) {
     result.sandboxes = [...await reapOrphanSandboxes(liveSessions), ...await reapOrphanWorkspaces(liveSessions), ...await reapOrphanSessionVolumes()]
     result.checkouts = reapOrphanCheckouts(liveSessions)
     result.archives = reapOrphanArchives(liveSessions)
+    result.runLogs = reapOrphanRunLogs(new Set(listRunIds()))
   }
   if (categories.includes('projects')) {
     result.dumpDirs = reapOrphanDumpDirs(liveProjects)
@@ -153,6 +157,21 @@ function reapOrphanCheckouts(liveSessions: Set<number>): string[] {
 
 function reapOrphanArchives(liveSessions: Set<number>): string[] {
   return removeMatching(join(dataDir(), 'archives'), /^run-(\d+)$/, id => !liveSessions.has(id))
+}
+
+export function reapOrphanRunLogs(liveRuns: Set<number>, now = Date.now()): string[] {
+  const dir = runLogsDir()
+  const removed = removeMatching(dir, /^(\d+)\.log(?:\.gz)?$/, id => !liveRuns.has(id))
+  if (!existsSync(dir)) return removed
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.partial')) continue
+    const stat = statSync(join(dir, name), { throwIfNoEntry: false })
+    if (stat && now - stat.mtimeMs >= DUMP_FILE_GRACE_MS) {
+      rmSync(join(dir, name), { force: true })
+      removed.push(name)
+    }
+  }
+  return removed
 }
 
 function reapOrphanDumpDirs(liveProjects: Set<number>): string[] {

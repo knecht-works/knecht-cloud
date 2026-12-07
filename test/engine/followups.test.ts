@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
+import { readRunLog } from '#server/stores/runs'
 import { attachTestObject, makeProject, makeRun } from '../helpers/db'
 
 const comments: { issue: number, body: string }[] = []
@@ -192,8 +193,7 @@ describe('agent follow-ups after knecht-preview', () => {
     expect(boot.calls).toBe(1)
     expect(items(agentTurn!.id)).toContain('Booted the preview')
     expect(items(agentTurn!.id).join()).not.toContain('Starting web container')
-    const setup = db.select().from(schema.runs).where(eq(schema.runs.id, setupRun.id)).get()!
-    expect(setup.log).toContain('Starting web container')
+    expect(readRunLog(setupRun.id, 0).text).toContain('Starting web container')
     expect(db.select().from(schema.runSteps).where(eq(schema.runSteps.runId, setupRun.id)).all()).toMatchObject([{ type: 'ddev-start', origin: 'followup', status: 'success' }])
     expect(agent.messages.at(-1)).toContain('Knecht booted the preview you asked for with knecht-preview.')
     expect(agent.messages.at(-1)).toContain('What you wanted to do with it: look at the footer')
