@@ -17,6 +17,8 @@ export function transcriptSink(sessionId: number, followupId: number): Transcrip
       rows.set(key, row.id)
       emitItem(row)
     },
-    end() {},
+    end() {
+      rows.clear()
+    },
   }
 }

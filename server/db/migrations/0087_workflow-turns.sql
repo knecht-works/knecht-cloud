@@ -1,0 +1,1 @@
+ALTER TABLE `followups` ADD `fresh_context` integer DEFAULT false NOT NULL;

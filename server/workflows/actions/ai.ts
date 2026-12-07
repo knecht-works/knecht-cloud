@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AgentTurnBlocked, logSink, notice, openAgent, type AgentSession, type TranscriptSink } from '#server/daemon/agent'
+import { AgentTurnBlocked, logSink, notice, openAgent, teeSink, type AgentSession, type TranscriptSink } from '#server/daemon/agent'
 import { type AiOutputField, type AiOutputType, parseAiOutputSpec } from '#shared/utils/workflow'
 import { AI_PROVIDERS, type AiProviderId, MODEL_NAME_RE, aiProviderSpec, stripLegacyModelPrefix } from '#shared/utils/ai'
 import { getSettings } from '#server/utils/settings'
@@ -22,6 +22,9 @@ import { getIntegration } from '#server/integrations'
 import { freshTicketSince, ticketFetched } from '#server/utils/object-freshness'
 import { snapshotDir, writeObjectSnapshot } from '#server/utils/object-snapshot'
 import { describeObject, primaryObject, taskBriefing } from '#server/utils/sessions'
+import { createFollowup } from '#server/stores/followups'
+import { transcriptSink } from '#server/utils/agent-items'
+import { emitFollowup, finishFollowup } from '#server/utils/transcript'
 
 const MAX_OUTPUT_ATTEMPTS = 3
 
@@ -37,35 +40,80 @@ export const aiAction = defineAction({
     freshContext: z.boolean().optional(),
   },
   async run(step, rt) {
-    const { model, bareModel, env, connection } = await resolveAgentEnv(rt, step.model)
-    rt.log(`\n▶ ai (${model}): ${oneLine(step.prompt, 100)}\n`)
-    await rt.sandbox.ensureUp()
-    const sink = logSink(rt.log)
-    const mcpEnv = await writeAgentConfig(rt, bareModel, connection, sink)
-
+    const agentEnv = await resolveAgentEnv(rt, step.model)
+    rt.log(`\n▶ ai (${agentEnv.model}): ${oneLine(step.prompt, 100)}\n`)
     const fresh = !!step.freshContext
-    const session = getSessionRow(rt.sessionId)
-    const handover = fresh ? null : session?.agentHandover
-    const notes = fresh ? null : session?.agentNotes
-    const run = getRun(rt.runId)
-    const briefing = taskBriefing(rt.sessionId, run?.objectId, run?.actor?.name)
-    const prompt = `${handover ? handoverPreamble(handover) : ''}${notes ? notesPreamble(notes) : ''}${briefing}${await refreshTicket(rt)}${step.prompt}`
-    const agent = fresh
-      ? await startAgent(rt, { ...env, ...mcpEnv }, null, sink, model)
-      : await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, model)
+    const turn = startWorkflowTurn(rt, step.prompt, step.model ?? null, fresh)
     try {
-      const result = step.output ? await runWithOutput(rt, agent, prompt, step.output) : await promptText(agent, prompt)
-      if (fresh) addAgentNote(rt.sessionId, `The workflow "${run?.workflow}" (run #${rt.runId}) worked in this session in a conversation of its own. Its final message:\n\n${result.text}`)
+      const result = await runAiStep(rt, step, agentEnv, turn.sink, fresh)
+      turn.finish('success')
       return result
     }
-    finally {
-      if (handover) updateSession(rt.sessionId, { agentHandover: null })
-      if (notes) updateSession(rt.sessionId, { agentNotes: null })
-      await agent.close()
-      await persistAgentMemory(rt.project.id, rt.sandbox, memoryLog(rt))
+    catch (e) {
+      const reason = rt.signal.reason as Error | undefined
+      const error = !rt.signal.aborted
+        ? (e as Error).message
+        : reason?.name === 'TimeoutError'
+          ? reason.message
+          : 'Cancelled'
+      turn.finish('failed', error)
+      throw e
     }
   },
 })
+
+type AiStep = { prompt: string, output?: string }
+
+async function runAiStep(
+  rt: ActionRuntime,
+  step: AiStep,
+  { model, bareModel, env, connection }: Awaited<ReturnType<typeof resolveAgentEnv>>,
+  sink: TranscriptSink,
+  fresh: boolean,
+): Promise<{ text: string, json?: unknown }> {
+  await rt.sandbox.ensureUp()
+  const mcpEnv = await writeAgentConfig(rt, bareModel, connection, sink)
+
+  const session = getSessionRow(rt.sessionId)
+  const handover = fresh ? null : session?.agentHandover
+  const notes = fresh ? null : session?.agentNotes
+  const run = getRun(rt.runId)
+  const briefing = taskBriefing(rt.sessionId, run?.objectId, run?.actor?.name)
+  const prompt = `${handover ? handoverPreamble(handover) : ''}${notes ? notesPreamble(notes) : ''}${briefing}${await refreshTicket(rt)}${step.prompt}`
+  const agent = fresh
+    ? await startAgent(rt, { ...env, ...mcpEnv }, null, sink, model)
+    : await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, model)
+  try {
+    const result = step.output ? await runWithOutput(rt, agent, prompt, step.output, sink) : await promptText(agent, prompt)
+    if (fresh) addAgentNote(rt.sessionId, `The workflow "${run?.workflow}" (run #${rt.runId}) worked in this session in a conversation of its own. Its final message:\n\n${result.text}`)
+    return result
+  }
+  finally {
+    if (handover) updateSession(rt.sessionId, { agentHandover: null })
+    if (notes) updateSession(rt.sessionId, { agentNotes: null })
+    await agent.close()
+    await persistAgentMemory(rt.project.id, rt.sandbox, memoryLog(rt))
+  }
+}
+
+// The step shows in the chat as a turn of its own, the step log keeps its text form.
+function startWorkflowTurn(rt: ActionRuntime, prompt: string, model: string | null, freshContext: boolean) {
+  const followup = createFollowup({
+    sessionId: rt.sessionId,
+    runId: rt.runId,
+    prompt,
+    model,
+    origin: 'workflow',
+    freshContext,
+    status: 'running',
+    startedAt: new Date(),
+  })
+  emitFollowup(followup.id)
+  return {
+    sink: teeSink(logSink(rt.log), transcriptSink(rt.sessionId, followup.id)),
+    finish: (status: 'success' | 'failed', error?: string) => finishFollowup(followup.id, status, error),
+  }
+}
 
 async function promptText(agent: AgentSession, prompt: string): Promise<{ text: string, json?: unknown }> {
   const { text } = await agent.prompt(prompt)
@@ -223,6 +271,7 @@ async function runWithOutput(
   agent: AgentSession,
   prompt: string,
   spec: string,
+  sink: TranscriptSink,
 ): Promise<{ text: string, json: unknown }> {
   const fields = parseAiOutputSpec(spec)
   const schema = outputSchema(fields)
@@ -242,7 +291,7 @@ async function runWithOutput(
     else {
       lastError = read.error
     }
-    rt.log(`\nai output attempt ${attempt}/${MAX_OUTPUT_ATTEMPTS} did not match the schema: ${lastError}\n`)
+    sink.item(notice(`ai output attempt ${attempt}/${MAX_OUTPUT_ATTEMPTS} did not match the schema: ${lastError}`))
     message = correctionInstruction(shape, outPath, lastError)
   }
   throw new ActionError(`ai output did not match the schema after ${MAX_OUTPUT_ATTEMPTS} attempts: ${lastError}`)
