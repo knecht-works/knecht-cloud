@@ -55,6 +55,21 @@ describe('POST /api/triggers', () => {
     expect(res.json).toMatchObject({ statusMessage: 'Invalid cron expression' })
   })
 
+  it('stores a schedule timezone, computes nextFireAt in it, and rejects invalid timezones', async () => {
+    const wf = makeWorkflow()
+    const bad = await post({ source: 'schedule', workflowId: wf.id, projectIds: [], cron: '0 1 * * *', config: { timezone: 'Mars/Olympus' } })
+    expect(bad.status).toBe(400)
+
+    const vienna = await post({ source: 'schedule', workflowId: wf.id, projectIds: [], cron: '0 1 * * *', config: { timezone: 'Europe/Vienna' } })
+    const ny = await post({ source: 'schedule', workflowId: wf.id, projectIds: [], cron: '0 1 * * *', config: { timezone: 'America/New_York' } })
+    expect(vienna.status).toBe(200)
+    expect(ny.status).toBe(200)
+    expect(vienna.json).toMatchObject({ config: { timezone: 'Europe/Vienna' } })
+    const viennaNext = row((vienna.json as { id: number }).id).nextFireAt!
+    const nyNext = row((ny.json as { id: number }).id).nextFireAt!
+    expect(viennaNext.getTime()).not.toBe(nyNext.getTime())
+  })
+
   it('creates a git trigger and describes it', async () => {
     const project = makeProject()
     const res = await post({ source: 'git', workflowId: makeWorkflow().id, projectIds: [project.id], config: { kind: 'pull_request', event: { type: 'opened' } } })

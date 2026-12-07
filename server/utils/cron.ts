@@ -1,12 +1,8 @@
 import { Cron } from 'croner'
 
-function pattern(expr: string): Cron {
-  return new Cron(expr, { mode: '5-part', sloppyRanges: true })
-}
-
-export function isValidCron(expr: string): boolean {
+export function isValidTimeZone(tz: string): boolean {
   try {
-    pattern(expr)
+    new Intl.DateTimeFormat('en', { timeZone: tz })
     return true
   }
   catch {
@@ -14,6 +10,21 @@ export function isValidCron(expr: string): boolean {
   }
 }
 
-export function nextRun(expr: string, from: Date = new Date()): Date | null {
-  return pattern(expr).nextRun(from)
+function pattern(expr: string, timezone?: string | null): Cron {
+  return new Cron(expr, { mode: '5-part', sloppyRanges: true, ...(timezone ? { timezone } : {}) })
+}
+
+export function isValidCron(expr: string, timezone?: string | null): boolean {
+  if (timezone && !isValidTimeZone(timezone)) return false
+  try {
+    pattern(expr, timezone)
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
+export function nextRun(expr: string, from: Date = new Date(), timezone?: string | null): Date | null {
+  return pattern(expr, timezone).nextRun(from)
 }

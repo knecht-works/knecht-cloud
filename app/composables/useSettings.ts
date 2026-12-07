@@ -21,6 +21,7 @@ export interface DashboardSettings {
   sshTargetDefault?: string | null
   /** 5-field cron; '' = off. */
   autoUpdateCron: string
+  autoUpdateTimezone: string
   prereleaseUpdates: boolean
   presetKeys: string[]
   securityMinSeverity: AlertSeverity
