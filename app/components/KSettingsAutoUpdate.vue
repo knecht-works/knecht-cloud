@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useSettings, patchSettings, isPreset } from '~/composables/useSettings'
-import { ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useAutosave } from '~/composables/useAutosave'
 import KSaveStatus from '~/components/KSaveStatus.vue'
 import KSettingRow from '~/components/KSettingRow.vue'
@@ -12,6 +12,11 @@ defineProps<{ editable: boolean }>()
 const { data: settings } = useSettings()
 const autoUpdateCron = ref('')
 const prereleaseUpdates = ref(false)
+const browserTz = ref('')
+onMounted(() => {
+  browserTz.value = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+})
+const displayTimezone = computed(() => settings.value?.autoUpdateTimezone || browserTz.value || 'server')
 watch(settings, (s) => {
   if (!s) return
   autoUpdateCron.value = s.autoUpdateCron
@@ -22,7 +27,13 @@ const switchChanged = () => prereleaseUpdates.value !== settings.value?.prerelea
 // Separate requests: the server rejects a whole PATCH over an invalid cron, which must not take the switch with it.
 const { state: saveState, error: saveError, schedule } = useAutosave(async () => {
   if (switchChanged()) await patchSettings(settings, { prereleaseUpdates: prereleaseUpdates.value })
-  if (cronChanged()) await patchSettings(settings, { autoUpdateCron: autoUpdateCron.value.trim() })
+  if (cronChanged()) {
+    const trimmed = autoUpdateCron.value.trim()
+    await patchSettings(settings, {
+      autoUpdateCron: trimmed,
+      ...(trimmed ? (browserTz.value ? { autoUpdateTimezone: browserTz.value } : {}) : { autoUpdateTimezone: '' }),
+    })
+  }
 })
 watch([autoUpdateCron, prereleaseUpdates], () => {
   if (cronChanged() || switchChanged()) schedule()
@@ -46,7 +57,7 @@ watch([autoUpdateCron, prereleaseUpdates], () => {
       :preset="isPreset(settings, 'autoUpdateCron')"
     >
       <template #hint>
-        Cron in server time, installs only while no run is active.
+        Cron in {{ displayTimezone }} time, installs only while no run is active.
         <span class="k-code">0 3 * * *</span> updates nightly at 03:00. Empty updates only via the
         <NuxtLink
           to="/system"

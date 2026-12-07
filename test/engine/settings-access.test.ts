@@ -23,7 +23,7 @@ describe('PATCH /api/settings', () => {
       { aiProvider: 'anthropic' }, { aiRegion: 'eu' }, { aiKey: 'sk-new' }, { aiModel: 'claude-opus-5-5' }, { aiSubtaskModel: null },
       { idleStopMinutes: 10 }, { previewRetentionDays: 1 }, { archiveRetentionDays: 1 }, { maxConcurrentRuns: 1 },
       { previewAccess: 'public' }, { shareLinkHours: 1 },
-      { sshTarget: 'knecht@example.com' }, { autoUpdateCron: '0 3 * * *' },
+      { sshTarget: 'knecht@example.com' }, { autoUpdateCron: '0 3 * * *' }, { autoUpdateTimezone: 'Europe/Vienna' },
     ]
     access.owner = false
     for (const body of changes) expect((await send(body)).status).toBe(403)
@@ -43,5 +43,12 @@ describe('PATCH /api/settings', () => {
     expect((await send({ aiProvider: 'anthropic' })).status).toBe(200)
     expect(getSettings()).toMatchObject({ aiProvider: 'anthropic', aiKeyEnc: null, aiModel: null, aiSubtaskModel: null })
     expect((await send({ aiProvider: 'openai', aiKey: 'sk-new' })).json).toMatchObject({ aiProvider: 'openai', aiKeyConfigured: true })
+  })
+
+  it('saves valid auto-update timezones and rejects unknown ones', async () => {
+    expect((await send({ autoUpdateTimezone: 'Mars/Olympus' })).status).toBe(400)
+    const ok = await send({ autoUpdateCron: '0 1 * * *', autoUpdateTimezone: 'Europe/Vienna' })
+    expect(ok.status).toBe(200)
+    expect(ok.json).toMatchObject({ autoUpdateCron: '0 1 * * *', autoUpdateTimezone: 'Europe/Vienna' })
   })
 })
