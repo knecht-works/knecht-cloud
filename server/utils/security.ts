@@ -4,6 +4,7 @@ import type { Project, Trigger } from '#server/db/schema'
 import { liveTopics } from '#shared/utils/live-topics'
 import { ACTION_LABELS, securityChecks, type ProjectSecurity, type SecurityChecks, type SecurityPlanView } from '#shared/utils/security'
 import { getSettings } from '#server/utils/settings'
+import { refreshFramework } from '#server/utils/framework'
 import { emitTopics } from '#server/utils/live'
 import { emptyInputs, type TriggerInputs } from '#server/utils/inputs'
 import { getProject } from '#server/stores/projects'
@@ -51,6 +52,8 @@ async function makePlan(project: Project, force: boolean): Promise<ProjectPlan> 
   const key = [`${project.repoProvider}:${project.repoId}`, project.defaultBranch, ecosystems.join('+'), ...sources.map(f => `${f.path}@${f.sha ?? ''}`)].join(' ')
   const stored = getSecurityPlan(project.id)
   if (!force && stored?.key === key) return stored.plan
+  // A lockfile merged outside Knecht is the only sign the framework version moved.
+  if (stored?.key !== key) refreshFramework(project).catch(() => {})
 
   const present = sources.filter(f => f.sha)
   const files: ProjectFiles = Object.fromEntries(await Promise.all(present.map(async f => [f.name, await git.readFile(project, f.path, project.defaultBranch)] as const)))
