@@ -726,4 +726,25 @@ describe('archiveEnv', () => {
     expect(existsSync(runLogArchivePath(run.id))).toBe(true)
     expect(readRunLog(run.id, 0)).toEqual({ text: 'build output\n', end: 13 })
   })
+
+  it('still marks the session archived if compressing its run logs fails', async () => {
+    const project = makeProject()
+    const session = makeSession(project, { envState: 'stopped' })
+    const run = makeRun(project, [], { sessionId: session.id, status: 'success' })
+    appendRunLog(run.id, 'build output\n')
+    const blocker = runLogArchivePath(run.id)
+    mkdirSync(blocker, { recursive: true })
+    writeFileSync(join(blocker, 'keep'), '')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await archiveEnv(session.id)
+      expect(getSessionRow(session.id).envState).toBe('archived')
+      expect(readRunLog(run.id, 0)).toEqual({ text: 'build output\n', end: 13 })
+      expect(error).toHaveBeenCalled()
+    }
+    finally {
+      error.mockRestore()
+      rmSync(blocker, { recursive: true, force: true })
+    }
+  })
 })
