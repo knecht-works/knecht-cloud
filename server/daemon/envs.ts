@@ -510,8 +510,10 @@ export async function archiveEnv(sessionId: number, { byHand = false } = {}): Pr
     if (!stillIn(sessionId, 'stopped') || sessionHasActiveRun(sessionId) || sessionHasActiveFollowup(sessionId)) return
     await snapshotSession(sessionId)
     await teardownSession(sessionId)
-    await archiveRunLogs(listSessionRunIds(sessionId))
     envEvent(sessionId, 'archive', byHand ? { wakeOnVisit: false } : {})
+    await archiveRunLogs(listSessionRunIds(sessionId)).catch((e) => {
+      console.error(`[envs] archiving logs for session ${sessionId} failed:`, (e as Error).message)
+    })
   })
 }
 
