@@ -12,9 +12,10 @@ import { defineNitroPlugin } from 'nitropack/runtime'
 
 // Without this global config the first `ddev start` boots a router that collides
 // with Caddy on :80/:443. ~/.ddev because daemon/sandbox.ts strips XDG_CONFIG_HOME.
+// Outside the image (nuxt dev on a Mac) ~/.ddev is the developer's own, so leave it alone.
 export default defineNitroPlugin(() => {
   try {
-    ensureDdevGlobalConfig()
+    if (process.env.KNECHT_CONTAINER) ensureDdevGlobalConfig()
   }
   catch (e) {
     console.error('ddev global config setup failed:', (e as Error).message)
