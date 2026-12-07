@@ -42,6 +42,8 @@ export default defineNuxtConfig({
   // NUXT_SESSION_COOKIE_DOMAIN (docker-compose.yml derives it from .env).
   runtimeConfig: {
     session: {
+      // Overridden at runtime via NUXT_SESSION_PASSWORD; never bake a secret into the image.
+      password: '',
       maxAge: 60 * 60 * 24 * 30,
       cookie: {
         domain: process.env.KNECHT_BASE_DOMAIN || undefined,
@@ -97,8 +99,6 @@ export default defineNuxtConfig({
     optimizeDeps: {
       include: [
         '@comark/vue',
-        '@vue/devtools-core',
-        '@vue/devtools-kit',
         '@xterm/addon-fit',
         '@xterm/xterm',
         'prism-code-editor',
