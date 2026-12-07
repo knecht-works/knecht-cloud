@@ -23,6 +23,8 @@ export const LOG_DRIVER = 'json-file'
 export const LOG_OPTIONS = { 'max-size': '10m', 'max-file': '3' }
 
 export const DEV_DAEMON_GROUP = 'webextradaemons'
+export const DEV_DAEMON_NAME = 'knecht-dev'
+export const DEV_DAEMON = `${DEV_DAEMON_GROUP}:${DEV_DAEMON_NAME}`
 
 export interface PreviewSession {
   previewHosts: string[]
@@ -163,14 +165,14 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   const daemons: { name: string, command: string, directory: string }[] = []
   if (devServer !== null) {
     daemons.push(
-      { name: 'knecht-dev', command: devDaemonCommand(devServer.command), directory: WEB_PROJECT_DIR },
-      { name: 'knecht-forward', command: `knecht-forward ${PREVIEW_FORWARD_PORT} ${devServer.port}`, directory: WEB_PROJECT_DIR },
+      { name: DEV_DAEMON_NAME, command: devDaemonCommand(devServer.command), directory: WEB_PROJECT_DIR },
+      { name: 'knecht-forward', command: `exec knecht-forward ${PREVIEW_FORWARD_PORT} ${devServer.port}`, directory: WEB_PROJECT_DIR },
     )
   }
   const loopback = urlMode === 'env' ? previewLoopback(session, env.source === 'ddev' ? 80 : devServer?.port ?? null) : null
   if (loopback) {
     environment.push(`VIRTUAL_HOST=${[`${name}.ddev.site`, ...loopback.hosts].join(',')}`)
-    if (loopback.forward) daemons.push({ name: 'knecht-loopback', command: `knecht-forward ${loopback.forward.from} ${loopback.forward.to}`, directory: WEB_PROJECT_DIR })
+    if (loopback.forward) daemons.push({ name: 'knecht-loopback', command: `exec knecht-forward ${loopback.forward.from} ${loopback.forward.to}`, directory: WEB_PROJECT_DIR })
   }
   if (daemons.length) doc.web_extra_daemons = daemons
   if (environment.length) doc.web_environment = environment.map(escapeForDdevCompose)
@@ -314,8 +316,9 @@ function devServerFor(env: ResolvedEnv): { command: string, port: number } | nul
 }
 
 // ddev wraps the value in `bash -c "..."`: both quoting layers are escaped.
+// `exec knecht-run` replaces that outer bash so supervisord waits for the whole process tree to exit.
 export function devDaemonCommand(devServer: string): string {
-  const inner = `bash -lc '${devServer.replace(/'/g, `'\\''`)}'`
+  const inner = `exec knecht-run bash -lc '${devServer.replace(/'/g, `'\\''`)}'`
   return inner.replace(/[\\"$`]/g, m => `\\${m}`)
 }
 
@@ -381,6 +384,7 @@ export function webVolumes(shared?: SharedFolderConfig): string[] {
     { host: join(tools, 'knecht-object'), dest: '/usr/local/bin/knecht-object' },
     { host: join(tools, 'knecht-preview'), dest: '/usr/local/bin/knecht-preview' },
     { host: join(tools, 'knecht-forward'), dest: '/usr/local/bin/knecht-forward' },
+    { host: join(tools, 'knecht-run'), dest: '/usr/local/bin/knecht-run' },
     { host: join(tools, 'knecht-bridge-lib'), dest: '/usr/local/lib/knecht-bridge-lib' },
     // Shadows the stock in-container ddev shim, which silently no-ops.
     { host: join(tools, 'ddev-shim'), dest: '/usr/local/bin/ddev' },
