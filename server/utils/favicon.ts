@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { request } from 'node:http'
 import type { Project } from '#server/db/schema'
 import { setProjectMeta } from '#server/stores/projects'
@@ -18,6 +19,25 @@ const FAVICON_MIME_BY_EXT: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   webp: 'image/webp',
+}
+
+export function faviconUrl(project: Pick<Project, 'id' | 'favicon'>): string | null {
+  if (!project.favicon) return null
+  const version = createHash('sha1').update(project.favicon).digest('hex').slice(0, 12)
+  return `/api/projects/${project.id}/favicon?v=${version}`
+}
+
+export function decodeFavicon(dataUrl: string): { type: string, body: Buffer } | null {
+  const match = /^data:(image\/[\w.+-]+)([^,]*),(.*)$/s.exec(dataUrl)
+  if (!match) return null
+  const [, type = '', params = '', data = ''] = match
+  try {
+    const body = params.split(';').includes('base64') ? Buffer.from(data, 'base64') : Buffer.from(decodeURIComponent(data))
+    return { type: type.toLowerCase(), body }
+  }
+  catch {
+    return null
+  }
 }
 
 export async function detectPreviewFavicon(sessionId: number, project: Project): Promise<void> {
