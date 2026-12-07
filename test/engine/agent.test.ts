@@ -40,6 +40,7 @@ const { startFollowup } = await import('#server/daemon/followups')
 const { updateSettings } = await import('#server/utils/settings')
 const { encrypt } = await import('#server/utils/crypto')
 const { setProjectAiSettings } = await import('#server/stores/project-ai-settings')
+const { cancelActiveFollowups, getRunningFollowup, sessionHasActiveFollowup } = await import('#server/stores/followups')
 
 updateSettings({ aiProvider: 'anthropic', aiModel: 'claude-sonnet-4-5', aiKeyEnc: encrypt('sk-test') })
 
@@ -193,6 +194,73 @@ describe('ai step over ACP', () => {
     await done
     expect(getRun(run.id).status).toBe('cancelled')
     expect(getSteps(run.id)[0]!.status).toBe('cancelled')
+  })
+})
+
+describe('an ai step in the chat', () => {
+  function workflowTurns(runId: number) {
+    return db.select().from(schema.followups).where(eq(schema.followups.runId, runId)).all().filter(f => f.origin === 'workflow')
+  }
+
+  it('records the step as a finished turn with the agent\'s transcript, next to its log', async () => {
+    const { run } = await runAi({})
+    const [turn] = workflowTurns(run.id)
+    expect(turn).toMatchObject({ prompt: 'do the thing', status: 'success', freshContext: false })
+    const items = itemsOf(turn!.id)
+    expect(items.filter(i => i.type === 'message').at(-1)!.text).toBe('Hello from stub (fresh)')
+    expect(items.some(i => i.type === 'tool' && i.text.includes('npm test'))).toBe(true)
+    expect(readRunLog(run.id, 0).text).toContain('run: npm test')
+  })
+
+  it('marks a step with its own conversation', async () => {
+    const { run } = await runAi({ freshContext: true })
+    expect(workflowTurns(run.id)).toMatchObject([{ freshContext: true, status: 'success' }])
+  })
+
+  it('fails the turn with the step', async () => {
+    const { run } = await runAi({ prompt: 'EXIT' })
+    const [turn] = workflowTurns(run.id)
+    expect(turn!.status).toBe('failed')
+    expect(turn!.error).toContain('agent exited with code 3')
+  })
+
+  it('ends the turn as cancelled with its run', async () => {
+    const project = makeProject()
+    const run = makeRun(project, [{ type: 'ai', id: 'agent', prompt: 'HANG' }])
+    const done = startRun(run.id, project)
+    for (let i = 0; i < 100 && !readRunLog(run.id, 0).text.includes('Read AGENTS.md'); i++) await new Promise(r => setTimeout(r, 50))
+    cancelRun(run.id)
+    await done
+    expect(workflowTurns(run.id)).toMatchObject([{ status: 'failed', error: 'Cancelled' }])
+  })
+
+  it('keeps each schema retry reply as its own message in order', async () => {
+    const { run } = await runAi({ prompt: 'do the thing', output: 'title: string' })
+    const [turn] = workflowTurns(run.id)
+    expect(turn!.status).toBe('failed')
+    const relevant = itemsOf(turn!.id).filter(i => i.type === 'message' || (i.type === 'notice' && i.text.includes('did not match the schema')))
+    expect(relevant.map(i => i.type)).toEqual(['message', 'message', 'notice', 'message', 'message', 'notice', 'message', 'message', 'notice'])
+  })
+
+  it('records a step timeout as a timeout instead of cancelled', async () => {
+    const project = makeProject()
+    const run = makeRun(project, [{ type: 'ai', id: 'agent', prompt: 'HANG', timeoutSeconds: 1 }])
+    await startRun(run.id, project)
+    await vi.waitFor(() => expect(workflowTurns(run.id)).toMatchObject([{ status: 'failed', error: 'Step timed out after 1s' }]))
+  })
+
+  it('stays separate from follow-up queries and cancellation while running', async () => {
+    const project = makeProject()
+    const run = makeRun(project, [{ type: 'ai', id: 'agent', prompt: 'HANG' }])
+    const done = startRun(run.id, project)
+    for (let i = 0; i < 100 && !readRunLog(run.id, 0).text.includes('Read AGENTS.md'); i++) await new Promise(r => setTimeout(r, 50))
+    expect(workflowTurns(run.id)[0]!.status).toBe('running')
+    expect(getRunningFollowup(run.sessionId)).toBeUndefined()
+    expect(sessionHasActiveFollowup(run.sessionId)).toBe(false)
+    expect(cancelActiveFollowups({ sessionId: run.sessionId })).toEqual([])
+    expect(workflowTurns(run.id)[0]!.status).toBe('running')
+    cancelRun(run.id)
+    await done
   })
 })
 

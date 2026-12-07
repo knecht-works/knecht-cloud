@@ -238,6 +238,13 @@ describe('chat commands and options', () => {
     expect((await callRoute(retryHandler, { route: '/followups/:id/retry', path: `/followups/${running.id}/retry` })).status).toBe(409)
   })
 
+  it('leaves a failed workflow step to the run\'s own retry', async () => {
+    const run = liveRun('failed')
+    const step = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'x', origin: 'workflow', status: 'failed', error: 'boom' }).returning().get()
+    expect((await callRoute(retryHandler, { route: '/followups/:id/retry', path: `/followups/${step.id}/retry` })).status).toBe(409)
+    expect(started).not.toContain(step.id)
+  })
+
   it('serves the whole session as one transcript: its runs and every turn with items', async () => {
     const project = makeProject()
     const first = makeRun(project, [], { status: 'success' })

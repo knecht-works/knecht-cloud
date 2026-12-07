@@ -227,6 +227,17 @@ export function logSink(log: (text: string) => void): TranscriptSink {
   }
 }
 
+export function teeSink(...sinks: TranscriptSink[]): TranscriptSink {
+  return {
+    item(item) {
+      for (const sink of sinks) sink.item(item)
+    },
+    end() {
+      for (const sink of sinks) sink.end()
+    },
+  }
+}
+
 // A cancel the agent never answers must not hang the run forever.
 function killAfterCancel(signal: AbortSignal, proc: SandboxProcess): Promise<never> {
   return new Promise((_, reject) => {
