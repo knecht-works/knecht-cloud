@@ -1,10 +1,12 @@
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray, ne } from 'drizzle-orm'
 import { db, schema, type Executor } from '#server/db'
 import type { Followup, NewFollowup } from '#server/db/schema'
 
 type Scope = { runId: number } | { sessionId: number } | { sessionIds: number[] }
 
 const ACTIVE: Followup['status'][] = ['queued', 'running']
+// Workflow turns mirror a run's ai step: follow-up status and cancellation leave them to the run.
+const USER_FOLLOWUP = ne(schema.followups.origin, 'workflow')
 
 export const followupColumns = {
   id: schema.followups.id,
@@ -14,6 +16,7 @@ export const followupColumns = {
   attachments: schema.followups.attachments,
   requestedBy: schema.followups.requestedBy,
   origin: schema.followups.origin,
+  freshContext: schema.followups.freshContext,
   status: schema.followups.status,
   error: schema.followups.error,
   createdAt: schema.followups.createdAt,
@@ -50,20 +53,20 @@ export function listFollowupIds(scope: Scope): number[] {
 export function sessionHasActiveFollowup(sessionId: number): boolean {
   return !!db.select({ id: schema.followups.id })
     .from(schema.followups)
-    .where(and(eq(schema.followups.sessionId, sessionId), inArray(schema.followups.status, ACTIVE)))
+    .where(and(eq(schema.followups.sessionId, sessionId), inArray(schema.followups.status, ACTIVE), USER_FOLLOWUP))
     .get()
 }
 
 export function getRunningFollowup(sessionId: number): Followup | undefined {
   return db.select().from(schema.followups)
-    .where(and(eq(schema.followups.sessionId, sessionId), eq(schema.followups.status, 'running')))
+    .where(and(eq(schema.followups.sessionId, sessionId), eq(schema.followups.status, 'running'), USER_FOLLOWUP))
     .get()
 }
 
 export function listRunningFollowupSessionIds(): number[] {
   return db.select({ sessionId: schema.followups.sessionId })
     .from(schema.followups)
-    .where(eq(schema.followups.status, 'running'))
+    .where(and(eq(schema.followups.status, 'running'), USER_FOLLOWUP))
     .all()
     .map(f => f.sessionId)
 }
@@ -106,7 +109,7 @@ export function requeueFollowup(id: number): void {
 export function cancelActiveFollowups(scope: { runId: number } | { sessionId: number }): number[] {
   return db.update(schema.followups)
     .set({ status: 'failed', error: 'Cancelled', finishedAt: new Date() })
-    .where(and(scoped(scope), inArray(schema.followups.status, ACTIVE)))
+    .where(and(scoped(scope), inArray(schema.followups.status, ACTIVE), USER_FOLLOWUP))
     .returning({ id: schema.followups.id })
     .all()
     .map(f => f.id)

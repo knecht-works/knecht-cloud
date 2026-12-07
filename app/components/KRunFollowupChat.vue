@@ -3,7 +3,7 @@ import { CHAT_COMMANDS, CLEAR_COMMAND, COMPACT_COMMAND } from '#shared/utils/fol
 import type { EnvState } from '#shared/utils/run'
 import type { RunStatus } from '~/utils/dashboard'
 import type { ChatRun, ChatTurn } from '~/composables/useSessionTranscript'
-import { CHAT_IMAGES, chatImages, chatTimestamp, copyToClipboard, displayPrompt, recallPrompt } from '~/utils/chat'
+import { CHAT_IMAGES, chatImages, copyToClipboard, recallPrompt } from '~/utils/chat'
 import { AGENT_IMAGE_FILE } from '#shared/utils/agent-images'
 import { replyItems } from '~/utils/chat-activity'
 import { useToastError } from '~/composables/useToastError'
@@ -16,13 +16,13 @@ import { useMembers } from '~/composables/useMembers'
 import { useResizableHeight } from '~/composables/useResizableHeight'
 import KStatusDot from '~/components/KStatusDot.vue'
 import ChatDivider from '~/components/chat/Divider.vue'
-import KChatTranscript from '~/components/KChatTranscript.vue'
+import ChatTurnItem from '~/components/chat/Turn.vue'
 import ChatLightbox from '~/components/chat/Lightbox.vue'
 import ChatContextRing from '~/components/chat/ContextRing.vue'
 import ChatModelPicker from '~/components/chat/ModelPicker.vue'
 import KResizeHandle from '~/components/KResizeHandle.vue'
 import KPanel from '~/components/KPanel.vue'
-import { UIcon, UButton, UChatMessage, UChatMessages, NuxtLink, UTooltip, UChatPromptSubmit, UChatPrompt } from '#components'
+import { UIcon, UButton, UChatMessages, NuxtLink, UTooltip, UChatPromptSubmit, UChatPrompt } from '#components'
 
 const props = defineProps<{
   runId: number
@@ -113,10 +113,10 @@ provide(CHAT_IMAGES, {
 })
 const visibleTurns = computed(() => entries.value.filter(e => e.kind === 'turn').length)
 
-// The ring reads the newest usage report of the current conversation; /clear and /compact start it over.
+// The ring reads the newest usage report of the current conversation; /clear and /compact start it over, a fresh-context step is not part of it.
 const contextUsage = computed(() => {
   for (const entry of [...entries.value].reverse()) {
-    if (entry.kind !== 'turn') continue
+    if (entry.kind !== 'turn' || entry.turn.freshContext) continue
     const usage = [...entry.turn.items].reverse().find(i => i.type === 'usage' && i.tokens)
     if (usage?.tokens) return { ...usage.tokens, cost: usage.cost }
   }
@@ -258,49 +258,15 @@ async function copyText(text: string) {
   }
 }
 
-function userActions(turn: ChatTurn) {
-  if (turn.prompt === CLEAR_COMMAND || turn.prompt === COMPACT_COMMAND) return undefined
-  if (isWaiting(turn)) {
-    return [
-      { icon: 'i-lucide-copy', label: 'Copy', onClick: () => copyText(displayPrompt(turn.prompt)) },
-      { icon: 'i-lucide-pencil', label: 'Edit', onClick: async () => {
-        await removeQueued(turn)
-        prompt.value = recallPrompt(turn.prompt)
-        focusPrompt()
-      } },
-      { icon: 'i-lucide-trash-2', label: 'Delete', onClick: () => removeQueued(turn) },
-    ]
-  }
-  return [
-    { icon: 'i-lucide-copy', label: 'Copy', onClick: () => copyText(displayPrompt(turn.prompt)) },
-    { icon: 'i-lucide-pencil', label: 'Edit and resend', onClick: () => {
-      prompt.value = recallPrompt(turn.prompt)
-      focusPrompt()
-    } },
-    { icon: 'i-lucide-rotate-ccw', label: 'Resend', onClick: () => submit(recallPrompt(turn.prompt)) },
-  ]
-}
-
-function replyText(turn: ChatTurn): string {
-  return turn.items.filter(i => i.type === 'message').map(i => i.text).join('\n\n').trim()
-}
-
-function assistantActions(turn: ChatTurn) {
-  const text = replyText(turn)
-  const actions = [
-    ...(text ? [{ icon: 'i-lucide-copy', label: 'Copy reply', onClick: () => copyText(text) }] : []),
-    ...(turn.status === 'failed' && !turn.optimistic ? [{ icon: 'i-lucide-rotate-ccw', label: 'Retry', onClick: () => retryTurn(turn) }] : []),
-  ]
-  return actions.length ? actions : undefined
+async function editTurn(turn: ChatTurn, queued: boolean) {
+  if (queued) await removeQueued(turn)
+  prompt.value = recallPrompt(turn.prompt)
+  focusPrompt()
 }
 
 // A turn only "waits" behind another active one; a fresh send looks like it started right away.
 function isWaiting(turn: ChatTurn): boolean {
   return turn.status === 'queued' && !turn.optimistic && turns.value.some(t => t.id !== turn.id && t.id < turn.id && isTurnActive(t))
-}
-
-function showsReply(turn: ChatTurn): boolean {
-  return !isWaiting(turn) && !(turn.optimistic && turn.status === 'failed')
 }
 
 const commandQuery = computed(() => /^\/\S*$/.test(prompt.value) ? prompt.value : null)
@@ -423,103 +389,20 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
                   :size="5"
                 />
                 <span class="k-mono truncate">{{ entry.run.workflow }} #{{ entry.run.id }}</span>
-                <span>· {{ RUN_STATUS_META[entry.run.status].label.toLowerCase() }}<template v-if="entry.run.freshContext"> · fresh context</template> · {{ timeAgo(entry.run.createdAt) }}</span>
+                <span>· {{ RUN_STATUS_META[entry.run.status].label.toLowerCase() }}<template v-if="entry.run.freshContext && !turns.some(t => t.runId === entry.run.id && t.origin === 'workflow')"> · fresh context</template> · {{ timeAgo(entry.run.createdAt) }}</span>
               </ChatDivider>
-              <template v-else-if="entry.turn.prompt === CLEAR_COMMAND || entry.turn.prompt === COMPACT_COMMAND">
-                <KChatTranscript :turns="[entry.turn]" />
-              </template>
-              <template v-else>
-                <UChatMessage
-                  :id="`user-${entry.turn.id}`"
-                  role="user"
-                  side="right"
-                  variant="soft"
-                  :avatar="authorAvatar(entry.turn)"
-                  :parts="[{ type: 'text', text: entry.turn.prompt }]"
-                  :actions="userActions(entry.turn)"
-                  :ui="{ content: 'space-y-0', container: 'flex-row-reverse justify-start' }"
-                >
-                  <template #content>
-                    <p class="whitespace-pre-wrap">
-                      {{ displayPrompt(entry.turn.prompt) }}
-                    </p>
-                    <div class="mt-1.5 flex items-center justify-end gap-1.5 text-3xs text-dimmed">
-                      <UIcon
-                        v-if="entry.turn.origin === 'mention'"
-                        name="i-lucide-at-sign"
-                        class="size-3"
-                      />
-                      <span class="k-mono">{{ chatTimestamp(entry.turn.createdAt) }}</span>
-                      <span
-                        v-if="isWaiting(entry.turn)"
-                        class="k-mono"
-                      >· waits for the current reply</span>
-                      <template v-if="entry.turn.optimistic && entry.turn.status === 'failed'">
-                        <span
-                          class="k-mono"
-                          style="color: var(--status-error)"
-                        >· not sent</span>
-                        <UButton
-                          color="neutral"
-                          variant="ghost"
-                          size="xs"
-                          icon="i-lucide-rotate-ccw"
-                          aria-label="Send again"
-                          @click="removeQueued(entry.turn); submit(recallPrompt(entry.turn.prompt))"
-                        />
-                        <UButton
-                          color="neutral"
-                          variant="ghost"
-                          size="xs"
-                          icon="i-lucide-x"
-                          aria-label="Dismiss"
-                          @click="removeQueued(entry.turn)"
-                        />
-                      </template>
-                    </div>
-                    <div
-                      v-if="entry.turn.attachments.length"
-                      class="mt-2 flex flex-wrap justify-end gap-1.5"
-                    >
-                      <a
-                        v-for="a in entry.turn.attachments"
-                        :key="a.name"
-                        :href="entry.turn.optimistic ? undefined : `/api/followups/${entry.turn.id}/attachments/${encodeURIComponent(a.name)}`"
-                        target="_blank"
-                        class="flex items-center gap-1.5 rounded-md border border-muted px-2 py-1 text-2xs text-muted"
-                        :class="entry.turn.optimistic ? '' : 'hover:text-highlighted'"
-                      >
-                        <img
-                          v-if="a.type.startsWith('image/') && !entry.turn.optimistic"
-                          :src="`/api/followups/${entry.turn.id}/attachments/${encodeURIComponent(a.name)}`"
-                          :alt="a.name"
-                          class="size-8 rounded object-cover"
-                        >
-                        <UIcon
-                          v-else
-                          name="i-lucide-file"
-                          class="size-3.5"
-                        />
-                        <span class="k-mono max-w-40 truncate">{{ a.name }}</span>
-                      </a>
-                    </div>
-                  </template>
-                </UChatMessage>
-                <UChatMessage
-                  v-if="showsReply(entry.turn)"
-                  :id="`reply-${entry.turn.id}`"
-                  role="assistant"
-                  side="left"
-                  variant="naked"
-                  :avatar="{ src: '/mascot/knecht-avatar.svg', alt: 'Knecht' }"
-                  :parts="[{ type: 'text', text: '' }]"
-                  :actions="assistantActions(entry.continued.at(-1) ?? entry.turn)"
-                >
-                  <template #content>
-                    <KChatTranscript :turns="[entry.turn, ...entry.continued]" />
-                  </template>
-                </UChatMessage>
-              </template>
+              <ChatTurnItem
+                v-else
+                :turn="entry.turn"
+                :continued="entry.continued"
+                :waiting="isWaiting(entry.turn)"
+                :avatar="authorAvatar(entry.turn)"
+                @copy="copyText"
+                @edit="editTurn"
+                @resend="submit(recallPrompt($event.prompt))"
+                @remove="removeQueued"
+                @retry="retryTurn"
+              />
             </template>
           </UChatMessages>
         </div>

@@ -37,7 +37,8 @@ export interface ChatTurn {
   model: string | null
   attachments: ChatAttachment[]
   requestedBy: string | null
-  origin: 'dashboard' | 'mention' | 'agent'
+  origin: 'dashboard' | 'mention' | 'agent' | 'workflow'
+  freshContext: boolean
   status: FollowupStatus
   error: string | null
   createdAt: string
@@ -154,6 +155,7 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
       attachments: files.map(f => ({ name: f.name, size: f.size, type: f.type })),
       requestedBy: null,
       origin: 'dashboard',
+      freshContext: false,
       status: 'queued',
       error: null,
       createdAt: new Date().toISOString(),
@@ -197,8 +199,12 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
     reset(await $fetch<Omit<ChatTurn, 'items'>>(`/api/followups/${id}/retry`, { method: 'POST' }))
   }
 
+  // A workflow step stops with its run; any queued user follow-up behind it stops with follow-ups.
   async function stop(): Promise<void> {
-    await $fetch(`/api/runs/${runId()}/followups/cancel`, { method: 'POST' })
+    const step = turns.value.find(t => t.origin === 'workflow' && isTurnActive(t))
+    const followup = turns.value.some(t => t.origin !== 'workflow' && isTurnActive(t))
+    if (step) await $fetch(`/api/runs/${step.runId}/cancel`, { method: 'POST' })
+    if (followup) await $fetch(`/api/runs/${runId()}/followups/cancel`, { method: 'POST' })
   }
 
   return { runs, turns, active, loaded, refresh, send, unqueue, retry, stop }
