@@ -4,7 +4,7 @@
   "private": true,
   "license": "FSL-1.1-ALv2",
   "engines": {
-    "node": ">=24.11.0"
+    "node": ">=24.15.0"
   },
   "scripts": {
     "build": "nuxt build",
@@ -55,7 +55,7 @@
     "ignore": "^7.0.16",
     "marked": "^17.0.6",
     "marklassian": "^1.2.1",
-    "nuxt": "^4.5.2",
+    "nuxt": "^4.7.1",
     "nuxt-auth-utils": "^0.5.29",
     "octokit": "^5.0.5",
     "prism-code-editor": "^5.2.0",
@@ -63,8 +63,8 @@
     "strip-ansi": "^7.2.0",
     "tailwindcss": "^4.3.1",
     "turndown": "^7.2.4",
-    "vue": "^3.5.35",
-    "vue-router": "^5.1.0",
+    "vue": "^3.5.46",
+    "vue-router": "^5.5.3",
     "yaml": "^2.9.0",
     "yauzl": "^3.4.0",
     "zod": "^4.4.3"
