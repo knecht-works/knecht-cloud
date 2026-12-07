@@ -89,6 +89,7 @@ COPY --from=forward /knecht-run /usr/local/lib/knecht/knecht-run
 #    GID-agnostic (one image per host).
 RUN mkdir -p /app && chown node:node /app && chmod 1777 /home/node
 USER node
+ENV KNECHT_CONTAINER=1
 
 WORKDIR /app
 
