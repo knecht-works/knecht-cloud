@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { TRACKER_IDS, TRIGGER_SOURCES } from '#shared/utils/integrations'
 import { isValidCron, nextRun } from '#server/utils/cron'
 import { toSummaries, triggerTakesBranch } from '#server/utils/triggers'
-import { getTriggerSource } from '#server/utils/trigger-sources'
+import { getTriggerSource, scheduleTimezone } from '#server/utils/trigger-sources'
 import { requireWorkflowRow } from '#server/stores/workflows'
 import { createTrigger } from '#server/stores/triggers'
 import { defineEventHandler, readBody, createError } from 'h3'
@@ -57,11 +57,12 @@ export default defineEventHandler(async (event) => {
   }
 
   if (data.source === 'schedule') {
-    if (!data.cron || !isValidCron(data.cron)) {
+    const tz = scheduleTimezone(config.data)
+    if (!data.cron || !isValidCron(data.cron, tz)) {
       throw createError({ statusCode: 400, statusMessage: 'Invalid cron expression' })
     }
     values.cron = data.cron
-    values.nextFireAt = nextRun(data.cron)
+    values.nextFireAt = nextRun(data.cron, new Date(), tz)
   }
 
   const row = createTrigger(values)

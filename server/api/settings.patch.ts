@@ -5,7 +5,7 @@ import { ALERT_SEVERITIES } from '#shared/utils/security'
 import { AGENT_INSTRUCTIONS_MAX, SETTINGS_LIMITS, SSH_TARGET_RE } from '#shared/utils/settings-limits'
 import { getSettings, publicSettings, type SettingsPatch, updateSettings } from '#server/utils/settings'
 import { settingsPreset } from '#server/utils/settings-preset'
-import { isValidCron } from '#server/utils/cron'
+import { isValidCron, isValidTimeZone } from '#server/utils/cron'
 import { assertModelsInCatalog } from '#server/utils/ai-connection'
 import { assertAiKeyAccepted } from '#server/utils/ai-key'
 import { encrypt } from '#server/utils/crypto'
@@ -42,6 +42,7 @@ const bodySchema = z.object({
   sshTarget: z.string().trim().regex(SSH_TARGET_RE).max(200).nullable().optional(),
   // 5-field cron schedule for automatic updates; '' turns them off.
   autoUpdateCron: z.string().trim().max(100).optional(),
+  autoUpdateTimezone: z.string().trim().max(100).optional(),
   prereleaseUpdates: z.boolean().optional(),
   securityMinSeverity: z.enum(ALERT_SEVERITIES).optional(),
   securityNpm: z.boolean().optional(),
@@ -67,6 +68,9 @@ export default defineEventHandler(async (event) => {
   }
   if (result.data.autoUpdateCron && !isValidCron(result.data.autoUpdateCron)) {
     throw createError({ statusCode: 400, statusMessage: 'Not a valid cron schedule (5 fields, e.g. "0 3 * * *").' })
+  }
+  if (result.data.autoUpdateTimezone && !isValidTimeZone(result.data.autoUpdateTimezone)) {
+    throw createError({ statusCode: 400, statusMessage: 'Invalid timezone.' })
   }
   const { aiKey, ...patch } = result.data
   if (aiKey) {

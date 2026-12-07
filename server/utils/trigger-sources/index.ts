@@ -6,6 +6,7 @@ import { INTEGRATIONS, type Integration } from '#server/integrations'
 import { gitTriggerForm } from '#server/integrations/git-trigger-form'
 import { securityTriggerForm } from '#server/utils/security-trigger-form'
 import { triggerConfigSchema } from '#server/integrations/trigger-config'
+import { isValidTimeZone } from '#server/utils/cron'
 import { projectLinks } from '#server/stores/project-links'
 import { getProject } from '#server/stores/projects'
 
@@ -35,11 +36,17 @@ function relFuture(date: Date): string {
   return `in ${Math.round(hours / 24)}d`
 }
 
+export function scheduleTimezone(config: Record<string, unknown>): string | null {
+  return typeof config.timezone === 'string' && config.timezone ? config.timezone : null
+}
+
 // The schedule keeps its own `cron` and `nextFireAt` columns: the scheduler queries them.
 const schedule: TriggerSourceDef = {
   source: 'schedule',
   integration: null,
-  configSchema: z.object({}),
+  configSchema: z.object({
+    timezone: z.string().min(1).refine(isValidTimeZone, 'Invalid timezone').optional(),
+  }),
   describe(t) {
     const event = !t.active || !t.nextFireAt ? 'Paused' : `Next run ${relFuture(t.nextFireAt)}`
     return { kind: '', on: [{ kind: 'text', text: event }], conditions: [], event }

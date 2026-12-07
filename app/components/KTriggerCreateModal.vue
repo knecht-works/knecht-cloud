@@ -115,8 +115,15 @@ const canCreate = computed(() => !!workflowId.value && projectIds.value.length >
 function body(): Record<string, unknown> {
   const base: Record<string, unknown> = { source: source.value, projectIds: projectIds.value }
   if (isTrackerId(tile.value)) base.integration = tile.value
-  if (source.value === 'schedule') base.cron = config.value.cron
-  else base.config = config.value
+  if (source.value === 'schedule') {
+    base.cron = config.value.cron
+    if (typeof config.value.timezone === 'string' && config.value.timezone) {
+      base.config = { timezone: config.value.timezone }
+    }
+  }
+  else {
+    base.config = config.value
+  }
   base.branch = takesBranch.value ? branch.value : null
   return base
 }
@@ -154,7 +161,12 @@ watch(open, (isOpen) => {
       workflowId.value = props.trigger.workflowId
       projectIds.value = [...props.trigger.projectIds]
       config.value = props.trigger.source === 'schedule'
-        ? { cron: props.trigger.endpoint ?? '0 9 * * *' }
+        ? {
+            cron: props.trigger.endpoint ?? '0 9 * * *',
+            ...(typeof props.trigger.config.timezone === 'string' && props.trigger.config.timezone
+              ? { timezone: props.trigger.config.timezone }
+              : {}),
+          }
         : { ...props.trigger.config }
       branch.value = props.trigger.branch
       return

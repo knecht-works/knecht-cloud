@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isValidCron, nextRun } from '#server/utils/cron'
+import { isValidCron, isValidTimeZone, nextRun } from '#server/utils/cron'
 
 const at = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi)
 
@@ -53,5 +53,24 @@ describe('numeric prefix stepping', () => {
   it('reads 5/10 as 5-59/10 like Vixie cron', () => {
     expect(nextRun('5/10 * * * *', at(2026, 7, 14, 10, 7))).toEqual(at(2026, 7, 14, 10, 15))
     expect(nextRun('5/10 * * * *', at(2026, 7, 14, 10, 56))).toEqual(at(2026, 7, 14, 11, 5))
+  })
+})
+
+describe('timezones', () => {
+  it('validates IANA timezones', () => {
+    expect(isValidTimeZone('Europe/Vienna')).toBe(true)
+    expect(isValidTimeZone('UTC')).toBe(true)
+    expect(isValidTimeZone('Mars/Olympus')).toBe(false)
+    expect(isValidCron('0 1 * * *', 'Europe/Vienna')).toBe(true)
+    expect(isValidCron('0 1 * * *', 'Mars/Olympus')).toBe(false)
+  })
+
+  it('evaluates 01:00 in the given IANA timezone across winter (CET) and summer (CEST)', () => {
+    // 2026-01-15 in Europe/Vienna is UTC+1, so 01:00 Vienna = 00:00 UTC.
+    expect(nextRun('0 1 * * *', new Date('2026-01-14T23:30:00Z'), 'Europe/Vienna'))
+      .toEqual(new Date('2026-01-15T00:00:00Z'))
+    // 2026-07-15 in Europe/Vienna is UTC+2, so 01:00 Vienna = 23:00 UTC the previous evening.
+    expect(nextRun('0 1 * * *', new Date('2026-07-14T22:30:00Z'), 'Europe/Vienna'))
+      .toEqual(new Date('2026-07-14T23:00:00Z'))
   })
 })
