@@ -6,6 +6,7 @@ import type { RunDiagnosis } from '#shared/utils/run'
 import { flattenSteps } from '#shared/utils/workflow'
 import { liveTopics } from '#shared/utils/live-topics'
 import { emitRunLog, emitTopics, type RunLogChunk } from '#server/utils/live'
+import { appendRunLogFile, readRunLogBytes, readRunLogSlice, removeRunLogs } from '#server/utils/run-logs'
 import { primaryObjectId } from '#server/stores/session-objects'
 
 type RunStatus = Run['status']
@@ -253,24 +254,16 @@ export function listProjectRunIds(projectId: number, tx: Executor = db): number[
   return tx.select({ id: schema.runs.id }).from(schema.runs).where(eq(schema.runs.projectId, projectId)).all().map(r => r.id)
 }
 
-// In bytes, not characters: sqlite's length() on TEXT counts characters, the log offsets are bytes.
-const logBytes = sql<number>`length(cast(${schema.runs.log} as blob))`
+export function listRunIds(): number[] {
+  return db.select({ id: schema.runs.id }).from(schema.runs).all().map(r => r.id)
+}
 
 export function runLogBytes(runId: number): number {
-  return db.select({ bytes: logBytes }).from(schema.runs).where(eq(schema.runs.id, runId)).get()?.bytes ?? 0
+  return readRunLogBytes(runId)
 }
 
 export function readRunLog(runId: number, fromByte: number, toByte?: number): RunLogChunk {
-  const slice = toByte === undefined
-    ? sql<Buffer>`substr(cast(${schema.runs.log} as blob), ${fromByte + 1})`
-    : sql<Buffer>`substr(cast(${schema.runs.log} as blob), ${fromByte + 1}, ${toByte - fromByte})`
-  const row = db
-    .select({ tail: slice, end: logBytes })
-    .from(schema.runs)
-    .where(eq(schema.runs.id, runId))
-    .get()
-  // SQLite slices an empty blob to NULL.
-  return { text: row?.tail ? Buffer.from(row.tail).toString('utf8') : '', end: row?.end ?? fromByte }
+  return readRunLogSlice(runId, fromByte, toByte)
 }
 
 export function runsChanged(ids: number[]): void {
@@ -289,12 +282,10 @@ export function updateRun(id: number, patch: Partial<NewRun>): void {
 }
 
 export function appendRunLog(runId: number, text: string): void {
-  const row = db.update(schema.runs)
-    .set({ log: sql`${schema.runs.log} || ${text}` })
-    .where(eq(schema.runs.id, runId))
-    .returning({ end: logBytes })
-    .get()
-  if (row) emitRunLog(runId, { text, end: row.end })
+  const exists = !!db.select({ id: schema.runs.id }).from(schema.runs).where(eq(schema.runs.id, runId)).get()
+  if (!exists) return
+  const end = appendRunLogFile(runId, text)
+  emitRunLog(runId, { text, end })
 }
 
 // A cancel can land while the run sits queued; the claim must lose that race.
@@ -367,10 +358,11 @@ export function clearPendingDiagnoses(): void {
 
 export function failInterruptedRuns(note: string): Pick<Run, 'id' | 'sessionId'>[] {
   const failed = db.update(schema.runs)
-    .set({ status: 'failed', finishedAt: new Date(), log: sql`${schema.runs.log} || ${note}` })
+    .set({ status: 'failed', finishedAt: new Date() })
     .where(eq(schema.runs.status, 'running'))
     .returning({ id: schema.runs.id, sessionId: schema.runs.sessionId })
     .all()
+  for (const run of failed) appendRunLog(run.id, note)
   runsChanged(failed.map(r => r.id))
   return failed
 }
@@ -382,6 +374,7 @@ export function unlinkWorkflowRuns(workflowId: number, tx: Executor = db): void 
 
 export function deleteRun(id: number): void {
   db.delete(schema.runs).where(eq(schema.runs.id, id)).run()
+  removeRunLogs([id])
   runsChanged([id])
 }
 

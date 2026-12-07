@@ -21,7 +21,7 @@ if [[ "${1:-}" != "-y" ]]; then
   echo "  - DB rows in $DB_PATH"
   echo "  - run environments (ddev stacks knecht-run-*)"
   echo "  - run checkouts under $PROJECTS_DIR"
-  echo "  - $DATA_DIR/{archives,dumps,shared}"
+  echo "  - $DATA_DIR/{archives,dumps,logs,shared}"
   echo "Setup (GitHub App, members, settings, AI key) is kept."
   read -r -p "Continue? [y/N] " answer
   [[ "$answer" == "y" || "$answer" == "Y" ]] || { echo "Aborted."; exit 1; }
@@ -66,6 +66,6 @@ fi
 
 echo "Removing run checkouts and per-project data dirs"
 find "$PROJECTS_DIR" -maxdepth 1 -type d -name 'run-*' -exec rm -rf {} + 2>/dev/null || true
-rm -rf "$DATA_DIR/archives" "$DATA_DIR/dumps" "$DATA_DIR/shared"
+rm -rf "$DATA_DIR/archives" "$DATA_DIR/dumps" "$DATA_DIR/logs" "$DATA_DIR/shared"
 
 echo "Done. Restart the app to re-seed the starter workflows."
