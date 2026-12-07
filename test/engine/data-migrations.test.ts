@@ -6,6 +6,8 @@ import { runDataMigrations } from '#server/db/data-migrations'
 import { runLogArchivePath, runLogPath } from '#server/utils/run-logs'
 import { readRunLog } from '#server/stores/runs'
 import { getTriggerSource } from '#server/utils/trigger-sources'
+import { SECURITY_WORKFLOW_NAME } from '#server/utils/security'
+import { SECURITY_WORKFLOW_STEPS } from '#server/utils/security-trigger'
 import type { Step } from '#shared/utils/workflow'
 import { makeProject, makeRun, makeSession } from '../helpers/db'
 
@@ -320,5 +322,27 @@ describe('0012_run_log_files', () => {
     rerun('0012_run_log_files')
     expect(readRunLog(activeRun.id, 0)).toEqual({ text: 'größe\nline 2\n', end: 15 })
     expect(dbLog(activeRun.id)).toBe('')
+  })
+})
+
+describe('0013_security_workflow', () => {
+  const securityWorkflows = () => db.select().from(schema.workflows).all().filter(w => w.name.startsWith(SECURITY_WORKFLOW_NAME))
+
+  it('creates the published security workflow once, and not when one exists or a security trigger is set up', () => {
+    db.delete(schema.workflows).where(eq(schema.workflows.name, SECURITY_WORKFLOW_NAME)).run()
+    rerun('0013_security_workflow')
+    const [created] = securityWorkflows()
+    expect(created).toMatchObject({ name: SECURITY_WORKFLOW_NAME, steps: SECURITY_WORKFLOW_STEPS })
+    expect(created!.publishedAt).toBeInstanceOf(Date)
+
+    rerun('0013_security_workflow')
+    expect(securityWorkflows()).toHaveLength(1)
+
+    db.delete(schema.workflows).where(eq(schema.workflows.id, created!.id)).run()
+    makeWorkflow('my-security', [{ id: 'run', type: 'bash', command: 'true' }])
+    const own = db.select().from(schema.workflows).where(eq(schema.workflows.name, 'my-security')).get()!
+    db.insert(schema.triggers).values({ source: 'security', workflowId: own.id, projectIds: [], config: { kind: 'advisory', event: { type: 'published' }, conditions: [] } }).run()
+    rerun('0013_security_workflow')
+    expect(securityWorkflows()).toHaveLength(0)
   })
 })
