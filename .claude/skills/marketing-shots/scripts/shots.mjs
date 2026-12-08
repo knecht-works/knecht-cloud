@@ -34,7 +34,7 @@ const onlyLink = name => async (p) => {
 }
 // Run against the marketing DB (npm run db:seed:marketing, then --rename). LIVE is the live boot session.
 const LIVE = process.env.LIVE_SESSION
-const DARK_MODE_SESSION = 9104
+const DARK_MODE_SESSION = 9131
 const P = { craft: 'goggle/search-homepage', laravel: 'mikrosoft/clippy-revival', drupal: 'nasaa/mars-landing-page', php: 'ikeaa/assembly-instructions' }
 // Label and branch lists come from GitHub by the repo name, which the parody names break.
 // The page has already loaded the parody names, so only the server sees the real ones.
@@ -58,9 +58,10 @@ export default {
   'project': { url: '/projects/2', ...HOME },
   'workflow': { url: '/workflows/74', ...HOME },
   'sessions': { url: `/projects/2/sessions?session=${LIVE}`, ...HOME },
+  'health': { url: '/projects/2/health', ...HOME },
   'knecht-session-page': { url: `/projects/2/sessions?session=${LIVE}`, w: 1440, h: 900 },
   'knecht-run-follow-up': { url: `/projects/2/sessions?session=${DARK_MODE_SESSION}`, w: 1440, h: 900, act: async (p) => {
-    await p.getByText('The environment is stopped', { exact: false }).last().evaluate(el => el.parentElement.remove())
+    await p.getByText('The environment is stopped', { exact: false }).last().evaluate(el => (el.closest('.\\@container') ?? el.parentElement).remove())
     const h = await p.locator('.cursor-row-resize').first().boundingBox()
     await p.mouse.move(h.x + h.width / 2, h.y + h.height / 2)
     await p.mouse.down()
@@ -117,12 +118,14 @@ export default {
   'knecht-project-settings-linear': { url: '/projects/2/settings/integrations', w: 1440, h: 620, act: onlyLink('Linear') },
   'knecht-trigger-github': { ...TRIG, act: withRealRepos(async (p) => {
     await t.open(p, 'GitHub', [P.laravel, P.craft])
+    await t.onlyTrackers(p)
     await t.check(p, 'Opened')
     await t.condition(p, 'Add condition', 'Base branch', 'is', ['main'])
     await t.condition(p, 'and', 'Author', 'is not', ['renovate[bot]'])
   }) },
   'knecht-trigger-github-issue': { ...TRIG, act: withRealRepos(async (p) => {
     await t.open(p, 'GitHub', [P.laravel, P.craft])
+    await t.onlyTrackers(p)
     await t.dlg(p).getByRole('button', { name: 'Issue', exact: true }).click()
     await t.check(p, 'Label added')
     await t.pick(p, p.locator('[role=dialog] button[aria-haspopup="listbox"]').nth(2), ['bug', 'enhancement'])
@@ -130,6 +133,7 @@ export default {
   }) },
   'knecht-trigger-jira': { ...TRIG, act: async (p) => {
     await t.open(p, 'Jira', [P.craft])
+    await t.onlyTrackers(p, ['Jira'])
     await t.check(p, 'Label added')
     await t.pick(p, p.locator('[role=dialog] button[aria-haspopup="listbox"]').nth(2), ['knecht'])
     await t.scope(p, ['Any To Do'])
@@ -137,6 +141,7 @@ export default {
   } },
   'knecht-trigger-jira-status-error': { ...TRIG, act: async (p) => {
     await t.open(p, 'Jira', [P.craft, P.php])
+    await t.onlyTrackers(p, ['Jira'])
     await t.check(p, 'Status reached')
     await p.locator('[role=dialog] button[aria-haspopup="listbox"]').nth(2).click()
     await p.waitForTimeout(600)
@@ -144,17 +149,30 @@ export default {
   } },
   'knecht-trigger-linear': { ...TRIG, act: async (p) => {
     await t.open(p, 'Linear', [P.craft])
+    await t.onlyTrackers(p, ['Linear'])
     await t.check(p, 'Created')
     await t.scope(p, ['Any Triage'])
   } },
   'knecht-trigger-plane': { ...TRIG, act: async (p) => {
     await t.open(p, 'Plane', [P.craft])
+    await t.onlyTrackers(p, ['Plane'])
     await t.check(p, 'Assigned to Knecht')
     await t.condition(p, 'Add condition', 'Label', 'is', ['Bug'])
     await t.condition(p, 'and', 'Priority', 'is', ['urgent'])
   } },
   'knecht-trigger-schedule': { ...TRIG, act: async (p) => {
     await t.open(p, 'Schedule', [P.laravel, P.drupal, P.craft])
+  } },
+  // The seed leaves the shipped workflow to startup, so its id is not fixed.
+  'knecht-trigger-security': { ...TRIG, url: '/workflows', act: async (p) => {
+    await p.getByText('Security updates', { exact: true }).first().click()
+    await p.waitForURL(/\/workflows\/\d+/)
+    await p.waitForTimeout(2500)
+    await t.open(p, 'Security', [P.craft, P.laravel])
+    await t.onlyTrackers(p)
+    await t.condition(p, 'and', 'Fix', 'is', ['Update in the manifest'])
+    const combos = p.locator('button[aria-haspopup="listbox"]')
+    await t.pick(p, combos.nth(await combos.count() - 1), ['Plain update'])
   } },
   // Not knecht-mcp-servers.png: the updates use that one.
   'knecht-mcp-servers-project': { url: '/projects/2/settings/agent', w: 1440, h: 779, act: async (p) => {

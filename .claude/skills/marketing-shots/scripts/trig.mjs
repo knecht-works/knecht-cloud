@@ -44,3 +44,9 @@ export async function condition(p, button, field, op, values) {
   if (op && op !== 'is') await pick(p, combos.nth(n - 2), [op])
   await pick(p, combos.nth(n - 1), values)
 }
+// Most instances connect one issue tracker, so a shot hides the tiles of the others.
+export async function onlyTrackers(p, keep = []) {
+  for (const name of ['Jira', 'Plane', 'Linear']) {
+    if (!keep.includes(name)) await dlg(p).getByRole('button', { name, exact: true }).evaluate(el => el.style.setProperty('display', 'none'))
+  }
+}
