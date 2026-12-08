@@ -9,7 +9,7 @@ import { getTriggerSource } from '#server/utils/trigger-sources'
 import { getWorkflowRow, getWorkflowRows } from '#server/stores/workflows'
 import { getProjects } from '#server/stores/projects'
 import { recordTriggerFired } from '#server/stores/triggers'
-import { appendRunLog, createRun, finishRun, workflowRanOnVersion } from '#server/stores/runs'
+import { appendRunLog, createRun, finishRun, workflowRanOnProjectVersion, workflowRanOnVersion } from '#server/stores/runs'
 
 export interface TriggerSummary {
   id: number
@@ -87,6 +87,8 @@ export function fireTrigger(t: Trigger, opts: FireOverrides = {}): number[] {
 
   const runIds: number[] = []
   for (const project of projects) {
+    // Without an object every fire opens a new session, so the version is looked up per project, before one exists.
+    if (opts.version && !opts.object && workflowRanOnProjectVersion(workflow.id, project.id, opts.version)) continue
     const { session, objectId } = resolveObjectSession(project, opts.object ?? null, opts.branch ?? null, opts.base ?? t.branch)
     // One action reaches us as several deliveries of the same object version (see `objectVersion`),
     // and several triggers of one workflow can match the same version.

@@ -186,6 +186,22 @@ describe('project security', () => {
     expect(runsOf(projectMinimum.id)).toHaveLength(1)
   })
 
+  it('starts one run when two triggers of one workflow match the same advisory', async () => {
+    const project = craftProject()
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'))
+    const plan = await planSecurity(project)
+    const workflow = securityTrigger([project.id])
+    db.insert(schema.triggers).values({ source: 'security', workflowId: workflow.id, projectIds: [project.id], config: { kind: 'advisory', event: { type: 'published' }, conditions: [] } }).run()
+    const sessions = () => db.select().from(schema.sessions).where(eq(schema.sessions.projectId, project.id)).all()
+
+    expect(fireSecurityTriggers(project, plan, ['TWIG-1'])).toHaveLength(1)
+    expect(runsOf(workflow.id)).toHaveLength(1)
+    expect(sessions()).toHaveLength(1)
+
+    expect(fireSecurityTriggers(project, plan, ['TWIG-1'])).toEqual([])
+    expect(sessions()).toHaveLength(1)
+  })
+
   it('checks npm in a PHP project when the project or the global setting asks, from the folder it names', async () => {
     const project = craftProject()
     notices.push(notice('LODASH-1', 'lodash', '4.17.21', 'npm'))
