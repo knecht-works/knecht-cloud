@@ -23,6 +23,7 @@ useDbImportToasts()
 
 const collapsed = useCookie<boolean>('knecht-sidebar-collapsed', { default: () => false })
 const mobileNavOpen = ref(false)
+const searchOpen = ref(false)
 watch(() => route.fullPath, () => {
   mobileNavOpen.value = false
 })
@@ -104,9 +105,11 @@ const updateTarget = computed(() =>
           <KLogo :height="22" />
         </NuxtLink>
       </div>
-      <div class="w-9">
-        <KAppSearch collapsed />
-      </div>
+      <KIconButton
+        icon="i-lucide-search"
+        label="Search"
+        @click="searchOpen = true"
+      />
     </header>
 
     <div
@@ -149,7 +152,10 @@ const updateTarget = computed(() =>
       </div>
 
       <div class="px-3 pt-3">
-        <KAppSearch :collapsed="collapsed" />
+        <KAppSearch
+          v-model:open="searchOpen"
+          :collapsed="collapsed"
+        />
       </div>
 
       <KNavHighlight
