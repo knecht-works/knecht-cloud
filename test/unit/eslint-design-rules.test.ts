@@ -118,8 +118,9 @@ describe('knecht-design lint rules', () => {
   })
 
   it('no-dashes flags em and en dashes in copy', () => {
-    expect(lint('no-dashes', '<p>Paused — triggers will not fire</p>')).toHaveLength(1)
-    expect(lint('no-dashes', `<p>{{ value ?? '–' }}</p>`)).toHaveLength(1)
+    expect(lint('no-dashes', '<p>Paused \u2014 triggers will not fire</p>')).toHaveLength(1)
+    expect(lint('no-dashes', `<p>{{ value ?? '\u2013' }}</p>`)).toHaveLength(1)
+    expect(lint('no-dashes', '<!-- Paused \u2014 for now --><p>Paused</p>')).toHaveLength(1)
     expect(lint('no-dashes', '<p>Paused: triggers will not fire</p>')).toEqual([])
   })
 
