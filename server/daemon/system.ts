@@ -2,11 +2,33 @@ import { execa } from 'execa'
 import { availableUpdate, currentVersion } from '#server/utils/version'
 import { getSettings } from '#server/utils/settings'
 
+export type ContainerStatus = 'running' | 'healthy' | 'starting' | 'unhealthy' | 'restarting' | 'paused'
+
+export interface HostContainer {
+  name: string
+  status: ContainerStatus
+}
+
 export interface SystemInfo {
   dockerVersion: string
   ddevVersion: string | null
-  hostContainers: string[]
+  hostContainers: HostContainer[]
   version: { current: string, latest: string | null, updateAvailable: boolean }
+}
+
+// Expects `docker ps --format '{{.Names}}\t{{.State}}\t{{.Status}}'`; health only shows up in the status text.
+export function parseHostContainers(stdout: string): HostContainer[] {
+  return stdout.split('\n').filter(line => line.trim()).map((line) => {
+    const [name = '', state = '', text = ''] = line.split('\t').map(s => s.trim())
+    const status: ContainerStatus = state === 'restarting' || state === 'paused'
+      ? state
+      : text.includes('(unhealthy)')
+        ? 'unhealthy'
+        : text.includes('(health: starting)')
+          ? 'starting'
+          : text.includes('(healthy)') ? 'healthy' : 'running'
+    return { name, status }
+  })
 }
 
 export async function getSystemInfo(): Promise<SystemInfo> {
@@ -17,8 +39,8 @@ export async function getSystemInfo(): Promise<SystemInfo> {
     execa('ddev', ['--version'])
       .then(r => r.stdout.replace(/^ddev version\s*/i, '').trim() || 'unknown')
       .catch(() => null),
-    execa('docker', ['ps', '--format', '{{.Names}}'])
-      .then(r => String(r.stdout).split('\n').map(s => s.trim()).filter(Boolean))
+    execa('docker', ['ps', '--format', '{{.Names}}\t{{.State}}\t{{.Status}}'])
+      .then(r => parseHostContainers(String(r.stdout)))
       .catch(() => []),
     availableUpdate(getSettings().prereleaseUpdates),
   ])
