@@ -195,3 +195,10 @@ export const segmentsText = (segments: TriggerSegment[]): string => segments.map
 export function triggerEventLabel({ kind, event, scope }: TriggerDescription): string {
   return `On ${[kind.toLowerCase(), segmentsText(event), scope && `in ${segmentsText(scope)}`].filter(Boolean).join(' · ')}`
 }
+
+// A stored cron without a timezone runs in server time; only a new schedule takes the browser's.
+export function scheduleFormState(config: Record<string, unknown>, browserTimeZone: string): { cron: string, timezone: string } {
+  const cron = typeof config.cron === 'string' ? config.cron : null
+  const timezone = typeof config.timezone === 'string' && config.timezone ? config.timezone : cron === null ? browserTimeZone : ''
+  return { cron: cron ?? '0 9 * * *', timezone }
+}

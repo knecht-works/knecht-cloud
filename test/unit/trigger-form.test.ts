@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultTriggerConfig, segmentsText, triggerConfigIssues, triggerEventLabel, triggerSummary, type TriggerConfig, type TriggerFormDef } from '#shared/utils/trigger-form'
+import { defaultTriggerConfig, scheduleFormState, segmentsText, triggerConfigIssues, triggerEventLabel, triggerSummary, type TriggerConfig, type TriggerFormDef } from '#shared/utils/trigger-form'
 import { allOf, noneOf } from '../helpers/trigger-conditions'
 
 const FORM: TriggerFormDef = [
@@ -101,5 +101,16 @@ describe('trigger form', () => {
     expect(negated.map(segmentsText)).toEqual(['board is not ops', 'size is S, L'])
     expect(negated[0]!.map(s => s.kind)).toEqual(['text', 'not', 'text', 'value'])
     expect(triggerEventLabel(triggerSummary([FORM[0]!], card({ type: 'labeled', values: ['go'] })))).toBe('On label go')
+  })
+})
+
+describe('scheduleFormState', () => {
+  it('gives a new schedule the browser timezone', () => {
+    expect(scheduleFormState({}, 'Europe/Berlin')).toEqual({ cron: '0 9 * * *', timezone: 'Europe/Berlin' })
+  })
+
+  it('keeps a stored schedule in its timezone, or in server time when it has none', () => {
+    expect(scheduleFormState({ cron: '0 7 * * *', timezone: 'America/New_York' }, 'Europe/Berlin')).toEqual({ cron: '0 7 * * *', timezone: 'America/New_York' })
+    expect(scheduleFormState({ cron: '0 7 * * *' }, 'Europe/Berlin')).toEqual({ cron: '0 7 * * *', timezone: '' })
   })
 })
