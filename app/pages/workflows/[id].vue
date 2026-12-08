@@ -29,6 +29,8 @@ import WorkflowStepList from '~/components/workflow/StepList.vue'
 import KRunLog from '~/components/KRunLog.vue'
 import KPanel from '~/components/KPanel.vue'
 import WorkflowStepLibrary from '~/components/workflow/StepLibrary.vue'
+import WorkflowAddStep from '~/components/workflow/AddStep.vue'
+import WorkflowAddButton from '~/components/workflow/AddButton.vue'
 import KTriggerCreateModal from '~/components/KTriggerCreateModal.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import { UButton, UTooltip, UIcon, UPopover, USelectMenu, UFormField, UDropdownMenu, NuxtLink } from '#components'
@@ -285,10 +287,9 @@ const menuItems = computed(() => [
   ],
 ])
 
-function addStep(type: WorkflowStep['type']) {
-  const step = makeStep(type, steps.value)
-  steps.value.push(step)
-  openSteps.value.add(steps.value.at(-1)!)
+function addStep(type: WorkflowStep['type'], list: WorkflowStep[] = steps.value) {
+  list.push(makeStep(type, steps.value))
+  openSteps.value.add(list.at(-1)!)
 }
 
 const { drag, startLibDrag, overList, overAt, performDrop, endDrag }
@@ -437,6 +438,7 @@ provide(RAIL_CTX, {
   editable,
   openSteps,
   toggleStep,
+  addStep,
   root: steps,
   statuses: statusMap,
   submitted,
@@ -461,11 +463,11 @@ const pr = computed(() => {
         placeholder="Workflow name"
         spellcheck="false"
         aria-label="Workflow name"
-        class="-mx-1.5 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-xl font-semibold leading-tight tracking-tight text-highlighted outline-none transition-colors placeholder:text-dimmed hover:bg-hover focus:bg-elevated"
+        class="-mx-1.5 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-lg font-semibold leading-tight tracking-tight text-highlighted outline-none transition-colors placeholder:text-dimmed hover:bg-hover focus:bg-elevated sm:text-xl"
       >
       <h1
         v-else
-        class="min-w-0 flex-1 truncate text-xl font-semibold leading-tight tracking-tight text-highlighted"
+        class="min-w-0 flex-1 truncate text-lg font-semibold leading-tight tracking-tight text-highlighted sm:text-xl"
       >
         {{ meta.name }}
       </h1>
@@ -943,41 +945,20 @@ const pr = computed(() => {
                     </UDropdownMenu>
                   </div>
                 </div>
+                <WorkflowAddButton
+                  v-if="editable"
+                  label="Add trigger"
+                  variant="row"
+                  class="hover:bg-elevated"
+                  @click="triggerModalOpen = true"
+                />
               </div>
-              <button
+              <WorkflowAddButton
                 v-else-if="editable"
-                type="button"
-                class="k-dashed flex w-full cursor-pointer items-center gap-3 rounded-lg bg-default px-5 py-3.5 text-left self-start"
+                label="Add trigger"
+                variant="trigger"
                 @click="triggerModalOpen = true"
-              >
-                <span class="grid size-[34px] place-items-center rounded-lg border border-accented bg-elevated text-primary">
-                  <UIcon
-                    name="i-lucide-plus"
-                    class="size-4"
-                  />
-                </span>
-                <span class="text-sm font-medium text-default">Add trigger</span>
-              </button>
-            </div>
-
-            <div
-              v-if="editable && workflowTriggers.length"
-              class="mb-3 flex gap-3.5"
-            >
-              <div class="w-7.5 flex-none" />
-              <button
-                type="button"
-                class="k-dashed flex w-full cursor-pointer items-center gap-3 rounded-lg bg-default px-5 py-3.5 text-left"
-                @click="triggerModalOpen = true"
-              >
-                <span class="grid size-[34px] place-items-center rounded-lg border border-accented bg-elevated text-primary">
-                  <UIcon
-                    name="i-lucide-plus"
-                    class="size-4"
-                  />
-                </span>
-                <span class="text-sm font-medium text-default">Add trigger</span>
-              </button>
+              />
             </div>
 
             <div
@@ -1032,19 +1013,10 @@ const pr = computed(() => {
             >
               <div class="flex gap-3.5">
                 <div class="w-7.5 flex-none" />
-                <button
-                  type="button"
-                  class="k-dashed flex w-full cursor-pointer items-center gap-3 rounded-lg bg-default px-5 py-3.5 text-left"
-                  @click="addStep('bash')"
-                >
-                  <span class="grid size-[34px] place-items-center rounded-lg border border-accented bg-elevated text-primary">
-                    <UIcon
-                      name="i-lucide-plus"
-                      class="size-4"
-                    />
-                  </span>
-                  <span class="text-sm font-medium text-default">Add action</span>
-                </button>
+                <WorkflowAddStep
+                  :list="steps"
+                  :depth="1"
+                />
               </div>
             </div>
 
