@@ -33,7 +33,7 @@ const errorMessage = computed(() => {
       <img
         src="/mascot/mascotMain.png"
         alt="Knecht"
-        class="h-32 w-auto drop-shadow-mascot"
+        class="h-32 w-auto"
       >
     </div>
 

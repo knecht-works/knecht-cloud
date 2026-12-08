@@ -1,7 +1,6 @@
 const VARIANT_PREFIX = /^(?:(?:\[[^\]]+\]|[a-z0-9/_-]+):)*/
 
-const DISALLOWED_SIZES = /^text-(?:3xs|2xs|2sm|base|lg|[3-9]xl)(?:\/\S+)?$/
-const RARE_DISPLAY_SIZE = /^text-2xl(?:\/\S+)?$/
+const DISALLOWED_SIZES = /^text-(?:3xs|2xs|2sm|[3-9]xl)(?:\/\S+)?$/
 const ARBITRARY_FONT_SIZE = /^text-\[\d+(?:\.\d+)?(?:px|rem|em)\](?:\/\S+)?$/
 const UPPERCASE_TRACKING = /^(?:uppercase|tracking-(?:wider|widest))$/
 const MONO_CLASS = /^(?:k-mono|font-mono)$/
@@ -9,6 +8,7 @@ const COLORED_STATUS_BG = /^bg-\(--(?:primary|status-[a-z]+)-bg\)$/
 const VISIBLE_BORDER = /^(?:border(?:-(?:[trblxyse]|muted|default|accented|primary|error|warning|success|\(--\S+\)|\d+))?|ring(?:-(?:1|2|4|8|muted|default|accented|primary|error|\(--\S+\)))?)$/
 const GRAY_TEXT = /^text-(?:muted|dimmed|default)$/
 const DASH_CHAR = /[—–]/
+const TALL_PADDING = /^py-(?:[89]|\d{2,})$/
 const HOVER_FILL = /(?:^|[:-])(?:hover|data-highlighted):(?:[a-z-]+:)*bg-(base|default|elevated|muted)$/
 
 const STATUS_WORDS = /\b(?:ok|failed|running|waiting|receiving|connected|disconnected|offline|online|idle|error|pending|paused|stopped|archived|active|live|cancelled|queued|no authentication|not connected)\b/i
@@ -84,31 +84,90 @@ function visitStringTokens(context, check) {
 }
 
 // Use KStatusBadge or KLastUsedBadge instead of Nuxt UI's UBadge.
-export const noUBadge = {
+function forbidComponent(name, message) {
+  return {
+    meta: { type: 'problem', schema: [] },
+    create(context) {
+      const scriptVisitor = {
+        ImportSpecifier(node) {
+          if (node.imported.name === name) context.report({ node, message })
+        },
+      }
+      const templateVisitor = {
+        VElement(el) {
+          if (el.rawName === name) context.report({ node: el.startTag, message })
+        },
+      }
+      if (context.sourceCode.parserServices?.defineTemplateBodyVisitor) {
+        return context.sourceCode.parserServices.defineTemplateBodyVisitor(templateVisitor, scriptVisitor)
+      }
+      return scriptVisitor
+    },
+  }
+}
+
+export const noUBadge = forbidComponent('UBadge', 'Use KStatusBadge or KLastUsedBadge instead of UBadge.')
+
+export const noUModal = forbidComponent('UModal', 'Use KModal instead of UModal, it sets the width and the footer.')
+
+// Geist Sans labels stay sentence case without uppercase or wide tracking.
+function forbidClass(name, message) {
+  return {
+    meta: { type: 'problem', schema: [] },
+    create(context) {
+      return visitStringTokens(context, (node, value) => {
+        if (splitClasses(value).some(t => stripVariants(t) === name)) context.report({ node, message })
+      })
+    },
+  }
+}
+
+export const inlineLink = forbidClass('underline', 'Use KLink for a link inside text instead of a hand-built underline.')
+
+export const spinner = forbidClass('animate-spin', 'Use KSpinner instead of a hand-built spinning icon.')
+
+export const noShadow = {
   meta: { type: 'problem', schema: [] },
   create(context) {
-    const scriptVisitor = {
-      ImportSpecifier(node) {
-        if (node.imported.name === 'UBadge') {
-          context.report({ node, message: 'Use KStatusBadge or KLastUsedBadge instead of UBadge.' })
-        }
-      },
-    }
-    const templateVisitor = {
-      VElement(el) {
-        if (el.rawName === 'UBadge') {
-          context.report({ node: el.startTag, message: 'Use KStatusBadge or KLastUsedBadge instead of UBadge.' })
-        }
-      },
-    }
-    if (context.sourceCode.parserServices?.defineTemplateBodyVisitor) {
-      return context.sourceCode.parserServices.defineTemplateBodyVisitor(templateVisitor, scriptVisitor)
-    }
-    return scriptVisitor
+    return visitStringTokens(context, (node, value) => {
+      const hit = splitClasses(value).find(t => /^(?:drop-)?shadow(?:-(?!none$).+)?$/.test(stripVariants(t)))
+      if (hit) context.report({ node, message: `Knecht is flat; remove ${hit} and separate surfaces with a border or a surface step.` })
+    })
   },
 }
 
-// Geist Sans labels stay sentence case without uppercase or wide tracking.
+export const inset = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    if (!context.sourceCode.parserServices?.defineTemplateBodyVisitor) return {}
+    return context.sourceCode.parserServices.defineTemplateBodyVisitor({
+      VElement(el) {
+        const tokens = splitClasses(getAttr(el, 'class')?.value?.value ?? '')
+        if (el.rawName === 'button' || tokens.some(t => t.includes('hover:'))) return
+        if (tokens.includes('bg-elevated') && tokens.includes('border-default') && tokens.some(t => /^rounded-(?:md|lg)$/.test(t)) && tokens.some(t => /^p[xy]?-/.test(t))) {
+          context.report({ node: el.startTag, message: 'Use KInset for an elevated box inside a card or modal instead of hand-built markup.' })
+        }
+      },
+    })
+  },
+}
+
+export const badgeTone = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    if (!context.sourceCode.parserServices?.defineTemplateBodyVisitor) return {}
+    return context.sourceCode.parserServices.defineTemplateBodyVisitor({
+      VElement(el) {
+        if (el.rawName !== 'KStatusBadge') return
+        const meta = getBound(el, 'meta')
+        if (meta?.value?.expression?.type === 'ObjectExpression') {
+          context.report({ node: meta, message: 'Use tone and label on KStatusBadge instead of an inline meta object.' })
+        }
+      },
+    })
+  },
+}
+
 export const noUppercaseLabel = {
   meta: { type: 'problem', schema: [] },
   create(context) {
@@ -122,35 +181,20 @@ export const noUppercaseLabel = {
   },
 }
 
-// Keep the dashboard on a tight 3+1 font-size scale: text-xs, text-sm, text-xl (and rare text-2xl).
 export const typeScale = {
-  meta: {
-    type: 'problem',
-    schema: [{
-      type: 'object',
-      properties: { allow2xl: { type: 'boolean' }, allow: { type: 'array', items: { type: 'string' } } },
-      additionalProperties: false,
-    }],
-  },
+  meta: { type: 'problem', schema: [] },
   create(context) {
-    const allow2xl = context.options[0]?.allow2xl === true
-    const allow = new Set(context.options[0]?.allow)
     return visitStringTokens(context, (node, value) => {
       for (const raw of splitClasses(value)) {
         const token = stripVariants(raw)
-        if (allow.has(token)) continue
         if (DISALLOWED_SIZES.test(token) || ARBITRARY_FONT_SIZE.test(token)) {
-          context.report({ node, message: `Font size ${raw} is outside the design scale; use text-xs, text-sm, or text-xl.` })
-        }
-        else if (!allow2xl && RARE_DISPLAY_SIZE.test(token)) {
-          context.report({ node, message: `text-2xl is reserved for rare page/brand display titles (KTopBar, KLogo, KMetric); use text-xl instead.` })
+          context.report({ node, message: `Font size ${raw} is outside the design scale; use text-xs to text-2xl.` })
         }
       }
     })
   },
 }
 
-// Hover and active fills are bg-hover on bg-base / bg-default and bg-accented on bg-elevated.
 // Full-width rows hover with bg-elevated; the files that hold them opt in with allowElevated.
 export const hoverFill = {
   meta: {
@@ -171,6 +215,22 @@ export const hoverFill = {
           ? `Hover fill ${raw} is reserved for full-width rows; use bg-hover on bg-base or bg-default and bg-accented on bg-elevated, or allow this file in eslint.config.mjs.`
           : `Hover fill ${raw} is not visible; use bg-hover on bg-base or bg-default and bg-accented on bg-elevated.` })
       }
+    })
+  },
+}
+
+// Centered placeholder blocks (empty list, not found, all clear) go through KEmptyState.
+export const emptyState = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    if (!context.sourceCode.parserServices?.defineTemplateBodyVisitor) return {}
+    return context.sourceCode.parserServices.defineTemplateBodyVisitor({
+      VElement(el) {
+        const tokens = splitClasses(getAttr(el, 'class')?.value?.value ?? '').map(stripVariants)
+        if (tokens.includes('flex-col') && tokens.includes('items-center') && tokens.some(t => TALL_PADDING.test(t))) {
+          context.report({ node: el.startTag, message: 'Use KEmptyState for a centered placeholder block instead of hand-built markup.' })
+        }
+      },
     })
   },
 }

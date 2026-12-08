@@ -146,7 +146,7 @@ function compact() {
     </button>
     <div
       v-if="open"
-      class="k-card absolute bottom-full left-0 z-20 mb-1 w-72 p-3 shadow-lg"
+      class="k-card absolute bottom-full left-0 z-20 mb-1 w-72 p-3"
       @mouseenter="show"
       @mouseleave="scheduleClose(PANEL_LEAVE_MS)"
     >

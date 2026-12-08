@@ -4,8 +4,10 @@ import { ref, computed } from 'vue'
 import { STEP_DEFS } from '~/utils/workflow-steps'
 import type { RegisteredStepDef } from '~/utils/workflow-steps'
 import { STEP_KIND_COLOR } from '~/utils/dashboard'
+import KEmptyState from '~/components/KEmptyState.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
 import KPanel from '~/components/KPanel.vue'
+import KPickTile from '~/components/KPickTile.vue'
 import { UInput, UIcon } from '#components'
 
 const props = defineProps<{ editable: boolean }>()
@@ -68,12 +70,12 @@ function addTop() {
         @keydown.enter="addTop"
       />
 
-      <p
+      <KEmptyState
         v-if="!groups.length"
-        class="px-1 text-xs text-muted"
+        class="px-1"
       >
         No step matches "{{ query }}".
-      </p>
+      </KEmptyState>
 
       <div
         v-for="g in groups"
@@ -83,32 +85,32 @@ function addTop() {
           {{ g.label }}
         </div>
         <div class="flex flex-col gap-1.5">
-          <button
+          <KPickTile
             v-for="d in g.items"
             :key="d.type"
-            type="button"
+            :label="d.label"
+            :hint="d.hint"
             :disabled="!editable"
             :draggable="editable"
-            class="flex cursor-grab items-center gap-2.5 rounded-md border border-default bg-elevated px-3 py-2.5 text-left transition-colors hover:border-accented hover:bg-accented active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-50"
             @click="add(d.type)"
             @dragstart="onDragStart(d.type, $event)"
             @dragend="emit('dragend')"
           >
-            <KStepIcon
-              :icon="d.icon"
-              :color="STEP_KIND_COLOR[d.kind]"
-              :size="26"
-              :radius="6"
-            />
-            <span class="min-w-0 flex-1">
-              <span class="block text-sm text-default">{{ d.label }}</span>
-              <span class="block truncate text-xs text-dimmed">{{ d.hint }}</span>
-            </span>
-            <UIcon
-              name="i-lucide-plus"
-              class="size-3.5 flex-none text-dimmed"
-            />
-          </button>
+            <template #icon>
+              <KStepIcon
+                :icon="d.icon"
+                :color="STEP_KIND_COLOR[d.kind]"
+                :size="26"
+                :radius="6"
+              />
+            </template>
+            <template #trailing>
+              <UIcon
+                name="i-lucide-plus"
+                class="size-3.5 flex-none text-dimmed"
+              />
+            </template>
+          </KPickTile>
         </div>
       </div>
     </div>

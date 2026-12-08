@@ -152,7 +152,7 @@ function jumpTo(key: SectionKey) {
     class="flex flex-col lg:flex-row lg:flex-wrap"
     :style="{ '--log-h': logHeight ? `${logHeight}px` : '37.5rem' }"
   >
-    <nav class="k-scrollbar-none order-1 max-h-40 flex-none overflow-y-auto border-b border-muted lg:order-2 lg:max-h-(--log-h) lg:w-60 lg:border-b-0 lg:border-l">
+    <nav class="k-scrollbar-none order-2 hidden max-h-(--log-h) w-60 flex-none overflow-y-auto border-l border-muted lg:block">
       <ul
         v-for="(g, gi) in groups"
         :key="g.run.id"
@@ -212,7 +212,7 @@ function jumpTo(key: SectionKey) {
     <!-- `relative` so the anchors' offsetTop resolves against this container. -->
     <div
       ref="container"
-      class="k-scrollbar-none relative order-2 max-h-(--log-h) min-w-0 flex-1 overflow-y-auto lg:order-1"
+      class="k-scrollbar-none relative order-1 max-h-(--log-h) min-w-0 flex-1 overflow-y-auto"
       @scroll="handleScroll"
     >
       <template
@@ -272,6 +272,13 @@ function jumpTo(key: SectionKey) {
                 {{ seg.row.error }}
               </p>
             </div>
+            <span class="flex flex-none items-center gap-2 lg:hidden">
+              <span class="text-xs tabular-nums text-dimmed">{{ seg.row ? runDuration(seg.row.startedAt, seg.row.finishedAt, now) : preludeDuration(g.run) }}</span>
+              <KStatusDot
+                :color="(seg.row?.statusMeta ?? preludeStatusMeta(g.run)).dot"
+                :size="5"
+              />
+            </span>
             <UIcon
               name="i-lucide-chevron-down"
               class="size-3.5 flex-none text-dimmed transition-transform"

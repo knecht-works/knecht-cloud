@@ -14,6 +14,7 @@ import { isLiveStatus, RUN_STATUS_META, timeAgo } from '~/utils/dashboard'
 import { useProjectAi } from '~/composables/useProjects'
 import { useMembers } from '~/composables/useMembers'
 import { useResizableHeight } from '~/composables/useResizableHeight'
+import KEmptyState from '~/components/KEmptyState.vue'
 import ChatDivider from '~/components/chat/Divider.vue'
 import ChatTurnItem from '~/components/chat/Turn.vue'
 import ChatLightbox from '~/components/chat/Lightbox.vue'
@@ -21,7 +22,9 @@ import ChatContextRing from '~/components/chat/ContextRing.vue'
 import ChatModelPicker from '~/components/chat/ModelPicker.vue'
 import KResizeHandle from '~/components/KResizeHandle.vue'
 import KPanel from '~/components/KPanel.vue'
-import { UIcon, UButton, UChatMessages, NuxtLink, UTooltip, UChatPromptSubmit, UChatPrompt } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import KLink from '~/components/KLink.vue'
+import { UIcon, UButton, UChatMessages, UChatPromptSubmit, UChatPrompt } from '#components'
 
 const props = defineProps<{
   runId: number
@@ -404,9 +407,9 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
         v-else
         class="flex flex-1 flex-col items-center justify-center gap-3 px-5 pt-3.5 pb-4 text-center"
       >
-        <p class="max-w-80 text-sm text-muted">
+        <KEmptyState class="max-w-80">
           Nothing here yet. Ask the agent to tweak the result, or type / for commands.
-        </p>
+        </KEmptyState>
       </div>
       <div class="px-5 pb-3.5">
         <div
@@ -423,10 +426,10 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
             </template>
             <template v-else-if="!aiConfigured">
               Add your AI provider key under
-              <NuxtLink
+              <KLink
                 to="/settings/agent"
-                class="text-highlighted underline underline-offset-2"
-              >Settings → Agent</NuxtLink>
+                highlighted
+              >Settings → Agent</KLink>
               first.
             </template>
             <template v-else>
@@ -494,17 +497,12 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
             </template>
             <template #footer>
               <div class="flex items-center gap-0.5">
-                <UTooltip text="Attach files (or paste them)">
-                  <UButton
-                    icon="i-lucide-plus"
-                    color="neutral"
-                    variant="ghost"
-                    size="sm"
-                    aria-label="Attach files"
-                    :disabled="promptDisabled"
-                    @click="fileInput?.click()"
-                  />
-                </UTooltip>
+                <KIconButton
+                  icon="i-lucide-plus"
+                  label="Attach files (or paste them)"
+                  :disabled="promptDisabled"
+                  @click="fileInput?.click()"
+                />
                 <input
                   ref="fileInput"
                   type="file"

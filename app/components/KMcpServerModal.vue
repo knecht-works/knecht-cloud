@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { $fetch, navigateTo, useRequestURL, useToast } from '#imports'
 import { MCP_MAX_HEADERS, mcpCatalogEntry, type McpAuthMode, type McpServerView } from '#shared/utils/mcp'
 import { errMsg } from '~/utils/dashboard'
 import { mcpIcon, mcpIconColor } from '~/utils/mcp'
 import { copyText } from '~/utils/clipboard'
+import KModal from '~/components/KModal.vue'
 import KSecretField from '~/components/KSecretField.vue'
-import { UAlert, UButton, UFormField, UIcon, UInput, UModal, USelect, USwitch, UTooltip } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import KLink from '~/components/KLink.vue'
+import { UAlert, UButton, UFormField, UIcon, UInput, USelect, USwitch } from '#components'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
@@ -59,23 +62,6 @@ watch(open, (isOpen) => {
 
 watch([name, url, auth], () => {
   error.value = null
-})
-
-// Sized for the tallest authentication method, so switching it does not resize the dialog.
-const form = useTemplateRef<HTMLFormElement>('form')
-const minHeight = ref(0)
-watch(form, async (el) => {
-  if (!el) return
-  minHeight.value = 0
-  const chosen = auth.value
-  let tallest = 0
-  for (const mode of authModes.value) {
-    auth.value = mode
-    await nextTick()
-    tallest = Math.max(tallest, el.offsetHeight)
-  }
-  auth.value = chosen
-  minHeight.value = tallest
 })
 
 const connects = computed(() => auth.value === 'oauth' && !props.server?.oauth.connected)
@@ -149,9 +135,10 @@ async function save() {
 </script>
 
 <template>
-  <UModal
+  <KModal
     v-model:open="open"
-    :ui="{ content: 'sm:max-w-xl', body: 'border-b-0', footer: 'justify-end' }"
+    size="md"
+    :min-height="entry ? 300 : 404"
   >
     <template #title>
       <span class="flex items-center gap-2.5">
@@ -168,23 +155,19 @@ async function save() {
     <template #description>
       <template v-if="entry">
         {{ entry.description }}
-        <a
-          :href="entry.docsUrl"
+        <KLink
+          :to="entry.docsUrl"
           target="_blank"
-          rel="noopener"
-          class="text-default underline underline-offset-2"
-        >Docs</a>
+        >Docs</KLink>
       </template>
       <template v-else>
         Any remote MCP server, reached by its URL.
       </template>
     </template>
 
-    <template #body>
+    <template #default>
       <form
         id="mcp-server-form"
-        ref="form"
-        :style="minHeight ? { minHeight: `${minHeight}px` } : undefined"
         class="flex flex-col gap-4"
         @submit.prevent="save"
       >
@@ -263,16 +246,11 @@ async function save() {
                 class="w-full"
               >
                 <template #trailing>
-                  <UTooltip text="Copy redirect URL">
-                    <UButton
-                      color="neutral"
-                      variant="ghost"
-                      size="sm"
-                      icon="i-lucide-copy"
-                      aria-label="Copy redirect URL"
-                      @click="copyCallback"
-                    />
-                  </UTooltip>
+                  <KIconButton
+                    icon="i-lucide-copy"
+                    label="Copy redirect URL"
+                    @click="copyCallback"
+                  />
                 </template>
               </UInput>
             </UFormField>
@@ -326,25 +304,20 @@ async function save() {
                 aria-label="Header value"
                 class="min-w-0 flex-1"
               />
-              <UTooltip :text="header.secret ? 'Stored as a secret. Click to store it in plain text.' : 'Stored in plain text. Click to store it as a secret.'">
-                <UButton
-                  color="neutral"
-                  variant="subtle"
-                  :icon="header.secret ? 'i-lucide-lock' : 'i-lucide-lock-open'"
-                  :aria-label="header.secret ? 'Secret, click to store it in plain text' : 'Plain text, click to store it as a secret'"
-                  :aria-pressed="header.secret"
-                  @click="header.secret = !header.secret"
-                />
-              </UTooltip>
-              <UTooltip text="Remove header">
-                <UButton
-                  color="neutral"
-                  variant="ghost"
-                  icon="i-lucide-x"
-                  aria-label="Remove header"
-                  @click="headers.splice(i, 1)"
-                />
-              </UTooltip>
+              <KIconButton
+                variant="subtle"
+                :icon="header.secret ? 'i-lucide-lock' : 'i-lucide-lock-open'"
+                :label="header.secret ? 'Stored as a secret. Click to store it in plain text.' : 'Stored in plain text. Click to store it as a secret.'"
+                :aria-pressed="header.secret"
+                size="md"
+                @click="header.secret = !header.secret"
+              />
+              <KIconButton
+                icon="i-lucide-x"
+                label="Remove header"
+                size="md"
+                @click="headers.splice(i, 1)"
+              />
             </div>
             <UButton
               color="neutral"
@@ -375,5 +348,5 @@ async function save() {
         :disabled="!canSubmit"
       />
     </template>
-  </UModal>
+  </KModal>
 </template>

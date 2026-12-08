@@ -13,7 +13,8 @@ import KSettingRow from '~/components/KSettingRow.vue'
 import KSecretField from '~/components/KSecretField.vue'
 import KPanel from '~/components/KPanel.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
-import { USelect, UButton, UInput, USelectMenu, UTooltip } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import { USelect, UInput, USelectMenu } from '#components'
 
 // With a project it edits that project's overrides, where null inherits Settings → Agent.
 const props = defineProps<{ projectId?: number }>()
@@ -309,32 +310,26 @@ const status = computed(() => {
             :invalid="aiKeyRejected"
           >
             <!-- Always one square button, so the field does not resize while typing or saving. -->
-            <UTooltip
+            <KIconButton
               v-if="projectId && inheritsProvider && !switchingProvider && ownKeyPreview && !aiKeyChanged"
-              text="Use the global key"
-            >
-              <UButton
-                color="neutral"
-                variant="subtle"
-                icon="i-lucide-undo-2"
-                aria-label="Use the global key"
-                :disabled="savingAiKey || !isOwner"
-                @click="saveAiKey(null)"
-              />
-            </UTooltip>
-            <UTooltip
+              variant="subtle"
+              icon="i-lucide-undo-2"
+              label="Use the global key"
+              :disabled="savingAiKey || !isOwner"
+              size="md"
+              @click="saveAiKey(null)"
+            />
+            <KIconButton
               v-else
-              text="Save key"
-            >
-              <UButton
-                type="submit"
-                :color="aiKeyChanged ? 'primary' : 'neutral'"
-                icon="i-lucide-save"
-                aria-label="Save key"
-                :disabled="!aiKeyChanged || providerLocked('aiKey')"
-                :loading="savingAiKey"
-              />
-            </UTooltip>
+              type="submit"
+              :color="aiKeyChanged ? 'primary' : 'neutral'"
+              icon="i-lucide-save"
+              label="Save key"
+              :disabled="!aiKeyChanged || providerLocked('aiKey')"
+              :loading="savingAiKey"
+              size="md"
+              variant="solid"
+            />
           </KSecretField>
         </form>
       </KSettingRow>

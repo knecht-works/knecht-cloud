@@ -1,0 +1,67 @@
+<script setup lang="ts">
+import { UModal } from '#components'
+
+const open = defineModel<boolean>('open', { required: true })
+
+withDefaults(defineProps<{
+  title?: string
+  description?: string
+  size?: 'sm' | 'md' | 'lg'
+  minHeight?: number
+}>(), {
+  size: 'sm',
+})
+
+const WIDTH = { sm: 'max-w-lg', md: 'max-w-2xl', lg: 'max-w-4xl' }
+</script>
+
+<template>
+  <UModal
+    v-model:open="open"
+    :title="title"
+    :description="description"
+    :ui="{
+      content: WIDTH[size],
+      header: 'flex-none',
+      body: 'border-b-0',
+      footer: 'flex-none justify-end gap-2',
+    }"
+  >
+    <template
+      v-if="$slots.title"
+      #title
+    >
+      <slot name="title" />
+    </template>
+    <template
+      v-if="$slots.description"
+      #description
+    >
+      <slot name="description" />
+    </template>
+    <template
+      v-if="$slots.content"
+      #content
+    >
+      <slot name="content" />
+    </template>
+    <template
+      v-if="$slots.default"
+      #body
+    >
+      <!-- Capped by the room left beside header, footer and margins, so a short screen does not scroll through empty space. -->
+      <div
+        class="flex flex-col"
+        :style="minHeight ? { minHeight: `min(${minHeight}px, calc(100dvh - 18rem))` } : undefined"
+      >
+        <slot />
+      </div>
+    </template>
+    <template
+      v-if="$slots.footer"
+      #footer
+    >
+      <slot name="footer" />
+    </template>
+  </UModal>
+</template>

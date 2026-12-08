@@ -9,7 +9,10 @@ import KPanel from '~/components/KPanel.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KMcpServerModal from '~/components/KMcpServerModal.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
-import { NuxtLink, NuxtTime, UButton, UDropdownMenu, UIcon, USwitch, UTooltip } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import KLink from '~/components/KLink.vue'
+import KInset from '~/components/KInset.vue'
+import { NuxtTime, UButton, UDropdownMenu, UIcon, USwitch, UTooltip } from '#components'
 
 const props = defineProps<{ projectId?: number }>()
 
@@ -41,8 +44,6 @@ function openModal(server: McpServerView | null, catalogId: string | null = null
 }
 
 type Status = { color: 'primary' | 'neutral' | 'error', label: string, detail?: string, connectedAt?: string }
-const STATUS_TEXT = { primary: 'var(--text-primary)', neutral: 'var(--text-muted)', error: 'var(--status-error)' }
-
 function status(server: McpServerView): Status {
   if (!server.enabled) return { color: 'neutral', label: 'Off' }
   if (server.auth === 'token') return { color: 'primary', label: 'Token' }
@@ -171,14 +172,13 @@ async function remove() {
     icon="i-lucide-plug"
     accent="var(--status-orange)"
   >
-    <div class="mb-2 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 sm:mb-2">
       <p class="max-w-2xl min-w-0 flex-[1_1_16rem] text-xs leading-relaxed text-balance text-muted">
         <template v-if="projectId">
           Tools the agent gets in this project, on top of the servers from the global
-          <NuxtLink
+          <KLink
             to="/settings/agent"
-            class="text-default underline underline-offset-2"
-          >Agent settings</NuxtLink>. Switch a global server off here, or replace it with a project server of the same name.
+          >Agent settings</KLink>. Switch a global server off here, or replace it with a project server of the same name.
         </template>
         <template v-else>
           Tools the agent gets in every project. Knecht checks each server before every step and leaves out one it
@@ -194,19 +194,21 @@ async function remove() {
       />
     </div>
 
-    <ul
+    <KInset
       v-if="rows.length"
-      class="flex flex-col divide-y divide-muted rounded-md border border-default bg-elevated"
+      as="ul"
+      flush
+      class="flex flex-col divide-y divide-muted"
     >
       <li
         v-for="{ server, global, status: state } in rows"
         :key="server.id"
-        class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1.5 py-2 pe-2 sm:flex-nowrap sm:py-0"
+        class="flex min-h-11 items-center gap-x-3 py-3 pe-2 sm:py-0"
       >
         <component
           :is="global ? 'div' : 'button'"
           v-bind="global ? {} : { type: 'button', disabled: !isOwner }"
-          class="flex h-full min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 ps-3.5 text-left enabled:cursor-pointer sm:flex-nowrap"
+          class="flex h-full min-w-0 flex-1 items-center gap-x-3 ps-3.5 text-left enabled:cursor-pointer"
           :class="{ 'opacity-60': global && (ownNames.has(server.name) || !server.enabled || offHere.has(server.id)) }"
           @click="global ? undefined : openModal(server)"
         >
@@ -215,92 +217,90 @@ async function remove() {
             class="size-4.5 shrink-0"
             :class="mcpIconColor(server.catalogId)"
           />
-          <span class="flex min-w-0 items-center gap-2 sm:w-44 sm:shrink-0">
-            <span class="truncate text-sm text-highlighted">{{ server.name }}</span>
+          <span class="flex min-w-0 flex-1 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3">
+            <span class="flex max-w-full min-w-0 items-center gap-2 sm:w-44 sm:shrink-0">
+              <span class="truncate text-sm text-highlighted">{{ server.name }}</span>
+              <KStatusBadge
+                v-if="projectId"
+                :tone="global ? 'neutral' : 'primary'"
+                :label="global ? 'Global' : 'Project'"
+              />
+            </span>
             <KStatusBadge
-              v-if="projectId"
-              :meta="global
-                ? { dot: 'neutral', text: 'var(--text-muted)', label: 'Global' }
-                : { dot: 'primary', text: 'var(--primary)', label: 'Project' }"
+              :tone="state.color"
+              :label="state.label"
             />
-          </span>
-          <KStatusBadge :meta="{ dot: state.color, text: STATUS_TEXT[state.color], label: state.label }" />
-          <span
-            v-if="state.detail"
-            class="min-w-0 truncate text-xs"
-            :class="state.color === 'error' ? 'text-error' : 'text-muted'"
-          >
-            {{ state.detail }}
-            <NuxtTime
-              v-if="state.connectedAt"
-              :datetime="state.connectedAt"
-            />
+            <span
+              v-if="state.detail"
+              class="max-w-full min-w-0 truncate text-xs"
+              :class="state.color === 'error' ? 'text-error' : 'text-muted'"
+            >
+              {{ state.detail }}
+              <NuxtTime
+                v-if="state.connectedAt"
+                :datetime="state.connectedAt"
+              />
+            </span>
           </span>
         </component>
-        <template v-if="global">
-          <UTooltip
-            v-if="server.enabled && !ownNames.has(server.name)"
-            :text="offHere.has(server.id) ? 'Turn on in this project' : 'Turn off in this project'"
-          >
-            <USwitch
-              :model-value="!offHere.has(server.id)"
-              :aria-label="offHere.has(server.id) ? `Turn on ${server.name} in this project` : `Turn off ${server.name} in this project`"
-              :disabled="!isOwner"
-              @update:model-value="setOnHere(server, $event)"
-            />
-          </UTooltip>
-          <UTooltip text="Open in the global settings">
-            <UButton
+        <div class="flex shrink-0 items-center gap-x-3">
+          <template v-if="global">
+            <UTooltip
+              v-if="server.enabled && !ownNames.has(server.name)"
+              :text="offHere.has(server.id) ? 'Turn on in this project' : 'Turn off in this project'"
+            >
+              <USwitch
+                :model-value="!offHere.has(server.id)"
+                :aria-label="offHere.has(server.id) ? `Turn on ${server.name} in this project` : `Turn off ${server.name} in this project`"
+                :disabled="!isOwner"
+                @update:model-value="setOnHere(server, $event)"
+              />
+            </UTooltip>
+            <KIconButton
               to="/settings/agent"
               icon="i-lucide-arrow-right"
-              color="neutral"
-              variant="ghost"
               size="xs"
-              :aria-label="`Open ${server.name} in the global settings`"
+              :label="`Open ${server.name} in the global settings`"
             />
-          </UTooltip>
-        </template>
-        <template v-else>
-          <UButton
-            v-if="needsConnect(server) && server.enabled"
-            size="xs"
-            :label="server.oauth.connected ? 'Reconnect' : 'Connect'"
-            :disabled="!isOwner"
-            @click="connect(server)"
-          />
-          <UTooltip :text="server.enabled ? 'Turn off' : 'Turn on'">
-            <USwitch
-              :model-value="server.enabled"
-              :aria-label="server.enabled ? `Turn off ${server.name}` : `Turn on ${server.name}`"
+          </template>
+          <template v-else>
+            <UButton
+              v-if="needsConnect(server) && server.enabled"
+              size="xs"
+              :label="server.oauth.connected ? 'Reconnect' : 'Connect'"
               :disabled="!isOwner"
-              @update:model-value="setEnabled(server, $event)"
+              @click="connect(server)"
             />
-          </UTooltip>
-          <UDropdownMenu
-            :items="menu(server)"
-            :content="{ align: 'end' }"
-            :disabled="!isOwner"
-          >
-            <UTooltip text="Actions">
-              <UButton
+            <UTooltip :text="server.enabled ? 'Turn off' : 'Turn on'">
+              <USwitch
+                :model-value="server.enabled"
+                :aria-label="server.enabled ? `Turn off ${server.name}` : `Turn on ${server.name}`"
+                :disabled="!isOwner"
+                @update:model-value="setEnabled(server, $event)"
+              />
+            </UTooltip>
+            <UDropdownMenu
+              :items="menu(server)"
+              :content="{ align: 'end' }"
+              :disabled="!isOwner"
+            >
+              <KIconButton
                 icon="i-lucide-ellipsis-vertical"
-                color="neutral"
-                variant="ghost"
                 size="xs"
                 :loading="testing === server.id"
                 :disabled="!isOwner"
-                :aria-label="`Actions for ${server.name}`"
+                :label="`Actions for ${server.name}`"
               />
-            </UTooltip>
-          </UDropdownMenu>
-        </template>
+            </UDropdownMenu>
+          </template>
+        </div>
       </li>
-    </ul>
+    </KInset>
 
     <div class="mb-2 mt-5 text-sm font-medium text-highlighted">
       {{ rows.length ? 'Or add a ready-made server' : 'Add a ready-made server' }}
     </div>
-    <div class="flex flex-wrap gap-2">
+    <div class="grid gap-2 sm:flex sm:flex-wrap">
       <button
         v-for="entry in MCP_CATALOG"
         :key="entry.id"

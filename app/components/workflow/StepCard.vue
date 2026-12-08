@@ -11,7 +11,9 @@ import { STEP_KIND_COLOR } from '~/utils/dashboard'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
 import WorkflowStepSettings from '~/components/workflow/StepSettings.vue'
-import { UIcon, UButton } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import KSpinner from '~/components/KSpinner.vue'
+import { UIcon } from '#components'
 
 const props = defineProps<{
   step: WorkflowStep
@@ -81,9 +83,8 @@ function remove() {
         v-else-if="status === 'running'"
         class="grid size-7.5 flex-none place-items-center rounded-full bg-(--status-orange-bg)"
       >
-        <UIcon
-          name="i-lucide-loader-circle"
-          class="size-4 animate-spin text-(--status-orange) motion-reduce:animate-none"
+        <KSpinner
+          class="size-4 text-(--status-orange)"
         />
       </span>
       <span
@@ -112,7 +113,7 @@ function remove() {
 
     <div
       :id="`step-card-${step.id}`"
-      class="relative min-w-0 flex-1 overflow-hidden border shadow-panel transition-colors"
+      class="relative min-w-0 flex-1 overflow-hidden border transition-colors"
       :class="[top ? 'mb-3 rounded-lg' : 'rounded-md', borderClass, TREAT[status].bg]"
     >
       <span
@@ -168,13 +169,11 @@ function remove() {
           v-if="STEP_STATUS_META[status]"
           :meta="STEP_STATUS_META[status]!"
         />
-        <UButton
+        <KIconButton
           v-if="editable"
-          color="neutral"
-          variant="ghost"
           size="xs"
           icon="i-lucide-trash-2"
-          aria-label="Remove step"
+          label="Remove step"
           class="opacity-0 transition-opacity focus-visible:opacity-100 group-hover/row:opacity-100"
           @click="remove"
         />

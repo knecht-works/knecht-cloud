@@ -2,9 +2,11 @@
 import type { RouteLocationRaw } from 'vue-router'
 import type { RunStatus, SessionGroup } from '~/utils/dashboard'
 import type { EnvState, EnvTransition } from '#shared/utils/run'
-import { computed, ref, watch, nextTick, onMounted } from 'vue'
+import { computed, ref } from 'vue'
 import { sessionObjectMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, projectStatusMeta, timeAgo, DOT_COLOR_VAR } from '~/utils/dashboard'
 import { integrationUi } from '~/utils/integrations'
+import KEmptyState from '~/components/KEmptyState.vue'
+import KNavHighlight from '~/components/KNavHighlight.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import { NuxtLink, UIcon, UInput, UTooltip } from '#components'
 import { useRouter, $fetch } from '#imports'
@@ -116,32 +118,12 @@ function open(g: SessionGroup<Run>) {
   router.replace(props.sessionTo(g))
 }
 
-const rowEls = new Map<number, HTMLElement>()
-function setRowEl(sessionId: number, el: unknown) {
-  if (el instanceof HTMLElement) rowEls.set(sessionId, el)
-  else rowEls.delete(sessionId)
-}
-
-const hoveredSessionId = ref<number | null>(null)
 // The title tooltip only repeats what is cut off, so it stays away while the title fits.
 const hoveredTitleCut = ref(false)
-function enterRow(sessionId: number, e: MouseEvent) {
-  hoveredSessionId.value = sessionId
+function enterRow(e: MouseEvent) {
   const title = (e.currentTarget as HTMLElement).querySelector('[data-title]')
   hoveredTitleCut.value = !!title && title.scrollWidth > title.clientWidth
 }
-const box = ref<{ list: string, top: number, height: number } | null>(null)
-// Only a box already on screen slides; one that appears just shows up where it belongs.
-const boxSlides = ref(false)
-function placeBox() {
-  const id = hoveredSessionId.value ?? props.selectedSessionId
-  const el = id == null ? undefined : rowEls.get(id)
-  const next = el ? { list: el.dataset.list!, top: el.offsetTop, height: el.offsetHeight } : null
-  boxSlides.value = !!box.value && box.value.list === next?.list
-  box.value = next
-}
-watch([hoveredSessionId, () => props.selectedSessionId, () => props.groups, query], () => nextTick(placeBox))
-onMounted(placeBox)
 </script>
 
 <template>
@@ -155,33 +137,24 @@ onMounted(placeBox)
       size="sm"
       class="w-full"
     />
-    <div
-      class="relative flex min-h-0 flex-1 flex-col"
-      @mouseleave="hoveredSessionId = null"
-    >
-      <div
-        class="k-scrollbar-none relative isolate flex min-h-0 flex-1 flex-col gap-px overflow-y-auto"
+    <div class="relative flex min-h-0 flex-1 flex-col">
+      <KNavHighlight
+        class="k-scrollbar-none flex min-h-0 flex-1 flex-col gap-px overflow-y-auto"
         :class="done.length ? 'pb-12' : ''"
       >
-        <span
-          v-if="box?.list === 'active'"
-          class="pointer-events-none absolute inset-x-0 top-0 rounded-md border border-default bg-hover ease-out"
-          :class="boxSlides ? 'transition-[translate,height] duration-200' : ''"
-          :style="{ translate: `0 ${box.top}px`, height: `${box.height}px` }"
-        />
-        <p
+        <KEmptyState
           v-if="!active.length && (done.length || query)"
-          class="px-3 py-2 text-sm text-muted"
+          class="px-3 py-2"
         >
           {{ query.trim() ? 'No session matches.' : 'No active sessions.' }}
-        </p>
+        </KEmptyState>
         <div
           v-for="r in active"
           :key="r.group.sessionId"
-          :ref="el => setRowEl(r.group.sessionId, el)"
-          data-list="active"
+          data-nav-item
+          :data-nav-active="r.group.sessionId === selectedSessionId"
           class="group relative flex flex-col gap-0.5 rounded-md px-3 py-3"
-          @mouseenter="enterRow(r.group.sessionId, $event)"
+          @mouseenter="enterRow"
         >
           <span
             v-if="r.group.sessionId === selectedSessionId"
@@ -309,7 +282,7 @@ onMounted(placeBox)
             </UTooltip>
           </div>
         </div>
-      </div>
+      </KNavHighlight>
       <div
         v-if="done.length"
         class="absolute -inset-x-5 bottom-0 flex flex-col overflow-hidden bg-base transition-[height] duration-300 ease-out before:absolute before:inset-x-5 before:top-0 before:border-t before:border-default"
@@ -329,23 +302,17 @@ onMounted(placeBox)
             :class="doneOpen ? 'rotate-90' : ''"
           />
         </button>
-        <div
-          class="k-scrollbar-none relative flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-5 pb-2"
+        <KNavHighlight
+          class="k-scrollbar-none flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-5 pb-2"
           :inert="!doneOpen"
         >
-          <span
-            v-if="box?.list === 'done'"
-            class="pointer-events-none absolute inset-x-5 top-0 rounded-md border border-default bg-hover ease-out"
-            :class="boxSlides ? 'transition-[translate,height] duration-200' : ''"
-            :style="{ translate: `0 ${box.top}px`, height: `${box.height}px` }"
-          />
           <div
             v-for="r in done.slice(0, doneLimit)"
             :key="r.group.sessionId"
-            :ref="el => setRowEl(r.group.sessionId, el)"
-            data-list="done"
+            data-nav-item
+            :data-nav-active="r.group.sessionId === selectedSessionId"
             class="group relative flex h-9 flex-none items-center gap-2.5 rounded-md px-3 text-sm"
-            @mouseenter="enterRow(r.group.sessionId, $event)"
+            @mouseenter="enterRow"
           >
             <NuxtLink
               :to="sessionTo(r.group)"
@@ -399,7 +366,7 @@ onMounted(placeBox)
             />
             Show {{ doneMore }} more
           </button>
-        </div>
+        </KNavHighlight>
       </div>
     </div>
   </div>

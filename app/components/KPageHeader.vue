@@ -9,8 +9,11 @@ defineProps<{
 </script>
 
 <template>
-  <header class="mb-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-4 pt-1">
-    <div class="flex min-w-0 flex-[1_1_16rem] items-center gap-4">
+  <header class="mb-4.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-4 pt-1 lg:mb-8">
+    <div
+      class="flex min-w-0 flex-[1_1_16rem] gap-4"
+      :class="$slots.sub ? 'items-start sm:items-center' : 'items-center'"
+    >
       <span
         v-if="favicon"
         class="grid size-12 flex-none place-items-center rounded-[10px] border border-default bg-accented"
@@ -42,7 +45,7 @@ defineProps<{
     </div>
     <div
       v-if="$slots.actions"
-      class="flex flex-none items-center gap-2.5"
+      class="flex flex-none items-center gap-2.5 max-sm:w-full"
     >
       <slot name="actions" />
     </div>

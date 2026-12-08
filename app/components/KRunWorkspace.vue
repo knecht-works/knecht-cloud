@@ -16,7 +16,7 @@ import KRunFollowupChat from '~/components/KRunFollowupChat.vue'
 import KRunLog from '~/components/KRunLog.vue'
 import KPanel from '~/components/KPanel.vue'
 import KRunTerminalModal from '~/components/KRunTerminalModal.vue'
-import { UIcon } from '#components'
+import KSpinner from '~/components/KSpinner.vue'
 
 const props = defineProps<{
   runId: number
@@ -180,9 +180,8 @@ const headerEvents = {
     v-else
     class="flex items-center justify-center py-16"
   >
-    <UIcon
-      name="i-lucide-loader-circle"
-      class="size-5 animate-spin text-dimmed"
+    <KSpinner
+      class="size-5 text-dimmed"
     />
   </div>
 </template>
