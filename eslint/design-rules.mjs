@@ -110,6 +110,8 @@ export const noUBadge = forbidComponent('UBadge', 'Use KStatusBadge or KLastUsed
 
 export const noUModal = forbidComponent('UModal', 'Use KModal instead of UModal, it sets the width and the footer.')
 
+export const noUAlert = forbidComponent('UAlert', 'Use KAlertBanner instead of UAlert.')
+
 // Geist Sans labels stay sentence case without uppercase or wide tracking.
 function forbidClass(name, message) {
   return {
