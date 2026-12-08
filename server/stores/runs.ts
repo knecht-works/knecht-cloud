@@ -207,6 +207,18 @@ export function workflowRanOnVersion(workflowId: number, sessionId: number, obje
     .get()
 }
 
+export function workflowRanOnProjectVersion(workflowId: number, projectId: number, version: string): boolean {
+  return !!db.select({ id: schema.runs.id })
+    .from(schema.runs)
+    .where(and(
+      eq(schema.runs.workflowId, workflowId),
+      eq(schema.runs.projectId, projectId),
+      isNull(schema.runs.objectId),
+      eq(schema.runs.objectVersion, version),
+    ))
+    .get()
+}
+
 export function listRunningRunSessionIds(): number[] {
   return db.select({ sessionId: schema.runs.sessionId })
     .from(schema.runs)
