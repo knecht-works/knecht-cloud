@@ -11,6 +11,15 @@ const craft: FilterFacts = { stack: 'Craft CMS', version: '5.4.2', tracker: ['ji
 const laravel: FilterFacts = { stack: 'Laravel', version: '11.2.0', tracker: [] }
 
 describe('matchesFilters', () => {
+  it('matches any of the values of a multi field', () => {
+    const fields: FilterFields = { severity: { label: 'Severity', ops: ['is', 'is not'], multi: true } }
+    const condition = { field: 'severity', op: 'is', value: 'critical,high' }
+    expect(matchesFilters({ severity: 'high' }, [condition], fields)).toBe(true)
+    expect(matchesFilters({ severity: 'low' }, [condition], fields)).toBe(false)
+    expect(matchesFilters({ severity: 'low' }, [{ ...condition, op: 'is not' }], fields)).toBe(true)
+    expect(matchesFilters({ severity: 'high' }, [{ ...condition, op: 'is not' }], fields)).toBe(false)
+  })
+
   it('keeps everything without conditions', () => {
     expect(matchesFilters(craft, [])).toBe(true)
   })

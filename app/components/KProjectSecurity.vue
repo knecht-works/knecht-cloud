@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { UIcon, UTooltip } from '#components'
+import { computed, useTemplateRef } from 'vue'
+import { NuxtLink, UIcon, UTooltip } from '#components'
+import type { ProjectIssue, Severity } from '@knecht-works/bote'
 import type { ProjectSecurity } from '#shared/utils/security'
 import KMascotVideo from '~/components/KMascotVideo.vue'
-import KSecuritySummary from '~/components/KSecuritySummary.vue'
+import KSecurityFixButton from '~/components/KSecurityFixButton.vue'
 import KSecurityTable from '~/components/KSecurityTable.vue'
 import { timeAgo } from '~/utils/dashboard'
 
@@ -12,6 +13,10 @@ const props = defineProps<{
   security: ProjectSecurity | null | undefined
   failed: boolean
 }>()
+defineEmits<{ shown: [issues: ProjectIssue[]] }>()
+
+const table = useTemplateRef('table')
+defineExpose({ isolateSeverity: (severity: Severity) => table.value?.isolateSeverity(severity) })
 
 const plan = computed(() => props.security?.plan ?? null)
 const summary = computed(() => !!plan.value?.lockfiles.length)
@@ -38,71 +43,95 @@ const npmMissing = computed(() => {
 </script>
 
 <template>
-  <div class="grid grid-cols-1 items-start gap-4.5 xl:grid-cols-[minmax(0,1fr)_clamp(340px,26vw,560px)]">
+  <div class="min-w-0">
     <div
-      class="k-card min-w-0 overflow-hidden"
-      :class="{ 'self-stretch': clean }"
+      v-if="clean"
+      class="k-card flex flex-col items-center justify-center gap-4 px-5 py-10"
     >
-      <div
-        v-if="clean"
-        class="flex h-full flex-col items-center justify-center gap-4 px-5 py-10"
-      >
-        <KMascotVideo name="mascotDance" />
-        <p class="text-2sm text-muted">
-          {{ empty }}
-        </p>
-      </div>
-      <div
-        v-else-if="empty"
-        class="flex items-center gap-3 px-5 py-4"
-      >
-        <p class="min-w-0 flex-1 text-2sm text-muted">
-          {{ empty }}
-        </p>
-        <UTooltip
-          v-if="!summary"
-          :text="checkedAt"
-          :disabled="!checkedAt"
-        >
-          <span class="flex flex-none items-center gap-1.5 text-xs text-dimmed">
-            <UIcon
-              v-if="security?.planning"
-              name="i-lucide-loader-circle"
-              class="size-3 animate-spin motion-reduce:animate-none"
-            />
-            {{ status }}
-          </span>
-        </UTooltip>
-      </div>
-
-      <template v-else-if="plan">
-        <KSecurityTable :plan="plan" />
-        <p
-          v-for="p in plan.problems"
-          :key="p.file"
-          class="border-t border-muted px-5 py-2.5 text-xs text-dimmed"
-        >
-          {{ p.file }} could not be read: {{ p.message }}
-        </p>
-      </template>
-      <p
-        v-if="npmMissing"
-        class="border-t border-muted px-5 py-2.5 text-xs text-dimmed"
-      >
-        {{ npmMissing }}
+      <KMascotVideo name="mascotDance" />
+      <p class="text-2sm text-muted">
+        {{ empty }}
       </p>
     </div>
+    <div
+      v-else-if="empty"
+      class="k-card flex items-center gap-3 px-5 py-4"
+    >
+      <p class="min-w-0 flex-1 text-2sm text-muted">
+        {{ empty }}
+      </p>
+      <UTooltip
+        v-if="!summary"
+        :text="checkedAt"
+        :disabled="!checkedAt"
+      >
+        <span class="flex flex-none items-center gap-1.5 text-xs text-dimmed">
+          <UIcon
+            v-if="security?.planning"
+            name="i-lucide-loader-circle"
+            class="size-3 animate-spin motion-reduce:animate-none"
+          />
+          {{ status }}
+        </span>
+      </UTooltip>
+    </div>
 
-    <aside class="grid gap-4.5 lg:grid-cols-2 xl:grid-cols-1">
-      <KSecuritySummary
-        v-if="plan && summary && security"
-        :project-id="projectId"
-        :security="security"
+    <template v-else-if="plan && security">
+      <KSecurityTable
+        ref="table"
         :plan="plan"
-        :status="status"
-        :checked-at="checkedAt"
+        :min-severity="security.checks.minSeverity"
+        @shown="$emit('shown', $event)"
+      >
+        <template #actions>
+          <UTooltip
+            :text="checkedAt"
+            :disabled="!checkedAt"
+          >
+            <span class="flex items-center gap-1.5 text-xs text-dimmed">
+              <UIcon
+                v-if="security.planning"
+                name="i-lucide-loader-circle"
+                class="size-3 animate-spin motion-reduce:animate-none"
+              />
+              {{ status }}
+            </span>
+          </UTooltip>
+          <KSecurityFixButton
+            v-if="plan.closable.length"
+            :project-id="projectId"
+            :security="security"
+            neutral
+          />
+        </template>
+      </KSecurityTable>
+      <p
+        v-for="p in plan.problems"
+        :key="p.file"
+        class="mt-3 text-xs text-dimmed"
+      >
+        {{ p.file }} could not be read: {{ p.message }}
+      </p>
+    </template>
+    <p
+      v-if="npmMissing"
+      class="mt-3 text-xs text-dimmed"
+    >
+      {{ npmMissing }}
+    </p>
+    <p
+      v-if="security?.automation && summary"
+      class="mt-4 flex min-w-0 items-center gap-1.5 text-xs text-dimmed"
+      title="Runs when new advisories come in"
+    >
+      <UIcon
+        name="i-lucide-zap"
+        class="size-3.5 flex-none"
       />
-      <slot />
-    </aside>
+      <span class="truncate">Connected with "<NuxtLink
+        :to="`/workflows/${security.automation.workflowId}`"
+        class="text-default transition-colors hover:text-highlighted"
+      >{{ security.automation.workflowName }}</NuxtLink>" workflow</span>
+    </p>
   </div>
 </template>

@@ -11,7 +11,8 @@ const props = defineProps<{
 const conditions = defineModel<FilterCondition[]>({ required: true })
 
 function valueLabel(c: FilterCondition) {
-  return props.options[c.field]?.find(o => o.value === c.value)?.label ?? c.value
+  const label = (value: string) => props.options[c.field]?.find(o => o.value === value)?.label ?? value
+  return props.fields[c.field]?.multi ? c.value.split(',').map(label).join(', ') : label(c.value)
 }
 
 const chips = computed(() => conditions.value.flatMap((c, i) => isCompleteCondition(c) ? [{ c, i }] : []))
