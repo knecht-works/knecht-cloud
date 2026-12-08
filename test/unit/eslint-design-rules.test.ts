@@ -9,6 +9,7 @@ import * as formRules from '../../eslint/form-rules.mjs'
 const RULES = {
   'no-ubadge': designRules.noUBadge,
   'no-umodal': designRules.noUModal,
+  'no-ualert': designRules.noUAlert,
   'badge-tone': designRules.badgeTone,
   'inline-link': designRules.inlineLink,
   'spinner': designRules.spinner,
@@ -64,6 +65,11 @@ describe('knecht-design lint rules', () => {
   it('no-umodal flags UModal', () => {
     expect(lint('no-umodal', '<UModal title="x" />')).toHaveLength(1)
     expect(lint('no-umodal', '<KModal title="x" />')).toEqual([])
+  })
+
+  it('no-ualert flags UAlert', () => {
+    expect(lint('no-ualert', '<UAlert color="error" description="x" />')).toHaveLength(1)
+    expect(lint('no-ualert', '<KAlertBanner icon="i-lucide-circle-alert">x</KAlertBanner>')).toEqual([])
   })
 
   it('badge-tone flags inline meta objects on KStatusBadge', () => {

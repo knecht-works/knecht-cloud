@@ -11,22 +11,23 @@ withDefaults(defineProps<{
 })
 
 const TONE = {
-  error: 'bg-(--status-error-bg) text-(--status-error)',
-  warning: 'bg-(--status-amber-bg) text-(--status-amber)',
-  neutral: 'border border-default bg-default text-default',
-  success: 'bg-(--primary-bg) text-primary',
+  error: { box: 'bg-(--status-error-bg) text-highlighted', icon: 'text-(--status-error)' },
+  warning: { box: 'bg-(--status-amber-bg) text-highlighted', icon: 'text-(--status-amber)' },
+  neutral: { box: 'border border-default bg-default text-default', icon: '' },
+  success: { box: 'bg-(--primary-bg) text-primary', icon: '' },
 }
 </script>
 
 <template>
   <div
     class="@container rounded-lg px-4 py-3 text-sm"
-    :class="TONE[tone]"
+    :class="TONE[tone].box"
   >
     <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 @md:flex @md:flex-wrap @md:items-center">
       <UIcon
         :name="icon"
         class="mt-px size-4.5 flex-none @md:mt-0"
+        :class="TONE[tone].icon"
       />
       <component
         :is="to ? NuxtLink : 'p'"

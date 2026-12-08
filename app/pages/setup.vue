@@ -2,7 +2,8 @@
 import { definePageMeta, useRoute, useFetch } from '#imports'
 import { computed } from 'vue'
 import KGithubButton from '~/components/KGithubButton.vue'
-import { UAlert, UButton } from '#components'
+import KAlertBanner from '~/components/KAlertBanner.vue'
+import { UButton } from '#components'
 
 definePageMeta({ layout: 'auth' })
 
@@ -38,13 +39,14 @@ const errorMessage = computed(() => {
     </div>
 
     <template v-if="status?.configured">
-      <UAlert
-        color="success"
-        variant="subtle"
+      <KAlertBanner
+        tone="success"
+        icon="i-lucide-circle-check"
         class="mt-6"
         title="Already set up"
-        description="This instance is already connected to a GitHub App."
-      />
+      >
+        This instance is already connected to a GitHub App.
+      </KAlertBanner>
       <UButton
         to="/login"
         color="neutral"
@@ -56,14 +58,14 @@ const errorMessage = computed(() => {
     </template>
 
     <template v-else>
-      <UAlert
+      <KAlertBanner
         v-if="errorMessage"
-        color="error"
-        variant="subtle"
+        icon="i-lucide-circle-alert"
         class="mt-6"
         title="Setup failed"
-        :description="errorMessage"
-      />
+      >
+        {{ errorMessage }}
+      </KAlertBanner>
 
       <p class="mt-6 text-sm leading-relaxed text-muted text-center">
         This is the one time setup. Knecht creates its own GitHub App, this covers both login and repo access.

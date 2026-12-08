@@ -6,7 +6,8 @@ import { errMsg } from '~/utils/dashboard'
 import KGithubButton from '~/components/KGithubButton.vue'
 import KLastUsedBadge from '~/components/KLastUsedBadge.vue'
 import KPasswordInput from '~/components/KPasswordInput.vue'
-import { USeparator, UAlert, UInput, UFormField, UButton } from '#components'
+import KAlertBanner from '~/components/KAlertBanner.vue'
+import { USeparator, UInput, UFormField, UButton } from '#components'
 
 const props = defineProps<{
   endpoint: string
@@ -73,12 +74,12 @@ async function submit() {
       <USeparator label="or" />
     </template>
 
-    <UAlert
+    <KAlertBanner
       v-if="error"
-      color="error"
-      variant="subtle"
-      :description="error"
-    />
+      icon="i-lucide-circle-alert"
+    >
+      {{ error }}
+    </KAlertBanner>
 
     <form
       class="flex flex-col gap-4"
