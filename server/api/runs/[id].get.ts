@@ -23,6 +23,6 @@ export default defineEventHandler((event) => {
   const view = withSessionEnv(withObjects!)
   const operation = envTransition(run.sessionId)
   const lost = previewLost(run.sessionId)
-  const env = { envState: view.envState, operation, working: sessionHasActiveWork(run.sessionId), hasEnv: view.hasEnv, previewReady: view.previewReady, previewLost: lost }
+  const env = { envState: view.envState, operation, working: sessionHasActiveWork(run.sessionId), hasEnv: view.hasEnv, previewReady: view.tier === 'preview', previewLost: lost }
   return { ...view, branchUrl, envTransition: operation, previewLost: lost, envActions: envActions(env), bootUnfinished: bootUnfinished(env), sessionPrUrl: latestSessionPrUrl(run.sessionId), archiveExpiresAt: archiveExpiresAt(run.sessionId) }
 })
