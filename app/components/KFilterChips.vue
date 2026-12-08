@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isCompleteCondition, type FilterCondition, type FilterFields } from '#shared/utils/filter'
 import { computed } from 'vue'
-import { UIcon } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
 
 const props = defineProps<{
   fields: FilterFields
@@ -27,21 +27,16 @@ function remove(i: number) {
     <span
       v-for="{ c, i } in chips"
       :key="i"
-      class="flex h-8 items-center gap-1 rounded-md border border-default bg-elevated pl-2.5 pr-1.5 text-sm"
+      class="flex h-8 items-center gap-1 rounded-md border border-default bg-elevated pl-2.5 pr-1 text-sm"
     >
       <span class="text-default">{{ fields[c.field]?.label ?? c.field }} {{ c.op }}</span>
       <span class="font-medium text-highlighted">{{ valueLabel(c) }}</span>
-      <button
-        type="button"
-        class="ml-0.5 grid size-5 place-items-center rounded text-muted transition-colors hover:text-highlighted cursor-pointer"
-        aria-label="Remove filter"
+      <KIconButton
+        size="xs"
+        icon="i-lucide-x"
+        label="Remove filter"
         @click="remove(i)"
-      >
-        <UIcon
-          name="i-lucide-x"
-          class="size-3.5"
-        />
-      </button>
+      />
     </span>
   </div>
 </template>
