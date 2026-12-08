@@ -62,6 +62,8 @@ db.exec(`
   delete from workflows; delete from triggers; delete from invites; delete from password_resets;
   insert or replace into project_links (project_id, integration, external_key, external_name, created_at) values (1, 'jira', 'KAN', 'Knecht Cloud', unixepoch());
   update settings set workflows_seeded = 1;
+  -- Startup creates the shipped Security updates workflow, as on a new install.
+  delete from data_migrations where name = '0013_security_workflow';
   update integration_connections set last_rejected_at = null, last_rejected_reason = null;
   delete from sqlite_sequence where name in ('sessions', 'runs', 'run_steps', 'session_objects', 'followups', 'agent_items');
   insert into sqlite_sequence (name, seq) values ('sessions', ${SESSION_ID_START});
@@ -165,7 +167,7 @@ const SESSIONS = [
   { project: 3, hoursAgo: 13, workflow: 10, trigger: 'github', minutes: 5, objects: [
     { integration: 'github', kind: 'issue', key: '23', title: 'Wrapped shows 2019 instead of 2026' },
   ], summary: 'The year came from a hardcoded constant. It now uses the current year.' },
-  { project: 2, hoursAgo: 26, workflow: 3, title: 'Add a dark mode toggle', minutes: 1, conversation: true },
+  { project: 2, hoursAgo: 1, workflow: 3, title: 'Add a dark mode toggle', minutes: 1, conversation: true },
   { project: 4, hoursAgo: 20, workflow: 12, trigger: 'github', minutes: 6, closed: true, objects: [
     { integration: 'github', kind: 'issue', key: '14', title: 'Steering yoke option missing on mobile' },
   ] },
