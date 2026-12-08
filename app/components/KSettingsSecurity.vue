@@ -48,7 +48,7 @@ const npmItems = computed(() => [
 const npmOn = computed(() => form.npm ?? npmDefault.value)
 
 const security = props.project ? useProjectSecurity(props.project.id).data : ref(null)
-const LOCK_NAME = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|package\.json)$/
+const LOCK_NAME = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|package\.json)$/
 const inDir = (dir: string, name: string) => dir ? `${dir}/${name}` : name
 // The lockfile the plan read, so the field shows a path instead of a placeholder.
 const foundLockfile = computed(() => {
