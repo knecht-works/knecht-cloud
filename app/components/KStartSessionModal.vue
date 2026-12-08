@@ -123,7 +123,7 @@ watch(open, (isOpen) => {
                 v-for="w in filteredWorkflows"
                 :key="w.id"
                 type="button"
-                class="group flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left ring-inset transition-colors hover:bg-elevated focus-visible:outline-none disabled:cursor-default"
+                class="group flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left ring-inset transition-colors hover:bg-hover focus-visible:outline-none disabled:cursor-default"
                 :disabled="starting"
                 @click="start(w.id, selectedBranch)"
               >

@@ -14,6 +14,7 @@ const LEGACY_ACCENT_CLASS = /^(?:bg|text|border|ring|fill|stroke)-accent-(?:mint
 const DEPRECATED_UI_BG = /--ui-bg-muted\b/g
 const DEPRECATED_TEXT = /--(?:ui-)?text-toned\b/g
 const COLOR_MIX = /color-mix\(/g
+const RAW_COLOR_FN = /\b(?:oklch|oklab|rgba?|hsla?)\(/
 
 function stripVariants(token) {
   return token.replace(VARIANT_PREFIX, '').replace(/!$/, '')
@@ -41,6 +42,10 @@ function findIssues(value) {
   if (COLOR_MIX.test(value)) {
     COLOR_MIX.lastIndex = 0
     issues.push('Use a solid color token (--ui-bg*, --primary-bg, --status-*-bg) instead of color-mix().')
+  }
+
+  if (RAW_COLOR_FN.test(value)) {
+    issues.push('Use a color token (var(--...)) or a token class instead of a raw color value.')
   }
 
   for (const raw of value.split(/\s+/)) {

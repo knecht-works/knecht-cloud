@@ -101,7 +101,7 @@ function addTop() {
               :radius="6"
             />
             <span class="min-w-0 flex-1">
-              <span class="block text-xs text-default">{{ d.label }}</span>
+              <span class="block text-sm text-default">{{ d.label }}</span>
               <span class="block truncate text-xs text-dimmed">{{ d.hint }}</span>
             </span>
             <UIcon

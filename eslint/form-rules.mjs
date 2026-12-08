@@ -134,6 +134,21 @@ export const iconOrLabel = {
   },
 }
 
+export const helpBelow = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    return visitor(context, {
+      VElement(el) {
+        if (name(el) !== 'UFormField') return
+        for (const key of ['hint', 'description']) {
+          const found = attr(el, key) || bound(el, key)
+          if (found) context.report({ node: found, message: `Put the field's description below it with "help", not "${key}".` })
+        }
+      },
+    })
+  },
+}
+
 const ALLOWED_BUTTON_COLORS = new Set(['primary', 'neutral', 'error'])
 const ALLOWED_BUTTON_VARIANTS = new Set(['solid', 'subtle', 'ghost'])
 

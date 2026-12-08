@@ -8,8 +8,8 @@ export const httpStep = defineStep({
   icon: 'i-lucide-globe',
   group: 'Deterministic',
   fields: [
-    { key: 'method', label: 'Method', input: 'text', required: true, placeholder: 'GET' },
-    { key: 'url', label: 'URL', input: 'text', required: true, vars: true, placeholder: 'https://example.com/api' },
+    { key: 'method', label: 'Method', input: 'text', width: 25, required: true, placeholder: 'GET' },
+    { key: 'url', label: 'URL', input: 'text', width: 75, required: true, vars: true, placeholder: 'https://example.com/api' },
     { key: 'headers', label: 'Headers (one "Name: value" per line)', input: 'textarea', rows: 2, vars: true },
     { key: 'body', label: 'Body', input: 'textarea', rows: 3, vars: true, hint: 'In a JSON body, a value inside quotes is escaped as text, outside quotes it becomes one JSON value. A body that is not valid JSON fails the step.' },
   ],

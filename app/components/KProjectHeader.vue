@@ -55,7 +55,7 @@ const section = computed(() => sections.value.find(s => s.active))
       <template v-if="section">
         <span
           aria-hidden="true"
-          class="flex-none text-xl font-light leading-tight text-dimmed select-none"
+          class="flex-none text-xl font-light leading-tight text-muted select-none"
         >/</span>
         <UDropdownMenu
           :items="sections"
@@ -63,12 +63,12 @@ const section = computed(() => sections.value.find(s => s.active))
         >
           <button
             type="button"
-            class="-mx-1.5 flex flex-none items-center gap-1.5 rounded-md px-1.5 text-xl font-semibold leading-tight tracking-tight text-highlighted transition-colors hover:bg-elevated ring-inset"
+            class="-mx-1.5 flex flex-none items-center gap-1.5 rounded-md px-1.5 text-xl font-semibold leading-tight tracking-tight text-highlighted transition-colors hover:bg-hover ring-inset"
           >
             {{ section.label }}
             <UIcon
               name="i-lucide-chevron-down"
-              class="size-4 text-dimmed"
+              class="size-4 text-muted"
             />
           </button>
         </UDropdownMenu>
@@ -82,15 +82,15 @@ const section = computed(() => sections.value.find(s => s.active))
           class="inline-flex min-w-0 items-center gap-1.5 transition-colors hover:text-highlighted"
         >
           <UIcon
-            name="i-simple-icons-github"
-            class="size-3.5 flex-none text-dimmed"
+            name="i-lucide-github"
+            class="size-3.5 flex-none"
           />
           <span class="truncate">{{ project.fullName }}</span>
         </a>
         <span class="inline-flex flex-none items-center gap-1">
           <UIcon
             name="i-lucide-git-branch"
-            class="size-3.5 flex-none text-dimmed"
+            class="size-3.5 flex-none"
           />
           {{ project.defaultBranch }}
         </span>

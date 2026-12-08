@@ -359,7 +359,7 @@ watch(open, (isOpen) => {
             >
             <div
               v-if="dumpFile"
-              class="flex h-9 items-center gap-2 rounded-md border border-muted bg-default ps-3 pe-1"
+              class="flex h-9 items-center gap-2 rounded-md border border-default bg-elevated ps-3 pe-1"
             >
               <UIcon
                 name="i-lucide-database"

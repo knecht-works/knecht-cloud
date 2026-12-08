@@ -470,7 +470,7 @@ watch(bootCommands, () => {
               <button
                 type="button"
                 class="flex-1 cursor-pointer rounded px-2.5 py-1 text-xs transition-colors"
-                :class="urlMode === option.value ? 'bg-elevated text-highlighted' : 'text-muted hover:text-default'"
+                :class="urlMode === option.value ? 'bg-accented text-highlighted' : 'text-muted hover:text-default'"
                 :aria-pressed="urlMode === option.value"
                 @click="setUrlMode(option.value)"
               >

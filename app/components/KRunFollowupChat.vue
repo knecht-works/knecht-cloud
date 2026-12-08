@@ -359,7 +359,7 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
     </template>
     <div
       ref="chatBox"
-      class="flex h-80 flex-col sm:aspect-video sm:h-auto sm:min-h-80"
+      class="flex aspect-video min-h-80 w-full flex-col"
       :style="chatHeight ? { height: `${chatHeight}px`, aspectRatio: 'auto' } : undefined"
     >
       <div
@@ -451,7 +451,7 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
               <button
                 type="button"
                 class="flex w-full cursor-pointer items-baseline gap-3 rounded-md px-2 py-1.5 text-left"
-                :class="i === commandIndex ? 'bg-elevated' : ''"
+                :class="i === commandIndex ? 'bg-hover' : ''"
                 @mouseenter="commandIndex = i"
                 @click="pickCommand(command.name)"
               >

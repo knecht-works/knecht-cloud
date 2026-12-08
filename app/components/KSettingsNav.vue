@@ -35,7 +35,7 @@ function isActive(to: string) {
           v-if="s.icon"
           :name="s.icon"
           class="size-4 flex-none"
-          :class="isActive(s.to) ? 'text-primary' : 'text-dimmed'"
+          :class="isActive(s.to) && 'text-primary'"
         />
         {{ s.label }}
       </NuxtLink>
@@ -53,13 +53,12 @@ function isActive(to: string) {
         :to="s.to"
         class="relative flex flex-none items-center rounded-md border px-3 py-2 text-sm font-medium transition-colors"
         :class="isActive(s.to)
-          ? 'border-default bg-default text-highlighted'
-          : 'border-transparent text-muted hover:text-default'"
+          ? 'border-default bg-hover text-highlighted'
+          : 'border-transparent text-muted hover:bg-hover hover:text-default'"
       >
         <span
           v-if="isActive(s.to)"
           class="absolute inset-y-2 -left-px hidden w-0.5 rounded-sm bg-primary lg:block"
-          style="box-shadow: 0 0 8px var(--primary)"
         />
         {{ s.label }}
       </NuxtLink>

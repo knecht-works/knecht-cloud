@@ -194,7 +194,7 @@ async function saveName() {
           </div>
           <KSignInMethods
             :methods="signIn"
-            class="mt-2 overflow-hidden rounded-lg border border-default"
+            class="mt-2 overflow-hidden rounded-lg border border-default bg-elevated"
           />
         </div>
       </div>

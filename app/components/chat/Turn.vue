@@ -79,7 +79,7 @@ const assistantActions = computed(() => {
       :avatar="isWorkflow ? { icon: 'i-lucide-workflow', alt: 'Workflow' } : avatar"
       :parts="[{ type: 'text', text: turn.prompt }]"
       :actions="userActions"
-      :ui="{ content: 'space-y-0', container: 'flex-row-reverse justify-start' }"
+      :ui="{ content: 'space-y-0 [&_code]:border-accented [&_pre]:border-accented', container: 'flex-row-reverse justify-start' }"
     >
       <template #content>
         <template v-if="isWorkflow">
@@ -90,7 +90,7 @@ const assistantActions = computed(() => {
             <ChatComark :markdown="turn.prompt" />
             <div
               v-if="isLongWorkflowPrompt && !expanded"
-              class="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-accented to-transparent"
+              class="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-elevated to-transparent"
             />
           </div>
           <button

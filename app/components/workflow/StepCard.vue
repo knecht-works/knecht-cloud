@@ -6,9 +6,9 @@ import type { VarGroup } from '~/utils/workflow-steps'
 import { inject, computed, ref } from 'vue'
 import { workflowStepMeta, stepIssues, stepPristine } from '~/utils/workflow-steps'
 import type { NodeStatus } from '~/utils/step-status'
-import { TREAT, issueSummary, STATUS_LABEL } from '~/utils/step-status'
+import { TREAT, issueSummary, STEP_STATUS_META } from '~/utils/step-status'
 import { STEP_KIND_COLOR } from '~/utils/dashboard'
-import KStatusDot from '~/components/KStatusDot.vue'
+import KStatusBadge from '~/components/KStatusBadge.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
 import WorkflowStepSettings from '~/components/workflow/StepSettings.vue'
 import { UIcon, UButton } from '#components'
@@ -42,9 +42,10 @@ const armed = ref(false)
 
 const list = computed(() => props.list)
 
-const borderColor = computed(() => {
-  if (editable.value && issues.value.length) return 'var(--status-orange)'
-  if (open.value) return 'var(--border-accented)'
+const borderClass = computed(() => {
+  if (status.value === 'running' || status.value === 'error') return TREAT[status.value].border
+  if (editable.value && issues.value.length) return 'border-(--status-orange)'
+  if (open.value) return 'border-accented'
   return TREAT[status.value].border
 })
 
@@ -80,10 +81,9 @@ function remove() {
         v-else-if="status === 'running'"
         class="grid size-7.5 flex-none place-items-center rounded-full bg-(--status-orange-bg)"
       >
-        <KStatusDot
-          color="orange"
-          pulse
-          :size="8"
+        <UIcon
+          name="i-lucide-loader-circle"
+          class="size-4 animate-spin text-(--status-orange) motion-reduce:animate-none"
         />
       </span>
       <span
@@ -97,11 +97,11 @@ function remove() {
       <span
         v-else
         class="tabular-nums grid size-7.5 flex-none place-items-center rounded-full text-xs font-semibold"
-        :style="editable && issues.length
-          ? { background: 'var(--status-orange-bg)', color: 'var(--status-orange)' }
+        :class="editable && issues.length
+          ? 'bg-(--status-orange-bg) text-(--status-orange)'
           : status === 'selected'
-            ? { background: 'var(--ui-bg-accented)', border: '1px solid var(--border-accented)', color: 'var(--text-default)' }
-            : { background: 'var(--ui-bg)', border: '1px solid var(--border-accented)', color: 'var(--text-muted)' }"
+            ? 'border border-accented bg-accented text-default'
+            : 'border border-accented bg-default text-muted'"
       >{{ index + 1 }}</span>
       <span
         v-if="!last"
@@ -112,20 +112,16 @@ function remove() {
 
     <div
       :id="`step-card-${step.id}`"
-      class="relative min-w-0 flex-1 overflow-hidden"
-      :class="top ? 'mb-3 rounded-lg' : 'rounded-md'"
-      :style="{
-        border: `1px solid ${borderColor}`,
-        background: TREAT[status].bg,
-        boxShadow: 'var(--shadow-panel)',
-      }"
+      class="relative min-w-0 flex-1 overflow-hidden border shadow-panel transition-colors"
+      :class="[top ? 'mb-3 rounded-lg' : 'rounded-md', borderClass, TREAT[status].bg]"
     >
       <span
         v-if="TREAT[status].accent"
         class="absolute inset-y-0 left-0 z-10 w-1"
-        :style="{ background: TREAT[status].accent! }"
+        :class="TREAT[status].accent"
       />
       <div
+        data-step-head
         class="group/row flex items-center"
         :class="top ? 'gap-2.5 py-2.5 pl-2.5 pr-3' : 'gap-2 py-2 pl-2 pr-2.5'"
       >
@@ -155,14 +151,10 @@ function remove() {
             :radius="top ? 8 : 6"
           />
           <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm font-medium text-highlighted">{{ meta.label }}</span>
             <span
-              class="block truncate font-medium text-highlighted"
-              :class="top ? 'text-sm' : 'text-xs'"
-            >{{ meta.label }}</span>
-            <span
-              class="block truncate"
-              :class="top ? 'mt-1 text-xs' : 'text-xs'"
-              :style="{ color: status === 'error' ? 'var(--status-error)' : editable && issues.length ? 'var(--status-orange)' : 'var(--text-muted)' }"
+              class="block truncate text-xs"
+              :class="[top && 'mt-1', status === 'error' ? 'text-(--status-error)' : editable && issues.length ? 'text-(--status-orange)' : 'text-muted']"
             >
               {{ editable && issues.length ? issueSummary({ step, issues }) : (meta.detail || 'Not configured yet') }}
             </span>
@@ -170,13 +162,12 @@ function remove() {
         </button>
         <span
           v-if="node.runs != null && node.runs > 1"
-          class="tabular-nums flex-none rounded-md border border-muted px-1.5 text-xs leading-4 text-dimmed"
+          class="flex-none text-xs tabular-nums text-dimmed"
         >×{{ node.runs }}</span>
-        <span
-          v-if="STATUS_LABEL[status]"
-          class="flex-none text-xs font-medium"
-          :style="{ color: STATUS_LABEL[status]!.color }"
-        >{{ STATUS_LABEL[status]!.text }}</span>
+        <KStatusBadge
+          v-if="STEP_STATUS_META[status]"
+          :meta="STEP_STATUS_META[status]!"
+        />
         <UButton
           v-if="editable"
           color="neutral"
@@ -189,7 +180,7 @@ function remove() {
         />
         <UIcon
           name="i-lucide-chevron-down"
-          class="size-4 flex-none cursor-pointer text-dimmed transition-transform duration-300"
+          class="size-4 flex-none cursor-pointer text-dimmed transition duration-300 hover:text-muted"
           :class="{ 'rotate-180': open }"
           @click="rail.toggleStep(step)"
         />

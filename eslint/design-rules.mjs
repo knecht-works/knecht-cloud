@@ -9,6 +9,7 @@ const COLORED_STATUS_BG = /^bg-\(--(?:primary|status-[a-z]+)-bg\)$/
 const VISIBLE_BORDER = /^(?:border(?:-(?:[trblxyse]|muted|default|accented|primary|error|warning|success|\(--\S+\)|\d+))?|ring(?:-(?:1|2|4|8|muted|default|accented|primary|error|\(--\S+\)))?)$/
 const GRAY_TEXT = /^text-(?:muted|dimmed|default)$/
 const DASH_CHAR = /[—–]/
+const HOVER_FILL = /(?:^|[:-])(?:hover|data-highlighted):(?:[a-z-]+:)*bg-(base|default|elevated|muted)$/
 
 const STATUS_WORDS = /\b(?:ok|failed|running|waiting|receiving|connected|disconnected|offline|online|idle|error|pending|paused|stopped|archived|active|live|cancelled|queued|no authentication|not connected)\b/i
 const STATUS_EXPR = /\b(?:statusMeta|RUN_STATUS_META|runStatusMeta|projectStatusMeta|rowStatus|systemLine|statusText|statusLabel)\b|\bstate\.text\b/
@@ -127,21 +128,48 @@ export const typeScale = {
     type: 'problem',
     schema: [{
       type: 'object',
-      properties: { allow2xl: { type: 'boolean' } },
+      properties: { allow2xl: { type: 'boolean' }, allow: { type: 'array', items: { type: 'string' } } },
       additionalProperties: false,
     }],
   },
   create(context) {
     const allow2xl = context.options[0]?.allow2xl === true
+    const allow = new Set(context.options[0]?.allow)
     return visitStringTokens(context, (node, value) => {
       for (const raw of splitClasses(value)) {
         const token = stripVariants(raw)
+        if (allow.has(token)) continue
         if (DISALLOWED_SIZES.test(token) || ARBITRARY_FONT_SIZE.test(token)) {
           context.report({ node, message: `Font size ${raw} is outside the design scale; use text-xs, text-sm, or text-xl.` })
         }
         else if (!allow2xl && RARE_DISPLAY_SIZE.test(token)) {
           context.report({ node, message: `text-2xl is reserved for rare page/brand display titles (KTopBar, KLogo, KMetric); use text-xl instead.` })
         }
+      }
+    })
+  },
+}
+
+// Hover and active fills are bg-hover on bg-base / bg-default and bg-accented on bg-elevated.
+// Full-width rows hover with bg-elevated; the files that hold them opt in with allowElevated.
+export const hoverFill = {
+  meta: {
+    type: 'problem',
+    schema: [{
+      type: 'object',
+      properties: { allowElevated: { type: 'boolean' } },
+      additionalProperties: false,
+    }],
+  },
+  create(context) {
+    const allowElevated = context.options[0]?.allowElevated === true
+    return visitStringTokens(context, (node, value) => {
+      for (const raw of splitClasses(value)) {
+        const surface = HOVER_FILL.exec(raw.replace(/!$/, ''))?.[1]
+        if (!surface || (surface === 'elevated' && allowElevated)) continue
+        context.report({ node, message: surface === 'elevated'
+          ? `Hover fill ${raw} is reserved for full-width rows; use bg-hover on bg-base or bg-default and bg-accented on bg-elevated, or allow this file in eslint.config.mjs.`
+          : `Hover fill ${raw} is not visible; use bg-hover on bg-base or bg-default and bg-accented on bg-elevated.` })
       }
     })
   },
