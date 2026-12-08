@@ -1,4 +1,4 @@
-import { ACTION_KINDS, affects, createPlanner, loadNotices, PROJECT_FILES, watchNotices, type Ecosystem, type Notice, type ProjectAction, type ProjectFiles, type ProjectPlan } from '@knecht-works/bote'
+import { ACTION_KINDS, affects, createPlanner, loadNotices, PRESENCE_FILES, PROJECT_FILES, watchNotices, type Ecosystem, type Notice, type ProjectAction, type ProjectFiles, type ProjectPlan } from '@knecht-works/bote'
 import { gitProvider } from '#server/git'
 import type { Project, Trigger } from '#server/db/schema'
 import { liveTopics } from '#shared/utils/live-topics'
@@ -49,14 +49,18 @@ async function makePlan(project: Project, force: boolean): Promise<ProjectPlan> 
     const npm = !name.startsWith('composer.')
     return { name, path: npm && checks.npmDir ? `${checks.npmDir}/${name}` : name, sha: (npm ? npmShas : rootShas)[name] }
   })
-  const key = [`${project.repoProvider}:${project.repoId}`, project.defaultBranch, ecosystems.join('+'), ...sources.map(f => `${f.path}@${f.sha ?? ''}`)].join(' ')
+  const binaryLockfiles = PRESENCE_FILES.filter(name => npmShas[name])
+  const key = [`${project.repoProvider}:${project.repoId}`, project.defaultBranch, ecosystems.join('+'), ...sources.map(f => `${f.path}@${f.sha ?? ''}`), ...binaryLockfiles].join(' ')
   const stored = getSecurityPlan(project.id)
   if (!force && stored?.key === key) return stored.plan
   // A lockfile merged outside Knecht is the only sign the framework version moved.
   if (stored?.key !== key) refreshFramework(project).catch(() => {})
 
   const present = sources.filter(f => f.sha)
-  const files: ProjectFiles = Object.fromEntries(await Promise.all(present.map(async f => [f.name, await git.readFile(project, f.path, project.defaultBranch)] as const)))
+  const files: ProjectFiles = {
+    ...Object.fromEntries(await Promise.all(present.map(async f => [f.name, await git.readFile(project, f.path, project.defaultBranch)] as const))),
+    ...Object.fromEntries(binaryLockfiles.map(name => [name, true])),
+  }
   const notices = await (feed?.notices() ?? loadNotices())
   const plan = await planner.plan(files, { notices, ecosystems })
   // Reported before the plan is stored: if that fails the old plan stays, and the next plan reports them again.
