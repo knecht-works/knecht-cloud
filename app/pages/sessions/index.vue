@@ -1,14 +1,19 @@
 <script setup lang="ts">
-import { sessionWorkspacePath } from '#shared/utils/routes'
+import { runWorkspacePath, sessionWorkspacePath } from '#shared/utils/routes'
 import { computeRunStats } from '#shared/utils/run-stats'
+import { useNow } from '~/composables/useNow'
 import { useRuns, useRunStats } from '~/composables/useRuns'
 import { computed, onMounted, ref } from 'vue'
-import { formatDuration, groupRunsBySession } from '~/utils/dashboard'
+import { formatDuration, groupRunsBySession, projectStatusMeta, runDuration, runStatusMeta, sessionObjectMeta, sessionTitle, timeAgo } from '~/utils/dashboard'
+import { NuxtLink, UIcon } from '#components'
 import KTopBar from '~/components/KTopBar.vue'
-import KMiniBars from '~/components/KMiniBars.vue'
 import KMetric from '~/components/KMetric.vue'
+import KProgressRing from '~/components/KProgressRing.vue'
+import KRunSparkline from '~/components/KRunSparkline.vue'
 import KSparkline from '~/components/KSparkline.vue'
-import KSessionList from '~/components/KSessionList.vue'
+import KStatusBadge from '~/components/KStatusBadge.vue'
+import KTable from '~/components/KTable.vue'
+import KTableRow from '~/components/KTableRow.vue'
 
 const { data: runs } = await useRuns()
 
@@ -34,22 +39,57 @@ const durationDelta = computed(() => {
   return d ? { text: `${d > 0 ? '+' : '-'}${formatDuration(Math.abs(d))}`, color: deltaColor(d, false) } : null
 })
 
-const DONUT_CORNER = 1.25
+const SPARKLINE = 'h-9 min-w-0 flex-1 max-w-44'
 
-// A filled ring segment shrunk by the corner radius, then stroked with round joins,
-// gives the arc small rounded corners (stroke-linecap only offers fully round ends).
-function donutArc(percent: number) {
-  const outer = 16.5 - DONUT_CORNER
-  const inner = 11.5 + DONUT_CORNER
-  const inset = DONUT_CORNER / 14
-  const start = -Math.PI / 2 + inset
-  const end = Math.max(start + 0.001, -Math.PI / 2 + (percent / 100) * 2 * Math.PI - inset)
-  const large = end - start > Math.PI ? 1 : 0
-  const at = (r: number, a: number) => `${18 + r * Math.cos(a)},${18 + r * Math.sin(a)}`
-  return `M${at(outer, start)} A${outer},${outer} 0 ${large} 1 ${at(outer, end)} L${at(inner, end)} A${inner},${inner} 0 ${large} 0 ${at(inner, start)} Z`
+const now = useNow()
+
+const COLUMNS = [
+  { key: 'name', label: 'Session', sortable: true, ascFirst: true },
+  { key: 'project', label: 'Project', sortable: true, ascFirst: true, class: 'hidden @3xl:block' },
+  { key: 'status', label: 'Status', sortable: true, ascFirst: true },
+  { key: 'last', label: 'Last run', sortable: true, end: true, class: 'hidden @lg:block' },
+  { key: 'toggle' },
+]
+const GRID = 'grid grid-cols-[minmax(0,1fr)_6.5rem_1rem] items-center gap-x-3 @lg:grid-cols-[minmax(0,1fr)_6.5rem_4.5rem_1rem] @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6.5rem_4.5rem_1rem] @3xl:gap-x-6'
+
+const sort = ref({ key: 'last', asc: false })
+
+// The API lists runs newest first, so the position of a session is its recency.
+const rows = computed(() => {
+  const sign = sort.value.asc ? 1 : -1
+  return groupRunsBySession(runs.value ?? [])
+    .map((group, index) => {
+      const latest = group.runs[0]!
+      const title = sessionTitle(group)
+      const label = latest.title ?? latest.workflow
+      return {
+        group,
+        index,
+        latest,
+        title,
+        status: projectStatusMeta(latest),
+        detail: [`${group.runs.length} ${group.runs.length === 1 ? 'run' : 'runs'}`, label === title ? '' : label].filter(Boolean).join(' · '),
+        objects: group.objects.map(o => ({ ...o, meta: sessionObjectMeta(o.integration, o.kind) })),
+      }
+    })
+    .sort((a, b) => {
+      const order = sort.value.key === 'name'
+        ? a.title.localeCompare(b.title)
+        : sort.value.key === 'project'
+          ? a.latest.project.localeCompare(b.latest.project)
+          : sort.value.key === 'status'
+            ? a.status.label.localeCompare(b.status.label)
+            : b.index - a.index
+      return sign * order || a.index - b.index
+    })
+})
+
+const open = ref(new Set<number>())
+function toggle(sessionId: number) {
+  const next = new Set(open.value)
+  if (!next.delete(sessionId)) next.add(sessionId)
+  open.value = next
 }
-
-const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
 </script>
 
 <template>
@@ -65,7 +105,10 @@ const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
           :value="String(stats.total)"
           label="Runs"
         >
-          <KMiniBars :days="stats.days" />
+          <KRunSparkline
+            :stats="stats"
+            :class="SPARKLINE"
+          />
         </KMetric>
         <KMetric
           :value="stats.rate.value === null ? '-' : `${stats.rate.value}%`"
@@ -73,7 +116,10 @@ const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
           :delta="rateDelta?.text"
           :delta-color="rateDelta?.color"
         >
-          <KSparkline :values="stats.rate.series" />
+          <KSparkline
+            :values="stats.rate.series"
+            :class="[SPARKLINE, (stats.rate.value ?? 100) < 80 ? 'text-error' : 'text-primary']"
+          />
         </KMetric>
         <KMetric
           :value="stats.duration.value === null ? '-' : formatDuration(stats.duration.value)"
@@ -81,45 +127,20 @@ const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
           :delta="durationDelta?.text"
           :delta-color="durationDelta?.color"
         >
-          <KSparkline :values="stats.duration.series" />
+          <KSparkline
+            :values="stats.duration.series"
+            :class="[SPARKLINE, 'text-primary']"
+          />
         </KMetric>
         <KMetric
           :value="stats.triggered === null ? '-' : `${stats.triggered}%`"
           label="Started by trigger"
         >
-          <svg
+          <KProgressRing
             v-if="stats.triggered !== null"
-            width="44"
-            height="44"
-            viewBox="0 0 36 36"
-            aria-hidden="true"
-          >
-            <circle
-              cx="18"
-              cy="18"
-              r="14"
-              fill="none"
-              stroke="var(--ui-bg-elevated)"
-              stroke-width="5"
-            />
-            <circle
-              v-if="stats.triggered >= 100"
-              cx="18"
-              cy="18"
-              r="14"
-              fill="none"
-              stroke="var(--primary)"
-              stroke-width="5"
-            />
-            <path
-              v-else-if="stats.triggered > 0"
-              :d="donutArc(stats.triggered)"
-              fill="var(--primary)"
-              stroke="var(--primary)"
-              :stroke-width="DONUT_CORNER * 2"
-              stroke-linejoin="round"
-            />
-          </svg>
+            :value="stats.triggered / 100"
+            :size="44"
+          />
         </KMetric>
       </div>
     </div>
@@ -146,13 +167,77 @@ const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
 
     <div
       v-else
-      class="@container k-card overflow-hidden"
+      class="@container min-w-0"
     >
-      <KSessionList
-        :groups="sessionGroups"
-        :session-to="g => sessionWorkspacePath(g.runs[0]!.projectId, g.sessionId)"
-        show-project
-      />
+      <KTable
+        v-model:sort="sort"
+        :columns="COLUMNS"
+        :grid="GRID"
+      >
+        <KTableRow
+          v-for="r in rows"
+          :key="r.group.sessionId"
+          :grid="GRID"
+          :open="open.has(r.group.sessionId)"
+          :to="sessionWorkspacePath(r.latest.projectId, r.group.sessionId)"
+          :label="`Open session ${r.title}`"
+          @toggle="toggle(r.group.sessionId)"
+        >
+          <span class="min-w-0">
+            <span class="flex min-w-0 items-center gap-2">
+              <span class="truncate text-sm font-medium text-highlighted">{{ r.title }}</span>
+              <component
+                :is="o.url ? 'a' : 'span'"
+                v-for="o in r.objects"
+                :key="`${o.integration}:${o.kind}:${o.key}`"
+                :href="o.url ?? undefined"
+                :target="o.url ? '_blank' : undefined"
+                class="relative z-1 flex flex-none items-center gap-1 text-xs tabular-nums text-dimmed transition-colors"
+                :class="o.url ? 'hover:text-muted' : ''"
+              >
+                <UIcon
+                  :name="o.meta.icon"
+                  class="size-3"
+                  :style="{ color: o.closed ? 'var(--text-dimmed)' : o.meta.color }"
+                />
+                {{ o.kind === 'pull_request' ? 'PR ' : '' }}{{ o.meta.prefix }}{{ o.key }}
+              </component>
+            </span>
+            <span class="mt-0.5 block truncate text-xs text-dimmed"><span class="@3xl:hidden">{{ r.latest.project }} · </span>{{ r.detail }}</span>
+          </span>
+          <NuxtLink
+            :to="`/projects/${r.latest.projectId}`"
+            class="relative z-1 hidden max-w-full justify-self-start truncate text-sm text-default transition-colors hover:text-highlighted @3xl:block"
+          >
+            {{ r.latest.project }}
+          </NuxtLink>
+          <KStatusBadge
+            class="w-fit"
+            :meta="r.status"
+          />
+          <span class="hidden text-right text-sm tabular-nums text-muted @lg:block">{{ timeAgo(r.latest.createdAt) }}</span>
+          <template #expanded>
+            <NuxtLink
+              v-for="run in r.group.runs"
+              :key="run.id"
+              :to="runWorkspacePath(run.projectId, run.id)"
+              class="rounded-md px-2.5 py-2 transition-colors hover:bg-default"
+              :class="GRID"
+            >
+              <span class="flex min-w-0 items-baseline gap-2">
+                <span class="truncate text-sm text-default">{{ run.title ?? run.workflow }}</span>
+                <span class="flex-none text-xs tabular-nums text-dimmed">{{ [`#${run.id}`, runDuration(run.startedAt, run.finishedAt, now)].filter(Boolean).join(' · ') }}</span>
+              </span>
+              <span class="hidden @3xl:block" />
+              <KStatusBadge
+                class="w-fit"
+                :meta="runStatusMeta(run)"
+              />
+              <span class="hidden text-right text-xs tabular-nums text-dimmed @lg:block">{{ timeAgo(run.startedAt ?? run.createdAt) }}</span>
+            </NuxtLink>
+          </template>
+        </KTableRow>
+      </KTable>
     </div>
   </div>
 </template>
