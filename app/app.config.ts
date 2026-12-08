@@ -4,7 +4,7 @@ import { defineAppConfig } from '#imports'
 // same size are the same height (enforced by knecht-forms/control-row-size).
 const controlSizes = {
   sm: { base: 'px-3 py-1.5 text-sm/5 gap-1.5', leadingIcon: 'size-4', trailingIcon: 'size-4', itemLeadingIcon: 'size-4' },
-  md: { base: 'px-3 py-2 text-base/5 gap-2', leadingIcon: 'size-4', trailingIcon: 'size-4', itemLeadingIcon: 'size-4' },
+  md: { base: 'px-3 py-2 text-base/5 gap-2', leadingIcon: 'size-4', trailingIcon: 'size-4', itemLeadingIcon: 'size-4', itemTrailingIcon: 'size-4' },
   lg: { base: 'px-3 py-2.5 text-base/5 gap-2' },
 }
 
@@ -23,7 +23,9 @@ const pointer = {
     // Pointer cursor on the trigger and on each option; disabled states still
     // get cursor-not-allowed from the base theme's data-disabled variants.
     base: `cursor-pointer ${fieldOutline.base}`,
-    item: 'cursor-pointer data-highlighted:not-data-disabled:before:bg-elevated',
+    content: 'bg-elevated',
+    item: 'cursor-pointer data-highlighted:not-data-disabled:before:bg-accented',
+    itemTrailing: 'self-center',
   },
   variants: { size: controlSizes, variant: { outline: `hover:bg-accented ${fieldOutline.outline}` } },
   compoundVariants: smFieldText,
@@ -100,7 +102,8 @@ export default defineAppConfig({
       },
       variants: {
         active: {
-          false: { item: 'data-highlighted:before:bg-elevated data-[state=open]:before:bg-elevated' },
+          true: { item: 'before:bg-hover' },
+          false: { item: 'data-highlighted:before:bg-hover data-[state=open]:before:bg-hover' },
         },
         size: {
           md: { itemLeadingIcon: 'size-4' },
@@ -110,7 +113,8 @@ export default defineAppConfig({
     commandPalette: {
       variants: {
         active: {
-          false: { item: 'data-highlighted:not-data-disabled:before:bg-elevated' },
+          true: { item: 'before:bg-hover' },
+          false: { item: 'data-highlighted:not-data-disabled:before:bg-hover' },
         },
       },
     },
@@ -128,8 +132,8 @@ export default defineAppConfig({
     },
     chatMessage: {
       compoundVariants: [
-        { color: 'neutral', variant: 'soft', class: { content: 'bg-accented' } },
-        { color: 'neutral', variant: 'subtle', class: { content: 'bg-accented ring ring-default' } },
+        { color: 'neutral', variant: 'soft', class: { content: 'bg-elevated' } },
+        { color: 'neutral', variant: 'subtle', class: { content: 'bg-elevated ring ring-default' } },
       ],
     },
     chatPrompt: {

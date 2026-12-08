@@ -10,10 +10,10 @@ const props = defineProps<{ dependency: CoreDependency }>()
 const now = useNow()
 
 const STATUS: Record<LifecycleStatus, RunStatusMeta> = {
-  lts: { dot: 'primary', pulse: false, text: 'var(--chart-green)', label: 'LTS' },
-  active: { dot: 'primary', pulse: false, text: 'var(--chart-green)', label: 'Active' },
-  security: { dot: 'orange', pulse: false, text: 'var(--chart-orange)', label: 'Security' },
-  eol: { dot: 'error', pulse: false, text: 'var(--chart-red)', label: 'EOL' },
+  lts: { dot: 'primary', text: 'var(--chart-green)', label: 'LTS' },
+  active: { dot: 'primary', text: 'var(--chart-green)', label: 'Active' },
+  security: { dot: 'orange', text: 'var(--chart-orange)', label: 'Security' },
+  eol: { dot: 'error', text: 'var(--chart-red)', label: 'EOL' },
 }
 
 const month = (date: string) => new Date(date).toLocaleDateString('en', { month: 'short', year: 'numeric' })

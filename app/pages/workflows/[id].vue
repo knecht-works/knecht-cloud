@@ -18,7 +18,9 @@ import { runLogTimeline } from '~/utils/run-log'
 import type { StepStatus } from '~/utils/step-status'
 import { RAIL_CTX } from '~/composables/useWorkflowRail'
 import { runDuration, triggerMeta } from '~/utils/dashboard'
+import KAlertBanner from '~/components/KAlertBanner.vue'
 import KCodeInput from '~/components/KCodeInput.vue'
+import KStatusBadge from '~/components/KStatusBadge.vue'
 import KPageHeader from '~/components/KPageHeader.vue'
 import KToggle from '~/components/KToggle.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
@@ -459,7 +461,7 @@ const pr = computed(() => {
         placeholder="Workflow name"
         spellcheck="false"
         aria-label="Workflow name"
-        class="min-w-0 flex-1 bg-transparent text-xl font-semibold leading-tight tracking-tight text-highlighted outline-none placeholder:text-dimmed"
+        class="-mx-1.5 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-xl font-semibold leading-tight tracking-tight text-highlighted outline-none transition-colors placeholder:text-dimmed hover:bg-hover focus:bg-elevated"
       >
       <h1
         v-else
@@ -477,7 +479,7 @@ const pr = computed(() => {
           v-model="meta.description"
           placeholder="Short description (optional)"
           aria-label="Workflow description"
-          class="w-full bg-transparent text-sm text-muted outline-none placeholder:text-dimmed"
+          class="-mx-1.5 w-full rounded-md bg-transparent px-1.5 text-sm text-muted outline-none transition-colors placeholder:text-dimmed hover:bg-hover focus:bg-elevated"
         >
         <p
           v-else
@@ -596,7 +598,7 @@ const pr = computed(() => {
                   v-for="(issue, i) in draftIssues"
                   :key="i"
                   type="button"
-                  class="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs text-default transition-colors enabled:cursor-pointer enabled:hover:bg-accented"
+                  class="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs text-default transition-colors enabled:cursor-pointer enabled:hover:bg-hover"
                   :disabled="!issue.target"
                   @click="jumpToIssue(issue)"
                 >
@@ -739,58 +741,55 @@ const pr = computed(() => {
         <div class="min-w-0">
           <div
             v-if="mode === 'running'"
-            class="mb-4.5 overflow-hidden rounded-lg bg-(--status-orange-bg) text-(--status-orange)"
+            class="mb-4.5 overflow-hidden rounded-lg"
           >
-            <div class="flex items-center gap-3 px-4 py-3.5">
-              <UIcon
-                name="i-lucide-play"
-                class="size-4.5 flex-none"
-              />
-              <div class="text-sm leading-snug">
-                Test run in the real project · <b>Step {{ startedSteps }} of {{ steps.length }}</b> · executing…
-              </div>
-            </div>
+            <KAlertBanner
+              icon="i-lucide-play"
+              tone="running"
+              title="Test run in the real project"
+              class="rounded-none"
+            >
+              Step {{ startedSteps }} of {{ steps.length }} · executing…
+            </KAlertBanner>
             <div class="h-1 bg-accented">
               <div
                 class="h-full bg-(--status-orange)"
-                :style="{ width: `${(startedSteps / steps.length) * 100}%`, boxShadow: '0 0 12px var(--status-orange)' }"
+                :style="{ width: `${(startedSteps / steps.length) * 100}%` }"
               />
             </div>
           </div>
-          <div
+          <KAlertBanner
             v-else-if="mode === 'success'"
-            class="mb-4.5 flex items-center gap-3 rounded-lg bg-(--primary-bg) px-4 py-3.5 text-primary"
+            icon="i-lucide-check"
+            tone="success"
+            title="Test succeeded"
+            class="mb-4.5"
           >
-            <UIcon
-              name="i-lucide-check"
-              class="size-4.5 flex-none"
-            />
-            <div class="text-sm leading-snug">
-              <b>Test succeeded.</b> All {{ steps.length }} steps green<template v-if="pr">
-                · Pull Request #{{ pr.number }} created
-              </template> · runtime {{ runDuration(activeRun!.startedAt, activeRun!.finishedAt, now) }}
-            </div>
-          </div>
-          <div
+            All {{ steps.length }} steps green<template v-if="pr">
+              · Pull Request #{{ pr.number }} created
+            </template> · runtime {{ runDuration(activeRun!.startedAt, activeRun!.finishedAt, now) }}
+          </KAlertBanner>
+          <KAlertBanner
+            v-else-if="mode === 'failed' && failedStep"
+            icon="i-lucide-flask-conical"
+            :title="`Test failed at step ${failedStep.n}, &quot;${failedStep.label}&quot;`"
+            class="mb-4.5"
+          >
+            <template
+              v-if="failedStep.skipped"
+              #default
+            >
+              The {{ failedStep.skipped === 1 ? 'following step was' : `following ${failedStep.skipped} steps were` }} skipped.
+            </template>
+          </KAlertBanner>
+          <KAlertBanner
             v-else-if="mode === 'failed'"
-            class="mb-4.5 flex items-center gap-3 rounded-lg bg-(--status-error-bg) px-4 py-3.5 text-(--status-error)"
+            icon="i-lucide-flask-conical"
+            title="Test failed before its first step"
+            class="mb-4.5"
           >
-            <UIcon
-              name="i-lucide-flask-conical"
-              class="size-4.5 flex-none"
-            />
-            <div class="text-sm leading-snug">
-              <template v-if="failedStep">
-                <b>Test failed at step {{ failedStep.n }}, "{{ failedStep.label }}".</b>
-                <template v-if="failedStep.skipped">
-                  The {{ failedStep.skipped === 1 ? 'following step was' : `following ${failedStep.skipped} steps were` }} skipped.
-                </template>
-              </template>
-              <template v-else>
-                <b>Test failed before its first step.</b> The log below has the details.
-              </template>
-            </div>
-          </div>
+            The log below has the details.
+          </KAlertBanner>
           <div
             class="min-w-0"
             @dragover="overList(steps, 1, $event)"
@@ -834,8 +833,9 @@ const pr = computed(() => {
                 <div
                   v-for="t in workflowTriggers"
                   :key="t.id"
-                  class="flex items-start gap-3 border-b border-muted px-4 py-3.5 transition-opacity"
-                  :style="{ opacity: (t.active && saved?.enabled) ? 1 : 0.45 }"
+                  class="flex items-start gap-3 border-b border-muted px-4 py-3.5 transition-[opacity,background-color]"
+                  :class="editable && 'hover:bg-elevated'"
+                  :style="{ opacity: (t.active && saved?.enabled) ? 1 : 0.55 }"
                 >
                   <button
                     type="button"
@@ -899,15 +899,17 @@ const pr = computed(() => {
                     </span>
                   </button>
                   <div class="flex w-37.5 flex-none flex-wrap justify-end gap-1.5 pt-1.5">
-                    <span
+                    <KStatusBadge
                       v-for="name in projectChips(t.projects)"
                       :key="name"
-                      class="k-code whitespace-nowrap text-xs"
-                    >{{ name }}</span>
-                    <span
+                      :meta="{ dot: 'neutral', text: 'var(--text-muted)', label: name }"
+                      class="whitespace-nowrap"
+                    />
+                    <KStatusBadge
                       v-if="!t.projects.length"
-                      class="k-code whitespace-nowrap text-xs text-(--status-orange)"
-                    >no projects</span>
+                      :meta="{ dot: 'orange', text: 'var(--status-orange)', label: 'No projects' }"
+                      class="whitespace-nowrap"
+                    />
                   </div>
                   <div class="flex h-8 items-center gap-1">
                     <UButton
@@ -942,15 +944,20 @@ const pr = computed(() => {
                   </div>
                 </div>
               </div>
-              <UButton
+              <button
                 v-else-if="editable"
-                size="lg"
-                color="neutral"
-                variant="subtle"
-                label="Add trigger"
-                class="w-full justify-center self-start"
+                type="button"
+                class="k-dashed flex w-full cursor-pointer items-center gap-3 rounded-lg bg-default px-5 py-3.5 text-left self-start"
                 @click="triggerModalOpen = true"
-              />
+              >
+                <span class="grid size-[34px] place-items-center rounded-lg border border-accented bg-elevated text-primary">
+                  <UIcon
+                    name="i-lucide-plus"
+                    class="size-4"
+                  />
+                </span>
+                <span class="text-sm font-medium text-default">Add trigger</span>
+              </button>
             </div>
 
             <div
@@ -958,14 +965,19 @@ const pr = computed(() => {
               class="mb-3 flex gap-3.5"
             >
               <div class="w-7.5 flex-none" />
-              <UButton
-                size="lg"
-                color="neutral"
-                variant="subtle"
-                label="Add trigger"
-                class="w-full justify-center"
+              <button
+                type="button"
+                class="k-dashed flex w-full cursor-pointer items-center gap-3 rounded-lg bg-default px-5 py-3.5 text-left"
                 @click="triggerModalOpen = true"
-              />
+              >
+                <span class="grid size-[34px] place-items-center rounded-lg border border-accented bg-elevated text-primary">
+                  <UIcon
+                    name="i-lucide-plus"
+                    class="size-4"
+                  />
+                </span>
+                <span class="text-sm font-medium text-default">Add trigger</span>
+              </button>
             </div>
 
             <div
@@ -973,7 +985,7 @@ const pr = computed(() => {
               class="flex gap-3.5"
             >
               <div class="flex w-7.5 flex-none justify-center">
-                <span class="grid size-7.5 place-items-center rounded-full border border-dashed border-accented text-dimmed">
+                <span class="grid size-7.5 place-items-center rounded-full border border-dashed border-default text-dimmed">
                   <UIcon
                     name="i-lucide-plus"
                     class="size-4"
@@ -982,7 +994,7 @@ const pr = computed(() => {
               </div>
               <div
                 class="flex flex-1 flex-col items-center gap-4 rounded-lg border border-dashed bg-default px-6 py-9 text-center"
-                :style="{ borderColor: drag?.kind === 'lib' ? 'var(--primary)' : 'var(--border-accented)' }"
+                :class="drag?.kind === 'lib' ? 'border-primary' : 'border-default'"
               >
                 <img
                   src="/mascot/mascotRight.png"
@@ -1020,14 +1032,19 @@ const pr = computed(() => {
             >
               <div class="flex gap-3.5">
                 <div class="w-7.5 flex-none" />
-                <UButton
-                  size="lg"
-                  color="neutral"
-                  variant="subtle"
-                  label="Add action"
-                  class="w-full justify-center"
+                <button
+                  type="button"
+                  class="k-dashed flex w-full cursor-pointer items-center gap-3 rounded-lg bg-default px-5 py-3.5 text-left"
                   @click="addStep('bash')"
-                />
+                >
+                  <span class="grid size-[34px] place-items-center rounded-lg border border-accented bg-elevated text-primary">
+                    <UIcon
+                      name="i-lucide-plus"
+                      class="size-4"
+                    />
+                  </span>
+                  <span class="text-sm font-medium text-default">Add action</span>
+                </button>
               </div>
             </div>
 

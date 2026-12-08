@@ -25,7 +25,7 @@ const objects = computed(() => props.group.objects
         size="md"
         class="mr-1.5"
       />
-      <h2 class="truncate text-xl font-semibold tracking-tight text-highlighted">
+      <h2 class="truncate text-lg font-semibold tracking-tight text-highlighted">
         {{ title }}
       </h2>
       <UTooltip

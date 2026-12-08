@@ -200,7 +200,7 @@ const COLUMNS = [
         :options="filterOptions"
         class="min-h-8 min-w-0 flex-[1_1_12rem]"
       />
-      <div class="flex h-8 flex-none items-center gap-3">
+      <div class="flex h-8 items-end gap-3">
         <slot name="actions" />
       </div>
     </div>
@@ -269,7 +269,7 @@ const COLUMNS = [
           <KStatusBadge
             v-else
             class="w-fit"
-            :meta="{ dot: 'neutral', pulse: false, text: '', label: 'Not fixable' }"
+            :meta="{ dot: 'neutral', text: '', label: 'Not fixable' }"
           />
           <span
             v-if="r.note"

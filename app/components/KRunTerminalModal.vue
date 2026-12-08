@@ -60,7 +60,7 @@ async function copySshCommand() {
               class="cursor-pointer rounded-md border px-2.5 py-1 text-xs transition-colors"
               :class="terminalService === s
                 ? 'border-transparent bg-(--primary-bg) text-primary'
-                : 'border-default text-muted hover:text-default'"
+                : 'border-default text-muted hover:bg-hover hover:text-default'"
               @click="terminalService = s"
             >
               {{ s }}

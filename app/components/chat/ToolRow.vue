@@ -35,7 +35,7 @@ const diffCounts = computed(() => ({
     <button
       type="button"
       class="group flex h-6 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-xs"
-      :class="hasDetails ? 'cursor-pointer hover:bg-elevated' : 'cursor-default'"
+      :class="hasDetails ? 'cursor-pointer hover:bg-hover' : 'cursor-default'"
       @click="hasDetails && (open = !open)"
     >
       <span class="flex size-4 flex-none items-center justify-center">

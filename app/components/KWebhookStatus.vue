@@ -40,9 +40,9 @@ const state = computed(() => {
 })
 const badgeMeta = computed(() => {
   const s = state.value
-  if (s.tone === 'ok') return { dot: 'primary' as const, pulse: false, text: 'var(--primary)', label: s.badge }
-  if (s.tone === 'error') return { dot: 'error' as const, pulse: false, text: 'var(--status-error)', label: s.badge }
-  return { dot: 'neutral' as const, pulse: false, text: 'var(--text-muted)', label: s.badge }
+  if (s.tone === 'ok') return { dot: 'primary' as const, text: 'var(--primary)', label: s.badge }
+  if (s.tone === 'error') return { dot: 'error' as const, text: 'var(--status-error)', label: s.badge }
+  return { dot: 'neutral' as const, text: 'var(--text-muted)', label: s.badge }
 })
 const detailsOpen = ref(false)
 const showDetails = computed(() => state.value.tone !== 'ok' || detailsOpen.value)
@@ -85,13 +85,27 @@ async function submitSecret() {
 </script>
 
 <template>
-  <div class="mt-4 rounded-md border border-muted bg-default px-4 py-3.5">
+  <div class="mt-4 rounded-md border border-default bg-elevated px-4 py-3.5">
     <div class="flex flex-wrap items-center gap-3">
-      <KStatusBadge :meta="badgeMeta" />
-      <span
-        class="min-w-0 flex-[1_1_12rem] text-sm"
-        :class="state.tone === 'error' ? 'text-error' : 'text-muted'"
-      >{{ state.detail }}</span>
+      <div class="min-w-0 flex-[1_1_12rem]">
+        <div class="flex items-center gap-3 text-sm text-highlighted">
+          Webhook
+          <KStatusBadge
+            v-if="state.tone !== 'ok'"
+            :meta="badgeMeta"
+          />
+        </div>
+        <div
+          class="text-xs"
+          :class="[state.tone === 'error' ? 'text-error' : 'text-muted', state.tone === 'ok' ? '' : 'mt-1.5']"
+        >
+          {{ state.detail }}
+        </div>
+      </div>
+      <KStatusBadge
+        v-if="state.tone === 'ok'"
+        :meta="badgeMeta"
+      />
       <UButton
         v-if="state.tone === 'ok'"
         color="neutral"

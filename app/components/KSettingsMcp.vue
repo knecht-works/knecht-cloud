@@ -27,8 +27,8 @@ const servers = computed(() => data.value?.servers ?? [])
 const ownNames = computed(() => new Set(servers.value.map(s => s.name)))
 const offHere = computed(() => new Set(data.value?.offHere ?? []))
 const rows = computed(() => [
-  ...servers.value.map(server => ({ server, global: false })),
-  ...(props.projectId ? data.value?.global ?? [] : []).map(server => ({ server, global: true })),
+  ...servers.value.map(server => ({ server, global: false, status: rowStatus(server, false) })),
+  ...(props.projectId ? data.value?.global ?? [] : []).map(server => ({ server, global: true, status: rowStatus(server, true) })),
 ])
 
 const editing = ref<McpServerView | null>(null)
@@ -40,24 +40,27 @@ function openModal(server: McpServerView | null, catalogId: string | null = null
   modalOpen.value = true
 }
 
-type Status = { color: 'primary' | 'neutral' | 'error', text: string, connectedAt?: string }
+type Status = { color: 'primary' | 'neutral' | 'error', label: string, detail?: string, connectedAt?: string }
+const STATUS_TEXT = { primary: 'var(--text-primary)', neutral: 'var(--text-muted)', error: 'var(--status-error)' }
+
 function status(server: McpServerView): Status {
-  if (!server.enabled) return { color: 'neutral', text: 'Off' }
-  if (server.auth === 'token') return { color: 'primary', text: 'Token' }
-  if (server.auth === 'none') return { color: 'primary', text: server.headers.length ? 'Headers' : 'No authentication' }
-  if (server.oauth.error) return { color: 'error', text: server.oauth.error }
-  if (!server.oauth.connected) return { color: 'neutral', text: 'Not connected yet' }
+  if (!server.enabled) return { color: 'neutral', label: 'Off' }
+  if (server.auth === 'token') return { color: 'primary', label: 'Token' }
+  if (server.auth === 'none') return { color: 'primary', label: server.headers.length ? 'Headers' : 'No authentication' }
+  if (server.oauth.error) return { color: 'error', label: 'Error', detail: server.oauth.error }
+  if (!server.oauth.connected) return { color: 'neutral', label: 'Not connected yet' }
   return {
     color: 'primary',
-    text: server.oauth.connectedBy ? `OAuth, connected by ${server.oauth.connectedBy} on` : 'OAuth, connected on',
+    label: 'OAuth',
+    detail: server.oauth.connectedBy ? `Connected by ${server.oauth.connectedBy} on` : 'Connected on',
     connectedAt: server.oauth.connectedAt ?? undefined,
   }
 }
 
 function rowStatus(server: McpServerView, global: boolean): Status {
-  if (global && ownNames.value.has(server.name)) return { color: 'neutral', text: 'Replaced by this project\'s server' }
-  if (global && !server.enabled) return { color: 'neutral', text: 'Off in the global settings' }
-  if (global && offHere.value.has(server.id)) return { color: 'neutral', text: 'Off in this project' }
+  if (global && ownNames.value.has(server.name)) return { color: 'neutral', label: 'Replaced', detail: 'This project has its own server with that name' }
+  if (global && !server.enabled) return { color: 'neutral', label: 'Off', detail: 'Turned off in the global settings' }
+  if (global && offHere.value.has(server.id)) return { color: 'neutral', label: 'Off', detail: 'Turned off in this project' }
   return status(server)
 }
 
@@ -193,10 +196,10 @@ async function remove() {
 
     <ul
       v-if="rows.length"
-      class="flex flex-col divide-y divide-muted rounded-md border border-muted"
+      class="flex flex-col divide-y divide-muted rounded-md border border-default bg-elevated"
     >
       <li
-        v-for="{ server, global } in rows"
+        v-for="{ server, global, status: state } in rows"
         :key="server.id"
         class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1.5 py-2 pe-2 sm:flex-nowrap sm:py-0"
       >
@@ -217,18 +220,20 @@ async function remove() {
             <KStatusBadge
               v-if="projectId"
               :meta="global
-                ? { dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'Global' }
-                : { dot: 'primary', pulse: false, text: 'var(--primary)', label: 'Project' }"
+                ? { dot: 'neutral', text: 'var(--text-muted)', label: 'Global' }
+                : { dot: 'primary', text: 'var(--primary)', label: 'Project' }"
             />
           </span>
+          <KStatusBadge :meta="{ dot: state.color, text: STATUS_TEXT[state.color], label: state.label }" />
           <span
+            v-if="state.detail"
             class="min-w-0 truncate text-xs"
-            :class="rowStatus(server, global).color === 'error' ? 'text-error' : rowStatus(server, global).color === 'primary' ? 'text-primary' : 'text-muted'"
+            :class="state.color === 'error' ? 'text-error' : 'text-muted'"
           >
-            {{ rowStatus(server, global).text }}
+            {{ state.detail }}
             <NuxtTime
-              v-if="rowStatus(server, global).connectedAt"
-              :datetime="rowStatus(server, global).connectedAt!"
+              v-if="state.connectedAt"
+              :datetime="state.connectedAt"
             />
           </span>
         </component>
