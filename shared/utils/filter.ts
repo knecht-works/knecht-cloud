@@ -6,6 +6,8 @@ export interface FilterField {
   label: string
   ops: readonly FilterOp[]
   input?: 'version'
+  // The value holds several options joined by a comma, and one of them has to match.
+  multi?: boolean
 }
 
 export type FilterFields = Record<string, FilterField>
@@ -22,11 +24,12 @@ export function isCompleteCondition(c: FilterCondition): boolean {
   return c.value.trim() !== ''
 }
 
-function matches(fact: string | string[] | null, op: string, value: string): boolean {
+function matches(fact: string | string[] | null, op: string, value: string, multi = false): boolean {
   const values = fact === null ? [] : Array.isArray(fact) ? fact : [fact]
+  const wanted = multi ? value.split(',') : [value]
   switch (op) {
-    case 'is': return values.includes(value)
-    case 'is not': return !values.includes(value)
+    case 'is': return values.some(v => wanted.includes(v))
+    case 'is not': return !values.some(v => wanted.includes(v))
     case '=':
     case '<':
     case '>': return matchesVersion(values[0] ?? null, op, value)
@@ -34,8 +37,8 @@ function matches(fact: string | string[] | null, op: string, value: string): boo
   }
 }
 
-export function matchesFilters(facts: FilterFacts, conditions: FilterCondition[]): boolean {
-  return conditions.filter(isCompleteCondition).every(c => c.field in facts && matches(facts[c.field]!, c.op, c.value))
+export function matchesFilters(facts: FilterFacts, conditions: FilterCondition[], fields: FilterFields = {}): boolean {
+  return conditions.filter(isCompleteCondition).every(c => c.field in facts && matches(facts[c.field]!, c.op, c.value, fields[c.field]?.multi))
 }
 
 export function serializeFilters(conditions: FilterCondition[]): string[] {

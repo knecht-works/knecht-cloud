@@ -1,79 +1,91 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { ProjectAction, ProjectIssue, Severity } from '@knecht-works/bote'
-import { UIcon } from '#components'
-import { actionKey, type SecurityPlanView } from '#shared/utils/security'
+import { UButton, UIcon } from '#components'
+import { matchesFilters, uniqueOptions, type FilterCondition, type FilterFields } from '#shared/utils/filter'
+import { actionKey, isAlert, type AlertSeverity, type SecurityPlanView } from '#shared/utils/security'
+import KFilterBuilder from '~/components/KFilterBuilder.vue'
+import KFilterChips from '~/components/KFilterChips.vue'
 import KSecurityIssueList from '~/components/KSecurityIssueList.vue'
-import KSecurityMix from '~/components/KSecurityMix.vue'
+import KStatusBadge from '~/components/KStatusBadge.vue'
+import { severityMeta } from '~/utils/dashboard'
 
 const props = defineProps<{
   plan: SecurityPlanView
+  minSeverity: AlertSeverity
 }>()
 
 const SEVERITY_ORDER: Severity[] = ['critical', 'high', 'unknown', 'moderate', 'low']
 
+const FILTER_FIELDS = {
+  severity: { label: 'Severity', ops: ['is', 'is not'], multi: true },
+  update: { label: 'Update', ops: ['is', 'is not'] },
+  manager: { label: 'Package manager', ops: ['is', 'is not'] },
+} as const satisfies FilterFields
+
+const filterOptions = computed(() => ({
+  severity: SEVERITY_ORDER.filter(s => s !== 'unknown' || props.plan.issues.some(i => i.severity === 'unknown')).map(s => ({ value: s, label: severityMeta(s).label })),
+  update: [{ value: 'available', label: 'Available' }, { value: 'none', label: 'Not available' }],
+  manager: uniqueOptions(props.plan.actions.map(a => a.manager)),
+}))
+
+// Starts on what the security banner counts, so both show the same number.
+const alertSeverities = () => filterOptions.value.severity.map(o => o.value).filter(s => isAlert(s, props.minSeverity)).join(',')
+const filters = ref<FilterCondition[]>([{ field: 'severity', op: 'is', value: alertSeverities() }])
+const severityFilters = computed(() => filters.value.filter(c => c.field === 'severity'))
+const otherFilters = computed(() => filters.value.filter(c => c.field !== 'severity'))
+const severityShown = (severity: Severity) => matchesFilters({ severity }, severityFilters.value, FILTER_FIELDS)
+
 interface Row {
   key: string
   name: string
-  manifest: string
-  packages: string[]
   installed: string
   target: string | null
-  severity: Severity
-  closes: string[]
-  open: string[]
-  constraint?: string
-  brings: string[]
+  note: string
+  managers: string[]
+  packages: string[]
+  issues: ProjectIssue[]
+  stayOpen: ProjectIssue[]
 }
 
 const issuesById = computed(() => new Map(props.plan.issues.map(i => [i.id, i])))
+const issuesOf = (ids: string[]) => [...new Set(ids)].flatMap(id => issuesById.value.get(id) ?? [])
 
 // Packages of one vendor that move from the same version to the same version are one update, like typo3/cms-*.
-function rows(actions: ProjectAction[]): Row[] {
+const updates = computed<Row[]>(() => {
+  const closable = new Set(props.plan.closable)
   const groups = new Map<string, ProjectAction[]>()
-  for (const a of actions) {
+  for (const a of props.plan.actions.filter(a => a.kind === 'update' || a.kind === 'refresh')) {
     const key = `${a.package.split('/')[0]}|${a.installed}|${a.target}`
     groups.set(key, [...(groups.get(key) ?? []), a])
   }
   return [...groups.values()].map((list) => {
     const first = list[0]!
     const packages = list.map(a => a.package)
+    const constraint = list.find(a => a.constraint)?.constraint
+    const brings = [...new Set(list.flatMap(a => a.brings?.map(b => b.package) ?? []))].filter(p => !packages.includes(p))
+    const stayOpen = issuesOf(list.flatMap(a => a.open))
     return {
       key: actionKey(first),
       name: packages.length > 3 ? `${first.package.split('/')[0]}/*` : packages.join(', '),
-      manifest: first.manager === 'composer' ? 'composer.json' : 'package.json',
-      packages,
       installed: first.installed,
       target: first.target,
-      severity: SEVERITY_ORDER.find(s => list.some(a => a.severity === s)) ?? 'unknown',
-      closes: [...new Set(list.flatMap(a => a.closes))],
-      open: [...new Set(list.flatMap(a => a.open))],
-      constraint: list.find(a => a.constraint)?.constraint,
-      brings: [...new Set(list.flatMap(a => a.brings?.map(b => b.package) ?? []))].filter(p => !packages.includes(p)),
+      note: [
+        stayOpen.length ? `${stayOpen.length} stay open` : '',
+        constraint ? `raise "${constraint}" in ${first.manager === 'composer' ? 'composer.json' : 'package.json'}` : '',
+        packages.length > 3 ? `${packages.length} packages` : '',
+        brings.length ? `also updates ${brings.join(', ')}` : '',
+      ].filter(Boolean).join(' · '),
+      managers: [...new Set(list.map(a => a.manager))],
+      packages,
+      issues: issuesOf(list.flatMap(a => a.closes)).filter(i => closable.has(i.id)),
+      stayOpen,
     }
-  }).sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || b.closes.length - a.closes.length)
-}
-
-const updates = computed(() => rows(props.plan.actions.filter(a => a.kind === 'update' || a.kind === 'refresh')))
+  })
+})
 const updateHint = computed(() => props.plan.actions.some(a => a.kind === 'refresh' && a.manager === 'yarn')
   ? 'Remove these packages and the ones requiring them from yarn.lock, then run yarn install.'
   : null)
-
-const open = ref(new Set<string>())
-function toggle(key: string) {
-  const next = new Set(open.value)
-  if (!next.delete(key)) next.add(key)
-  open.value = next
-}
-
-function detail(r: Row): string {
-  const parts: string[] = []
-  if (r.open.length) parts.push(`${r.open.length} stay open`)
-  if (r.constraint) parts.push(`raise "${r.constraint}" in ${r.manifest}`)
-  if (r.packages.length > 3) parts.push(`${r.packages.length} packages`)
-  if (r.brings.length) parts.push(`also updates ${r.brings.join(', ')}`)
-  return parts.join(' · ')
-}
 
 function why(a: ProjectAction): string {
   switch (a.kind) {
@@ -84,185 +96,253 @@ function why(a: ProjectAction): string {
   }
 }
 
-const stayOpen = computed(() => {
+const notFixable = computed<Row[]>(() => {
   const closable = new Set(props.plan.closable)
-  const groups = new Map<string, { causes: { package: string, installed: string, why: string }[], issues: ProjectIssue[] }>()
+  const groups = new Map<string, { causes: ProjectAction[], issues: ProjectIssue[] }>()
   for (const i of props.plan.issues) {
     if (closable.has(i.id)) continue
-    const causes = props.plan.actions
-      .filter(a => a.closes.includes(i.id) || a.open.includes(i.id))
-      .map(a => ({ package: a.package, installed: a.installed, why: why(a) }))
-    const key = JSON.stringify(causes)
+    const causes = props.plan.actions.filter(a => a.closes.includes(i.id) || a.open.includes(i.id))
+    const key = causes.map(actionKey).join('|')
     const group = groups.get(key) ?? { causes, issues: [] }
     group.issues.push(i)
     groups.set(key, group)
   }
-  return [...groups].map(([key, g]) => ({ key: `stay:${key}`, ...g }))
+  return [...groups].map(([key, g]) => ({
+    key: `stay:${key}`,
+    name: [...new Set(g.causes.map(c => c.package))].join(', ') || 'Unknown package',
+    installed: [...new Set(g.causes.map(c => c.installed))].join(', '),
+    target: null,
+    note: [...new Set(g.causes.map(why))].join(' · '),
+    managers: [...new Set(g.causes.map(c => c.manager))],
+    packages: [],
+    issues: g.issues,
+    stayOpen: [],
+  }))
 })
 
-const widest = computed(() => Math.max(1, ...updates.value.map(r => r.closes.length), ...stayOpen.value.map(g => g.issues.length)))
+type SortKey = 'name' | 'severity' | 'issues'
+const sort = ref<{ key: SortKey, asc: boolean }>({ key: 'severity', asc: false })
+function sortBy(key: SortKey) {
+  sort.value = sort.value.key === key ? { key, asc: !sort.value.asc } : { key, asc: key === 'name' }
+}
+function sortIcon(key: SortKey) {
+  if (sort.value.key !== key) return 'i-lucide-chevrons-up-down'
+  return sort.value.asc ? 'i-lucide-arrow-up' : 'i-lucide-arrow-down'
+}
+
+const bySeverity = (list: ProjectIssue[]) => list.toSorted((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity))
+
+const candidates = computed(() => [...updates.value, ...notFixable.value]
+  .filter(r => matchesFilters({ update: r.target ? 'available' : 'none', manager: r.managers }, otherFilters.value, FILTER_FIELDS)))
+
+const rows = computed(() => {
+  const count = (list: ProjectIssue[], severity: Severity) => list.filter(i => i.severity === severity).length
+  const severity = (a: ProjectIssue[], b: ProjectIssue[]) => {
+    for (const s of SEVERITY_ORDER) {
+      const diff = count(a, s) - count(b, s)
+      if (diff) return diff
+    }
+    return 0
+  }
+  const sign = sort.value.asc ? 1 : -1
+  return candidates.value
+    .map((r) => {
+      const shown = bySeverity(r.issues.filter(i => severityShown(i.severity)))
+      const top = shown[0]?.severity
+      return {
+        ...r,
+        shown,
+        top,
+        topCount: top ? count(shown, top) : 0,
+        hidden: r.issues.length - shown.length,
+        stayOpenShown: r.stayOpen.filter(i => severityShown(i.severity)),
+      }
+    })
+    .filter(r => r.shown.length)
+    .sort((a, b) => sign * (sort.value.key === 'name'
+      ? a.name.localeCompare(b.name)
+      : sort.value.key === 'issues'
+        ? a.shown.length - b.shown.length || severity(a.shown, b.shown)
+        : severity(a.shown, b.shown)))
+})
+
+const emit = defineEmits<{ shown: [issues: ProjectIssue[]] }>()
+watch(rows, list => emit('shown', [...new Set(list.flatMap(r => r.shown))]), { immediate: true })
+
+function isolateSeverity(severity: Severity) {
+  const isolated = filterOptions.value.severity.every(o => severityShown(o.value) === (o.value === severity))
+  filters.value = [{ field: 'severity', op: 'is', value: isolated ? alertSeverities() : severity }, ...otherFilters.value]
+}
+defineExpose({ isolateSeverity })
+
+const open = ref(new Set<string>())
+function toggle(key: string) {
+  const next = new Set(open.value)
+  if (!next.delete(key)) next.add(key)
+  open.value = next
+}
+
+const GRID = 'grid grid-cols-[minmax(0,1fr)_8.5rem_2.5rem_1rem] items-center gap-x-3 @3xl:grid-cols-[minmax(0,1fr)_10rem_13rem_3rem_1rem] @3xl:gap-x-6'
 </script>
 
 <template>
-  <table
-    v-if="updates.length || stayOpen.length"
-    class="w-full border-separate border-spacing-0 text-sm [&_tbody>tr:first-child>*]:border-t [&_tbody>tr:first-child>*]:border-muted [&_tbody:has(>tr>th)+tbody>tr:first-child>*]:border-t-0 [&_thead+tbody>tr:first-child>*]:border-t-0"
-  >
-    <thead v-if="updates.length">
-      <tr class="text-xs text-highlighted [&>th]:border-b [&>th]:border-default [&>th]:bg-elevated/50 [&>th]:bg-clip-padding">
-        <th class="py-2.5 pl-5 pr-3 text-left font-medium">
-          Updates
-        </th>
-        <th class="hidden w-40 px-3 py-2.5 text-left font-medium md:table-cell 2xl:w-48">
-          Update
-        </th>
-        <th class="hidden w-1/5 px-3 py-2.5 text-left font-medium lg:table-cell">
-          Closes
-        </th>
-        <th class="w-px px-3 py-2.5 text-right font-medium">
-          Issues
-        </th>
-        <th class="w-10 pr-5" />
-      </tr>
-    </thead>
-    <tbody v-if="updateHint">
-      <tr>
-        <td
-          colspan="5"
-          class="px-5 py-2.5 text-xs text-dimmed"
-        >
-          {{ updateHint }}
-        </td>
-      </tr>
-    </tbody>
-    <tbody
-      v-for="r in updates"
-      :key="r.key"
+  <div class="@container min-w-0">
+    <div class="mb-4 flex items-start gap-2">
+      <KFilterBuilder
+        v-model="filters"
+        :fields="FILTER_FIELDS"
+        :options="filterOptions"
+      />
+      <KFilterChips
+        v-model="filters"
+        :fields="FILTER_FIELDS"
+        :options="filterOptions"
+        class="min-h-8 min-w-0 flex-1"
+      />
+      <div class="flex h-8 flex-none items-center gap-3">
+        <slot name="actions" />
+      </div>
+    </div>
+
+    <p
+      v-if="updateHint"
+      class="mb-3 text-xs text-dimmed"
     >
-      <tr
-        class="group cursor-pointer"
-        @click="toggle(r.key)"
+      {{ updateHint }}
+    </p>
+
+    <div class="k-card overflow-clip">
+      <div
+        class="sticky top-0 z-10 border-b border-default bg-default px-4.5 py-2.5 text-2sm text-dimmed"
+        :class="GRID"
       >
-        <td class="max-w-0 py-2.5 pl-5 pr-3">
-          <span class="block truncate font-medium text-highlighted">{{ r.name }}</span>
-          <span
-            v-if="detail(r)"
-            class="block truncate text-xs text-dimmed"
-          >{{ detail(r) }}</span>
-          <span class="block text-xs text-dimmed md:hidden">{{ r.installed }}<template v-if="r.target"> → {{ r.target }}</template></span>
-        </td>
-        <td class="hidden whitespace-nowrap px-3 py-2.5 text-xs text-dimmed md:table-cell">
-          {{ r.installed }}<template v-if="r.target">
-            → <span class="text-toned">{{ r.target }}</span>
-          </template>
-        </td>
-        <td class="hidden px-3 py-2.5 lg:table-cell">
-          <KSecurityMix
-            :issues="r.closes.flatMap(id => issuesById.get(id) ?? [])"
-            :max="widest"
+        <button
+          v-for="column in (['name', 'severity'] as const)"
+          :key="column"
+          type="button"
+          class="flex cursor-pointer items-center gap-1 justify-self-start transition-colors hover:text-highlighted"
+          @click="sortBy(column)"
+        >
+          {{ column === 'name' ? 'Package' : 'Severity' }}
+          <UIcon
+            :name="sortIcon(column)"
+            class="size-3"
+            :class="sort.key === column ? 'text-highlighted' : ''"
           />
-        </td>
-        <td class="px-3 py-2.5 text-right text-toned">
-          {{ r.closes.length }}
-        </td>
-        <td class="pr-5 text-right">
-          <button
-            type="button"
-            :aria-expanded="open.has(r.key)"
-            :aria-label="`Show issues of ${r.name}`"
-            class="align-middle text-dimmed group-hover:text-highlighted"
-            @click.stop="toggle(r.key)"
-          >
-            <UIcon
-              name="i-lucide-chevron-down"
-              class="size-3.5 transition-transform"
-              :class="open.has(r.key) ? 'rotate-180' : ''"
+        </button>
+        <span class="hidden @3xl:block">Update</span>
+        <button
+          type="button"
+          class="flex cursor-pointer items-center gap-1 justify-self-end transition-colors hover:text-highlighted"
+          @click="sortBy('issues')"
+        >
+          Issues
+          <UIcon
+            :name="sortIcon('issues')"
+            class="size-3"
+            :class="sort.key === 'issues' ? 'text-highlighted' : ''"
+          />
+        </button>
+        <span />
+      </div>
+
+      <div
+        v-if="!rows.length"
+        class="flex flex-col items-center gap-3 px-5 py-14 text-center"
+      >
+        <UIcon
+          name="i-lucide-shield-check"
+          class="size-7 text-primary"
+        />
+        <p class="text-2sm text-muted">
+          No issues match.
+        </p>
+        <UButton
+          label="Clear filters"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          @click="filters = []"
+        />
+      </div>
+
+      <div
+        v-for="r in rows"
+        :key="r.key"
+        class="border-b border-muted last:border-b-0"
+      >
+        <button
+          type="button"
+          :aria-expanded="open.has(r.key)"
+          class="group w-full cursor-pointer px-4.5 py-3.5 text-left transition-colors hover:bg-elevated"
+          :class="GRID"
+          @click="toggle(r.key)"
+        >
+          <span class="min-w-0">
+            <span class="flex min-w-0 items-baseline gap-2">
+              <span class="truncate text-sm font-medium text-highlighted">{{ r.name }}</span>
+              <span
+                v-if="!r.target"
+                class="flex-none text-xs text-dimmed"
+              >{{ r.installed }}</span>
+            </span>
+            <span class="mt-0.5 block truncate text-2sm text-dimmed">{{ r.shown[0]!.title }}<template v-if="r.shown.length > 1"> and {{ r.shown.length - 1 }} more</template></span>
+          </span>
+          <span class="flex items-center gap-2">
+            <KStatusBadge :meta="{ ...severityMeta(r.top!), label: `${r.topCount > 1 ? `${r.topCount} ` : ''}${severityMeta(r.top!).label}` }" />
+            <span
+              v-if="r.shown.length > r.topCount"
+              class="text-2sm text-dimmed"
+            >+{{ r.shown.length - r.topCount }}</span>
+          </span>
+          <span class="hidden min-w-0 @3xl:block">
+            <span
+              v-if="r.target"
+              class="block truncate text-sm text-default"
+            >{{ r.installed }} → {{ r.target }}</span>
+            <KStatusBadge
+              v-else
+              class="w-fit"
+              :meta="{ dot: 'neutral', pulse: false, text: '', label: 'Not fixable' }"
             />
-          </button>
-        </td>
-      </tr>
-      <tr v-if="open.has(r.key)">
-        <td
-          colspan="5"
-          class="px-5 pb-3"
+            <span
+              v-if="r.note"
+              class="mt-0.5 block truncate text-2sm text-dimmed"
+              :title="r.note"
+            >{{ r.note }}</span>
+          </span>
+          <span class="text-right text-sm tabular-nums text-default">{{ r.shown.length }}</span>
+          <UIcon
+            name="i-lucide-chevron-down"
+            class="size-4 text-dimmed transition-transform group-hover:text-highlighted"
+            :class="open.has(r.key) ? 'rotate-180' : ''"
+          />
+        </button>
+        <div
+          v-if="open.has(r.key)"
+          class="border-t border-muted bg-base px-2 py-2"
         >
           <p
             v-if="r.packages.length > 3"
-            class="mb-1.5 text-xs text-dimmed"
+            class="px-2.5 py-1.5 text-xs text-dimmed"
           >
             {{ r.packages.join(', ') }}
           </p>
+          <p class="px-2.5 py-1.5 text-xs text-dimmed @3xl:hidden">
+            {{ [r.target ? `${r.installed} → ${r.target}` : 'Not fixable', r.note].filter(Boolean).join(' · ') }}
+          </p>
           <KSecurityIssueList
-            class="w-0 min-w-full"
-            :issues="[...r.closes, ...r.open].flatMap(id => issuesById.get(id) ?? [])"
-            :faded="r.open"
+            :issues="[...r.shown, ...r.stayOpenShown]"
+            :faded="r.stayOpenShown.map(i => i.id)"
           />
-        </td>
-      </tr>
-    </tbody>
-    <tbody v-if="stayOpen.length">
-      <tr class="text-xs text-highlighted [&>th]:border-y [&>th]:border-default [&>th]:bg-elevated/50 [&>th]:bg-clip-padding">
-        <th class="py-2.5 pl-5 pr-3 text-left font-medium">
-          Not updatable
-        </th>
-        <th class="hidden md:table-cell" />
-        <th class="hidden w-1/5 lg:table-cell" />
-        <th class="w-px" />
-        <th class="w-10 pr-5" />
-      </tr>
-    </tbody>
-    <tbody
-      v-for="g in stayOpen"
-      :key="g.key"
-    >
-      <tr
-        class="group cursor-pointer"
-        @click="toggle(g.key)"
-      >
-        <td class="max-w-0 py-2.5 pl-5 pr-3">
-          <span class="flex min-w-0 items-baseline gap-2">
-            <span class="truncate font-medium text-highlighted">{{ g.causes.map(c => c.package).join(', ') || 'Unknown package' }}</span>
-            <span class="flex-none text-xs text-dimmed">{{ g.causes.map(c => c.installed).join(', ') }}</span>
-          </span>
-          <span class="block truncate text-xs text-dimmed">{{ [...new Set(g.causes.map(c => c.why))].join(' · ') }}</span>
-        </td>
-        <td class="hidden md:table-cell" />
-        <td class="hidden px-3 py-2.5 lg:table-cell">
-          <KSecurityMix
-            :issues="g.issues"
-            :max="widest"
-          />
-        </td>
-        <td class="px-3 py-2.5 text-right text-toned">
-          {{ g.issues.length }}
-        </td>
-        <td class="pr-5 text-right">
-          <button
-            type="button"
-            :aria-expanded="open.has(g.key)"
-            aria-label="Show issues"
-            class="align-middle text-dimmed group-hover:text-highlighted"
-            @click.stop="toggle(g.key)"
+          <p
+            v-if="r.hidden"
+            class="px-2.5 py-1.5 text-xs text-dimmed"
           >
-            <UIcon
-              name="i-lucide-chevron-down"
-              class="size-3.5 transition-transform"
-              :class="open.has(g.key) ? 'rotate-180' : ''"
-            />
-          </button>
-        </td>
-      </tr>
-      <tr v-if="open.has(g.key)">
-        <td
-          colspan="5"
-          class="px-5 pb-3"
-        >
-          <KSecurityIssueList
-            class="w-0 min-w-full"
-            :issues="g.issues"
-          />
-        </td>
-      </tr>
-    </tbody>
-  </table>
+            {{ r.hidden }} more {{ r.hidden === 1 ? 'issue' : 'issues' }} outside this filter.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
 </template>
