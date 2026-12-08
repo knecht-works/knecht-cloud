@@ -35,7 +35,7 @@ const open = ref(true)
         class="size-4"
         :style="{ color: accent ?? 'var(--primary)' }"
       />
-      <span class="k-mono text-2xs uppercase tracking-widest text-toned">{{ title }}</span>
+      <span class="text-sm font-medium text-default">{{ title }}</span>
       <div
         v-if="$slots.action"
         class="ml-auto flex items-center"

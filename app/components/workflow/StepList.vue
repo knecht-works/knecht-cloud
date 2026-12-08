@@ -90,7 +90,7 @@ function branchSkipped(branch: WorkflowStep[]): boolean {
           #body
         >
           <div
-            class="border-t border-muted bg-(--surface-inset) px-3 pb-3 pt-2.5 @container"
+            class="border-t border-muted bg-base px-3 pb-3 pt-2.5 @container"
             style="box-shadow: inset 0 2px 6px -3px oklch(0 0 0 / 0.5)"
           >
             <div class="grid grid-cols-1 gap-y-4 @[36rem]:grid-cols-2 @[36rem]:gap-x-4">
@@ -118,7 +118,7 @@ function branchSkipped(branch: WorkflowStep[]): boolean {
           #body
         >
           <div
-            class="border-t border-muted bg-(--surface-inset) px-3 pb-3 pt-2.5"
+            class="border-t border-muted bg-base px-3 pb-3 pt-2.5"
             style="box-shadow: inset 0 2px 6px -3px oklch(0 0 0 / 0.5)"
             @dragover="dnd.overAt(loopOf(s).steps, depth + 1, loopOf(s).steps.length, $event)"
           >
@@ -128,7 +128,7 @@ function branchSkipped(branch: WorkflowStep[]): boolean {
                 class="size-3.5 flex-none text-dimmed"
               />
               <span class="k-label flex-none">Each item</span>
-              <span class="k-mono min-w-0 truncate text-2xs text-dimmed">{{ loopOf(s).items }}</span>
+              <span class="k-mono min-w-0 truncate text-xs text-dimmed">{{ loopOf(s).items }}</span>
             </div>
             <WorkflowStepList
               :steps="loopOf(s).steps"

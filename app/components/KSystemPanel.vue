@@ -99,13 +99,13 @@ async function runUpdate() {
 
     <div
       v-if="status === 'pending'"
-      class="k-mono text-xs text-dimmed"
+      class="text-xs text-dimmed"
     >
       Loading system info…
     </div>
     <div
       v-else-if="error"
-      class="k-mono text-xs text-error"
+      class="text-xs text-error"
     >
       {{ error.message }}
     </div>
@@ -117,18 +117,18 @@ async function runUpdate() {
         <span class="k-label">System</span>
         <div class="mt-2.5 flex flex-col gap-3">
           <div class="flex items-center justify-between">
-            <span class="k-mono text-xs text-dimmed">knecht</span>
-            <span class="k-mono text-xs text-toned">{{ data.version.current }}</span>
+            <span class="text-xs text-dimmed">knecht</span>
+            <span class="text-xs text-default">{{ data.version.current }}</span>
           </div>
           <div class="flex items-center justify-between">
-            <span class="k-mono text-xs text-dimmed">docker</span>
-            <span class="k-mono text-xs text-toned">{{ data.dockerVersion }}</span>
+            <span class="text-xs text-dimmed">docker</span>
+            <span class="text-xs text-default">{{ data.dockerVersion }}</span>
           </div>
           <div class="flex items-center justify-between">
-            <span class="k-mono text-xs text-dimmed">ddev</span>
+            <span class="text-xs text-dimmed">ddev</span>
             <span
-              class="k-mono text-xs"
-              :class="data.ddevVersion ? 'text-toned' : 'text-error'"
+              class="text-xs"
+              :class="data.ddevVersion ? 'text-default' : 'text-error'"
             >{{ data.ddevVersion ?? 'missing' }}</span>
           </div>
         </div>
@@ -145,11 +145,11 @@ async function runUpdate() {
               color="primary"
               :size="5"
             />
-            <span class="k-mono text-2xs text-muted">{{ name }}</span>
+            <span class="text-xs text-muted">{{ name }}</span>
           </div>
           <span
             v-if="!data.hostContainers.length"
-            class="k-mono text-2xs text-dimmed"
+            class="text-xs text-dimmed"
           >None running.</span>
         </div>
       </div>
@@ -162,7 +162,7 @@ async function runUpdate() {
               :href="FULL_CHANGELOG_URL"
               target="_blank"
               rel="noopener"
-              class="k-mono flex items-center gap-1 text-2xs text-dimmed transition-colors hover:text-toned"
+              class="flex items-center gap-1 text-xs text-dimmed transition-colors hover:text-default"
             >
               Full changelog
               <UIcon
@@ -183,11 +183,11 @@ async function runUpdate() {
         </div>
         <span
           v-if="updateError"
-          class="k-mono mt-2 block text-2xs text-error"
+          class="mt-2 block text-xs text-error"
         >{{ updateError }}</span>
         <span
           v-if="updateStale"
-          class="k-mono mt-2 block text-2xs text-dimmed"
+          class="mt-2 block text-xs text-dimmed"
         >Still updating. Check `docker logs knecht-updater` on the server.</span>
         <div
           v-if="changelogStatus === 'pending'"
@@ -220,9 +220,9 @@ async function runUpdate() {
                 class="size-3.5 flex-none text-dimmed transition-[transform,color] group-hover/row:text-primary"
                 :class="expanded[rel.tag] && 'rotate-90'"
               />
-              <span class="k-mono text-xs text-toned transition-colors group-hover/row:text-highlighted">{{ rel.tag }}</span>
-              <span class="k-mono text-2xs text-dimmed">{{ timeAgo(rel.publishedAt) }}</span>
-              <span class="k-mono ml-auto text-2xs text-dimmed">{{ changeCount(rel.notes) }}</span>
+              <span class="text-xs text-default transition-colors group-hover/row:text-highlighted">{{ rel.tag }}</span>
+              <span class="text-xs text-dimmed">{{ timeAgo(rel.publishedAt) }}</span>
+              <span class="ml-auto text-xs text-dimmed">{{ changeCount(rel.notes) }}</span>
             </button>
             <ul
               v-if="expanded[rel.tag]"

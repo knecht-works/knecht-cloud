@@ -31,7 +31,6 @@ onBeforeUnmount(() => observer?.disconnect())
   <KAlertBanner
     v-if="failed"
     icon="i-lucide-triangle-alert"
-    title="Run failed"
   >
     <UIcon
       v-if="diagnosis?.state === 'pending'"
@@ -48,7 +47,7 @@ onBeforeUnmount(() => observer?.disconnect())
         :to="{ path: `/workflows/${run.workflowId}`, query: { step: s.stepId } }"
         :label="`Open step ${s.label}`"
         color="neutral"
-        variant="outline"
+        size="sm"
       />
     </template>
   </KAlertBanner>
@@ -67,7 +66,7 @@ onBeforeUnmount(() => observer?.disconnect())
         ref="text"
         class="min-w-0"
       >
-        <p class="max-w-[80ch] text-sm leading-relaxed text-toned">
+        <p class="max-w-[80ch] text-sm leading-relaxed text-default">
           {{ sessionStatusLine(run) }}
         </p>
       </div>

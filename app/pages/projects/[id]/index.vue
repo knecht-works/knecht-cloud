@@ -154,7 +154,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
             alt="Knecht"
             class="h-16 w-auto drop-shadow-mascot"
           >
-          <p class="text-2sm text-muted">
+          <p class="text-sm text-muted">
             No runs yet. Start a workflow to boot this project.
           </p>
         </div>
@@ -168,7 +168,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
             name="i-lucide-messages-square"
             class="size-4 text-primary"
           />
-          <span class="k-mono text-2xs uppercase tracking-widest text-toned">Sessions</span>
+          <span class="text-sm font-medium text-default">Sessions</span>
           <NuxtLink
             :to="sessionsPath"
             aria-label="All sessions"
@@ -185,7 +185,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
             <NuxtLink
               :to="sessionTo(latestGroup)"
               :aria-label="`Open session ${sessionTitle(latestGroup)}`"
-              class="relative block aspect-3/2 sm:aspect-auto sm:h-full overflow-hidden rounded-md border border-default bg-(--surface-base) transition-colors hover:border-accented"
+              class="relative block aspect-3/2 sm:aspect-auto sm:h-full overflow-hidden rounded-md border border-default bg-base transition-colors hover:border-accented"
             >
               <iframe
                 v-if="previewUrl"
@@ -211,7 +211,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
           </div>
 
           <div class="flex min-w-0 flex-col">
-            <div class="mb-1 flex min-w-0 items-center gap-1.5 text-2sm text-muted">
+            <div class="mb-1 flex min-w-0 items-center gap-1.5 text-xs text-muted">
               <span class="flex-none text-dimmed">Latest session</span>
               <KStatusBadge
                 class="ml-auto"
@@ -223,7 +223,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
                 {{ sessionTitle(latestGroup) }}
               </NuxtLink>
             </h2>
-            <p class="mt-2 max-w-[60ch] text-sm leading-relaxed text-toned">
+            <p class="mt-2 max-w-[60ch] text-sm leading-relaxed text-default">
               <UIcon
                 v-if="latestDiagnosis?.state === 'pending'"
                 name="i-lucide-loader-circle"
@@ -240,7 +240,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
                 :to="{ path: `/workflows/${latest.workflowId}`, query: { step: s.stepId } }"
                 :label="`Open step ${s.label}`"
                 color="neutral"
-                variant="outline"
+                variant="subtle"
               />
             </div>
             <dl class="mt-8 grid grid-cols-2 gap-x-6 gap-y-4">
@@ -297,7 +297,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
             v-for="o in otherGroups"
             :key="o.group.sessionId"
             :to="sessionTo(o.group)"
-            class="flex items-center gap-3 border-b border-muted px-5 py-3 transition-colors last:border-b-0 hover:bg-elevated/30"
+            class="flex items-center gap-3 border-b border-muted px-5 py-3 transition-colors last:border-b-0 hover:bg-elevated"
           >
             <UIcon
               :name="o.icon"
@@ -319,7 +319,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
           <NuxtLink
             v-if="doneSessions"
             :to="{ path: sessionsPath, query: { done: '1' } }"
-            class="block border-t border-muted px-5 py-2.5 text-xs text-dimmed transition-colors first:border-t-0 hover:text-highlighted"
+            class="block border-t border-muted px-5 py-2.5 text-xs text-muted transition-colors first:border-t-0 hover:text-highlighted"
           >
             {{ doneSessions }} done {{ doneSessions === 1 ? 'session' : 'sessions' }}
           </NuxtLink>
@@ -354,7 +354,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
             class="flex-none"
           />
         </div>
-        <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1 border-t border-muted pt-4 text-2sm">
+        <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1 border-t border-muted pt-4 text-sm">
           <template
             v-for="f in environmentFacts"
             :key="f.label"
@@ -362,7 +362,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
             <dt class="text-dimmed">
               {{ f.label }}
             </dt>
-            <dd class="truncate text-right text-toned">
+            <dd class="truncate text-right text-default">
               {{ f.text }}
             </dd>
           </template>
@@ -372,7 +372,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
       <KPanel
         title="Workflows"
         icon="i-lucide-zap"
-        accent="var(--accent-violet)"
+        accent="var(--status-amber)"
         :pad="0"
       >
         <template #action>
@@ -389,7 +389,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
         </template>
         <p
           v-if="!workflowRows.length"
-          class="px-5 py-4.25 text-2sm text-muted"
+          class="px-5 py-4.25 text-sm text-muted"
         >
           No workflow is triggered by this project.
         </p>
@@ -420,7 +420,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
                     <span class="block truncate text-xs text-default transition-colors group-hover:text-highlighted">
                       {{ row.name }}
                     </span>
-                    <span class="block truncate text-2xs text-dimmed">
+                    <span class="block truncate text-xs text-dimmed">
                       {{ row.paused ? 'Paused' : row.trigger.event }} · {{ triggerMeta(row.trigger).label }}<template v-if="row.more > 0"> · +{{ row.more }}</template>
                     </span>
                   </span>

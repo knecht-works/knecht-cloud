@@ -11,5 +11,5 @@ export function mcpIcon(catalogId: string | null): string {
 
 // Sentry's colored logo is dark purple and disappears on a dark background, so it keeps the tinted glyph.
 export function mcpIconColor(catalogId: string | null): string {
-  return catalogId === 'sentry' ? 'text-[#8d6bff]' : 'text-highlighted'
+  return catalogId === 'sentry' ? 'text-(--brand-sentry)' : 'text-highlighted'
 }

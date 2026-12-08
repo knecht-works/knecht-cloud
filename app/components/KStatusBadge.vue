@@ -1,26 +1,29 @@
 <script setup lang="ts">
 import type { RunStatusMeta } from '~/utils/dashboard'
-import { DOT_COLOR_VAR } from '~/utils/dashboard'
-import KStatusDot from '~/components/KStatusDot.vue'
 
 defineProps<{
   meta: RunStatusMeta
   size?: 'md'
 }>()
+
+const BADGE_BG: Record<RunStatusMeta['dot'], string> = {
+  primary: 'var(--primary-bg)',
+  orange: 'var(--status-orange-bg)',
+  amber: 'var(--status-amber-bg)',
+  error: 'var(--status-error-bg)',
+  neutral: 'var(--ui-bg-elevated)',
+}
 </script>
 
 <template>
   <span
-    class="flex flex-none items-center rounded-full"
-    :class="size === 'md' ? 'gap-2 px-3 py-1 text-xs' : 'gap-1.5 px-2 py-0.5 text-xs'"
-    :style="{ color: meta.text, background: `color-mix(in srgb, ${DOT_COLOR_VAR[meta.dot]} 12%, transparent)` }"
+    class="flex flex-none items-center rounded-md text-xs font-medium"
+    :class="size === 'md' ? 'px-2.5 py-1' : 'px-2 py-0.5'"
+    :style="{
+      color: meta.dot === 'neutral' ? 'var(--text-muted)' : meta.text,
+      background: BADGE_BG[meta.dot],
+    }"
   >
-    <KStatusDot
-      :color="meta.dot"
-      :pulse="meta.pulse"
-      :glow="false"
-      :size="size === 'md' ? 7 : 6"
-    />
     {{ meta.label }}
   </span>
 </template>

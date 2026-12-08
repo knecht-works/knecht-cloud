@@ -14,7 +14,7 @@ defineProps<{
       :text="t.label"
     >
       <span
-        class="grid size-5.5 place-items-center rounded-[5px] bg-(--surface-accented)"
+        class="grid size-5.5 place-items-center rounded-[5px] bg-accented"
         :style="{ color: t.color }"
         :aria-label="t.label"
       >

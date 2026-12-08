@@ -165,7 +165,7 @@ function jumpTo(key: SectionKey) {
             class="flex w-full cursor-pointer items-center gap-2 px-3.5 pb-1 pt-1.5 text-left"
             @click="jumpTo(preludeKey(g.run))"
           >
-            <span class="k-mono min-w-0 flex-1 truncate text-2xs text-dimmed">{{ g.run.label }} #{{ g.run.id }}</span>
+            <span class="min-w-0 flex-1 truncate text-xs tabular-nums text-dimmed">{{ g.run.label }} #{{ g.run.id }}</span>
             <KStatusDot
               :color="RUN_STATUS_META[g.run.status].dot"
               :pulse="g.run.live"
@@ -179,8 +179,8 @@ function jumpTo(key: SectionKey) {
         >
           <button
             type="button"
-            class="relative flex w-full cursor-pointer items-center gap-2 px-3.5 py-1.5 text-left transition-colors hover:bg-elevated/50"
-            :class="activeKey === seg.key || seg.row?.status === 'running' ? 'bg-elevated/50' : ''"
+            class="relative flex w-full cursor-pointer items-center gap-2 px-3.5 py-1.5 text-left transition-colors hover:bg-elevated"
+            :class="activeKey === seg.key || seg.row?.status === 'running' ? 'bg-elevated' : ''"
             :style="seg.row?.depth ? { paddingLeft: `${14 + seg.row.depth * 14}px` } : undefined"
             @click="jumpTo(seg.key)"
           >
@@ -196,11 +196,11 @@ function jumpTo(key: SectionKey) {
               :style="seg.row ? { color: seg.row.color } : undefined"
             />
             <span
-              class="min-w-0 flex-1 truncate text-2sm"
+              class="min-w-0 flex-1 truncate text-sm"
               :class="seg.row?.status === 'running' ? 'text-highlighted' : 'text-muted'"
               :style="seg.row?.status === 'failed' ? 'color: var(--status-error)' : undefined"
             >{{ seg.row?.label ?? 'Preparation' }}</span>
-            <span class="k-mono text-2xs text-dimmed">{{ seg.row ? runDuration(seg.row.startedAt, seg.row.finishedAt, now) : preludeDuration(g.run) }}</span>
+            <span class="text-xs tabular-nums text-dimmed">{{ seg.row ? runDuration(seg.row.startedAt, seg.row.finishedAt, now) : preludeDuration(g.run) }}</span>
             <KStatusDot
               :color="(seg.row?.statusMeta ?? preludeStatusMeta(g.run)).dot"
               :pulse="(seg.row?.statusMeta ?? preludeStatusMeta(g.run)).pulse"
@@ -226,13 +226,8 @@ function jumpTo(key: SectionKey) {
           class="flex items-center gap-2 px-4.5 pb-1.5 pt-3"
           :class="gi ? 'border-t border-muted' : ''"
         >
-          <KStatusDot
-            :color="RUN_STATUS_META[g.run.status].dot"
-            :pulse="g.run.live"
-            :size="5"
-          />
-          <span class="k-mono truncate text-2xs text-muted">{{ g.run.label }} #{{ g.run.id }}</span>
-          <span class="k-mono flex-none text-2xs text-dimmed">· {{ RUN_STATUS_META[g.run.status].label.toLowerCase() }} · {{ timeAgo(g.run.startedAt) }}</span>
+          <span class="truncate text-xs tabular-nums text-muted">{{ g.run.label }} #{{ g.run.id }}</span>
+          <span class="flex-none text-xs tabular-nums text-dimmed">· <span :style="{ color: RUN_STATUS_META[g.run.status].text }">{{ RUN_STATUS_META[g.run.status].label.toLowerCase() }}</span> · {{ timeAgo(g.run.startedAt) }}</span>
         </div>
         <section
           v-for="(seg, i) in g.sections"
@@ -241,8 +236,7 @@ function jumpTo(key: SectionKey) {
           :class="i || (gi && !showRunHeaders) ? 'border-t border-muted' : ''"
         >
           <header
-            class="sticky top-0 z-10 flex cursor-pointer select-none items-center gap-3 px-4.5 py-3"
-            style="background: var(--surface-muted)"
+            class="sticky top-0 z-10 flex cursor-pointer select-none items-center gap-3 bg-default px-4.5 py-3"
             @click="toggleCollapsed(seg.key)"
           >
             <span
@@ -258,18 +252,18 @@ function jumpTo(key: SectionKey) {
             />
             <div class="min-w-0 flex-1">
               <div class="flex items-baseline gap-2">
-                <span class="truncate text-2sm text-highlighted">{{ seg.row?.label ?? 'Preparation' }}</span>
+                <span class="truncate text-sm text-highlighted">{{ seg.row?.label ?? 'Preparation' }}</span>
                 <span
                   v-if="seg.row"
-                  class="k-mono text-3xs text-dimmed"
+                  class="text-xs tabular-nums text-dimmed"
                 >{{ seg.row.stepId }}</span>
                 <span
                   v-if="seg.row && seg.row.iteration !== null"
-                  class="k-mono text-3xs text-dimmed"
+                  class="text-xs tabular-nums text-dimmed"
                 >#{{ seg.row.iteration + 1 }}</span>
                 <span
                   v-if="seg.row && seg.row.attempt > 1"
-                  class="k-mono text-3xs text-accent-orange"
+                  class="text-xs text-(--status-orange)"
                 >{{ seg.row.attempt }} attempts</span>
               </div>
               <p

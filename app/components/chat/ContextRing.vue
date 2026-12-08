@@ -26,7 +26,7 @@ const dash = computed(() => CIRCUMFERENCE * (1 - (percent.value ?? 0) / 100))
 const color = computed(() => {
   if (percent.value === null) return 'var(--text-dimmed)'
   if (percent.value >= 80) return 'var(--status-error)'
-  if (percent.value >= 50) return 'var(--accent-orange)'
+  if (percent.value >= 50) return 'var(--status-orange)'
   return 'var(--primary)'
 })
 
@@ -110,7 +110,7 @@ function compact() {
   >
     <button
       type="button"
-      class="flex size-8 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-elevated/60"
+      class="flex size-8 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-elevated"
       :aria-expanded="open"
       aria-label="Context window usage"
       @mouseenter="scheduleOpen"
@@ -151,8 +151,8 @@ function compact() {
       @mouseleave="scheduleClose(PANEL_LEAVE_MS)"
     >
       <div class="flex items-center justify-between gap-3">
-        <span class="text-2sm text-highlighted">Context window</span>
-        <span class="k-mono text-2xs text-muted">{{ summary ?? 'no usage yet' }}</span>
+        <span class="text-sm text-highlighted">Context window</span>
+        <span class="text-xs tabular-nums text-muted">{{ summary ?? 'no usage yet' }}</span>
       </div>
       <div
         class="mt-2 h-1 overflow-hidden rounded-full"
@@ -165,14 +165,14 @@ function compact() {
       </div>
       <div
         v-if="usage?.cost != null"
-        class="mt-2 flex items-center justify-between text-2xs text-muted"
+        class="mt-2 flex items-center justify-between text-xs text-muted"
       >
         <span>Cost</span>
-        <span class="k-mono">${{ usage.cost.toFixed(2) }}</span>
+        <span class="tabular-nums">${{ usage.cost.toFixed(2) }}</span>
       </div>
       <UButton
         color="neutral"
-        variant="outline"
+        variant="subtle"
         size="xs"
         block
         class="mt-3"

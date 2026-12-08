@@ -43,7 +43,7 @@ const armed = ref(false)
 const list = computed(() => props.list)
 
 const borderColor = computed(() => {
-  if (editable.value && issues.value.length) return 'var(--accent-orange)'
+  if (editable.value && issues.value.length) return 'var(--status-orange)'
   if (open.value) return 'var(--border-accented)'
   return TREAT[status.value].border
 })
@@ -69,8 +69,7 @@ function remove() {
     >
       <span
         v-if="status === 'done'"
-        class="k-mono grid size-7.5 flex-none place-items-center rounded-full"
-        style="background: var(--lime-950); border: 1px solid var(--primary-border); color: var(--primary)"
+        class="tabular-nums grid size-7.5 flex-none place-items-center rounded-full bg-(--primary-bg) text-primary"
       >
         <UIcon
           name="i-lucide-check"
@@ -79,8 +78,7 @@ function remove() {
       </span>
       <span
         v-else-if="status === 'running'"
-        class="grid size-7.5 flex-none place-items-center rounded-full"
-        style="background: color-mix(in oklab, var(--accent-orange) 20%, var(--surface-muted)); border: 1px solid var(--accent-orange)"
+        class="grid size-7.5 flex-none place-items-center rounded-full bg-(--status-orange-bg)"
       >
         <KStatusDot
           color="orange"
@@ -90,21 +88,20 @@ function remove() {
       </span>
       <span
         v-else-if="status === 'error'"
-        class="k-mono grid size-7.5 flex-none place-items-center rounded-full text-2sm font-semibold"
-        style="background: color-mix(in oklab, var(--status-error) 18%, var(--surface-muted)); border: 1px solid var(--status-error); color: var(--status-error)"
+        class="tabular-nums grid size-7.5 flex-none place-items-center rounded-full bg-(--status-error-bg) text-sm font-semibold text-(--status-error)"
       >!</span>
       <span
         v-else-if="status === 'skipped'"
-        class="k-mono grid size-7.5 flex-none place-items-center rounded-full border border-muted bg-(--surface-muted) text-dimmed"
-      >–</span>
+        class="tabular-nums grid size-7.5 flex-none place-items-center rounded-full border border-muted bg-default text-dimmed"
+      >-</span>
       <span
         v-else
-        class="k-mono grid size-7.5 flex-none place-items-center rounded-full text-xs font-semibold"
+        class="tabular-nums grid size-7.5 flex-none place-items-center rounded-full text-xs font-semibold"
         :style="editable && issues.length
-          ? { background: 'color-mix(in oklab, var(--accent-orange) 12%, var(--surface-muted))', border: '1px solid var(--accent-orange)', color: 'var(--accent-orange)' }
+          ? { background: 'var(--status-orange-bg)', color: 'var(--status-orange)' }
           : status === 'selected'
-            ? { background: 'var(--surface-accented)', border: '1px solid var(--border-accented)', color: 'var(--text-toned)' }
-            : { background: 'var(--surface-muted)', border: '1px solid var(--border-accented)', color: 'var(--text-muted)' }"
+            ? { background: 'var(--ui-bg-accented)', border: '1px solid var(--border-accented)', color: 'var(--text-default)' }
+            : { background: 'var(--ui-bg)', border: '1px solid var(--border-accented)', color: 'var(--text-muted)' }"
       >{{ index + 1 }}</span>
       <span
         v-if="!last"
@@ -164,8 +161,8 @@ function remove() {
             >{{ meta.label }}</span>
             <span
               class="block truncate"
-              :class="top ? 'mt-1 text-xs' : 'text-3xs'"
-              :style="{ color: status === 'error' ? 'var(--status-error)' : editable && issues.length ? 'var(--accent-orange)' : 'var(--text-muted)' }"
+              :class="top ? 'mt-1 text-xs' : 'text-xs'"
+              :style="{ color: status === 'error' ? 'var(--status-error)' : editable && issues.length ? 'var(--status-orange)' : 'var(--text-muted)' }"
             >
               {{ editable && issues.length ? issueSummary({ step, issues }) : (meta.detail || 'Not configured yet') }}
             </span>
@@ -173,11 +170,11 @@ function remove() {
         </button>
         <span
           v-if="node.runs != null && node.runs > 1"
-          class="k-mono flex-none rounded-full border border-muted px-1.5 text-3xs leading-4 text-dimmed"
+          class="tabular-nums flex-none rounded-md border border-muted px-1.5 text-xs leading-4 text-dimmed"
         >×{{ node.runs }}</span>
         <span
           v-if="STATUS_LABEL[status]"
-          class="k-mono flex-none text-3xs uppercase tracking-widest"
+          class="flex-none text-xs font-medium"
           :style="{ color: STATUS_LABEL[status]!.color }"
         >{{ STATUS_LABEL[status]!.text }}</span>
         <UButton

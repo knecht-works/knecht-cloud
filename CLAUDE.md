@@ -105,3 +105,19 @@ Never write:
 - Comments explaining how a platform mechanism works (Teleport, fixed positioning, a watcher, a cascade, an index). The reader knows Vue, Nuxt, SQLite and the browser; only say what is specific to THIS code
 
 Test: delete the comment. If the reader loses nothing, it should not exist. When you touch a file, do not add comments to code you did not change, and do not remove existing ones unless asked.
+
+## 8. Colors
+
+**One solid token system shared by app code and Nuxt UI (enforced by `knecht-colors/neutral-tokens`).**
+
+All tokens live in `app/assets/css/main.css`. Never use raw Tailwind gray palettes (`zinc`, `neutral`, `gray`, `slate`, `stone`), raw hex classes (`bg-[#...]`), `color-mix()`, or color opacity slashes (`bg-elevated/50`, `border-(--status-error)/60`, `text-dimmed/50`). Only `bg-black/*` image scrims are allowed.
+
+- **Surfaces (4 solid steps):** `bg-base` (canvas, sidebar, terminal, recessed drawers revealed behind cards like expanded table/step rows), `bg-default` (cards, panels, modals, dropdowns, disabled inputs, active sidebar/session nav items on `bg-base`), `bg-elevated` (active inputs and chat prompt, code blocks and tool outputs, hovers on base/default, neutral badges, inline code, table headers), `bg-accented` (hovers on elevated, icon boxes, filter chips, active segmented controls, switch/progress tracks). Never use `bg-muted`.
+- **Neutral text (4 steps):** `text-highlighted` (headings, active labels), `text-default` (body text), `text-muted` (descriptions, metadata, neutral badges), `text-dimmed` (placeholders, separators, disabled). Never use `text-toned`. Avoid decorative icons.
+- **Borders (3 steps):** `border-muted` (inner dividers), `border-default` (cards, inputs, modals), `border-accented` (interactive hover borders).
+- **Status surfaces (solid, always borderless, enforced by `knecht-design/status-surface`):** `--primary` / `--primary-bg`, and `--status-{error,orange,amber}` with `-bg`. Colored status surfaces never have a border and never use gray (`text-muted` / `text-dimmed`) copy inside (use the matching status text color, or `text-highlighted` for links).
+- **Badges & status dots (`knecht-design/no-ubadge`, `knecht-design/no-status-dot-with-text`):** Use borderless `KStatusBadge` or `KLastUsedBadge`, never `UBadge`. Never place `KStatusDot` before status text; status text alone suffices, and a dot is only allowed when there is no space for a badge and no status text is shown.
+- **Charts & Health:** `--chart-{green,red,orange,amber,blue,purple,neutral}`.
+- **Third-party logos & frameworks:** `--brand-<company>` (e.g. `--brand-jira`, `--brand-sentry`, `--brand-craft`).
+- **Buttons (3 allowed styles, enforced by `knecht-forms/button-variant`):** `solid` (`primary`, `neutral`, `error`) for main actions (text or icon), `subtle` (`neutral`) for secondary actions (text or icon), and `ghost` (`neutral`) for small icons only (never text).
+- **Fonts & type scale (`knecht-design/type-scale`, `knecht-design/rare-mono`, `knecht-design/no-uppercase-label`):** Geist Sans in sentence case (no `uppercase` or wide tracking) is the default for all UI text (`tabular-nums` for numbers and dates). Use only `text-xs`, `text-sm`, and `text-xl`, with `text-2xl` reserved strictly for `KTopBar`, `KLogo`, and `KMetric`. Reserve `k-mono` / `.k-code` strictly for real code, logs, terminal output, diffs, URLs, slash commands, and variable paths.

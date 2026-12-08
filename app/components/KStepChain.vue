@@ -42,7 +42,7 @@ const visible = computed(() => {
         :style="{ width: `${link}px` }"
       />
       <span
-        class="grid flex-none place-items-center border border-default bg-(--surface-accented)"
+        class="grid flex-none place-items-center border border-default bg-accented"
         :class="large ? 'size-8 rounded-lg' : 'size-6 rounded-md'"
         :style="{ color: STEP_KIND_COLOR[s.kind] }"
       >
@@ -60,7 +60,7 @@ const visible = computed(() => {
       />
       <span
         class="grid flex-none place-items-center border border-default text-muted tabular-nums"
-        :class="large ? 'size-8 rounded-lg text-xs' : 'size-6 rounded-md text-2xs'"
+        :class="large ? 'size-8 rounded-lg text-xs' : 'size-6 rounded-md text-xs'"
       >+{{ visible.hidden }}</span>
     </template>
   </div>

@@ -100,7 +100,7 @@ const activity = computed(() => replyActivity(props.turns))
       >
         <button
           type="button"
-          class="flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 text-left text-xs hover:bg-elevated/60"
+          class="flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 text-left text-xs hover:bg-elevated"
           @click="toggleGroup(block.items[0]!.id)"
         >
           <span class="flex size-4 flex-none items-center justify-center">
@@ -125,7 +125,7 @@ const activity = computed(() => replyActivity(props.turns))
           <span class="flex-none text-muted">{{ groupSummary(block.items) }}</span>
           <span
             v-if="!openGroups.has(block.items[0]!.id) && groupCurrent(block.items)"
-            class="k-mono min-w-0 flex-1 truncate text-dimmed"
+            class="min-w-0 flex-1 truncate text-dimmed"
           >{{ groupCurrent(block.items) }}</span>
         </button>
         <div

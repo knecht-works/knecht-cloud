@@ -16,7 +16,7 @@ defineProps<{
       :radius="9"
     />
     <div class="min-w-0">
-      <div class="truncate text-[15px] font-medium leading-tight text-highlighted">
+      <div class="truncate text-sm font-medium leading-tight text-highlighted">
         {{ name }}
       </div>
       <slot>

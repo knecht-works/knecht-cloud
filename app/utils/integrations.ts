@@ -20,7 +20,7 @@ export const INTEGRATION_UI: Record<IntegrationId, IntegrationUi> = {
   github: {
     label: 'GitHub',
     icon: 'i-simple-icons-github',
-    color: 'var(--text-toned)',
+    color: 'var(--text-default)',
     mention: { as: 'knecht-works', on: 'an issue or pull request' },
     objects: {
       issue: { icon: 'i-simple-icons-github', label: 'Issue', color: 'var(--text-highlighted)', prefix: '#' },

@@ -28,7 +28,6 @@ const counts = computed(() => {
   <KAlertBanner
     v-if="alerts.length"
     icon="i-lucide-shield-alert"
-    :icon-color="severityMeta(alerts[0]!.severity).text"
     :title="`${alerts.length} security ${alerts.length === 1 ? 'issue' : 'issues'}`"
     :to="`/projects/${projectId}/health`"
   >
@@ -41,6 +40,7 @@ const counts = computed(() => {
         :project-id="projectId"
         :security="security!"
         neutral
+        solid
       />
     </template>
   </KAlertBanner>

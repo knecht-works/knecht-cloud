@@ -54,7 +54,7 @@ async function runGc() {
       accent="var(--primary)"
       class="mt-4.5"
     >
-      <p class="max-w-2xl text-2sm leading-relaxed text-muted">
+      <p class="max-w-2xl text-sm leading-relaxed text-muted">
         Pick what to clean up. Everything except the Knecht cache is also cleaned automatically every hour.
       </p>
       <div class="mt-4 flex flex-col gap-3">
@@ -71,7 +71,7 @@ async function runGc() {
       <UButton
         size="lg"
         color="neutral"
-        variant="outline"
+        variant="subtle"
         :label="selected.length ? `Clean up ${selected.length} selected` : 'Clean up'"
         :loading="runningGc"
         :disabled="!selected.length"

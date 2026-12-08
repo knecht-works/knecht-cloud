@@ -38,8 +38,8 @@ const toastError = useToastError()
 type Tile = IntegrationId | 'schedule' | 'manual' | 'security'
 const isIntegrationTile = (key: Tile): key is IntegrationId => key !== 'schedule' && key !== 'manual' && key !== 'security'
 const TILES: { key: Tile, label: string, icon: string }[] = [
-  { key: 'schedule', label: 'Schedule', icon: 'i-lucide-clock' },
   { key: 'manual', label: 'Manual', icon: 'i-lucide-mouse-pointer-click' },
+  { key: 'schedule', label: 'Schedule', icon: 'i-lucide-clock' },
   { key: 'security', label: 'Security', icon: 'i-lucide-shield-alert' },
   ...INTEGRATION_IDS.map(id => ({ key: id, ...integrationUi(id) })),
 ]
@@ -53,7 +53,7 @@ const workflowId = ref<number>()
 const projectIds = ref<number[]>([])
 const config = ref<Record<string, unknown>>({})
 const branch = ref<string | null>(null)
-const valid = ref(false)
+const valid = ref(tile.value === 'manual')
 const creating = ref(false)
 const attempted = ref(false)
 
@@ -214,7 +214,7 @@ watch(open, (isOpen) => {
                   <span
                     v-for="item in projectItems.filter(p => projectIds.includes(p.value))"
                     :key="item.value"
-                    class="k-code text-xs"
+                    class="rounded-sm border border-default bg-accented px-1.5 py-0.5 text-xs text-default"
                   >{{ item.label }}</span>
                 </span>
                 <span
@@ -250,19 +250,16 @@ watch(open, (isOpen) => {
               />
             </UFormField>
             <div>
-              <div
-                class="grid gap-2"
-                :style="{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 150px))` }"
-              >
+              <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6">
                 <button
                   v-for="src in tiles"
                   :key="src.key"
                   type="button"
-                  class="flex cursor-pointer flex-col items-center gap-1.5 rounded-md border p-4 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                  class="flex cursor-pointer flex-col items-center gap-1.5 rounded-md border p-3.5 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-40"
                   :disabled="!supported(src.key)"
                   :class="tile === src.key
-                    ? 'border-(--primary-border) bg-(--lime-950)'
-                    : 'border-muted bg-(--surface-muted) enabled:hover:border-default'"
+                    ? 'border-transparent bg-(--primary-bg) text-primary'
+                    : 'border-default bg-elevated enabled:hover:border-accented enabled:hover:bg-accented'"
                   @click="tile = src.key"
                 >
                   <UIcon
@@ -272,7 +269,7 @@ watch(open, (isOpen) => {
                   />
                   <span
                     class="text-xs font-medium"
-                    :class="tile === src.key ? 'text-highlighted' : 'text-muted'"
+                    :class="tile === src.key ? 'text-primary' : 'text-muted'"
                   >{{ src.label }}</span>
                 </button>
               </div>
@@ -285,18 +282,18 @@ watch(open, (isOpen) => {
               />
               <p
                 v-else-if="source === 'manual'"
-                class="rounded-md border border-muted bg-(--surface-muted) px-3 py-2.5 text-2xs leading-normal text-muted"
+                class="text-sm leading-normal text-muted"
               >
                 Runs only when you start it: the Run button in the workflow's trigger list starts one run in every selected project.
               </p>
               <p
                 v-else-if="integration && !integration.configured"
-                class="rounded-md border border-muted bg-(--surface-muted) px-3 py-2.5 text-2xs leading-normal text-muted"
+                class="rounded-md border border-muted bg-default px-3 py-2.5 text-xs leading-normal text-muted"
               >
                 {{ integration.name }} is not connected yet. Connect it in
                 <NuxtLink
                   to="/settings/integrations"
-                  class="text-toned underline underline-offset-2"
+                  class="text-default underline underline-offset-2"
                 >Settings → Integrations</NuxtLink>
                 first.
               </p>

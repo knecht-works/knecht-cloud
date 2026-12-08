@@ -47,7 +47,7 @@ defineShortcuts({
           v-if="files.length > 1"
           icon="i-lucide-chevron-left"
           color="neutral"
-          variant="outline"
+          variant="subtle"
           aria-label="Previous screenshot"
           @mousedown.prevent
           @click.stop="step(-1)"
@@ -62,7 +62,7 @@ defineShortcuts({
           v-if="files.length > 1"
           icon="i-lucide-chevron-right"
           color="neutral"
-          variant="outline"
+          variant="subtle"
           aria-label="Next screenshot"
           @mousedown.prevent
           @click.stop="step(1)"

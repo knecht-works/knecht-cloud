@@ -165,13 +165,13 @@ onMounted(placeBox)
       >
         <span
           v-if="box?.list === 'active'"
-          class="pointer-events-none absolute inset-x-0 top-0 rounded-md border border-default bg-(--surface-glass) ease-out"
+          class="pointer-events-none absolute inset-x-0 top-0 rounded-md border border-default bg-default ease-out"
           :class="boxSlides ? 'transition-[translate,height] duration-200' : ''"
           :style="{ translate: `0 ${box.top}px`, height: `${box.height}px` }"
         />
         <p
           v-if="!active.length && (done.length || query)"
-          class="px-3 py-2 text-2sm text-muted"
+          class="px-3 py-2 text-sm text-muted"
         >
           {{ query.trim() ? 'No session matches.' : 'No active sessions.' }}
         </p>
@@ -251,7 +251,7 @@ onMounted(placeBox)
             >
               <button
                 type="button"
-                class="relative z-2 -my-1 hidden size-6 flex-none cursor-pointer items-center justify-center rounded-md text-dimmed transition-colors hover:bg-(--surface-accented) hover:text-highlighted group-focus-within:flex group-hover:flex"
+                class="relative z-2 -my-1 hidden size-6 flex-none cursor-pointer items-center justify-center rounded-md text-dimmed transition-colors hover:bg-accented hover:text-highlighted group-focus-within:flex group-hover:flex"
                 :aria-label="`${r.closed ? 'Reopen' : 'Mark done'}: ${r.title}`"
                 :disabled="togglingId === r.group.sessionId"
                 @click="setStatus(r, r.closed ? 'open' : 'closed')"
@@ -266,7 +266,7 @@ onMounted(placeBox)
           <p
             data-title
             class="truncate text-sm font-medium leading-snug"
-            :class="r.group.sessionId === selectedSessionId ? 'text-highlighted' : r.closed ? 'text-muted' : 'text-toned'"
+            :class="r.group.sessionId === selectedSessionId ? 'text-highlighted' : r.closed ? 'text-muted' : 'text-default'"
           >
             {{ r.title }}
           </p>
@@ -312,7 +312,7 @@ onMounted(placeBox)
       </div>
       <div
         v-if="done.length"
-        class="absolute -inset-x-5 bottom-0 flex flex-col overflow-hidden bg-(--surface-base) transition-[height] duration-300 ease-out before:absolute before:inset-x-5 before:top-0 before:border-t before:border-default"
+        class="absolute -inset-x-5 bottom-0 flex flex-col overflow-hidden bg-base transition-[height] duration-300 ease-out before:absolute before:inset-x-5 before:top-0 before:border-t before:border-default"
         :class="doneOpen ? 'h-full' : 'h-12'"
       >
         <button
@@ -335,7 +335,7 @@ onMounted(placeBox)
         >
           <span
             v-if="box?.list === 'done'"
-            class="pointer-events-none absolute inset-x-5 top-0 rounded-md border border-default bg-(--surface-glass) ease-out"
+            class="pointer-events-none absolute inset-x-5 top-0 rounded-md border border-default bg-default ease-out"
             :class="boxSlides ? 'transition-[translate,height] duration-200' : ''"
             :style="{ translate: `0 ${box.top}px`, height: `${box.height}px` }"
           />
@@ -375,7 +375,7 @@ onMounted(placeBox)
             >
               <button
                 type="button"
-                class="relative z-2 -mr-1.5 hidden size-6 flex-none cursor-pointer items-center justify-center rounded-md text-dimmed transition-colors hover:bg-(--surface-accented) hover:text-highlighted group-focus-within:flex group-hover:flex"
+                class="relative z-2 -mr-1.5 hidden size-6 flex-none cursor-pointer items-center justify-center rounded-md text-dimmed transition-colors hover:bg-accented hover:text-highlighted group-focus-within:flex group-hover:flex"
                 :aria-label="`Reopen: ${r.title}`"
                 :disabled="togglingId === r.group.sessionId"
                 @click="setStatus(r, 'open')"
@@ -390,7 +390,7 @@ onMounted(placeBox)
           <button
             v-if="doneMore > 0"
             type="button"
-            class="flex flex-none cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-sm text-dimmed transition-colors hover:text-muted"
+            class="flex flex-none cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-sm text-muted transition-colors hover:text-default"
             @click="doneLimit += DONE_STEP"
           >
             <UIcon

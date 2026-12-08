@@ -44,7 +44,7 @@ watch(model, (value) => {
       >
         <UButton
           color="neutral"
-          variant="link"
+          variant="ghost"
           size="sm"
           :icon="revealed ? 'i-lucide-eye-off' : 'i-lucide-eye'"
           :aria-label="revealed ? 'Hide value' : 'Show value'"

@@ -57,7 +57,7 @@ const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
     <KTopBar title="Sessions" />
 
     <div class="@container relative mb-5.5">
-      <span class="k-mono absolute bottom-full right-0 mb-2 text-2xs text-dimmed">
+      <span class="absolute bottom-full right-0 mb-2 text-xs tabular-nums text-dimmed">
         Last 14 days
       </span>
       <div class="grid grid-cols-1 gap-4 @xl:grid-cols-2 @5xl:grid-cols-4">
@@ -68,7 +68,7 @@ const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
           <KMiniBars :days="stats.days" />
         </KMetric>
         <KMetric
-          :value="stats.rate.value === null ? '–' : `${stats.rate.value}%`"
+          :value="stats.rate.value === null ? '-' : `${stats.rate.value}%`"
           label="Success rate"
           :delta="rateDelta?.text"
           :delta-color="rateDelta?.color"
@@ -76,7 +76,7 @@ const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
           <KSparkline :values="stats.rate.series" />
         </KMetric>
         <KMetric
-          :value="stats.duration.value === null ? '–' : formatDuration(stats.duration.value)"
+          :value="stats.duration.value === null ? '-' : formatDuration(stats.duration.value)"
           label="Median duration"
           :delta="durationDelta?.text"
           :delta-color="durationDelta?.color"
@@ -84,7 +84,7 @@ const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
           <KSparkline :values="stats.duration.series" />
         </KMetric>
         <KMetric
-          :value="stats.triggered === null ? '–' : `${stats.triggered}%`"
+          :value="stats.triggered === null ? '-' : `${stats.triggered}%`"
           label="Started by trigger"
         >
           <svg
@@ -99,7 +99,7 @@ const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
               cy="18"
               r="14"
               fill="none"
-              stroke="var(--surface-elevated)"
+              stroke="var(--ui-bg-elevated)"
               stroke-width="5"
             />
             <circle
@@ -134,10 +134,10 @@ const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
         class="h-20 w-auto drop-shadow-mascot"
       >
       <div>
-        <div class="text-sm font-medium text-toned">
+        <div class="text-sm font-medium text-default">
           No runs yet
         </div>
-        <p class="mx-auto mt-1.5 max-w-105 text-2sm leading-normal text-muted">
+        <p class="mx-auto mt-1.5 max-w-105 text-sm leading-normal text-muted">
           A run is one execution of a workflow against a project. Start a workflow from a
           project, a workflow, or a trigger, and it shows up here.
         </p>
