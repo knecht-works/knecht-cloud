@@ -3,6 +3,8 @@ import { buttonClasses, buttonVariant, controlRowSize, defaultControlSize, iconB
 import { neutralTokens } from './eslint/color-rules.mjs'
 import { badgeTone, emptyState, hoverFill, inlineLink, inset, noShadow, noDashes, noStatusDotWithText, noUBadge, noUModal, noUppercaseLabel, rareMono, spinner, statusSurface, typeScale } from './eslint/design-rules.mjs'
 
+const knechtDesign = { rules: { 'no-ubadge': noUBadge, 'badge-tone': badgeTone, 'inline-link': inlineLink, 'spinner': spinner, 'inset': inset, 'no-shadow': noShadow, 'no-umodal': noUModal, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes, 'hover-fill': hoverFill, 'empty-state': emptyState } }
+
 // Every query goes through a store, so live updates cannot be skipped.
 const storeQueries = {
   meta: { type: 'problem', schema: [] },
@@ -53,6 +55,11 @@ export default withNuxt(
     rules: { 'knecht/store-queries': 'error' },
   },
   {
+    files: ['server/**/*.ts', 'shared/**/*.ts'],
+    plugins: { 'knecht-design': knechtDesign },
+    rules: { 'knecht-design/no-dashes': 'error' },
+  },
+  {
     files: ['app/**/*.vue'],
     plugins: { 'knecht-forms': { rules: { 'button-classes': buttonClasses, 'button-variant': buttonVariant, 'help-below': helpBelow, 'control-row-size': controlRowSize, 'default-control-size': defaultControlSize, 'icon-or-label': iconOrLabel, 'icon-button': iconButton, 'labeled-control': labeledControl, 'themed-only': themedOnly } } },
     rules: { 'vue/no-undef-components': 'error', 'knecht-forms/button-classes': 'error', 'knecht-forms/button-variant': 'error', 'knecht-forms/help-below': 'error', 'knecht-forms/control-row-size': 'error', 'knecht-forms/default-control-size': 'error', 'knecht-forms/icon-or-label': 'error', 'knecht-forms/icon-button': 'error', 'knecht-forms/labeled-control': 'error', 'knecht-forms/themed-only': 'error' },
@@ -61,7 +68,7 @@ export default withNuxt(
     files: ['app/**/*.{ts,vue}'],
     plugins: {
       'knecht-colors': { rules: { 'neutral-tokens': neutralTokens } },
-      'knecht-design': { rules: { 'no-ubadge': noUBadge, 'badge-tone': badgeTone, 'inline-link': inlineLink, 'spinner': spinner, 'inset': inset, 'no-shadow': noShadow, 'no-umodal': noUModal, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes, 'hover-fill': hoverFill, 'empty-state': emptyState } },
+      'knecht-design': knechtDesign,
     },
     rules: {
       'knecht-colors/neutral-tokens': 'error',
