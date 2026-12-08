@@ -78,11 +78,13 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
   const runs = ref<ChatRun[]>([])
   const turns = ref<ChatTurn[]>([])
 
-  const { data, refresh, status: loadStatus } = useFetch<TranscriptResponse>(`/api/sessions/${sessionId}/transcript`, { lazy: true })
+  // Client only: turns show local times, which the server would render in its own zone.
+  const request = useFetch<TranscriptResponse>(`/api/sessions/${sessionId}/transcript`, { server: false })
+  const { data, refresh, status: loadStatus } = request
   const loaded = computed(() => loadStatus.value !== 'idle' && loadStatus.value !== 'pending')
 
   // A fetch answers from before the newest events: never let it move a turn backwards.
-  watch(data, (d) => {
+  function apply(d: TranscriptResponse | null | undefined) {
     if (!d) return
     runs.value = d.runs
     const known = new Map(turns.value.map(t => [t.id, t]))
@@ -93,7 +95,10 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
       }),
       ...turns.value.filter(t => t.optimistic),
     ]
-  })
+  }
+  watch(data, apply)
+  // Applied here too: the watcher may not have run yet when a caller awaiting this renders.
+  const ready = request.then(() => apply(data.value))
 
   // The stream often delivers the new row before the POST answers: the optimistic bubble becomes that row.
   function applyTurn(f: Omit<ChatTurn, 'items'>) {
@@ -207,7 +212,7 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
     if (followup) await $fetch(`/api/runs/${runId()}/followups/cancel`, { method: 'POST' })
   }
 
-  return { runs, turns, active, loaded, refresh, send, unqueue, retry, stop }
+  return { runs, turns, active, loaded, ready, refresh, send, unqueue, retry, stop }
 }
 
 function mergeItems(current: ChatItem[], fetched: ChatItem[]): ChatItem[] {
