@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue'
 import KSpinner from '~/components/KSpinner.vue'
-import { NuxtLink, UIcon, UTooltip } from '#components'
+import KLink from '~/components/KLink.vue'
+import { UIcon, UTooltip } from '#components'
 import type { ProjectIssue, Severity } from '@knecht-works/bote'
 import type { ProjectSecurity } from '#shared/utils/security'
 import KEmptyState from '~/components/KEmptyState.vue'
@@ -121,10 +122,7 @@ const npmMissing = computed(() => {
         name="i-lucide-zap"
         class="size-3.5 flex-none"
       />
-      <span class="truncate">Connected with "<NuxtLink
-        :to="`/workflows/${security.automation.workflowId}`"
-        class="text-default transition-colors hover:text-highlighted"
-      >{{ security.automation.workflowName }}</NuxtLink>" workflow</span>
+      <span class="truncate">Connected with "<KLink :to="`/workflows/${security.automation.workflowId}`">{{ security.automation.workflowName }}</KLink>" workflow</span>
     </p>
   </div>
 </template>

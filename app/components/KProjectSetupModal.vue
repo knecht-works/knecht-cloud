@@ -17,6 +17,8 @@ import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
 import KModal from '~/components/KModal.vue'
 import KIconButton from '~/components/KIconButton.vue'
+import KInset from '~/components/KInset.vue'
+import KAlertBanner from '~/components/KAlertBanner.vue'
 import { UIcon, USelectMenu, UFormField, UButton, UInput } from '#components'
 
 const open = defineModel<boolean>('open', { required: true })
@@ -350,9 +352,10 @@ watch(open, (isOpen) => {
               accept=".sql,.gz,.sql.gz,.zip,.bz2,.xz,.tar,.mysql"
               @change="pickDump"
             >
-            <div
+            <KInset
               v-if="dumpFile"
-              class="flex h-9 items-center gap-2 rounded-md border border-default bg-elevated ps-3 pe-1"
+              flush
+              class="flex h-9 items-center gap-2 ps-3 pe-1"
             >
               <UIcon
                 name="i-lucide-database"
@@ -365,7 +368,7 @@ watch(open, (isOpen) => {
                 label="Remove dump"
                 @click="() => { dumpFile = null }"
               />
-            </div>
+            </KInset>
             <UButton
               v-else
               label="Choose dump"
@@ -416,16 +419,12 @@ watch(open, (isOpen) => {
               />
             </div>
           </UFormField>
-          <p
+          <KAlertBanner
             v-if="createError"
-            class="flex items-start gap-2 rounded-md bg-(--status-error-bg) px-3 py-2.5 text-xs text-(--status-error)"
+            icon="i-lucide-triangle-alert"
           >
-            <UIcon
-              name="i-lucide-triangle-alert"
-              class="mt-0.5 size-3.5 flex-none"
-            />
-            <span>{{ createError }}</span>
-          </p>
+            {{ createError }}
+          </KAlertBanner>
         </div>
 
         <div
