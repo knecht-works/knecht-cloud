@@ -19,7 +19,8 @@
 #      baked to match (ddev does that itself), and both own the shared state dirs.
 #   2. Clones the repo to /opt/knecht at the newest release tag (compose file,
 #      Caddyfile, scripts live there; the app itself runs from the GHCR image).
-#   3. Installs Docker and creates the state dirs. ddev comes with the
+#   3. Installs Docker, raises the inotify watch limit for parallel dev
+#      servers and creates the state dirs. ddev comes with the
 #      Knecht image.
 #   4. Writes /opt/knecht/.env (asks one question: your domain).
 #   5. Pulls and starts the app + the caddy TLS entry point.
@@ -117,6 +118,12 @@ else
   apt-get update -qq
   apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin
 fi
+
+# Every run's web container shares the knecht uid, and one Nuxt/Vite dev server
+# alone holds ~30k watches, so the kernel default (~60k on 8 GB) fits two runs.
+say "Raising the inotify watch limit"
+echo 'fs.inotify.max_user_watches = 1048576' > /etc/sysctl.d/90-knecht.conf
+sysctl -q -p /etc/sysctl.d/90-knecht.conf
 
 say "Creating $PROJECTS_DIR and $DATA_DIR"
 mkdir -p "$PROJECTS_DIR" "$DATA_DIR/.ddev"
