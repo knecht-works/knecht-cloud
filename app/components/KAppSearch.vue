@@ -2,7 +2,7 @@
 import { useProjects } from '~/composables/useProjects'
 import { useWorkflows } from '~/composables/useWorkflows'
 import { useIntegrations } from '~/composables/useIntegrations'
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import { defineShortcuts } from '#imports'
 import { frameworkMeta } from '~/utils/dashboard'
 import KModal from '~/components/KModal.vue'
@@ -24,7 +24,7 @@ const SETTINGS = [
   { label: 'Remote access', suffix: 'SSH target', icon: 'i-lucide-terminal', to: '/settings/advanced' },
 ]
 
-const open = ref(false)
+const open = defineModel<boolean>('open', { default: false })
 defineShortcuts({
   meta_k: () => { open.value = true },
 })
