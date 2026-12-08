@@ -1,9 +1,9 @@
 import withNuxt from './.nuxt/eslint.config.mjs'
 import { buttonClasses, buttonVariant, controlRowSize, defaultControlSize, iconButton, iconOrLabel, labeledControl, themedOnly, helpBelow } from './eslint/form-rules.mjs'
 import { neutralTokens } from './eslint/color-rules.mjs'
-import { badgeTone, emptyState, hoverFill, inlineLink, inset, noShadow, noDashes, noStatusDotWithText, noUBadge, noUModal, noUppercaseLabel, rareMono, spinner, statusSurface, typeScale } from './eslint/design-rules.mjs'
+import { badgeTone, emptyState, hoverFill, inlineLink, inset, noShadow, noDashes, noStatusDotWithText, noUAlert, noUBadge, noUModal, noUppercaseLabel, rareMono, spinner, statusSurface, typeScale } from './eslint/design-rules.mjs'
 
-const knechtDesign = { rules: { 'no-ubadge': noUBadge, 'badge-tone': badgeTone, 'inline-link': inlineLink, 'spinner': spinner, 'inset': inset, 'no-shadow': noShadow, 'no-umodal': noUModal, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes, 'hover-fill': hoverFill, 'empty-state': emptyState } }
+const knechtDesign = { rules: { 'no-ubadge': noUBadge, 'badge-tone': badgeTone, 'inline-link': inlineLink, 'spinner': spinner, 'inset': inset, 'no-shadow': noShadow, 'no-umodal': noUModal, 'no-ualert': noUAlert, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes, 'hover-fill': hoverFill, 'empty-state': emptyState } }
 
 // Every query goes through a store, so live updates cannot be skipped.
 const storeQueries = {
@@ -74,6 +74,7 @@ export default withNuxt(
       'knecht-colors/neutral-tokens': 'error',
       'knecht-design/no-ubadge': 'error',
       'knecht-design/no-umodal': 'error',
+      'knecht-design/no-ualert': 'error',
       'knecht-design/badge-tone': 'error',
       'knecht-design/inline-link': 'error',
       'knecht-design/spinner': 'error',

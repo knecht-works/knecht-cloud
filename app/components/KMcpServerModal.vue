@@ -9,7 +9,8 @@ import KModal from '~/components/KModal.vue'
 import KSecretField from '~/components/KSecretField.vue'
 import KIconButton from '~/components/KIconButton.vue'
 import KLink from '~/components/KLink.vue'
-import { UAlert, UButton, UFormField, UIcon, UInput, USelect, USwitch } from '#components'
+import KAlertBanner from '~/components/KAlertBanner.vue'
+import { UButton, UFormField, UIcon, UInput, USelect, USwitch } from '#components'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
@@ -329,12 +330,12 @@ async function save() {
             />
           </div>
         </UFormField>
-        <UAlert
+        <KAlertBanner
           v-if="error && !error.field"
-          color="error"
-          variant="subtle"
-          :description="error.message"
-        />
+          icon="i-lucide-circle-alert"
+        >
+          {{ error.message }}
+        </KAlertBanner>
       </form>
     </template>
 

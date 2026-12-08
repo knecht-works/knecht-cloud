@@ -130,18 +130,6 @@ export default defineAppConfig({
         },
       },
     },
-    alert: {
-      compoundVariants: [
-        { color: 'primary', variant: 'soft', class: { root: 'bg-(--primary-bg) text-primary ring-0' } },
-        { color: 'primary', variant: 'subtle', class: { root: 'bg-(--primary-bg) text-primary ring-0' } },
-        { color: 'warning', variant: 'soft', class: { root: 'bg-(--status-amber-bg) text-(--status-amber) ring-0' } },
-        { color: 'warning', variant: 'subtle', class: { root: 'bg-(--status-amber-bg) text-(--status-amber) ring-0' } },
-        { color: 'error', variant: 'soft', class: { root: 'bg-(--status-error-bg) text-(--status-error) ring-0' } },
-        { color: 'error', variant: 'subtle', class: { root: 'bg-(--status-error-bg) text-(--status-error) ring-0' } },
-        { color: 'neutral', variant: 'soft', class: { root: 'bg-elevated text-default ring-0' } },
-        { color: 'neutral', variant: 'subtle', class: { root: 'bg-elevated text-default ring-0' } },
-      ],
-    },
     chatMessage: {
       compoundVariants: [
         { color: 'neutral', variant: 'soft', class: { content: 'bg-elevated' } },

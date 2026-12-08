@@ -3,7 +3,7 @@ import { safeRedirectPath } from '#shared/utils/account'
 import { definePageMeta, useRoute, useFetch, navigateTo } from '#imports'
 import { watch, computed } from 'vue'
 import KAuthForm from '~/components/KAuthForm.vue'
-import { UAlert } from '#components'
+import KAlertBanner from '~/components/KAlertBanner.vue'
 
 definePageMeta({ layout: 'auth' })
 
@@ -36,13 +36,13 @@ const error = computed(() => {
       </p>
     </div>
 
-    <UAlert
+    <KAlertBanner
       v-if="error"
-      color="error"
-      variant="subtle"
+      icon="i-lucide-circle-alert"
       :title="error.title"
-      :description="error.description"
-    />
+    >
+      {{ error.description }}
+    </KAlertBanner>
     <div class="flex flex-col gap-3">
       <KAuthForm
         endpoint="/auth/password"
