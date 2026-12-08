@@ -33,8 +33,8 @@ const emit = defineEmits<{
 
 const id = props.runId
 
-// Not awaited: a blocking async setup would re-trigger Suspense on every run switch.
-const { data: run } = useRun(id)
+const runRequest = useRun(id)
+const { data: run } = runRequest
 
 const isLive = computed(() => isLiveStatus(run.value?.status))
 const statusMeta = computed(() => runStatusMeta(run.value))
@@ -98,6 +98,9 @@ const headerEvents = {
   openTerminal: () => { terminalOpen.value = true },
   pending: (t: EnvTransition | null) => { pending.value = t },
 }
+
+// The parent's Suspense keeps the previous session on screen until this one is loaded.
+await runRequest
 </script>
 
 <template>
