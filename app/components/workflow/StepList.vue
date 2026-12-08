@@ -5,6 +5,7 @@ import type { WorkflowStep } from '~/utils/dashboard'
 import type { VarGroup } from '~/utils/workflow-steps'
 import { inject, computed } from 'vue'
 import { LOOP_VARS, stepOutputGroups } from '~/utils/workflow-steps'
+import KEmptyState from '~/components/KEmptyState.vue'
 import WorkflowStepList from '~/components/workflow/StepList.vue'
 import WorkflowStepCard from '~/components/workflow/StepCard.vue'
 import WorkflowAddStep from '~/components/workflow/AddStep.vue'
@@ -54,12 +55,12 @@ function branchSkipped(branch: WorkflowStep[]): boolean {
     class="flex flex-col"
     @dragover="dnd.overList(steps, depth, $event)"
   >
-    <p
+    <KEmptyState
       v-if="!steps.length && !top && !rail.editable.value"
-      class="rounded-md border border-dashed border-default px-3 py-2.5 text-center text-xs text-dimmed"
+      class="rounded-md border border-dashed border-default px-3 py-2.5 text-center"
     >
       No steps yet.
-    </p>
+    </KEmptyState>
 
     <template
       v-for="(s, i) in steps"

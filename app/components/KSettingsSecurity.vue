@@ -150,7 +150,7 @@ watch(form, () => {
       />
       <div
         v-else
-        class="flex lg:justify-end"
+        class="flex @2xl:justify-end"
       >
         <USwitch
           :model-value="form.npm ?? false"

@@ -10,10 +10,11 @@ import { ref, computed } from 'vue'
 import { formatDuration, workflowStatusMeta, workflowTriggerMetas, isLiveStatus } from '~/utils/dashboard'
 import { useFilterPreference, useQueryPreference, oneOf } from '~/composables/useQueryPreference'
 import KTopBar from '~/components/KTopBar.vue'
+import KEmptyState from '~/components/KEmptyState.vue'
 import KListToolbar from '~/components/KListToolbar.vue'
 import KWorkflowCard from '~/components/KWorkflowCard.vue'
 import KWorkflowRow from '~/components/KWorkflowRow.vue'
-import { UButton, UTooltip, UIcon } from '#components'
+import { UButton, UTooltip } from '#components'
 
 const { data: workflows } = await useWorkflows()
 const { data: runs } = useRuns()
@@ -202,18 +203,15 @@ const filtered = computed(() => {
       class="mb-4.5"
     />
 
-    <div
+    <KEmptyState
       v-if="!filtered.length"
-      class="k-card flex flex-col items-center gap-3 px-6 py-14 text-center"
+      icon="i-lucide-workflow"
+      class="k-card"
+      :action-label="enriched.length ? 'Clear filters' : 'New workflow'"
+      @action="enriched.length ? (filters = []) : createWorkflow()"
     >
-      <UIcon
-        name="i-lucide-workflow"
-        class="size-7 text-dimmed"
-      />
-      <p class="text-sm text-muted">
-        {{ enriched.length ? 'No workflows match.' : 'No workflows configured yet.' }}
-      </p>
-    </div>
+      {{ enriched.length ? 'No workflows match.' : 'No workflows configured yet.' }}
+    </KEmptyState>
 
     <div
       v-else-if="view === 'grid'"

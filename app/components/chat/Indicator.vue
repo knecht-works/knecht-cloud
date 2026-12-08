@@ -1,41 +1,11 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
-import { setInterval } from '#imports'
+import { ref, watch } from 'vue'
 import { UChatShimmer } from '#components'
+import KSpinner from '~/components/KSpinner.vue'
 
 const props = defineProps<{ text: string }>()
 
-const SIZE = 4
-const DOT = 2
-const GAP = 2
-const TOTAL = SIZE * SIZE
-
-const PATTERNS = [
-  [[0], [1], [2], [3], [7], [11], [15], [14], [13], [12], [8], [4], [5], [6], [10], [9]],
-  [[0, 4, 8, 12], [1, 5, 9, 13], [2, 6, 10, 14], [3, 7, 11, 15]],
-  [[5, 6, 9, 10], [1, 4, 7, 8, 11, 14], [0, 3, 12, 15], [1, 4, 7, 8, 11, 14], [5, 6, 9, 10]],
-  [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11], [12, 13, 14, 15]],
-  [[0], [3], [15], [12]],
-  [[5, 6, 9, 10], [1, 2, 4, 7, 8, 11, 13, 14], [0, 3, 12, 15]],
-  [[0], [1], [2], [3], [7], [6], [5], [4], [8], [9], [10], [11], [15], [14], [13], [12]],
-  [[0], [1, 4], [2, 5, 8], [3, 6, 9, 12], [7, 10, 13], [11, 14], [15]],
-]
-
 const CHARS = 'abcdefghijklmnopqrstuvwxyz'
-
-const activeDots = ref<Set<number>>(new Set())
-let patternIndex = 0
-let stepIndex = 0
-
-function nextStep() {
-  const pattern = PATTERNS[patternIndex]!
-  activeDots.value = new Set(pattern[stepIndex])
-  stepIndex++
-  if (stepIndex >= pattern.length) {
-    stepIndex = 0
-    patternIndex = (patternIndex + 1) % PATTERNS.length
-  }
-}
 
 const text = ref(props.text)
 
@@ -62,34 +32,11 @@ function scramble(from: string, to: string) {
 }
 
 watch(() => props.text, (to, from) => scramble(from, to))
-
-let dotsTimer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  nextStep()
-  dotsTimer = setInterval(nextStep, 120)
-})
-onUnmounted(() => clearInterval(dotsTimer))
 </script>
 
 <template>
   <div class="flex h-6 items-center overflow-hidden text-sm text-muted">
-    <div
-      class="mr-2 grid shrink-0"
-      :style="{
-        gridTemplateColumns: `repeat(${SIZE}, 1fr)`,
-        gap: `${GAP}px`,
-        width: `${SIZE * DOT + (SIZE - 1) * GAP}px`,
-        height: `${SIZE * DOT + (SIZE - 1) * GAP}px`,
-      }"
-    >
-      <span
-        v-for="i in TOTAL"
-        :key="i"
-        class="rounded-[0.5px] bg-current transition-opacity duration-100"
-        :class="activeDots.has(i - 1) ? 'opacity-100' : 'opacity-20'"
-        :style="{ width: `${DOT}px`, height: `${DOT}px` }"
-      />
-    </div>
+    <KSpinner class="mr-2 size-3.5 shrink-0" />
     <UChatShimmer :text="text" />
   </div>
 </template>

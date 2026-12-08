@@ -8,6 +8,7 @@ import ChatDivider from '~/components/chat/Divider.vue'
 import ChatToolRow from '~/components/chat/ToolRow.vue'
 import ChatIndicator from '~/components/chat/Indicator.vue'
 import ChatAgentImages from '~/components/chat/AgentImages.vue'
+import KSpinner from '~/components/KSpinner.vue'
 import { UIcon } from '#components'
 
 const props = defineProps<{ turns: ChatTurn[] }>()
@@ -104,10 +105,9 @@ const activity = computed(() => replyActivity(props.turns))
           @click="toggleGroup(block.items[0]!.id)"
         >
           <span class="flex size-4 flex-none items-center justify-center">
-            <UIcon
+            <KSpinner
               v-if="groupStatus(block.items) === 'in_progress'"
-              name="i-lucide-loader-circle"
-              class="size-3.5 animate-spin text-dimmed"
+              class="size-3.5 text-dimmed"
             />
             <UIcon
               v-else-if="groupStatus(block.items) === 'failed'"

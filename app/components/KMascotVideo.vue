@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useTemplateRef, watch } from 'vue'
 
-defineProps<{
+const props = defineProps<{
   name: string
+  loopFrom?: number
 }>()
 
 // Starts a beat after it appears, from its standing-forward rest frame, instead of
@@ -13,17 +14,26 @@ watch(video, (el, _old, onCleanup) => {
   const timer = setTimeout(() => el.play().catch(() => {}), 1000)
   onCleanup(() => clearTimeout(timer))
 })
+
+// The seconds before `loopFrom` are an intro out of the rest frame, only what follows repeats.
+function repeat() {
+  const el = video.value
+  if (!el) return
+  el.currentTime = props.loopFrom ?? 0
+  el.play().catch(() => {})
+}
 </script>
 
 <template>
   <video
     ref="video"
-    loop
+    :loop="loopFrom === undefined"
     muted
     playsinline
     aria-hidden="true"
     :poster="`/mascot/${name}.png`"
-    class="h-96 w-auto drop-shadow-mascot motion-reduce:hidden"
+    class="aspect-818/768 h-[var(--mascot-h,24rem)] w-auto motion-reduce:hidden"
+    @ended="repeat"
   >
     <source
       :src="`/mascot/${name}.mov`"
@@ -37,6 +47,6 @@ watch(video, (el, _old, onCleanup) => {
   <img
     :src="`/mascot/${name}.png`"
     alt=""
-    class="hidden h-96 w-auto drop-shadow-mascot motion-reduce:block"
+    class="hidden aspect-818/768 h-[var(--mascot-h,24rem)] w-auto motion-reduce:block"
   >
 </template>

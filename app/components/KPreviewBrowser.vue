@@ -4,9 +4,10 @@ import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRequestURL } from '#imports'
 import { previewLabel, previewHostname, isWebUrl, parsePreviewHost } from '#shared/utils/preview-host'
 import { useResizableHeight } from '~/composables/useResizableHeight'
-import KMascotVideo from '~/components/KMascotVideo.vue'
+import KEmptyState from '~/components/KEmptyState.vue'
 import KResizeHandle from '~/components/KResizeHandle.vue'
-import { UButton, UIcon, UDropdownMenu, UTooltip } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import { UIcon, UDropdownMenu, UTooltip } from '#components'
 
 const props = withDefaults(defineProps<{
   sessionId: number
@@ -216,7 +217,7 @@ const hostItems = computed(() => props.hosts.map(host => ({
 
 <template>
   <div
-    class="overflow-hidden rounded-lg border border-default bg-default shadow-browser"
+    class="overflow-hidden rounded-lg border border-default bg-default"
   >
     <div class="flex items-center gap-3 border-b border-default bg-elevated px-4 py-2.5">
       <div class="flex flex-1 items-center gap-3">
@@ -227,30 +228,24 @@ const hostItems = computed(() => props.hosts.map(host => ({
         </div>
 
         <div class="flex flex-none items-center gap-0.5">
-          <UButton
+          <KIconButton
             icon="i-lucide-arrow-left"
-            color="neutral"
-            variant="ghost"
             size="xs"
-            aria-label="Back"
+            label="Back"
             :disabled="!live || !canBack"
             @click="post('back')"
           />
-          <UButton
+          <KIconButton
             icon="i-lucide-arrow-right"
-            color="neutral"
-            variant="ghost"
             size="xs"
-            aria-label="Forward"
+            label="Forward"
             :disabled="!live || !canForward"
             @click="post('forward')"
           />
-          <UButton
+          <KIconButton
             icon="i-lucide-rotate-cw"
-            color="neutral"
-            variant="ghost"
             size="xs"
-            aria-label="Reload"
+            label="Reload"
             :disabled="!live"
             @click="reload"
           />
@@ -324,18 +319,14 @@ const hostItems = computed(() => props.hosts.map(host => ({
         </div>
 
         <div class="-mr-1 flex flex-none items-center gap-2">
-          <UTooltip text="Open in new tab">
-            <UButton
-              icon="i-lucide-external-link"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              aria-label="Open preview in a new tab"
-              :disabled="!live"
-              :to="live ? currentUrl : undefined"
-              target="_blank"
-            />
-          </UTooltip>
+          <KIconButton
+            icon="i-lucide-external-link"
+            size="xs"
+            label="Open preview in a new tab"
+            :disabled="!live"
+            :to="live ? currentUrl : undefined"
+            target="_blank"
+          />
           <slot name="actions" />
         </div>
       </div>
@@ -365,18 +356,16 @@ const hostItems = computed(() => props.hosts.map(host => ({
           />
         </div>
       </div>
-      <div
+      <KEmptyState
         v-else-if="busyCopy"
-        class="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center"
+        knecht="working"
+        class="absolute inset-0 justify-center px-5! py-4! [container-type:size] [--mascot-h:min(24rem,calc(100cqh_-_4.5rem))]"
       >
-        <KMascotVideo name="mascotWorking" />
-        <p class="text-sm text-muted">
-          {{ busyCopy.text }}
-        </p>
-      </div>
+        {{ busyCopy.text }}
+      </KEmptyState>
       <div
         v-else
-        class="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center"
+        class="absolute inset-0 flex flex-col items-center justify-center gap-3 px-5 text-center [container-type:size] [--mascot-h:min(24rem,calc(100cqh_-_4.5rem))]"
       >
         <slot />
       </div>

@@ -5,6 +5,7 @@ import type { VarGroup, StepField } from '~/utils/workflow-steps'
 import { ref, computed, inject } from 'vue'
 import { FORCE_STEP_ISSUES, stepPristine } from '~/utils/workflow-steps'
 import WorkflowVarField from '~/components/workflow/VarField.vue'
+import KIconButton from '~/components/KIconButton.vue'
 import { USelect, UButton } from '#components'
 
 const props = defineProps<{
@@ -119,12 +120,9 @@ function removeCondition(gi: number, ci: number) {
               class="min-w-0 flex-1"
               @focus="focused = `${gi}:${ci}:right`"
             />
-            <UButton
-              color="neutral"
-              variant="ghost"
-              size="sm"
+            <KIconButton
               icon="i-lucide-x"
-              aria-label="Remove condition"
+              label="Remove condition"
               :disabled="!editable || (group.length === 1 && step.conditions.length === 1)"
               @click="removeCondition(gi, ci)"
             />

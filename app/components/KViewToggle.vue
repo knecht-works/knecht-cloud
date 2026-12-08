@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { UButton, UTooltip } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
 
 const model = defineModel<'grid' | 'list'>({ required: true })
 
@@ -11,20 +11,14 @@ const OPTIONS = [
 
 <template>
   <div class="flex gap-2">
-    <UTooltip
+    <KIconButton
       v-for="o in OPTIONS"
       :key="o.value"
-      :text="o.label"
-    >
-      <UButton
-        :icon="o.icon"
-        :aria-label="o.label"
-        :aria-pressed="model === o.value"
-        color="neutral"
-        :variant="model === o.value ? 'subtle' : 'ghost'"
-        size="sm"
-        @click="model = o.value"
-      />
-    </UTooltip>
+      :icon="o.icon"
+      :label="o.label"
+      :aria-pressed="model === o.value"
+      :variant="model === o.value ? 'subtle' : 'ghost'"
+      @click="model = o.value"
+    />
   </div>
 </template>

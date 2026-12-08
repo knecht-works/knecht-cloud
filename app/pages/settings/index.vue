@@ -10,7 +10,10 @@ import { copyText } from '~/utils/clipboard'
 import KProfilePanel from '~/components/KProfilePanel.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KPanel from '~/components/KPanel.vue'
-import { UAvatar, UButton, UDropdownMenu, UIcon, UTooltip } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import KSpinner from '~/components/KSpinner.vue'
+import KInset from '~/components/KInset.vue'
+import { UAvatar, UDropdownMenu, UIcon } from '#components'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 
 const { user } = useUserSession()
@@ -153,8 +156,8 @@ async function remove() {
         </span>
       </template>
 
-      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-        <div class="flex items-center gap-3 rounded-lg border border-default bg-elevated px-3.5 py-3">
+      <div class="grid grid-cols-1 gap-2.5 @xl:grid-cols-2 @4xl:grid-cols-3">
+        <KInset class="flex items-center gap-3">
           <UAvatar
             :src="user?.avatarUrl ?? undefined"
             :alt="user?.login"
@@ -165,21 +168,20 @@ async function remove() {
             <div class="flex items-center gap-2">
               <span class="truncate text-sm text-default">{{ user?.name || user?.login }}</span>
               <KStatusBadge
-                :meta="me?.isOwner
-                  ? { dot: 'primary', text: 'var(--primary)', label: 'Owner' }
-                  : { dot: 'neutral', text: 'var(--text-muted)', label: 'You' }"
+                :tone="me?.isOwner ? 'primary' : 'neutral'"
+                :label="me?.isOwner ? 'Owner' : 'You'"
               />
             </div>
             <div class="text-xs text-dimmed">
               @{{ user?.login }}
             </div>
           </div>
-        </div>
+        </KInset>
 
-        <div
+        <KInset
           v-for="m in others"
           :key="m.login"
-          class="flex items-center gap-3 rounded-lg border border-default bg-elevated px-3.5 py-3"
+          class="flex items-center gap-3"
         >
           <UAvatar
             :src="m.avatarUrl ?? undefined"
@@ -192,7 +194,8 @@ async function remove() {
               <span class="truncate text-sm text-default">{{ m.name || m.login }}</span>
               <KStatusBadge
                 v-if="m.isOwner"
-                :meta="{ dot: 'primary', text: 'var(--primary)', label: 'Owner' }"
+                tone="primary"
+                label="Owner"
               />
             </div>
             <div class="text-xs text-dimmed">
@@ -204,21 +207,18 @@ async function remove() {
             :items="memberActions(m)"
             :content="{ align: 'end' }"
           >
-            <UButton
+            <KIconButton
               icon="i-lucide-ellipsis-vertical"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              :aria-label="`Actions for ${m.login}`"
+              :label="`Actions for ${m.login}`"
             />
           </UDropdownMenu>
-        </div>
+        </KInset>
 
         <template v-if="isOwner">
-          <div
+          <KInset
             v-for="i in invites"
             :key="`invite-${i.id}`"
-            class="flex items-center gap-3 rounded-lg border border-dashed border-default bg-elevated px-3.5 py-3"
+            class="flex items-center gap-3 border-dashed"
           >
             <span class="grid size-7 flex-none place-items-center rounded-md bg-accented text-muted">
               <UIcon
@@ -230,7 +230,8 @@ async function remove() {
               <div class="flex items-center gap-2">
                 <span class="truncate text-sm text-default">Invite link</span>
                 <KStatusBadge
-                  :meta="{ dot: 'neutral', text: 'var(--text-muted)', label: 'Pending' }"
+                  tone="neutral"
+                  label="Pending"
                 />
               </div>
               <div class="truncate text-xs text-dimmed">
@@ -239,43 +240,35 @@ async function remove() {
                 </template>
               </div>
             </div>
-            <UTooltip
+            <KIconButton
               v-if="inviteUrls[i.id]"
-              text="Copy link"
-            >
-              <UButton
-                icon="i-lucide-copy"
-                color="neutral"
-                variant="ghost"
-                size="sm"
-                aria-label="Copy invite link"
-                @click="copyInvite(i.id)"
-              />
-            </UTooltip>
-            <UTooltip text="Revoke">
-              <UButton
-                icon="i-lucide-x"
-                color="neutral"
-                variant="ghost"
-                size="sm"
-                :loading="revoking === i.id"
-                aria-label="Revoke invite link"
-                @click="revoke(i.id)"
-              />
-            </UTooltip>
-          </div>
+              icon="i-lucide-copy"
+              label="Copy invite link"
+              @click="copyInvite(i.id)"
+            />
+            <KIconButton
+              icon="i-lucide-x"
+              :loading="revoking === i.id"
+              label="Revoke invite link"
+              @click="revoke(i.id)"
+            />
+          </KInset>
 
           <button
             type="button"
-            class="k-dashed flex cursor-pointer items-center gap-3 rounded-lg bg-elevated px-3.5 py-3 text-left text-sm font-medium text-default disabled:opacity-60"
+            class="k-dashed flex cursor-pointer items-center gap-3 rounded-md bg-elevated px-3.5 py-3 text-left text-sm font-medium text-default disabled:opacity-60"
             :disabled="inviting"
             @click="invite"
           >
             <span class="grid size-7 flex-none place-items-center rounded-md border border-accented text-primary">
-              <UIcon
-                :name="inviting ? 'i-lucide-loader-circle' : 'i-lucide-plus'"
+              <KSpinner
+                v-if="inviting"
                 class="size-3.5"
-                :class="{ 'animate-spin motion-reduce:animate-none': inviting }"
+              />
+              <UIcon
+                v-else
+                name="i-lucide-plus"
+                class="size-3.5"
               />
             </span>
             Create invite link

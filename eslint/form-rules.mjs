@@ -11,7 +11,7 @@ const visitor = (context, handlers) => context.sourceCode.parserServices.defineT
 
 function staticSize(el) {
   if (bound(el, 'size')) return null
-  return attr(el, 'size')?.value?.value ?? 'md'
+  return attr(el, 'size')?.value?.value ?? (name(el) === 'KIconButton' ? 'sm' : 'md')
 }
 
 function classes(el) {
@@ -30,7 +30,7 @@ export const controlRowSize = {
         if (!row) return
         const kids = el.children.filter(c => c.type === 'VElement')
         const controls = kids.filter(c => ROW_CONTROLS.has(name(c)))
-        const buttons = kids.filter(c => name(c) === 'UButton')
+        const buttons = kids.filter(c => name(c) === 'UButton' || name(c) === 'KIconButton')
         if (!controls.length || !buttons.length) return
         const sizes = controls.map(staticSize).filter(Boolean)
         if (!sizes.length) return
@@ -129,6 +129,18 @@ export const iconOrLabel = {
         if (icon && text && !trailing) {
           context.report({ node: el.startTag, message: 'Give this button an icon or a label, not both.' })
         }
+      },
+    })
+  },
+}
+
+export const iconButton = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    return visitor(context, {
+      VElement(el) {
+        if (name(el) !== 'UButton' || !hasAttr(el, 'icon') || hasAttr(el, 'trailing-icon') || hasButtonText(el)) return
+        context.report({ node: el.startTag, message: 'Use KIconButton for a button that shows only an icon, its label becomes the tooltip and the aria-label.' })
       },
     })
   },

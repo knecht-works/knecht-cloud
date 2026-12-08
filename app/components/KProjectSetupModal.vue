@@ -15,7 +15,9 @@ import { parseEnvText } from '#shared/utils/env'
 import { errMsg } from '~/utils/dashboard'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
-import { UIcon, USelectMenu, UFormField, UButton, UInput, UModal } from '#components'
+import KModal from '~/components/KModal.vue'
+import KIconButton from '~/components/KIconButton.vue'
+import { UIcon, USelectMenu, UFormField, UButton, UInput } from '#components'
 
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ created: [] }>()
@@ -226,14 +228,15 @@ watch(open, (isOpen) => {
 </script>
 
 <template>
-  <UModal
+  <KModal
     v-model:open="open"
     title="Set up a project"
     description="Connect a GitHub repo and add what it needs to boot."
-    :ui="{ content: 'sm:max-w-2xl' }"
+    size="md"
+    :min-height="460"
   >
-    <template #body>
-      <div class="flex min-h-130 flex-col">
+    <template #default>
+      <div class="flex flex-1 flex-col">
         <div class="mb-6 flex items-center">
           <template
             v-for="(s, i) in STEPS"
@@ -303,16 +306,6 @@ watch(open, (isOpen) => {
               class="w-full"
             />
           </UFormField>
-          <div class="mt-auto flex justify-end gap-2">
-            <UButton
-              size="lg"
-              label="Continue"
-              color="primary"
-              :loading="checkingRepo"
-              :disabled="!selected"
-              @click="continueFromRepo"
-            />
-          </div>
         </div>
 
         <div
@@ -366,12 +359,10 @@ watch(open, (isOpen) => {
                 class="size-4 flex-none text-primary"
               />
               <span class="flex-1 truncate text-xs text-muted">{{ dumpFile.name }}</span>
-              <UButton
+              <KIconButton
                 size="xs"
-                color="neutral"
-                variant="ghost"
                 icon="i-lucide-x"
-                aria-label="Remove dump"
+                label="Remove dump"
                 @click="() => { dumpFile = null }"
               />
             </div>
@@ -383,15 +374,6 @@ watch(open, (isOpen) => {
               @click="dumpInput?.click()"
             />
           </UFormField>
-          <div class="mt-auto flex justify-end gap-2">
-            <UButton
-              size="lg"
-              :label="hasEnv ? 'Continue' : 'Skip'"
-              :color="hasEnv ? 'primary' : 'neutral'"
-              :variant="hasEnv ? 'solid' : 'subtle'"
-              @click="() => { step = 'commands' }"
-            />
-          </div>
         </div>
 
         <div
@@ -444,16 +426,6 @@ watch(open, (isOpen) => {
             />
             <span>{{ createError }}</span>
           </p>
-          <div class="mt-auto flex justify-end gap-2">
-            <UButton
-              size="lg"
-              label="Create project"
-              color="primary"
-              :loading="creating"
-              :disabled="!!commandsError"
-              @click="create"
-            />
-          </div>
         </div>
 
         <div
@@ -483,25 +455,53 @@ watch(open, (isOpen) => {
             :progress="dumpProgress"
             compact
           />
-          <div class="mt-1 flex w-full justify-center gap-2">
-            <UButton
-              size="lg"
-              color="neutral"
-              variant="subtle"
-              label="Open project"
-              @click="openProject"
-            />
-            <UButton
-              size="lg"
-              color="primary"
-              label="Test boot"
-              :loading="booting"
-              :disabled="!!dumpProgress"
-              @click="bootAndPreview"
-            />
-          </div>
         </div>
       </div>
     </template>
-  </UModal>
+    <template #footer>
+      <UButton
+        v-if="step === 'repo'"
+        size="lg"
+        label="Continue"
+        color="primary"
+        :loading="checkingRepo"
+        :disabled="!selected"
+        @click="continueFromRepo"
+      />
+      <UButton
+        v-else-if="step === 'env'"
+        size="lg"
+        :label="hasEnv ? 'Continue' : 'Skip'"
+        :color="hasEnv ? 'primary' : 'neutral'"
+        :variant="hasEnv ? 'solid' : 'subtle'"
+        @click="() => { step = 'commands' }"
+      />
+      <UButton
+        v-else-if="step === 'commands'"
+        size="lg"
+        label="Create project"
+        color="primary"
+        :loading="creating"
+        :disabled="!!commandsError"
+        @click="create"
+      />
+      <template v-else>
+        <UButton
+          size="lg"
+          color="neutral"
+          variant="subtle"
+          label="Open project"
+          @click="openProject"
+        />
+        <UButton
+          size="lg"
+          color="primary"
+          label="Test boot"
+          :loading="booting"
+          :disabled="!!dumpProgress"
+          @click="bootAndPreview"
+        />
+      </template>
+    </template>
+  </KModal>
 </template>

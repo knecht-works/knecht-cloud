@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { isCompleteCondition, type FilterCondition, type FilterFields } from '#shared/utils/filter'
 import { computed, ref, watch } from 'vue'
-import { UButton, UTooltip, USelectMenu, UInput, UDropdownMenu, UPopover } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import { USelectMenu, UInput, UDropdownMenu, UPopover } from '#components'
 
 const props = defineProps<{
   fields: FilterFields
@@ -59,21 +60,18 @@ const addItems = computed(() => fieldItems.value.map(f => ({ label: f.label, onS
     v-model:open="open"
     :content="{ align: 'start' }"
   >
-    <UTooltip text="Filter">
-      <UButton
-        icon="i-lucide-funnel"
-        :color="active ? 'primary' : 'neutral'"
-        :variant="active ? 'solid' : 'subtle'"
-        size="sm"
-        aria-label="Filter"
-      />
-    </UTooltip>
+    <KIconButton
+      icon="i-lucide-funnel"
+      :color="active ? 'primary' : 'neutral'"
+      :variant="active ? 'solid' : 'subtle'"
+      label="Filter"
+    />
     <template #content>
-      <div class="flex w-[30rem] flex-col gap-2 p-3">
+      <div class="flex w-[min(30rem,calc(100vw-2rem))] flex-col gap-2 p-3">
         <div
           v-for="(c, i) in conditions"
           :key="i"
-          class="flex items-center gap-2"
+          class="flex flex-wrap items-center gap-2"
         >
           <USelectMenu
             :model-value="c.field"
@@ -100,7 +98,7 @@ const addItems = computed(() => fieldItems.value.map(f => ({ label: f.label, onS
             placeholder="e.g. 5.4.3"
             aria-label="Version"
             size="sm"
-            class="min-w-0 flex-1"
+            class="min-w-32 flex-1"
             @update:model-value="(value: string | number) => update(i, { value: String(value) })"
           />
           <USelectMenu
@@ -113,7 +111,7 @@ const addItems = computed(() => fieldItems.value.map(f => ({ label: f.label, onS
             placeholder="Choose"
             aria-label="Value"
             size="sm"
-            class="min-w-0 flex-1"
+            class="min-w-32 flex-1"
             @update:model-value="(values: string[]) => setValues(i, values)"
           />
           <USelectMenu
@@ -125,26 +123,21 @@ const addItems = computed(() => fieldItems.value.map(f => ({ label: f.label, onS
             placeholder="Choose"
             aria-label="Value"
             size="sm"
-            class="min-w-0 flex-1"
+            class="min-w-32 flex-1"
             @update:model-value="(value: string) => update(i, { value })"
           />
-          <UButton
+          <KIconButton
             icon="i-lucide-trash-2"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            aria-label="Remove condition"
+            label="Remove condition"
             @click="remove(i)"
           />
         </div>
         <div>
           <UDropdownMenu :items="addItems">
-            <UButton
+            <KIconButton
               icon="i-lucide-plus"
-              color="neutral"
               variant="subtle"
-              size="sm"
-              aria-label="Add condition"
+              label="Add condition"
             />
           </UDropdownMenu>
         </div>

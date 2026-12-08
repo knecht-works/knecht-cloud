@@ -6,6 +6,8 @@ import { computed, ref } from 'vue'
 import { timeAgo, errMsg } from '~/utils/dashboard'
 import { copyText } from '~/utils/clipboard'
 import KStatusBadge from '~/components/KStatusBadge.vue'
+import KIconButton from '~/components/KIconButton.vue'
+import KInset from '~/components/KInset.vue'
 import { UButton, UInput } from '#components'
 
 const props = defineProps<{
@@ -38,12 +40,7 @@ const state = computed(() => {
   if (delivered) return { tone: 'ok' as const, badge: 'Receiving events', detail: `${humanSummary(delivered.summary)}, ${timeAgo(delivered.at)}` }
   return { tone: 'waiting' as const, badge: 'Waiting', detail: `Waiting for ${props.name}` }
 })
-const badgeMeta = computed(() => {
-  const s = state.value
-  if (s.tone === 'ok') return { dot: 'primary' as const, text: 'var(--primary)', label: s.badge }
-  if (s.tone === 'error') return { dot: 'error' as const, text: 'var(--status-error)', label: s.badge }
-  return { dot: 'neutral' as const, text: 'var(--text-muted)', label: s.badge }
-})
+const BADGE_TONE = { ok: 'primary', error: 'error', waiting: 'neutral' } as const
 const detailsOpen = ref(false)
 const showDetails = computed(() => state.value.tone !== 'ok' || detailsOpen.value)
 
@@ -85,14 +82,15 @@ async function submitSecret() {
 </script>
 
 <template>
-  <div class="mt-4 rounded-md border border-default bg-elevated px-4 py-3.5">
+  <KInset class="mt-4">
     <div class="flex flex-wrap items-center gap-3">
       <div class="min-w-0 flex-[1_1_12rem]">
         <div class="flex items-center gap-3 text-sm text-highlighted">
           Webhook
           <KStatusBadge
             v-if="state.tone !== 'ok'"
-            :meta="badgeMeta"
+            :tone="BADGE_TONE[state.tone]"
+            :label="state.badge"
           />
         </div>
         <div
@@ -104,15 +102,13 @@ async function submitSecret() {
       </div>
       <KStatusBadge
         v-if="state.tone === 'ok'"
-        :meta="badgeMeta"
+        :tone="BADGE_TONE[state.tone]"
+        :label="state.badge"
       />
-      <UButton
+      <KIconButton
         v-if="state.tone === 'ok'"
-        color="neutral"
-        variant="ghost"
-        size="sm"
         :icon="detailsOpen ? 'i-lucide-minus' : 'i-lucide-plus'"
-        :aria-label="detailsOpen ? 'Hide webhook' : 'Show webhook'"
+        :label="detailsOpen ? 'Hide webhook' : 'Show webhook'"
         @click="() => { detailsOpen = !detailsOpen }"
       />
       <UButton
@@ -138,35 +134,29 @@ async function submitSecret() {
       <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2">
         <span class="k-label">URL</span>
         <span class="k-code min-w-0 max-w-full justify-self-start truncate text-xs">{{ connection.webhookUrl }}</span>
-        <UButton
-          color="neutral"
-          variant="ghost"
+        <KIconButton
           size="xs"
           icon="i-lucide-copy"
           class="justify-self-end"
-          aria-label="Copy webhook URL"
+          label="Copy webhook URL"
           @click="copy('Webhook URL', connection.webhookUrl)"
         />
         <span class="k-label">Secret</span>
         <template v-if="connection.webhookSecret && !secretEditing">
           <span class="k-code min-w-0 max-w-full justify-self-start truncate text-xs">{{ keyPreview(connection.webhookSecret) }}</span>
           <span class="flex gap-1">
-            <UButton
+            <KIconButton
               v-if="pasted && editable"
-              color="neutral"
-              variant="ghost"
               size="xs"
               icon="i-lucide-pencil"
-              aria-label="Replace webhook secret"
+              label="Replace webhook secret"
               @click="() => { secretEditing = true }"
             />
-            <UButton
+            <KIconButton
               v-else-if="editable"
-              color="neutral"
-              variant="ghost"
               size="xs"
               icon="i-lucide-copy"
-              aria-label="Copy webhook secret"
+              label="Copy webhook secret"
               @click="copy('Webhook secret', connection.webhookSecret)"
             />
           </span>
@@ -209,5 +199,5 @@ async function submitSecret() {
         {{ secretError }}
       </p>
     </div>
-  </div>
+  </KInset>
 </template>

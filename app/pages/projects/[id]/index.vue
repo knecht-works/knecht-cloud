@@ -14,12 +14,15 @@ import { useWorkflows, useTriggers } from '~/composables/useWorkflows'
 import { workflowRunnable } from '~/utils/workflow-steps'
 import { useStartRun } from '~/composables/useStartRun'
 import { invalidate } from '~/composables/useLiveTopics'
+import KEmptyState from '~/components/KEmptyState.vue'
 import KPanel from '~/components/KPanel.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import KSecurityTeaser from '~/components/KSecurityTeaser.vue'
 import KRunSparkline from '~/components/KRunSparkline.vue'
 import KRunStatsText from '~/components/KRunStatsText.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
+import KIconButton from '~/components/KIconButton.vue'
+import KSpinner from '~/components/KSpinner.vue'
 import { UIcon, NuxtLink, UButton, UTooltip } from '#components'
 
 const route = useRoute()
@@ -147,17 +150,13 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
         v-if="!latestGroup || !latest"
         title="Sessions"
         icon="i-lucide-messages-square"
+        :pad="0"
       >
-        <div class="flex flex-col items-center gap-3 py-8 text-center">
-          <img
-            src="/mascot/mascotRight.png"
-            alt="Knecht"
-            class="h-16 w-auto drop-shadow-mascot"
-          >
-          <p class="text-sm text-muted">
-            No runs yet. Start a workflow to boot this project.
-          </p>
-        </div>
+        <KEmptyState
+          icon="i-lucide-messages-square"
+        >
+          No runs yet. Start a workflow to boot this project.
+        </KEmptyState>
       </KPanel>
       <div
         v-else
@@ -197,20 +196,16 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
               />
               <div
                 v-else
-                class="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center"
+                class="absolute inset-0 flex items-center justify-center px-4 text-center"
               >
-                <UIcon
-                  name="i-lucide-monitor-off"
-                  class="size-6 text-dimmed"
-                />
-                <p class="text-xs text-dimmed">
+                <KEmptyState>
                   No live preview
-                </p>
+                </KEmptyState>
               </div>
             </NuxtLink>
           </div>
 
-          <div class="flex min-w-0 flex-col">
+          <div class="relative flex min-w-0 flex-col">
             <div class="mb-1 flex min-w-0 items-center gap-1.5 text-xs text-muted">
               <span class="flex-none text-dimmed">Latest session</span>
               <KStatusBadge
@@ -224,10 +219,9 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
               </NuxtLink>
             </h2>
             <p class="mt-2 max-w-[60ch] text-sm leading-relaxed text-default">
-              <UIcon
+              <KSpinner
                 v-if="latestDiagnosis?.state === 'pending'"
-                name="i-lucide-loader-circle"
-                class="mr-1 inline-block size-3 animate-spin motion-reduce:animate-none align-[-1px] text-dimmed"
+                class="mr-1 inline-block size-3 align-[-1px] text-dimmed"
               />{{ sessionStatusLine(latest) }}
             </p>
             <div
@@ -243,7 +237,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
                 variant="subtle"
               />
             </div>
-            <dl class="mt-8 grid grid-cols-2 gap-x-6 gap-y-4">
+            <dl class="mt-8 grid grid-cols-2 gap-x-6 gap-y-4 pr-7">
               <div
                 v-for="f in latestFacts"
                 :key="f.label"
@@ -279,7 +273,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
             <NuxtLink
               :to="sessionTo(latestGroup)"
               :aria-label="`Open session ${sessionTitle(latestGroup)}`"
-              class="mt-auto flex self-end pt-3 text-dimmed transition-[color,translate] hover:translate-x-0.5 hover:text-highlighted"
+              class="absolute right-0 bottom-px flex text-dimmed transition-[color,translate] hover:translate-x-0.5 hover:text-highlighted"
             >
               <UIcon
                 name="i-lucide-arrow-right"
@@ -387,12 +381,12 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
             />
           </NuxtLink>
         </template>
-        <p
+        <KEmptyState
           v-if="!workflowRows.length"
-          class="px-5 py-4.25 text-sm text-muted"
+          class="px-5 py-4.25"
         >
           No workflow is triggered by this project.
-        </p>
+        </KEmptyState>
         <div
           v-else
           class="@container"
@@ -425,30 +419,22 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
                     </span>
                   </span>
                 </NuxtLink>
-                <UTooltip
+                <KIconButton
                   v-if="row.direct"
-                  :text="`Run ${row.name} on this project now`"
-                >
-                  <UButton
-                    icon="i-lucide-play"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    class="-mr-1"
-                    :aria-label="`Run ${row.name} now`"
-                    :disabled="starting"
-                    @click="startWorkflow(row)"
-                  />
-                </UTooltip>
-                <UButton
+                  icon="i-lucide-play"
+                  size="xs"
+                  class="-mr-1"
+                  :label="`Run ${row.name} now`"
+                  :disabled="starting"
+                  @click="startWorkflow(row)"
+                />
+                <KIconButton
                   v-else
                   :to="`/workflows/${row.id}`"
                   icon="i-lucide-arrow-right"
-                  color="neutral"
-                  variant="ghost"
                   size="xs"
                   class="-mr-1"
-                  :aria-label="`Open ${row.name}`"
+                  :label="`Open ${row.name}`"
                 />
               </div>
             </div>

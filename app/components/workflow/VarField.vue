@@ -3,7 +3,6 @@ import type { PrismEditor } from 'prism-code-editor'
 import { insertText } from 'prism-code-editor/utils'
 import type { StepField, VarGroup } from '~/utils/workflow-steps'
 import { computed, ref, watch, onUnmounted, nextTick } from 'vue'
-import { varPathParts } from '~/utils/workflow-steps'
 import WorkflowModelSelect from '~/components/workflow/ModelSelect.vue'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KCodeInput from '~/components/KCodeInput.vue'
@@ -27,7 +26,7 @@ function el(): HTMLInputElement | HTMLTextAreaElement | null {
   return wrap.value?.querySelector('input, textarea') ?? null
 }
 
-const flatVars = computed(() => props.groups.flatMap(g => g.vars.map(v => ({ ...v, color: g.color }))))
+const flatVars = computed(() => props.groups.flatMap(g => g.vars))
 const open = ref(false)
 const active = ref(0)
 const token = ref<{ start: number, partial: string } | null>(null)
@@ -224,7 +223,7 @@ defineExpose({ insertVar, acceptsVars: () => !!props.field.vars })
         <div
           v-if="open && matches.length"
           ref="list"
-          class="fixed z-50 max-h-60 overflow-y-auto rounded-md border border-default bg-elevated shadow-panel"
+          class="fixed z-50 max-h-60 overflow-y-auto rounded-md border border-default bg-elevated"
           :style="{ top: `${pos.top}px`, left: `${pos.left}px`, width: `${pos.width}px` }"
         >
           <button
@@ -236,7 +235,7 @@ defineExpose({ insertVar, acceptsVars: () => !!props.field.vars })
             @mousedown.prevent="pick(v.path)"
             @mousemove="active = i"
           >
-            <span class="k-mono text-xs"><span class="text-dimmed">{{ varPathParts(v.path)[0] }}</span><span :style="{ color: v.color }">{{ varPathParts(v.path)[1] }}</span></span>
+            <span class="k-mono text-xs text-default">{{ v.path }}</span>
             <span class="truncate text-xs text-dimmed">{{ v.hint }}</span>
           </button>
         </div>

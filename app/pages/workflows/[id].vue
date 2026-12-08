@@ -20,6 +20,7 @@ import { RAIL_CTX } from '~/composables/useWorkflowRail'
 import { runDuration, triggerMeta } from '~/utils/dashboard'
 import KAlertBanner from '~/components/KAlertBanner.vue'
 import KCodeInput from '~/components/KCodeInput.vue'
+import KEmptyState from '~/components/KEmptyState.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import KPageHeader from '~/components/KPageHeader.vue'
 import KToggle from '~/components/KToggle.vue'
@@ -33,7 +34,9 @@ import WorkflowAddStep from '~/components/workflow/AddStep.vue'
 import WorkflowAddButton from '~/components/workflow/AddButton.vue'
 import KTriggerCreateModal from '~/components/KTriggerCreateModal.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
-import { UButton, UTooltip, UIcon, UPopover, USelectMenu, UFormField, UDropdownMenu, NuxtLink } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import KSpinner from '~/components/KSpinner.vue'
+import { UButton, UTooltip, UIcon, UPopover, USelectMenu, UFormField, UDropdownMenu } from '#components'
 
 const route = useRoute()
 const toast = useToast()
@@ -200,6 +203,8 @@ async function toggleTrigger(t: { id: number, active: boolean }) {
   }
 }
 
+// Rows without a Run button keep its slot, so badges and toggles line up across rows.
+const hasManualTrigger = computed(() => workflowTriggers.value.some(t => t.source === 'manual'))
 const firingTriggerId = ref<number | null>(null)
 async function fireTrigger(t: { id: number }) {
   firingTriggerId.value = t.id
@@ -463,7 +468,7 @@ const pr = computed(() => {
         placeholder="Workflow name"
         spellcheck="false"
         aria-label="Workflow name"
-        class="-mx-1.5 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-lg font-semibold leading-tight tracking-tight text-highlighted outline-none transition-colors placeholder:text-dimmed hover:bg-hover focus:bg-elevated sm:text-xl"
+        class="min-w-0 flex-1 bg-transparent text-lg font-semibold leading-tight tracking-tight text-highlighted outline-none placeholder:text-dimmed sm:text-xl"
       >
       <h1
         v-else
@@ -481,7 +486,7 @@ const pr = computed(() => {
           v-model="meta.description"
           placeholder="Short description (optional)"
           aria-label="Workflow description"
-          class="-mx-1.5 w-full rounded-md bg-transparent px-1.5 text-sm text-muted outline-none transition-colors placeholder:text-dimmed hover:bg-hover focus:bg-elevated"
+          class="w-full text-ellipsis bg-transparent text-sm text-muted outline-none placeholder:text-dimmed"
         >
         <p
           v-else
@@ -558,9 +563,8 @@ const pr = computed(() => {
             v-if="saveState === 'saving'"
             class="tabular-nums flex items-center gap-1.5 text-xs text-dimmed"
           >
-            <UIcon
-              name="i-lucide-loader-circle"
-              class="size-3.5 animate-spin"
+            <KSpinner
+              class="size-3.5"
             /> Saving…
           </span>
           <UTooltip
@@ -626,6 +630,7 @@ const pr = computed(() => {
                 size="lg"
                 color="primary"
                 label="Run workflow"
+                class="max-sm:flex-1 max-sm:justify-center"
                 :disabled="!steps.length || starting || !projects?.length"
               />
             </UTooltip>
@@ -706,54 +711,44 @@ const pr = computed(() => {
             :items="menuItems"
             :content="{ align: 'end' }"
           >
-            <UTooltip text="More actions">
-              <UButton
-                size="lg"
-                color="neutral"
-                variant="subtle"
-                icon="i-lucide-ellipsis-vertical"
-                aria-label="More actions"
-              />
-            </UTooltip>
+            <KIconButton
+              size="lg"
+              variant="subtle"
+              icon="i-lucide-ellipsis-vertical"
+              label="More actions"
+            />
           </UDropdownMenu>
         </template>
       </template>
     </KPageHeader>
 
-    <div
+    <KEmptyState
       v-if="notFound"
-      class="k-card flex flex-col items-center gap-3 px-6 py-14 text-center"
+      icon="i-lucide-workflow"
+      class="k-card"
+      action-label="Back to workflows"
+      action-to="/workflows"
     >
-      <UIcon
-        name="i-lucide-workflow"
-        class="size-7 text-dimmed"
-      />
-      <p class="text-sm text-muted">
-        Workflow not found.
-        <NuxtLink
-          to="/workflows"
-          class="text-primary hover:underline"
-        >Back to workflows</NuxtLink>
-      </p>
-    </div>
+      Workflow not found.
+    </KEmptyState>
 
     <template v-else>
       <!-- Sidebar sizing matches projects/[id]/index.vue, keep them in sync. -->
-      <div class="grid grid-cols-1 items-start gap-4.5 lg:grid-cols-[minmax(0,1fr)_clamp(340px,26vw,560px)]">
+      <div class="grid grid-cols-1 items-start gap-4.5 lg:not-pointer-coarse:grid-cols-[minmax(0,1fr)_clamp(340px,26vw,560px)]">
         <div class="min-w-0">
           <div
             v-if="mode === 'running'"
-            class="mb-4.5 overflow-hidden rounded-lg"
+            class="k-card mb-4.5 overflow-hidden"
           >
             <KAlertBanner
               icon="i-lucide-play"
-              tone="running"
+              tone="neutral"
               title="Test run in the real project"
-              class="rounded-none"
+              class="rounded-none border-0"
             >
               Step {{ startedSteps }} of {{ steps.length }} · executing…
             </KAlertBanner>
-            <div class="h-1 bg-accented">
+            <div class="h-0.5 bg-accented">
               <div
                 class="h-full bg-(--status-orange)"
                 :style="{ width: `${(startedSteps / steps.length) * 100}%` }"
@@ -813,7 +808,7 @@ const pr = computed(() => {
 
               <div
                 v-if="workflowTriggers.length"
-                class="min-w-0 flex-1 overflow-hidden rounded-lg border border-default bg-default shadow-panel"
+                class="@container min-w-0 flex-1 overflow-hidden rounded-lg border border-default bg-default"
               >
                 <div
                   v-if="saved && !saved.enabled"
@@ -835,7 +830,7 @@ const pr = computed(() => {
                 <div
                   v-for="t in workflowTriggers"
                   :key="t.id"
-                  class="flex items-start gap-3 border-b border-muted px-4 py-3.5 transition-[opacity,background-color]"
+                  class="flex flex-wrap items-start gap-3 border-b border-muted px-4 py-3.5 transition-[opacity,background-color] @3xl:flex-nowrap"
                   :class="editable && 'hover:bg-elevated'"
                   :style="{ opacity: (t.active && saved?.enabled) ? 1 : 0.55 }"
                 >
@@ -900,30 +895,38 @@ const pr = computed(() => {
                       </span>
                     </span>
                   </button>
-                  <div class="flex w-37.5 flex-none flex-wrap justify-end gap-1.5 pt-1.5">
+                  <div class="flex flex-none flex-wrap gap-1.5 @max-3xl:order-last @max-3xl:w-full @max-3xl:pl-11 @3xl:max-w-1/2 @3xl:justify-end @3xl:pt-1.5">
                     <KStatusBadge
                       v-for="name in projectChips(t.projects)"
                       :key="name"
-                      :meta="{ dot: 'neutral', text: 'var(--text-muted)', label: name }"
+                      tone="neutral"
+                      :label="name"
                       class="whitespace-nowrap"
                     />
                     <KStatusBadge
                       v-if="!t.projects.length"
-                      :meta="{ dot: 'orange', text: 'var(--status-orange)', label: 'No projects' }"
+                      tone="orange"
+                      label="No projects"
                       class="whitespace-nowrap"
                     />
                   </div>
                   <div class="flex h-8 items-center gap-1">
-                    <UButton
-                      v-if="t.source === 'manual'"
-                      color="neutral"
-                      variant="subtle"
-                      size="xs"
-                      label="Run"
-                      :loading="firingTriggerId === t.id"
-                      :disabled="!t.active || !saved?.enabled || !saved?.publishedAt || !t.projects.length"
-                      @click="fireTrigger(t)"
-                    />
+                    <div
+                      v-if="hasManualTrigger"
+                      class="mr-2 flex min-w-10 justify-end"
+                      :class="t.source !== 'manual' && '@max-3xl:hidden'"
+                    >
+                      <UButton
+                        v-if="t.source === 'manual'"
+                        color="neutral"
+                        variant="subtle"
+                        size="xs"
+                        label="Run"
+                        :loading="firingTriggerId === t.id"
+                        :disabled="!t.active || !saved?.enabled || !saved?.publishedAt || !t.projects.length"
+                        @click="fireTrigger(t)"
+                      />
+                    </div>
                     <KToggle
                       :active="t.active"
                       :disabled="!editable"
@@ -934,12 +937,10 @@ const pr = computed(() => {
                       :items="[{ label: 'Delete', icon: 'i-lucide-trash-2', color: 'error', onSelect: () => removeTrigger(t) }]"
                       :content="{ align: 'end' }"
                     >
-                      <UButton
-                        color="neutral"
-                        variant="ghost"
+                      <KIconButton
                         size="xs"
                         icon="i-lucide-ellipsis-vertical"
-                        aria-label="Trigger actions"
+                        label="Trigger actions"
                         :disabled="!editable"
                       />
                     </UDropdownMenu>
@@ -973,30 +974,15 @@ const pr = computed(() => {
                   />
                 </span>
               </div>
-              <div
-                class="flex flex-1 flex-col items-center gap-4 rounded-lg border border-dashed bg-default px-6 py-9 text-center"
+              <KEmptyState
+                icon="i-lucide-workflow"
+                action-label="Add first step"
+                class="flex-1 rounded-lg border border-dashed bg-default"
                 :class="drag?.kind === 'lib' ? 'border-primary' : 'border-default'"
+                @action="addStep('ddev-start')"
               >
-                <img
-                  src="/mascot/mascotRight.png"
-                  alt="Knecht"
-                  class="h-auto w-19 drop-shadow-mascot"
-                >
-                <div>
-                  <div class="text-sm font-medium text-default">
-                    No steps yet
-                  </div>
-                  <div class="mx-auto mt-1.5 max-w-80 text-sm text-muted">
-                    Add steps from the library on the right to build out the sequence.
-                  </div>
-                </div>
-                <UButton
-                  size="lg"
-                  color="primary"
-                  label="Add first step"
-                  @click="addStep('ddev-start')"
-                />
-              </div>
+                No steps yet. Add steps from the library on the right to build out the sequence.
+              </KEmptyState>
             </div>
 
             <WorkflowStepList
@@ -1044,8 +1030,9 @@ const pr = computed(() => {
                 title="Run result"
                 icon="i-lucide-check"
                 accent="var(--primary)"
+                :pad="0"
               >
-                <div class="flex flex-col gap-3.5">
+                <div class="flex flex-col gap-3.5 p-5">
                   <a
                     v-if="pr"
                     :href="pr.url"
@@ -1102,7 +1089,7 @@ const pr = computed(() => {
           </div>
         </div>
 
-        <div class="lg:sticky lg:top-5">
+        <div class="pointer-coarse:hidden lg:sticky lg:top-5">
           <WorkflowStepLibrary
             :editable="editable"
             @add="addStep"

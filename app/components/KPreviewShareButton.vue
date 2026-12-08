@@ -5,7 +5,7 @@ import { $fetch, useRequestURL, useToast } from '#imports'
 import { SHARE_PARAM } from '#shared/utils/preview-access'
 import { previewHostname } from '#shared/utils/preview-host'
 import { copyText } from '~/utils/clipboard'
-import { UTooltip, UButton } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
 
 const props = defineProps<{
   sessionId: number
@@ -40,15 +40,11 @@ async function share() {
 </script>
 
 <template>
-  <UTooltip text="Copy share link">
-    <UButton
-      icon="i-lucide-share-2"
-      color="neutral"
-      variant="ghost"
-      size="xs"
-      aria-label="Copy share link"
-      :disabled="sharing"
-      @click="share"
-    />
-  </UTooltip>
+  <KIconButton
+    icon="i-lucide-share-2"
+    size="xs"
+    label="Copy share link"
+    :disabled="sharing"
+    @click="share"
+  />
 </template>

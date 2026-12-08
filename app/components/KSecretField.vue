@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { UInput, UButton } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import { UInput } from '#components'
 
 const model = defineModel<string>({ required: true })
 
@@ -42,12 +43,9 @@ watch(model, (value) => {
         v-if="model"
         #trailing
       >
-        <UButton
-          color="neutral"
-          variant="ghost"
-          size="sm"
+        <KIconButton
           :icon="revealed ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-          :aria-label="revealed ? 'Hide value' : 'Show value'"
+          :label="revealed ? 'Hide value' : 'Show value'"
           :aria-pressed="revealed"
           :disabled="disabled"
           @click="revealed = !revealed"

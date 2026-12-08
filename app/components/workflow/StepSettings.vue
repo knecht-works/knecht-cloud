@@ -3,7 +3,7 @@ import { defaultStepTimeout, deriveStepId, isComposite, isDerivedStepId, renameS
 import type { WorkflowStep } from '~/utils/dashboard'
 import type { VarGroup, StepField } from '~/utils/workflow-steps'
 import { computed, inject, ref, watch } from 'vue'
-import { stepDef, workflowStepMeta, FORCE_STEP_ISSUES, stepPristine, varPathParts } from '~/utils/workflow-steps'
+import { stepDef, workflowStepMeta, FORCE_STEP_ISSUES, stepPristine } from '~/utils/workflow-steps'
 import WorkflowVarField from '~/components/workflow/VarField.vue'
 import WorkflowConditionEditor from '~/components/workflow/ConditionEditor.vue'
 import KCodeInput from '~/components/KCodeInput.vue'
@@ -101,7 +101,6 @@ function insert(path: string) {
 const hasVarFields = computed(() => inputFields.value.some(f => f.vars) || props.step.type === 'if')
 
 const varsOpen = ref(false)
-const varCount = computed(() => props.groups.reduce((n, g) => n + g.vars.length, 0))
 </script>
 
 <template>
@@ -167,17 +166,10 @@ const varCount = computed(() => props.groups.reduce((n, g) => n + g.vars.length,
         <button
           type="button"
           :aria-expanded="varsOpen"
-          class="group flex w-full cursor-pointer items-center gap-2"
+          class="flex w-full cursor-pointer items-center gap-2"
           @click="varsOpen = !varsOpen"
         >
-          <UIcon
-            name="i-lucide-braces"
-            class="size-3.5 flex-none text-dimmed"
-          />
-          <span class="k-label transition-colors group-hover:text-default">Variables</span>
-          <span class="flex-none text-xs tabular-nums text-dimmed">{{ varCount }}</span>
-          <span class="min-w-0 flex-1" />
-          <span class="truncate text-xs text-dimmed">click to insert, or type <span class="k-code">{{ '\{\{' }}</span> in a field</span>
+          <span class="flex-1 text-left text-sm font-medium text-highlighted">Variables</span>
           <UIcon
             name="i-lucide-chevron-down"
             class="size-3.5 flex-none text-dimmed transition-transform duration-300"
@@ -189,21 +181,18 @@ const varCount = computed(() => props.groups.reduce((n, g) => n + g.vars.length,
           :style="{ gridTemplateRows: varsOpen ? '1fr' : '0fr' }"
         >
           <div class="overflow-hidden">
+            <p class="pt-1 text-xs text-muted">
+              Click to insert, or type <span class="k-code">{{ '\{\{' }}</span> in a field.
+            </p>
             <div class="grid grid-cols-[minmax(90px,130px)_1fr] items-baseline gap-x-3 gap-y-2 pt-3">
               <template
-                v-for="g in groups"
-                :key="g.label"
+                v-for="(g, gi) in groups"
+                :key="gi"
               >
                 <span
-                  class="flex min-w-0 items-center gap-1.5 pt-1"
+                  class="truncate pt-1 text-xs text-muted"
                   :title="g.label"
-                >
-                  <span
-                    class="size-1.5 flex-none rounded-full"
-                    :style="{ background: g.color }"
-                  />
-                  <span class="truncate text-xs text-dimmed">{{ g.label }}</span>
-                </span>
+                >{{ g.label }}</span>
                 <div class="flex flex-wrap gap-1.5">
                   <UTooltip
                     v-for="v in g.vars"
@@ -213,11 +202,11 @@ const varCount = computed(() => props.groups.reduce((n, g) => n + g.vars.length,
                     <button
                       type="button"
                       :disabled="!editable"
-                      :style="{ '--chip-accent': g.color }"
-                      class="k-mono rounded-md border border-default bg-base px-2 py-1 text-xs transition-colors enabled:cursor-pointer enabled:hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+                      class="k-mono rounded-md border border-default bg-elevated px-2 py-1 text-xs transition-colors enabled:cursor-pointer enabled:hover:border-accented enabled:hover:bg-accented disabled:cursor-not-allowed disabled:opacity-50"
+                      :style="{ color: g.color }"
                       @click="insert(v.path)"
                     >
-                      <span class="text-dimmed">{{ varPathParts(v.path)[0] }}</span><span class="text-(--chip-accent)">{{ varPathParts(v.path)[1] }}</span>
+                      {{ v.path }}
                     </button>
                   </UTooltip>
                 </div>

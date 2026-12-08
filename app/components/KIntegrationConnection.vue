@@ -8,6 +8,8 @@ import KSecretField from '~/components/KSecretField.vue'
 import KWebhookStatus from '~/components/KWebhookStatus.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KPanel from '~/components/KPanel.vue'
+import KIconButton from '~/components/KIconButton.vue'
+import KLink from '~/components/KLink.vue'
 import { UButton, UDropdownMenu, UInput, UFormField } from '#components'
 
 const props = defineProps<{ id: IntegrationId, name: string, form: ConnectionFormDef, editable: boolean }>()
@@ -76,29 +78,26 @@ const setupUrl = computed(() => props.form.webhook.setupUrl.replace(/\{(\w+)\}/g
         :items="[{ label: 'Disconnect', icon: 'i-lucide-unplug', color: 'error', onSelect: () => { confirmingDisconnect = true } }]"
         :content="{ align: 'end' }"
       >
-        <UButton
+        <KIconButton
           icon="i-lucide-ellipsis-vertical"
-          color="neutral"
-          variant="ghost"
           size="xs"
           class="-mr-2 ml-2"
-          :aria-label="`Actions for ${name}`"
+          :label="`Actions for ${name}`"
         />
       </UDropdownMenu>
     </template>
 
     <p class="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
       {{ form.intro }}
-      <a
+      <KLink
         v-if="form.docs"
-        :href="form.docs.url"
+        :to="form.docs.url"
         target="_blank"
-        class="text-default underline underline-offset-2"
-      >{{ form.docs.label }}</a>
+      >{{ form.docs.label }}</KLink>
     </p>
 
     <form
-      class="grid grid-cols-1 items-start gap-x-5 gap-y-4 md:grid-cols-2 xl:[grid-template-columns:var(--cols)]"
+      class="grid grid-cols-1 items-start gap-x-5 gap-y-4 @2xl:grid-cols-2 @4xl:[grid-template-columns:var(--cols)]"
       :style="{ '--cols': `repeat(${form.fields.length}, minmax(0, 1fr))${showActions ? ' auto' : ''}` }"
       @submit.prevent="submit"
     >

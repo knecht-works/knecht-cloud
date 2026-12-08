@@ -14,7 +14,8 @@ import KPanel from '~/components/KPanel.vue'
 import KSettingsMcp from '~/components/KSettingsMcp.vue'
 import KSettingsAi from '~/components/KSettingsAi.vue'
 import KSettingRow from '~/components/KSettingRow.vue'
-import { USwitch, NuxtLink, USelectMenu, UIcon, UTooltip } from '#components'
+import KLink from '~/components/KLink.vue'
+import { USwitch, USelectMenu, UIcon, UTooltip } from '#components'
 
 const toastError = useToastError()
 const id = Number(useRoute().params.id)
@@ -95,10 +96,9 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
       <div>
         <p class="mb-2.5 text-xs leading-relaxed text-muted">
           Rules the agent follows in this project only, on top of the instructions from the global
-          <NuxtLink
+          <KLink
             to="/settings/agent"
-            class="text-default underline underline-offset-2"
-          >Agent settings</NuxtLink>.
+          >Agent settings</KLink>.
         </p>
         <div class="k-code-box">
           <WorkflowCodeEditor
@@ -120,13 +120,12 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
           Boots the app so Knecht can check its work. Off: code only, faster.
           <template v-if="mentionPreview && !hasBootCommands">
             Needs boot commands. Until then, mentions work on the code only.
-            <NuxtLink
+            <KLink
               :to="`/projects/${id}/settings`"
-              class="text-default underline underline-offset-2 hover:text-highlighted"
-            >Add them in Environment</NuxtLink>.
+            >Add them in Environment</KLink>.
           </template>
         </template>
-        <div class="flex lg:justify-end">
+        <div class="flex @2xl:justify-end">
           <USwitch
             :model-value="mentionPreview"
             aria-label="Start with a preview"
@@ -152,7 +151,7 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
         label="Works in"
         hint="Mention Knecht in a comment. It does what you ask and replies in the thread."
       >
-        <div class="flex flex-wrap items-center gap-1.5 lg:justify-end">
+        <div class="flex flex-wrap items-center gap-1.5 @2xl:justify-end">
           <UTooltip
             v-for="i in configuredIntegrations"
             :key="i.id"

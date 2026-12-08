@@ -27,7 +27,15 @@ const pointer = {
     item: 'cursor-pointer data-highlighted:not-data-disabled:before:bg-accented',
     itemTrailing: 'self-center',
   },
-  variants: { size: controlSizes, variant: { outline: `hover:bg-accented ${fieldOutline.outline}` } },
+  variants: {
+    size: {
+      ...controlSizes,
+      // A select trigger is a button, so it needs no 16px text against the iOS focus zoom.
+      md: { ...controlSizes.md, base: 'px-3 py-2 text-sm/5 gap-2' },
+      lg: { base: 'px-3 py-2.5 text-sm/5 gap-2' },
+    },
+    variant: { outline: `hover:bg-accented ${fieldOutline.outline}` },
+  },
   compoundVariants: smFieldText,
 }
 
@@ -47,6 +55,9 @@ export default defineAppConfig({
       },
       variants: {
         size: {
+          xs: {
+            leadingIcon: 'size-3.5',
+          },
           sm: {
             base: 'px-3 py-1.5 text-sm/5 font-medium',
             leadingIcon: 'size-4',
@@ -64,11 +75,12 @@ export default defineAppConfig({
       compoundVariants: [
         {
           variant: 'solid',
-          class: 'shadow-sm transition-shadow hover:shadow-md disabled:opacity-40 aria-disabled:opacity-40',
+          class: 'disabled:opacity-40 aria-disabled:opacity-40',
         },
         { color: 'error', variant: 'solid', class: 'text-black' },
         { color: 'neutral', variant: 'ghost', class: 'hover:bg-accented active:bg-accented disabled:text-dimmed aria-disabled:text-dimmed disabled:opacity-100 aria-disabled:opacity-100' },
         { color: 'neutral', variant: 'subtle', class: 'hover:bg-accented active:bg-accented disabled:bg-default disabled:ring-muted disabled:text-dimmed aria-disabled:bg-default aria-disabled:ring-muted aria-disabled:text-dimmed disabled:opacity-100 aria-disabled:opacity-100' },
+        { square: true, size: 'xs', class: 'p-1.25' },
         { square: true, size: 'sm', class: 'p-2' },
         { square: true, size: 'md', class: 'p-2' },
         { square: true, size: 'lg', class: 'p-2.5' },

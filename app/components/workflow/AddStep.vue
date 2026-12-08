@@ -8,8 +8,11 @@ import { computed, inject, ref } from 'vue'
 import { STEP_KIND_COLOR } from '~/utils/dashboard'
 import { STEP_DEFS } from '~/utils/workflow-steps'
 import WorkflowAddButton from '~/components/workflow/AddButton.vue'
+import KEmptyState from '~/components/KEmptyState.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
-import { UInput, UModal } from '#components'
+import KModal from '~/components/KModal.vue'
+import KPickTile from '~/components/KPickTile.vue'
+import { UInput } from '#components'
 
 const props = defineProps<{
   list: WorkflowStep[]
@@ -54,13 +57,13 @@ function pickFirst() {
     :class="depth > 1 && list.length > 0 && 'mt-2'"
     @click="open = true"
   />
-  <UModal
+  <KModal
     v-model:open="open"
     title="Add step"
     description="Pick the step that runs next."
-    :ui="{ content: 'max-w-2xl' }"
+    size="md"
   >
-    <template #body>
+    <template #default>
       <div class="flex flex-col gap-4">
         <UInput
           v-model="query"
@@ -72,12 +75,9 @@ function pickFirst() {
           @keydown.enter="pickFirst"
         />
         <div class="k-scrollbar-slim -mr-4 flex h-[55vh] max-h-[40rem] flex-col gap-4 overflow-y-auto pr-2.5 [scrollbar-gutter:stable]">
-          <p
-            v-if="!groups.length"
-            class="text-xs text-muted"
-          >
+          <KEmptyState v-if="!groups.length">
             No step matches "{{ query }}".
-          </p>
+          </KEmptyState>
           <div
             v-for="g in groups"
             :key="g.label"
@@ -86,28 +86,26 @@ function pickFirst() {
               {{ g.label }}
             </div>
             <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-              <button
+              <KPickTile
                 v-for="d in g.items"
                 :key="d.type"
-                type="button"
-                class="flex cursor-pointer items-center gap-2.5 rounded-md border border-default bg-elevated px-3 py-2.5 text-left transition-colors hover:border-accented hover:bg-accented"
+                :label="d.label"
+                :hint="d.hint"
                 @click="pick(d.type)"
               >
-                <KStepIcon
-                  :icon="d.icon"
-                  :color="STEP_KIND_COLOR[d.kind]"
-                  :size="26"
-                  :radius="6"
-                />
-                <span class="min-w-0 flex-1">
-                  <span class="block text-sm text-default">{{ d.label }}</span>
-                  <span class="block truncate text-xs text-dimmed">{{ d.hint }}</span>
-                </span>
-              </button>
+                <template #icon>
+                  <KStepIcon
+                    :icon="d.icon"
+                    :color="STEP_KIND_COLOR[d.kind]"
+                    :size="26"
+                    :radius="6"
+                  />
+                </template>
+              </KPickTile>
             </div>
           </div>
         </div>
       </div>
     </template>
-  </UModal>
+  </KModal>
 </template>
