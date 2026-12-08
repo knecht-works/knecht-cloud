@@ -30,6 +30,11 @@ function update(i: number, patch: Partial<FilterCondition>) {
   conditions.value = conditions.value.map((c, ci) => ci === i ? { ...c, ...patch } : c)
 }
 
+function setValues(i: number, values: string[]) {
+  const picked = (props.options[conditions.value[i]!.field] ?? []).map(o => o.value).filter(v => values.includes(v))
+  update(i, { value: picked.join(',') })
+}
+
 function remove(i: number) {
   conditions.value = conditions.value.filter((_, ci) => ci !== i)
 }
@@ -97,6 +102,19 @@ const addItems = computed(() => fieldItems.value.map(f => ({ label: f.label, onS
             size="sm"
             class="min-w-0 flex-1"
             @update:model-value="(value: string | number) => update(i, { value: String(value) })"
+          />
+          <USelectMenu
+            v-else-if="fields[c.field]?.multi"
+            :model-value="c.value ? c.value.split(',') : []"
+            :items="options[c.field] ?? []"
+            value-key="value"
+            multiple
+            :search-input="false"
+            placeholder="Choose"
+            aria-label="Value"
+            size="sm"
+            class="min-w-0 flex-1"
+            @update:model-value="(values: string[]) => setValues(i, values)"
           />
           <USelectMenu
             v-else
