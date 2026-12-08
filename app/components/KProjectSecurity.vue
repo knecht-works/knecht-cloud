@@ -49,7 +49,7 @@ const npmMissing = computed(() => {
       class="k-card flex flex-col items-center justify-center gap-4 px-5 py-10"
     >
       <KMascotVideo name="mascotDance" />
-      <p class="text-2sm text-muted">
+      <p class="text-sm text-muted">
         {{ empty }}
       </p>
     </div>
@@ -57,7 +57,7 @@ const npmMissing = computed(() => {
       v-else-if="empty"
       class="k-card flex items-center gap-3 px-5 py-4"
     >
-      <p class="min-w-0 flex-1 text-2sm text-muted">
+      <p class="min-w-0 flex-1 text-sm text-muted">
         {{ empty }}
       </p>
       <UTooltip

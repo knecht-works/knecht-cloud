@@ -35,7 +35,7 @@ const diffCounts = computed(() => ({
     <button
       type="button"
       class="group flex h-6 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-xs"
-      :class="hasDetails ? 'cursor-pointer hover:bg-elevated/60' : 'cursor-default'"
+      :class="hasDetails ? 'cursor-pointer hover:bg-elevated' : 'cursor-default'"
       @click="hasDetails && (open = !open)"
     >
       <span class="flex size-4 flex-none items-center justify-center">
@@ -57,12 +57,12 @@ const diffCounts = computed(() => ({
         />
       </span>
       <span
-        class="k-mono min-w-0 flex-1 truncate"
-        :class="running ? 'text-toned' : 'text-muted'"
+        class="min-w-0 flex-1 truncate"
+        :class="running ? 'text-default' : 'text-muted'"
       >{{ item.text }}</span>
       <span
         v-if="item.diff"
-        class="k-mono flex-none text-2xs"
+        class="flex-none text-xs tabular-nums"
       >
         <span style="color: var(--text-primary)">+{{ diffCounts.added }}</span>
         <span
@@ -79,11 +79,10 @@ const diffCounts = computed(() => ({
     </button>
     <div
       v-if="open"
-      class="my-1 ml-6 overflow-x-auto rounded-md border border-muted"
-      style="background: var(--surface-muted)"
+      class="my-1 ml-6 overflow-x-auto rounded-md border border-muted bg-elevated"
     >
       <template v-if="item.diff">
-        <p class="k-mono border-b border-muted px-3 py-1.5 text-2xs text-dimmed">
+        <p class="k-mono border-b border-muted px-3 py-1.5 text-xs text-dimmed">
           {{ item.diff.path }}
         </p>
         <pre class="k-mono px-3 py-2 text-xs leading-relaxed"><span

@@ -51,7 +51,7 @@ const status = computed(() => projectStatusMeta(props.latest))
     <div class="mt-auto flex items-end gap-3 pt-4">
       <KRunSparkline
         :stats="stats"
-        class="h-9 w-44"
+        class="h-9 min-w-0 flex-1 max-w-44"
       />
       <KRunStatsText
         :stats="stats"

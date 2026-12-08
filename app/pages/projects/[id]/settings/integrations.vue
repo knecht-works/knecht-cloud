@@ -37,11 +37,11 @@ const linkableIntegrations = computed(() =>
         name="i-lucide-plug"
         class="size-7 text-dimmed"
       />
-      <p class="text-2sm text-muted">
+      <p class="text-sm text-muted">
         No integration to link yet. Connect Jira, Linear or Plane in
         <NuxtLink
           to="/settings/integrations"
-          class="text-toned underline underline-offset-2 hover:text-highlighted"
+          class="text-default underline underline-offset-2 hover:text-highlighted"
         >Settings → Integrations</NuxtLink>.
       </p>
     </div>

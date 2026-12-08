@@ -31,8 +31,8 @@ function safeHref(raw: string): string | undefined {
       :href="safeHref(i.url)"
       :target="safeHref(i.url) ? '_blank' : undefined"
       :rel="safeHref(i.url) ? 'noopener' : undefined"
-      class="flex min-w-0 items-center gap-3 rounded-md px-2.5 py-1.5 text-2sm text-default transition-colors"
-      :class="[faded(i) ? 'opacity-60' : '', safeHref(i.url) ? 'hover:bg-elevated' : '']"
+      class="flex min-w-0 items-center gap-3 rounded-md px-2.5 py-1.5 text-sm text-default transition-colors"
+      :class="[faded(i) ? 'opacity-60' : '', safeHref(i.url) ? 'hover:bg-default' : '']"
     >
       <span class="flex w-20 flex-none">
         <KStatusBadge :meta="severityMeta(i.severity)" />

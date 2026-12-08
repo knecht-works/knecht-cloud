@@ -5,7 +5,7 @@ import { useToast } from '#imports'
 import { computed, ref } from 'vue'
 import { timeAgo, errMsg } from '~/utils/dashboard'
 import { copyText } from '~/utils/clipboard'
-import KStatusDot from '~/components/KStatusDot.vue'
+import KStatusBadge from '~/components/KStatusBadge.vue'
 import { UButton, UInput } from '#components'
 
 const props = defineProps<{
@@ -29,14 +29,20 @@ function humanSummary(summary: string): string {
 
 const state = computed(() => {
   const c = props.connection
-  if (!c.webhookSecret) return { tone: 'waiting' as const, text: `Create the webhook in ${props.name} and paste its secret below` }
+  if (!c.webhookSecret) return { tone: 'waiting' as const, badge: 'Not set up', detail: `Create the webhook in ${props.name} and paste its secret below` }
   const rejected = c.lastRejected
   const delivered = c.lastDelivery
   if (rejected && (!delivered || rejected.at > delivered.at)) {
-    return { tone: 'error' as const, text: `${props.name} sent a delivery ${timeAgo(rejected.at)} ${props.rejectCopy[rejected.reason]}` }
+    return { tone: 'error' as const, badge: 'Rejected', detail: `${props.name} sent a delivery ${timeAgo(rejected.at)} ${props.rejectCopy[rejected.reason]}` }
   }
-  if (delivered) return { tone: 'ok' as const, text: `Receiving events · ${humanSummary(delivered.summary)}, ${timeAgo(delivered.at)}` }
-  return { tone: 'waiting' as const, text: `Waiting for ${props.name}` }
+  if (delivered) return { tone: 'ok' as const, badge: 'Receiving events', detail: `${humanSummary(delivered.summary)}, ${timeAgo(delivered.at)}` }
+  return { tone: 'waiting' as const, badge: 'Waiting', detail: `Waiting for ${props.name}` }
+})
+const badgeMeta = computed(() => {
+  const s = state.value
+  if (s.tone === 'ok') return { dot: 'primary' as const, pulse: false, text: 'var(--primary)', label: s.badge }
+  if (s.tone === 'error') return { dot: 'error' as const, pulse: false, text: 'var(--status-error)', label: s.badge }
+  return { dot: 'neutral' as const, pulse: false, text: 'var(--text-muted)', label: s.badge }
 })
 const detailsOpen = ref(false)
 const showDetails = computed(() => state.value.tone !== 'ok' || detailsOpen.value)
@@ -79,17 +85,13 @@ async function submitSecret() {
 </script>
 
 <template>
-  <div class="mt-4 rounded-md border border-muted bg-(--surface-muted) px-4 py-3.5">
+  <div class="mt-4 rounded-md border border-muted bg-default px-4 py-3.5">
     <div class="flex flex-wrap items-center gap-3">
-      <KStatusDot
-        :color="state.tone === 'error' ? 'error' : state.tone === 'ok' ? 'primary' : 'neutral'"
-        :pulse="state.tone === 'waiting'"
-        :size="7"
-      />
+      <KStatusBadge :meta="badgeMeta" />
       <span
-        class="min-w-0 flex-1 text-2sm"
-        :class="state.tone === 'error' ? 'text-error' : 'text-highlighted'"
-      >{{ state.text }}</span>
+        class="min-w-0 flex-[1_1_12rem] text-sm"
+        :class="state.tone === 'error' ? 'text-error' : 'text-muted'"
+      >{{ state.detail }}</span>
       <UButton
         v-if="state.tone === 'ok'"
         color="neutral"
@@ -115,11 +117,11 @@ async function submitSecret() {
     >
       <p
         v-if="state.tone !== 'ok'"
-        class="mb-3 max-w-3xl text-2xs leading-relaxed text-muted"
+        class="mb-3 max-w-3xl text-xs leading-relaxed text-muted"
       >
         <slot name="instructions" />
       </p>
-      <div class="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-2">
+      <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2">
         <span class="k-label">URL</span>
         <span class="k-code min-w-0 max-w-full justify-self-start truncate text-xs">{{ connection.webhookUrl }}</span>
         <UButton
@@ -169,7 +171,7 @@ async function submitSecret() {
             <UButton
               v-if="secretEditing"
               color="neutral"
-              variant="ghost"
+              variant="subtle"
               label="Cancel"
               @click="() => { secretEditing = false; secretDraft = ''; secretError = '' }"
             />

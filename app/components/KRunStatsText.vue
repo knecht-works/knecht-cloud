@@ -16,7 +16,7 @@ defineProps<{
     {{ stats?.total ?? 0 }} runs / 14d<template v-if="inline">
       ·
     </template><br v-else>
-    {{ stats?.rate.value == null ? '–' : `${stats.rate.value}%` }} ok<template v-if="avg">
+    {{ stats?.rate.value == null ? '-' : `${stats.rate.value}%` }} ok<template v-if="avg">
       · {{ avg }}
     </template>
   </div>

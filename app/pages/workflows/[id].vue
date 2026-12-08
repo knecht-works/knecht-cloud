@@ -19,6 +19,7 @@ import type { StepStatus } from '~/utils/step-status'
 import { RAIL_CTX } from '~/composables/useWorkflowRail'
 import { runDuration, triggerMeta } from '~/utils/dashboard'
 import KCodeInput from '~/components/KCodeInput.vue'
+import KPageHeader from '~/components/KPageHeader.vue'
 import KToggle from '~/components/KToggle.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
 import KTriggerSegments from '~/components/KTriggerSegments.vue'
@@ -447,38 +448,50 @@ const pr = computed(() => {
 
 <template>
   <div>
-    <div
+    <KPageHeader
       v-if="!notFound"
-      class="flex min-h-10 items-center justify-between gap-4"
+      icon="i-lucide-workflow"
+      icon-color="var(--text-primary)"
     >
-      <div class="flex min-w-0 flex-1 items-center gap-3">
-        <KStepIcon
-          icon="i-lucide-workflow"
-          color="var(--text-primary)"
-          :size="40"
-          :radius="8"
-        />
+      <input
+        v-if="editable"
+        v-model="meta.name"
+        placeholder="Workflow name"
+        spellcheck="false"
+        aria-label="Workflow name"
+        class="min-w-0 flex-1 bg-transparent text-xl font-semibold leading-tight tracking-tight text-highlighted outline-none placeholder:text-dimmed"
+      >
+      <h1
+        v-else
+        class="min-w-0 flex-1 truncate text-xl font-semibold leading-tight tracking-tight text-highlighted"
+      >
+        {{ meta.name }}
+      </h1>
+
+      <template
+        v-if="editable || meta.description"
+        #sub
+      >
         <input
           v-if="editable"
-          v-model="meta.name"
-          placeholder="Workflow name"
-          spellcheck="false"
-          aria-label="Workflow name"
-          class="k-mono min-w-0 flex-1 bg-transparent text-2xl font-semibold tracking-tight text-highlighted outline-none placeholder:text-dimmed"
+          v-model="meta.description"
+          placeholder="Short description (optional)"
+          aria-label="Workflow description"
+          class="w-full bg-transparent text-sm text-muted outline-none placeholder:text-dimmed"
         >
-        <h1
+        <p
           v-else
-          class="k-mono min-w-0 flex-1 truncate text-2xl font-semibold tracking-tight text-highlighted"
+          class="truncate text-sm text-muted"
         >
-          {{ meta.name }}
-        </h1>
-      </div>
-      <div class="flex flex-none items-center gap-2.5">
+          {{ meta.description }}
+        </p>
+      </template>
+
+      <template #actions>
         <template v-if="mode === 'running'">
           <UButton
             size="lg"
             color="error"
-            variant="outline"
             label="Cancel run"
             :loading="cancelling"
             @click="cancel"
@@ -495,7 +508,7 @@ const pr = computed(() => {
             v-if="pr"
             size="lg"
             color="neutral"
-            variant="outline"
+            variant="subtle"
             label="View PR"
             :to="pr.url"
             target="_blank"
@@ -512,7 +525,7 @@ const pr = computed(() => {
             <UButton
               size="lg"
               color="neutral"
-              variant="outline"
+              variant="subtle"
               label="Fix failed step"
               @click="backToEditing"
             />
@@ -521,7 +534,7 @@ const pr = computed(() => {
             <UButton
               size="lg"
               color="neutral"
-              variant="outline"
+              variant="subtle"
               label="Resume run"
               :loading="retrying"
               @click="retry"
@@ -539,7 +552,7 @@ const pr = computed(() => {
         <template v-else>
           <span
             v-if="saveState === 'saving'"
-            class="k-mono flex items-center gap-1.5 text-2xs text-dimmed"
+            class="tabular-nums flex items-center gap-1.5 text-xs text-dimmed"
           >
             <UIcon
               name="i-lucide-loader-circle"
@@ -550,7 +563,7 @@ const pr = computed(() => {
             v-else-if="saveState === 'error'"
             :text="saveErrorText"
           >
-            <span class="k-mono flex items-center gap-1.5 text-2xs text-error">
+            <span class="tabular-nums flex items-center gap-1.5 text-xs text-error">
               <UIcon
                 name="i-lucide-circle-x"
                 class="size-3.5"
@@ -566,8 +579,8 @@ const pr = computed(() => {
           >
             <button
               type="button"
-              class="k-mono flex cursor-pointer items-center gap-1.5 text-2xs"
-              :class="flaggedIssues.length ? 'text-accent-orange' : 'text-dimmed'"
+              class="tabular-nums flex cursor-pointer items-center gap-1.5 text-xs"
+              :class="flaggedIssues.length ? 'text-(--status-orange)' : 'text-dimmed'"
             >
               <UIcon
                 :name="flaggedIssues.length ? 'i-lucide-circle-alert' : 'i-lucide-circle-dashed'"
@@ -576,21 +589,21 @@ const pr = computed(() => {
             </button>
             <template #content>
               <div class="w-80 p-1.5">
-                <p class="px-2 pb-1 pt-1.5 text-2xs text-dimmed">
+                <p class="px-2 pb-1 pt-1.5 text-xs text-muted">
                   {{ flaggedIssues.length ? 'Fix these to run:' : 'Left to fill in before this runs:' }}
                 </p>
                 <button
                   v-for="(issue, i) in draftIssues"
                   :key="i"
                   type="button"
-                  class="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs text-toned transition-colors enabled:cursor-pointer enabled:hover:bg-(--surface-accented)"
+                  class="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs text-default transition-colors enabled:cursor-pointer enabled:hover:bg-accented"
                   :disabled="!issue.target"
                   @click="jumpToIssue(issue)"
                 >
                   <UIcon
                     :name="issue.pristine && !submitted ? 'i-lucide-circle-dashed' : 'i-lucide-circle-alert'"
                     class="mt-0.5 size-3.5 flex-none"
-                    :class="issue.pristine && !submitted ? 'text-dimmed' : 'text-accent-orange'"
+                    :class="issue.pristine && !submitted ? 'text-dimmed' : 'text-(--status-orange)'"
                   />
                   <span class="min-w-0">{{ issue.text }}</span>
                 </button>
@@ -665,7 +678,7 @@ const pr = computed(() => {
                         class="w-full"
                       />
                     </template>
-                    <p class="text-2xs leading-normal text-dimmed">
+                    <p class="text-xs leading-normal text-muted">
                       Empty fields render as empty strings, exactly like a
                       trigger that didn't send them.
                     </p>
@@ -693,30 +706,15 @@ const pr = computed(() => {
               <UButton
                 size="lg"
                 color="neutral"
-                variant="outline"
+                variant="subtle"
                 icon="i-lucide-ellipsis-vertical"
                 aria-label="More actions"
               />
             </UTooltip>
           </UDropdownMenu>
         </template>
-      </div>
-    </div>
-    <template v-if="!notFound">
-      <input
-        v-if="editable"
-        v-model="meta.description"
-        placeholder="Short description (optional)"
-        aria-label="Workflow description"
-        class="mt-1 w-full bg-transparent pl-13 text-2sm text-muted outline-none placeholder:text-dimmed"
-      >
-      <p
-        v-else-if="meta.description"
-        class="mt-1 truncate pl-13 text-2sm text-muted"
-      >
-        {{ meta.description }}
-      </p>
-    </template>
+      </template>
+    </KPageHeader>
 
     <div
       v-if="notFound"
@@ -726,7 +724,7 @@ const pr = computed(() => {
         name="i-lucide-workflow"
         class="size-7 text-dimmed"
       />
-      <p class="text-2sm text-muted">
+      <p class="text-sm text-muted">
         Workflow not found.
         <NuxtLink
           to="/workflows"
@@ -737,39 +735,37 @@ const pr = computed(() => {
 
     <template v-else>
       <!-- Sidebar sizing matches projects/[id]/index.vue, keep them in sync. -->
-      <div class="mt-5 grid grid-cols-1 items-start gap-4.5 lg:grid-cols-[minmax(0,1fr)_clamp(340px,26vw,560px)]">
+      <div class="grid grid-cols-1 items-start gap-4.5 lg:grid-cols-[minmax(0,1fr)_clamp(340px,26vw,560px)]">
         <div class="min-w-0">
           <div
             v-if="mode === 'running'"
-            class="mb-4.5 overflow-hidden rounded-lg border"
-            style="border-color: color-mix(in oklab, var(--accent-orange) 40%, transparent); background: color-mix(in oklab, var(--accent-orange) 10%, transparent)"
+            class="mb-4.5 overflow-hidden rounded-lg bg-(--status-orange-bg) text-(--status-orange)"
           >
             <div class="flex items-center gap-3 px-4 py-3.5">
               <UIcon
                 name="i-lucide-play"
-                class="size-4.5 flex-none text-accent-orange"
+                class="size-4.5 flex-none"
               />
-              <div class="text-2sm leading-snug text-toned">
+              <div class="text-sm leading-snug">
                 Test run in the real project · <b>Step {{ startedSteps }} of {{ steps.length }}</b> · executing…
               </div>
             </div>
-            <div class="h-1 bg-(--surface-accented)">
+            <div class="h-1 bg-accented">
               <div
-                class="h-full bg-accent-orange"
-                :style="{ width: `${(startedSteps / steps.length) * 100}%`, boxShadow: '0 0 12px var(--accent-orange)' }"
+                class="h-full bg-(--status-orange)"
+                :style="{ width: `${(startedSteps / steps.length) * 100}%`, boxShadow: '0 0 12px var(--status-orange)' }"
               />
             </div>
           </div>
           <div
             v-else-if="mode === 'success'"
-            class="mb-4.5 flex items-center gap-3 rounded-lg border px-4 py-3.5"
-            style="border-color: var(--primary-border); background: color-mix(in oklab, var(--primary) 10%, transparent)"
+            class="mb-4.5 flex items-center gap-3 rounded-lg bg-(--primary-bg) px-4 py-3.5 text-primary"
           >
             <UIcon
               name="i-lucide-check"
-              class="size-4.5 flex-none text-primary"
+              class="size-4.5 flex-none"
             />
-            <div class="text-2sm leading-snug text-toned">
+            <div class="text-sm leading-snug">
               <b>Test succeeded.</b> All {{ steps.length }} steps green<template v-if="pr">
                 · Pull Request #{{ pr.number }} created
               </template> · runtime {{ runDuration(activeRun!.startedAt, activeRun!.finishedAt, now) }}
@@ -777,14 +773,13 @@ const pr = computed(() => {
           </div>
           <div
             v-else-if="mode === 'failed'"
-            class="mb-4.5 flex items-center gap-3 rounded-lg border px-4 py-3.5"
-            style="border-color: color-mix(in oklab, var(--status-error) 45%, transparent); background: color-mix(in oklab, var(--status-error) 12%, transparent)"
+            class="mb-4.5 flex items-center gap-3 rounded-lg bg-(--status-error-bg) px-4 py-3.5 text-(--status-error)"
           >
             <UIcon
               name="i-lucide-flask-conical"
-              class="size-4.5 flex-none text-error"
+              class="size-4.5 flex-none"
             />
-            <div class="text-2sm leading-snug text-toned">
+            <div class="text-sm leading-snug">
               <template v-if="failedStep">
                 <b>Test failed at step {{ failedStep.n }}, "{{ failedStep.label }}".</b>
                 <template v-if="failedStep.skipped">
@@ -803,13 +798,10 @@ const pr = computed(() => {
           >
             <div class="mb-3 flex gap-3.5">
               <div class="flex w-7.5 flex-none flex-col items-center">
-                <span
-                  class="grid size-7.5 flex-none place-items-center rounded-full"
-                  style="background: color-mix(in oklab, var(--accent-violet) 16%, var(--surface-muted)); border: 1px solid color-mix(in oklab, var(--accent-violet) 55%, transparent)"
-                >
+                <span class="grid size-7.5 flex-none place-items-center rounded-full bg-(--status-amber-bg)">
                   <UIcon
                     name="i-lucide-zap"
-                    class="size-4 text-accent-violet"
+                    class="size-4 text-(--status-amber)"
                   />
                 </span>
                 <span
@@ -820,14 +812,13 @@ const pr = computed(() => {
 
               <div
                 v-if="workflowTriggers.length"
-                class="min-w-0 flex-1 overflow-hidden rounded-lg border border-default bg-(--surface-muted) shadow-panel"
+                class="min-w-0 flex-1 overflow-hidden rounded-lg border border-default bg-default shadow-panel"
               >
                 <div
                   v-if="saved && !saved.enabled"
-                  class="flex items-center justify-between gap-3 border-b border-muted px-4 py-2 text-2xs"
-                  style="background: color-mix(in oklab, var(--accent-orange) 9%, transparent)"
+                  class="flex items-center justify-between gap-3 bg-(--status-orange-bg) px-4 py-2 text-xs"
                 >
-                  <span class="k-mono text-accent-orange">Paused: triggers won’t fire</span>
+                  <span class="tabular-nums text-(--status-orange)">Paused: triggers won’t fire</span>
                   <UTooltip
                     :text="valid ? 'Enable triggers' : 'Finish the step config first'"
                   >
@@ -911,18 +902,18 @@ const pr = computed(() => {
                     <span
                       v-for="name in projectChips(t.projects)"
                       :key="name"
-                      class="k-code whitespace-nowrap text-2xs"
+                      class="k-code whitespace-nowrap text-xs"
                     >{{ name }}</span>
                     <span
                       v-if="!t.projects.length"
-                      class="k-code whitespace-nowrap text-2xs text-(--status-orange)"
+                      class="k-code whitespace-nowrap text-xs text-(--status-orange)"
                     >no projects</span>
                   </div>
                   <div class="flex h-8 items-center gap-1">
                     <UButton
                       v-if="t.source === 'manual'"
                       color="neutral"
-                      variant="outline"
+                      variant="subtle"
                       size="xs"
                       label="Run"
                       :loading="firingTriggerId === t.id"
@@ -955,7 +946,7 @@ const pr = computed(() => {
                 v-else-if="editable"
                 size="lg"
                 color="neutral"
-                variant="outline"
+                variant="subtle"
                 label="Add trigger"
                 class="w-full justify-center self-start"
                 @click="triggerModalOpen = true"
@@ -970,7 +961,7 @@ const pr = computed(() => {
               <UButton
                 size="lg"
                 color="neutral"
-                variant="outline"
+                variant="subtle"
                 label="Add trigger"
                 class="w-full justify-center"
                 @click="triggerModalOpen = true"
@@ -990,7 +981,7 @@ const pr = computed(() => {
                 </span>
               </div>
               <div
-                class="flex flex-1 flex-col items-center gap-4 rounded-lg border border-dashed bg-(--surface-glass) px-6 py-9 text-center"
+                class="flex flex-1 flex-col items-center gap-4 rounded-lg border border-dashed bg-default px-6 py-9 text-center"
                 :style="{ borderColor: drag?.kind === 'lib' ? 'var(--primary)' : 'var(--border-accented)' }"
               >
                 <img
@@ -999,10 +990,10 @@ const pr = computed(() => {
                   class="h-auto w-19 drop-shadow-mascot"
                 >
                 <div>
-                  <div class="text-base font-medium text-toned">
+                  <div class="text-sm font-medium text-default">
                     No steps yet
                   </div>
-                  <div class="mx-auto mt-1.5 max-w-80 text-2sm text-muted">
+                  <div class="mx-auto mt-1.5 max-w-80 text-sm text-muted">
                     Add steps from the library on the right to build out the sequence.
                   </div>
                 </div>
@@ -1032,7 +1023,7 @@ const pr = computed(() => {
                 <UButton
                   size="lg"
                   color="neutral"
-                  variant="outline"
+                  variant="subtle"
                   label="Add action"
                   class="w-full justify-center"
                   @click="addStep('bash')"
@@ -1048,11 +1039,11 @@ const pr = computed(() => {
                 v-if="mode === 'running'"
                 title="Live log"
                 icon="i-lucide-terminal"
-                accent="var(--accent-orange)"
+                accent="var(--status-orange)"
                 :pad="0"
               >
                 <template #action>
-                  <span class="k-mono text-3xs text-dimmed">run #{{ activeRun.id }}</span>
+                  <span class="tabular-nums text-xs text-dimmed">run #{{ activeRun.id }}</span>
                 </template>
                 <KRunLog
                   :runs="testLogRuns"
@@ -1070,8 +1061,7 @@ const pr = computed(() => {
                     v-if="pr"
                     :href="pr.url"
                     target="_blank"
-                    class="flex items-center gap-3 rounded-md border p-3"
-                    style="border-color: var(--primary-border); background: color-mix(in oklab, var(--primary) 7%, transparent)"
+                    class="flex items-center gap-3 rounded-md bg-(--primary-bg) p-3 text-primary"
                   >
                     <KStepIcon
                       icon="i-lucide-git-pull-request"
@@ -1080,19 +1070,19 @@ const pr = computed(() => {
                       :radius="7"
                     />
                     <div class="min-w-0 flex-1">
-                      <div class="text-2sm text-default">
+                      <div class="text-sm font-medium">
                         Pull Request #{{ pr.number }}
                       </div>
-                      <span class="k-mono text-2xs text-dimmed">view on GitHub</span>
+                      <span class="text-xs">view on GitHub</span>
                     </div>
                     <UIcon
                       name="i-lucide-external-link"
-                      class="size-4 text-dimmed"
+                      class="size-4"
                     />
                   </a>
                   <div class="flex items-center gap-6">
-                    <span class="k-mono text-2xs text-dimmed">Steps <span class="text-primary">{{ steps.length }} / {{ steps.length }}</span></span>
-                    <span class="k-mono text-2xs text-dimmed">Runtime <span class="text-toned">{{ runDuration(activeRun.startedAt, activeRun.finishedAt, now) }}</span></span>
+                    <span class="tabular-nums text-xs text-dimmed">Steps <span class="text-primary">{{ steps.length }} / {{ steps.length }}</span></span>
+                    <span class="tabular-nums text-xs text-dimmed">Runtime <span class="text-default">{{ runDuration(activeRun.startedAt, activeRun.finishedAt, now) }}</span></span>
                   </div>
                 </div>
                 <div class="border-t border-muted">
@@ -1110,8 +1100,8 @@ const pr = computed(() => {
                 :pad="0"
               >
                 <div class="flex items-center justify-between p-5">
-                  <span class="k-mono text-2xs text-dimmed">Failed at step</span>
-                  <span class="k-mono text-2xs text-error">{{ failedStep ? `${failedStep.n} of ${steps.length}` : 'before step 1' }}</span>
+                  <span class="tabular-nums text-xs text-dimmed">Failed at step</span>
+                  <span class="tabular-nums text-xs text-error">{{ failedStep ? `${failedStep.n} of ${steps.length}` : 'before step 1' }}</span>
                 </div>
                 <div class="border-t border-muted">
                   <KRunLog

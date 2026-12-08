@@ -4,7 +4,6 @@ import { ref, computed } from 'vue'
 import { STEP_DEFS } from '~/utils/workflow-steps'
 import type { RegisteredStepDef } from '~/utils/workflow-steps'
 import { STEP_KIND_COLOR } from '~/utils/dashboard'
-import KStatusDot from '~/components/KStatusDot.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
 import KPanel from '~/components/KPanel.vue'
 import { UInput, UIcon } from '#components'
@@ -30,8 +29,6 @@ const groups = computed(() => {
   }
   return [...byGroup.entries()].map(([label, items]) => ({ label, items }))
 })
-
-const KIND_DOT: Record<string, 'primary' | 'orange' | 'neutral'> = { det: 'neutral', ai: 'orange', out: 'primary' }
 
 function add(type: WorkflowStep['type']) {
   if (!props.editable) return
@@ -73,7 +70,7 @@ function addTop() {
 
       <p
         v-if="!groups.length"
-        class="k-mono px-1 text-2xs text-dimmed"
+        class="px-1 text-xs text-muted"
       >
         No step matches "{{ query }}".
       </p>
@@ -82,12 +79,8 @@ function addTop() {
         v-for="g in groups"
         :key="g.label"
       >
-        <div class="mb-2.5 flex items-center gap-1.5">
-          <KStatusDot
-            :color="KIND_DOT[g.items[0]!.kind] ?? 'neutral'"
-            :size="5"
-          />
-          <span class="k-mono text-3xs uppercase tracking-widest text-dimmed">{{ g.label }}</span>
+        <div class="mb-2 text-sm font-medium text-default">
+          {{ g.label }}
         </div>
         <div class="flex flex-col gap-1.5">
           <button
@@ -96,7 +89,7 @@ function addTop() {
             type="button"
             :disabled="!editable"
             :draggable="editable"
-            class="flex cursor-grab items-center gap-2.5 rounded-md border border-default bg-(--surface-base) px-3 py-2.5 text-left transition-colors hover:bg-(--surface-glass) active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-50"
+            class="flex cursor-grab items-center gap-2.5 rounded-md border border-default bg-elevated px-3 py-2.5 text-left transition-colors hover:border-accented hover:bg-accented active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-50"
             @click="add(d.type)"
             @dragstart="onDragStart(d.type, $event)"
             @dragend="emit('dragend')"
@@ -108,8 +101,8 @@ function addTop() {
               :radius="6"
             />
             <span class="min-w-0 flex-1">
-              <span class="block text-xs text-toned">{{ d.label }}</span>
-              <span class="block truncate text-2xs text-dimmed">{{ d.hint }}</span>
+              <span class="block text-xs text-default">{{ d.label }}</span>
+              <span class="block truncate text-xs text-dimmed">{{ d.hint }}</span>
             </span>
             <UIcon
               name="i-lucide-plus"

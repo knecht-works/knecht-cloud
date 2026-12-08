@@ -66,7 +66,7 @@ const emit = defineEmits<{ toggle: [] }>()
         />
       </div>
 
-      <div class="flex w-24 flex-none justify-end">
+      <div class="flex flex-none justify-end sm:w-24">
         <KStatusBadge
           v-if="status"
           :meta="status"

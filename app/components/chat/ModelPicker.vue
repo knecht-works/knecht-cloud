@@ -4,7 +4,7 @@ import { useProjectAi } from '~/composables/useProjects'
 import { computed, watch } from 'vue'
 import { USelectMenu } from '#components'
 
-const props = defineProps<{ projectId: number }>()
+const props = defineProps<{ projectId: number, disabled?: boolean }>()
 const model = defineModel<string | null>({ default: null })
 const { data: models, status, error } = useProjectAiModels(props.projectId)
 const { data: ai } = useProjectAi(props.projectId)
@@ -35,7 +35,8 @@ const value = computed({
     variant="ghost"
     color="neutral"
     icon="i-lucide-cpu"
+    :disabled="disabled"
     :search-input="{ placeholder: 'Model' }"
-    :ui="{ base: 'k-mono text-2xs text-dimmed max-w-64', item: 'k-mono text-2xs' }"
+    :ui="{ base: 'text-xs text-muted hover:text-default disabled:text-dimmed max-w-64', item: 'text-xs' }"
   />
 </template>

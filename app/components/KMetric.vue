@@ -12,10 +12,10 @@ defineProps<{
     <div class="flex min-w-0 flex-col gap-2">
       <span class="k-label whitespace-nowrap leading-none">{{ label }}</span>
       <div class="flex items-baseline gap-2">
-        <span class="k-mono whitespace-nowrap text-3xl/none font-bold tracking-tight text-highlighted">{{ value }}</span>
+        <span class="whitespace-nowrap text-2xl/none font-bold tracking-tight tabular-nums text-highlighted">{{ value }}</span>
         <span
           v-if="delta"
-          class="k-mono text-sm leading-none"
+          class="text-sm leading-none tabular-nums"
           :style="{ color: deltaColor }"
         >{{ delta }}</span>
       </div>

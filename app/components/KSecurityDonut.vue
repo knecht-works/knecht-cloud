@@ -78,14 +78,14 @@ const arcs = computed(() => {
         </svg>
         <span class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
           <span
-            class="text-lg font-semibold leading-none"
+            class="text-xl font-semibold leading-none"
             :class="focused && !focused.shown ? 'text-dimmed' : 'text-highlighted'"
             :style="{ color: focused && !focused.shown ? undefined : (focused ?? only)?.color ?? (issues.length ? undefined : 'var(--primary)') }"
           >{{ focused ? focused.shown || focused.count : visible.length }}</span>
           <span class="mt-1 text-xs text-muted">{{ focused ? focused.label : visible.length < issues.length ? `of ${issues.length}` : issues.length === 1 ? 'Issue' : 'Issues' }}</span>
         </span>
       </div>
-      <ul class="flex min-w-0 flex-1 flex-col gap-1.5 text-2sm">
+      <ul class="flex min-w-0 flex-1 flex-col gap-1.5 text-sm">
         <li
           v-for="b in legend"
           :key="b.severity"

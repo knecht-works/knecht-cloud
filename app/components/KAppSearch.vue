@@ -81,7 +81,7 @@ const groups = computed(() => [
     <button
       type="button"
       aria-label="Search"
-      class="flex w-full cursor-pointer items-center gap-3 rounded-md border border-default bg-(--surface-inset) py-2 text-sm text-dimmed transition-colors hover:border-accented hover:text-muted"
+      class="flex w-full cursor-pointer items-center gap-3 rounded-md border border-default bg-default py-2 text-sm text-dimmed transition-colors hover:border-accented hover:text-muted"
       :class="collapsed ? 'justify-center px-0' : 'px-3'"
       @click="() => { open = true }"
     >

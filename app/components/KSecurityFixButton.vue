@@ -4,7 +4,7 @@ import type { ProjectSecurity } from '#shared/utils/security'
 import { useSecurityFix } from '~/composables/useProjectSecurity'
 import { UButton, UDropdownMenu } from '#components'
 
-const props = defineProps<{ projectId: number, security: ProjectSecurity, neutral?: boolean }>()
+const props = defineProps<{ projectId: number, security: ProjectSecurity, neutral?: boolean, solid?: boolean }>()
 
 const { busy, fixInSession, runWorkflow, joinWorkflow, createWorkflow } = useSecurityFix(props.projectId)
 
@@ -35,7 +35,7 @@ const items = computed(() => {
       trailing-icon="i-lucide-chevron-down"
       size="sm"
       :color="neutral ? 'neutral' : 'primary'"
-      :variant="neutral ? 'outline' : 'solid'"
+      :variant="neutral && !solid ? 'subtle' : 'solid'"
       :loading="busy"
     />
   </UDropdownMenu>

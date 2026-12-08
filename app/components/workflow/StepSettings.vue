@@ -121,20 +121,20 @@ const varCount = computed(() => props.groups.reduce((n, g) => n + g.vars.length,
         class="flex items-baseline"
         :title="`Templates reference this step as steps.${step.id}`"
       >
-        <span class="k-mono text-2xs text-dimmed">steps.</span>
+        <span class="k-mono text-xs text-dimmed">steps.</span>
         <input
           :value="idDraft"
           spellcheck="false"
           :disabled="!editable"
           aria-label="Step id"
-          class="k-mono min-w-0 flex-1 bg-transparent text-2xs outline-none"
-          :class="idError ? 'text-(--accent-orange)' : 'text-muted'"
+          class="k-mono min-w-0 flex-1 bg-transparent text-xs outline-none"
+          :class="idError ? 'text-(--status-orange)' : 'text-muted'"
           @input="onIdInput(($event.target as HTMLInputElement).value)"
           @blur="idDraft = step.id ?? ''"
         >
         <span
           v-if="idError"
-          class="flex-none text-2xs text-(--accent-orange)"
+          class="flex-none text-xs text-(--status-orange)"
         >{{ idError }}</span>
       </div>
     </div>
@@ -235,9 +235,9 @@ const varCount = computed(() => props.groups.reduce((n, g) => n + g.vars.length,
           class="size-3.5 flex-none text-dimmed"
         />
         <span class="k-label transition-colors group-hover:text-muted">Variables</span>
-        <span class="k-mono flex-none rounded-full border border-muted px-1.5 text-3xs leading-4 text-dimmed">{{ varCount }}</span>
+        <span class="flex-none rounded-md border border-muted px-1.5 text-xs leading-4 tabular-nums text-dimmed">{{ varCount }}</span>
         <span class="min-w-0 flex-1" />
-        <span class="truncate text-2xs text-dimmed">click to insert, or type <span class="k-code">{{ '\{\{' }}</span> in a field</span>
+        <span class="truncate text-xs text-dimmed">click to insert, or type <span class="k-code">{{ '\{\{' }}</span> in a field</span>
         <UIcon
           name="i-lucide-chevron-down"
           class="size-3.5 flex-none text-dimmed transition-transform duration-300"
@@ -262,7 +262,7 @@ const varCount = computed(() => props.groups.reduce((n, g) => n + g.vars.length,
                   class="size-1.5 flex-none rounded-full"
                   :style="{ background: g.color }"
                 />
-                <span class="truncate text-2xs text-dimmed">{{ g.label }}</span>
+                <span class="truncate text-xs text-dimmed">{{ g.label }}</span>
               </span>
               <div class="flex flex-wrap gap-1.5">
                 <UTooltip
@@ -274,7 +274,7 @@ const varCount = computed(() => props.groups.reduce((n, g) => n + g.vars.length,
                     type="button"
                     :disabled="!editable"
                     :style="{ '--chip-accent': g.color }"
-                    class="k-mono rounded-sm border border-[color-mix(in_oklab,var(--chip-accent)_22%,var(--border-default))] bg-(--surface-base) px-2 py-1 text-2xs transition-colors hover:border-[color-mix(in_oklab,var(--chip-accent)_60%,var(--border-default))] disabled:cursor-not-allowed disabled:opacity-50"
+                    class="k-mono rounded-sm border border-default bg-base px-2 py-1 text-xs transition-colors hover:border-accented disabled:cursor-not-allowed disabled:opacity-50"
                     @click="insert(v.path)"
                   >
                     <span class="text-dimmed">{{ varPathParts(v.path)[0] }}</span><span class="text-(--chip-accent)">{{ varPathParts(v.path)[1] }}</span>

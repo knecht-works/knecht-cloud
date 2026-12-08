@@ -21,7 +21,7 @@ const visible = ref(false)
         :aria-label="visible ? 'Hide password' : 'Show password'"
         :aria-pressed="visible"
         color="neutral"
-        variant="link"
+        variant="ghost"
         size="sm"
         @click="visible = !visible"
       />

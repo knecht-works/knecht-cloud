@@ -79,7 +79,7 @@ defineExpose({ editor })
   resize: vertical;
   --pce-bg: transparent;
   --pce-cursor: var(--text-default);
-  --pce-selection: color-mix(in oklab, var(--primary) 30%, transparent);
+  --pce-selection: var(--primary-bg);
   --padding-inline: 0.625rem;
   --pce-bg-highlight: transparent;
   --pce-border-highlight: none;

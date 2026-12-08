@@ -27,7 +27,7 @@ const sortValue = computed({
 </script>
 
 <template>
-  <div class="flex items-start gap-2">
+  <div class="flex flex-wrap items-start gap-2">
     <USelect
       v-model="sortValue"
       :items="sortItems"

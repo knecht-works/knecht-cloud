@@ -7,16 +7,17 @@ import type { Severity } from '@knecht-works/bote'
 
 export type RunStatus = 'queued' | 'running' | 'success' | 'failed' | 'cancelled'
 
-type DotColor = 'primary' | 'orange' | 'neutral' | 'error'
+type DotColor = 'primary' | 'orange' | 'amber' | 'neutral' | 'error'
 
 export const DOT_COLOR_VAR = {
   primary: 'var(--primary)',
-  success: 'var(--primary)',
-  orange: 'var(--accent-orange)',
-  violet: 'var(--accent-violet)',
-  warning: 'var(--accent-violet)',
-  error: 'var(--status-error)',
-  neutral: 'var(--status-neutral)',
+  success: 'var(--chart-green)',
+  orange: 'var(--chart-orange)',
+  amber: 'var(--chart-amber)',
+  violet: 'var(--chart-amber)',
+  warning: 'var(--chart-amber)',
+  error: 'var(--chart-red)',
+  neutral: 'var(--chart-neutral)',
 }
 
 export interface RunStatusMeta {
@@ -28,7 +29,7 @@ export interface RunStatusMeta {
 
 export const RUN_STATUS_META: Record<RunStatus, RunStatusMeta> = {
   success: { dot: 'primary', pulse: false, text: 'var(--text-primary)', label: 'Succeeded' },
-  running: { dot: 'orange', pulse: true, text: 'var(--accent-orange)', label: 'Running' },
+  running: { dot: 'orange', pulse: true, text: 'var(--status-orange)', label: 'Running' },
   queued: { dot: 'neutral', pulse: false, text: 'var(--text-dimmed)', label: 'Queued' },
   failed: { dot: 'error', pulse: false, text: 'var(--status-error)', label: 'Failed' },
   cancelled: { dot: 'neutral', pulse: false, text: 'var(--text-dimmed)', label: 'Cancelled' },
@@ -62,7 +63,7 @@ export function runStatusMeta(run: { status: RunStatus, envState: EnvState, envT
   if (!run) return IDLE_STATUS_META
   const meta = RUN_STATUS_META[run.status]
   if (run.envTransition && !isLiveStatus(run.status)) {
-    return { dot: 'orange', pulse: true, text: 'var(--accent-orange)', label: TRANSITION_LABEL[run.envTransition] }
+    return { dot: 'orange', pulse: true, text: 'var(--status-orange)', label: TRANSITION_LABEL[run.envTransition] }
   }
   if (run.status !== 'success' || run.envState === 'up') return meta
   return { dot: 'neutral', pulse: false, text: 'var(--text-dimmed)', label: ENV_LABEL[run.envState] ?? meta.label }
@@ -125,10 +126,10 @@ interface TriggerSourceMeta {
 
 const TRIGGER_SOURCE_META: Record<string, TriggerSourceMeta> = {
   manual: { icon: 'i-lucide-mouse-pointer-click', label: 'Manual', color: 'var(--text-primary)' },
-  schedule: { icon: 'i-lucide-clock', label: 'Schedule', color: 'var(--accent-orange)' },
-  git: { icon: 'i-lucide-git-branch', label: 'Git', color: 'var(--text-toned)' },
-  tracker: { icon: 'i-lucide-ticket', label: 'Issue tracker', color: 'var(--accent-violet)' },
-  mention: { icon: 'i-lucide-at-sign', label: 'Mention', color: 'var(--accent-violet)' },
+  schedule: { icon: 'i-lucide-clock', label: 'Schedule', color: 'var(--status-orange)' },
+  git: { icon: 'i-lucide-git-branch', label: 'Git', color: 'var(--text-default)' },
+  tracker: { icon: 'i-lucide-ticket', label: 'Issue tracker', color: 'var(--status-amber)' },
+  mention: { icon: 'i-lucide-at-sign', label: 'Mention', color: 'var(--status-amber)' },
   security: { icon: 'i-lucide-shield-alert', label: 'Security', color: 'var(--status-error)' },
   ...Object.fromEntries(INTEGRATION_IDS.map((id) => {
     const { icon, label, color } = INTEGRATION_UI[id]
@@ -137,7 +138,7 @@ const TRIGGER_SOURCE_META: Record<string, TriggerSourceMeta> = {
 }
 
 export function triggerSourceMeta(source: string): TriggerSourceMeta {
-  return TRIGGER_SOURCE_META[source] ?? { icon: 'i-lucide-zap', label: source, color: 'var(--accent-violet)' }
+  return TRIGGER_SOURCE_META[source] ?? { icon: 'i-lucide-zap', label: source, color: 'var(--status-amber)' }
 }
 
 export function triggerMeta(trigger: { source: string, via: string | null }): TriggerSourceMeta {
@@ -155,7 +156,7 @@ export function projectIntegrations(repoProvider: IntegrationId, links?: Partial
 
 export type SessionObjectKind = ObjectKind
 
-const UNKNOWN_OBJECT: SessionObjectMeta = { icon: 'i-lucide-circle-dot', label: 'Object', color: 'var(--text-toned)', prefix: '' }
+const UNKNOWN_OBJECT: SessionObjectMeta = { icon: 'i-lucide-circle-dot', label: 'Object', color: 'var(--text-default)', prefix: '' }
 
 export function sessionObjectMeta(integration: IntegrationId, kind: SessionObjectKind): SessionObjectMeta {
   return INTEGRATION_UI[integration]?.objects[kind] ?? UNKNOWN_OBJECT
@@ -255,30 +256,29 @@ interface FrameworkMeta {
   color: string
 }
 
-const UNKNOWN_FRAMEWORK: FrameworkMeta = { label: 'DDEV', color: 'var(--text-toned)' }
+const UNKNOWN_FRAMEWORK: FrameworkMeta = { label: 'DDEV', color: 'var(--text-default)' }
 
 export function frameworkMeta(type?: string | null): FrameworkMeta {
   if (!type) return UNKNOWN_FRAMEWORK
   const t = type.toLowerCase()
   const fw = FRAMEWORKS.find(f => f.id === t || (f.id === 'drupal' && t.startsWith('drupal')))
-  return { label: fw?.label ?? type.toUpperCase(), color: fw?.color ?? 'var(--text-toned)' }
+  return { label: fw?.label ?? type.toUpperCase(), color: fw?.color ?? 'var(--text-default)' }
 }
 
 const SEVERITY_META: Record<Severity, RunStatusMeta> = {
-  critical: { dot: 'error', pulse: false, text: 'var(--status-error)', label: 'Critical' },
-  high: { dot: 'error', pulse: false, text: 'var(--status-error)', label: 'High' },
-  moderate: { dot: 'orange', pulse: false, text: 'var(--accent-orange)', label: 'Moderate' },
-  low: { dot: 'neutral', pulse: false, text: 'var(--status-neutral)', label: 'Low' },
-  unknown: { dot: 'neutral', pulse: false, text: 'var(--status-neutral)', label: 'Unknown' },
+  critical: { dot: 'error', pulse: false, text: 'var(--chart-red)', label: 'Critical' },
+  high: { dot: 'orange', pulse: false, text: 'var(--chart-orange)', label: 'High' },
+  moderate: { dot: 'amber', pulse: false, text: 'var(--chart-amber)', label: 'Moderate' },
+  low: { dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'Low' },
+  unknown: { dot: 'neutral', pulse: false, text: 'var(--text-dimmed)', label: 'Unknown' },
 }
 
-// Critical and high share the error color, so high is drawn lighter to tell them apart in the security bar and lists.
 export const SEVERITY_COLOR: Record<Severity, string> = {
-  critical: 'var(--status-error)',
-  high: 'color-mix(in srgb, var(--status-error) 55%, transparent)',
-  moderate: 'var(--accent-orange)',
-  low: 'var(--status-neutral)',
-  unknown: 'color-mix(in srgb, var(--status-neutral) 45%, transparent)',
+  critical: 'var(--chart-red)',
+  high: 'var(--chart-orange)',
+  moderate: 'var(--chart-amber)',
+  low: 'var(--chart-neutral)',
+  unknown: 'var(--ui-bg-accented)',
 }
 
 export function severityMeta(severity: Severity): RunStatusMeta {
@@ -289,11 +289,11 @@ export function severityMeta(severity: Severity): RunStatusMeta {
 export type StepKind = 'det' | 'ai' | 'out' | 'flow' | 'trigger'
 
 export const STEP_KIND_COLOR: Record<StepKind, string> = {
-  det: 'var(--text-toned)',
-  ai: 'var(--accent-orange)',
+  det: 'var(--text-default)',
+  ai: 'var(--status-orange)',
   out: 'var(--primary)',
-  flow: 'var(--accent-violet)',
-  trigger: 'var(--accent-violet)',
+  flow: 'var(--status-amber)',
+  trigger: 'var(--status-amber)',
 }
 
 export type WorkflowStep = Step

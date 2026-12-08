@@ -4,6 +4,8 @@ import { defineNuxtRouteMiddleware, navigateTo, useUserSession } from '#imports'
 const PUBLIC_ROUTES = ['/login', '/setup']
 
 export default defineNuxtRouteMiddleware((to) => {
+  if (import.meta.dev && to.path === '/kitchen-sink') return
+
   const { loggedIn } = useUserSession()
   const isPublic = PUBLIC_ROUTES.includes(to.path) || to.path.startsWith('/join/') || to.path.startsWith('/reset/')
 

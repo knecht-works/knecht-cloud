@@ -12,20 +12,20 @@ const controlSizes = {
 // and makes them shorter than an sm button.
 const smFieldText = [{ fixed: false, size: 'sm' as const, class: 'md:text-sm/5' }]
 
-// A disabled field drops its frame and reads as a fixed value.
-const disabledField = {
+// Active fields sit on bg-elevated; disabled fields drop back to bg-default with a muted ring.
+const fieldOutline = {
   base: 'disabled:opacity-100',
-  outline: 'disabled:ring-0 disabled:bg-(--surface-glass) disabled:text-muted',
+  outline: 'bg-elevated disabled:bg-default disabled:ring-muted disabled:text-muted',
 }
 
 const pointer = {
   slots: {
     // Pointer cursor on the trigger and on each option; disabled states still
     // get cursor-not-allowed from the base theme's data-disabled variants.
-    base: `cursor-pointer ${disabledField.base}`,
-    item: 'cursor-pointer',
+    base: `cursor-pointer ${fieldOutline.base}`,
+    item: 'cursor-pointer data-highlighted:not-data-disabled:before:bg-elevated',
   },
-  variants: { size: controlSizes, variant: { outline: disabledField.outline } },
+  variants: { size: controlSizes, variant: { outline: `hover:bg-accented ${fieldOutline.outline}` } },
   compoundVariants: smFieldText,
 }
 
@@ -62,25 +62,30 @@ export default defineAppConfig({
       compoundVariants: [
         {
           variant: 'solid',
-          class: 'shadow-sm transition-shadow hover:shadow-md',
+          class: 'shadow-sm transition-shadow hover:shadow-md disabled:opacity-40 aria-disabled:opacity-40',
         },
         { color: 'error', variant: 'solid', class: 'text-black' },
+        { color: 'neutral', variant: 'ghost', class: 'hover:bg-accented active:bg-accented disabled:text-dimmed aria-disabled:text-dimmed disabled:opacity-100 aria-disabled:opacity-100' },
+        { color: 'neutral', variant: 'subtle', class: 'hover:bg-accented active:bg-accented disabled:bg-default disabled:ring-muted disabled:text-dimmed aria-disabled:bg-default aria-disabled:ring-muted aria-disabled:text-dimmed disabled:opacity-100 aria-disabled:opacity-100' },
         { square: true, size: 'sm', class: 'p-2' },
         { square: true, size: 'md', class: 'p-2' },
         { square: true, size: 'lg', class: 'p-2.5' },
       ],
     },
-    input: { slots: { base: disabledField.base }, variants: { size: controlSizes, variant: { outline: disabledField.outline } }, compoundVariants: smFieldText },
-    textarea: { slots: { base: disabledField.base }, variants: { size: controlSizes, variant: { outline: disabledField.outline } } },
-    inputNumber: { slots: { base: disabledField.base }, variants: { size: { sm: controlSizes.sm.base, md: controlSizes.md.base, lg: controlSizes.lg.base }, variant: { outline: disabledField.outline } } },
+    input: { slots: { base: fieldOutline.base }, variants: { size: controlSizes, variant: { outline: fieldOutline.outline } }, compoundVariants: smFieldText },
+    textarea: { slots: { base: fieldOutline.base }, variants: { size: controlSizes, variant: { outline: fieldOutline.outline } } },
+    inputNumber: { slots: { base: fieldOutline.base }, variants: { size: { sm: controlSizes.sm.base, md: controlSizes.md.base, lg: controlSizes.lg.base }, variant: { outline: fieldOutline.outline } } },
     select: pointer,
     selectMenu: {
       ...pointer,
       // Selected items wrap onto more lines instead of being cut off.
-      variants: { ...pointer.variants, multiple: { true: { base: 'h-auto' } } },
+      compoundVariants: [
+        ...pointer.compoundVariants,
+        { multiple: true, class: { base: 'h-auto', leading: 'items-start pt-2.5', trailing: 'items-start pt-2.5' } },
+      ],
     },
     modal: {
-      slots: { header: 'p-5 sm:pt-6 pe-16 sm:pe-16', body: 'pt-3 sm:pt-5' },
+      slots: { header: 'p-5 sm:pt-6 pe-16 sm:pe-16', title: 'text-sm', body: 'pt-3 sm:pt-5' },
       variants: { overlay: { true: { overlay: 'backdrop-blur-sm' } } },
     },
     formField: {
@@ -94,14 +99,91 @@ export default defineAppConfig({
         itemLeadingIcon: 'self-center',
       },
       variants: {
+        active: {
+          false: { item: 'data-highlighted:before:bg-elevated data-[state=open]:before:bg-elevated' },
+        },
         size: {
           md: { itemLeadingIcon: 'size-4' },
         },
       },
     },
+    commandPalette: {
+      variants: {
+        active: {
+          false: { item: 'data-highlighted:not-data-disabled:before:bg-elevated' },
+        },
+      },
+    },
+    alert: {
+      compoundVariants: [
+        { color: 'primary', variant: 'soft', class: { root: 'bg-(--primary-bg) text-primary ring-0' } },
+        { color: 'primary', variant: 'subtle', class: { root: 'bg-(--primary-bg) text-primary ring-0' } },
+        { color: 'warning', variant: 'soft', class: { root: 'bg-(--status-amber-bg) text-(--status-amber) ring-0' } },
+        { color: 'warning', variant: 'subtle', class: { root: 'bg-(--status-amber-bg) text-(--status-amber) ring-0' } },
+        { color: 'error', variant: 'soft', class: { root: 'bg-(--status-error-bg) text-(--status-error) ring-0' } },
+        { color: 'error', variant: 'subtle', class: { root: 'bg-(--status-error-bg) text-(--status-error) ring-0' } },
+        { color: 'neutral', variant: 'soft', class: { root: 'bg-elevated text-default ring-0' } },
+        { color: 'neutral', variant: 'subtle', class: { root: 'bg-elevated text-default ring-0' } },
+      ],
+    },
+    chatMessage: {
+      compoundVariants: [
+        { color: 'neutral', variant: 'soft', class: { content: 'bg-accented' } },
+        { color: 'neutral', variant: 'subtle', class: { content: 'bg-accented ring ring-default' } },
+      ],
+    },
+    chatPrompt: {
+      slots: { root: 'backdrop-blur-none' },
+      variants: {
+        variant: {
+          outline: { root: 'bg-elevated ring ring-accented has-[textarea:disabled]:bg-default has-[textarea:disabled]:ring-muted has-[textarea:disabled]:cursor-not-allowed' },
+          soft: { root: 'bg-elevated' },
+          subtle: { root: 'bg-elevated ring ring-default' },
+        },
+      },
+    },
+    prose: {
+      code: { variants: { color: { neutral: 'border-default bg-elevated' } } },
+      pre: { slots: { header: 'border-default bg-elevated', base: 'border-default bg-elevated' } },
+      table: { slots: { base: 'bg-elevated' } },
+      thead: { base: 'bg-accented' },
+      th: { base: 'border-default' },
+      td: { base: 'border-default' },
+    },
+    checkbox: {
+      variants: {
+        disabled: {
+          true: {
+            root: 'opacity-100',
+            base: 'cursor-not-allowed bg-default ring-muted',
+            label: 'cursor-not-allowed text-dimmed',
+            description: 'cursor-not-allowed text-dimmed',
+          },
+        },
+      },
+      compoundVariants: [
+        { disabled: true, class: { indicator: 'bg-accented text-muted' } },
+      ],
+    },
+    switch: {
+      variants: {
+        disabled: {
+          true: {
+            root: 'opacity-100',
+            base: 'cursor-not-allowed ring-1 ring-inset ring-muted',
+            thumb: 'bg-(--text-dimmed)',
+            label: 'cursor-not-allowed text-dimmed',
+            description: 'cursor-not-allowed text-dimmed',
+          },
+        },
+      },
+      compoundVariants: [
+        { disabled: true, class: { base: 'data-[state=checked]:bg-accented data-[state=unchecked]:bg-default' } },
+      ],
+    },
     breadcrumb: {
       slots: {
-        link: 'k-mono text-xs',
+        link: 'text-xs',
       },
       variants: {
         active: {

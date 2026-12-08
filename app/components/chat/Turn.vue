@@ -75,7 +75,7 @@ const assistantActions = computed(() => {
       :id="`user-${turn.id}`"
       role="user"
       side="right"
-      variant="soft"
+      variant="subtle"
       :avatar="isWorkflow ? { icon: 'i-lucide-workflow', alt: 'Workflow' } : avatar"
       :parts="[{ type: 'text', text: turn.prompt }]"
       :actions="userActions"
@@ -90,13 +90,13 @@ const assistantActions = computed(() => {
             <ChatComark :markdown="turn.prompt" />
             <div
               v-if="isLongWorkflowPrompt && !expanded"
-              class="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-elevated to-transparent"
+              class="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-accented to-transparent"
             />
           </div>
           <button
             v-if="isLongWorkflowPrompt"
             type="button"
-            class="mt-1.5 inline-flex items-center gap-1 text-2xs text-muted transition-colors hover:text-highlighted"
+            class="mt-1.5 inline-flex items-center gap-1 text-xs text-muted transition-colors hover:text-highlighted"
             @click="expanded = !expanded"
           >
             <UIcon
@@ -112,7 +112,7 @@ const assistantActions = computed(() => {
         >
           {{ displayPrompt(turn.prompt) }}
         </p>
-        <div class="mt-1.5 flex flex-wrap items-center justify-end gap-1.5 text-3xs text-dimmed">
+        <div class="mt-1.5 flex flex-wrap items-center justify-end gap-1.5 text-xs text-muted">
           <UIcon
             v-if="turn.origin === 'mention'"
             name="i-lucide-at-sign"
@@ -120,11 +120,10 @@ const assistantActions = computed(() => {
           />
           <span
             v-if="isWorkflow"
-            class="k-mono"
           >workflow step ·</span>
           <span
             v-if="turn.freshContext"
-            class="k-mono inline-flex items-center gap-1"
+            class="inline-flex items-center gap-1"
             title="Ran in a conversation of its own; the chat only knows its final message"
           >
             <UIcon
@@ -133,14 +132,12 @@ const assistantActions = computed(() => {
             />
             fresh context ·
           </span>
-          <span class="k-mono">{{ chatTimestamp(turn.createdAt) }}</span>
+          <span class="tabular-nums">{{ chatTimestamp(turn.createdAt) }}</span>
           <span
             v-if="waiting"
-            class="k-mono"
           >· waits for the current reply</span>
           <template v-if="turn.optimistic && turn.status === 'failed'">
             <span
-              class="k-mono"
               style="color: var(--status-error)"
             >· not sent</span>
             <UButton
@@ -170,7 +167,7 @@ const assistantActions = computed(() => {
             :key="a.name"
             :href="turn.optimistic ? undefined : `/api/followups/${turn.id}/attachments/${encodeURIComponent(a.name)}`"
             target="_blank"
-            class="flex items-center gap-1.5 rounded-md border border-muted px-2 py-1 text-2xs text-muted"
+            class="flex items-center gap-1.5 rounded-md border border-muted px-2 py-1 text-xs text-muted"
             :class="turn.optimistic ? '' : 'hover:text-highlighted'"
           >
             <img
@@ -184,7 +181,7 @@ const assistantActions = computed(() => {
               name="i-lucide-file"
               class="size-3.5"
             />
-            <span class="k-mono max-w-40 truncate">{{ a.name }}</span>
+            <span class="max-w-40 truncate">{{ a.name }}</span>
           </a>
         </div>
       </template>
