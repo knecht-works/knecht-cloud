@@ -57,13 +57,30 @@ async function makePlan(project: Project, force: boolean): Promise<ProjectPlan> 
 
   const present = sources.filter(f => f.sha)
   const files: ProjectFiles = Object.fromEntries(await Promise.all(present.map(async f => [f.name, await git.readFile(project, f.path, project.defaultBranch)] as const)))
-  const plan = await planner.plan(files, {
-    notices: await (feed?.notices() ?? loadNotices()),
-    ecosystems,
-  })
+  const notices = await (feed?.notices() ?? loadNotices())
+  const plan = await planner.plan(files, { notices, ecosystems })
+  // Reported before the plan is stored: if that fails the old plan stays, and the next plan reports them again.
+  const newIds = stored ? newIssueIds(stored.plan, plan, notices) : []
+  if (newIds.length) onNewIssues(project, plan, newIds)
   saveSecurityPlan(project.id, key, plan, new Date())
   emitTopics(liveTopics.projects)
   return plan
+}
+
+type NewIssuesListener = (project: Project, plan: ProjectPlan, noticeIds: string[]) => void
+let onNewIssues: NewIssuesListener = () => {}
+
+export function onNewSecurityIssues(listener: NewIssuesListener): void {
+  onNewIssues = listener
+}
+
+// New is an issue the previous plan did not list although its notice affects what was installed then: the notice
+// changed, not the lockfile or the checks. Read from the stored plan, so no plan can miss it, whatever asked for it.
+function newIssueIds(previous: ProjectPlan, plan: ProjectPlan, notices: Notice[]): string[] {
+  const listed = new Set(previous.issues.map(i => i.id))
+  const added = new Set(plan.issues.filter(i => !listed.has(i.id)).map(i => i.id))
+  if (!added.size) return []
+  return notices.filter(n => added.has(n.id) && affects(previous, n)).map(n => n.id)
 }
 
 const FAIL_BACKOFF_MS = 5 * 60 * 1000
@@ -183,41 +200,18 @@ export function replanStale(): void {
   for (const project of listProjects()) {
     const row = plans.get(project.id)
     if (!row) planIfMissing(project, false)
-    else if (Date.now() - row.plannedAt.getTime() > PLAN_STALE_MS) void planInBackground(project, true)
+    else if (Date.now() - row.plannedAt.getTime() > PLAN_STALE_MS || failed.has(project.id)) void planInBackground(project, true)
   }
 }
 
-const pendingNew = new Map<number, Notice[]>()
-
-function noticeForProject(project: Project, storedPlan: ProjectPlan, notice: Notice, onNew: (project: Project, plan: ProjectPlan, noticeIds: string[]) => void): void {
-  // A known notice that changed can bring a fixed release, so it plans again too.
-  const known = storedPlan.issues.some(i => i.id === notice.id)
-  if (!known && (notice.withdrawn || !affects(storedPlan, notice))) return
-  if (known) {
-    void planInBackground(project, true)
-    return
-  }
-  const batch = pendingNew.get(project.id)
-  if (batch) {
-    if (!batch.some(n => n.id === notice.id)) batch.push(notice)
-    return
-  }
-  pendingNew.set(project.id, [notice])
-  void planInBackground(project, true).then((plan) => {
-    const collected = pendingNew.get(project.id) ?? []
-    pendingNew.delete(project.id)
-    if (!plan) return
-    const affected = collected.filter(n => plan.issues.some(i => i.id === n.id)).map(n => n.id)
-    if (affected.length) onNew(project, plan, affected)
-    for (const missed of collected.filter(n => n.seq > plan.seq)) noticeForProject(project, plan, missed, onNew)
-  })
-}
-
-// A notice that is new to a plan plans the project again; onNew hears once per plan of every new notice it now affects.
-export function onSecurityNotice(notice: Notice, onNew: (project: Project, plan: ProjectPlan, noticeIds: string[]) => void): void {
+// A notice only asks for a new plan; the plan reports what is new (see newIssueIds).
+export function onSecurityNotice(notice: Notice): void {
   for (const row of listSecurityPlans()) {
+    // A known notice that changed can bring a fixed release, so it plans again too.
+    const known = row.plan.issues.some(i => i.id === notice.id)
+    if (!known && (notice.withdrawn || !affects(row.plan, notice))) continue
     const project = getProject(row.projectId)
-    if (project) noticeForProject(project, row.plan, notice, onNew)
+    if (project) void planInBackground(project, true)
   }
 }
 

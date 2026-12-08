@@ -29,7 +29,7 @@ vi.mock('@knecht-works/bote', async (importOriginal) => {
   }
 })
 
-const { PLAN_STALE_MS, ensureSecurityPlans, planSecurity, projectChecks, projectSecurity, onSecurityNotice, onDefaultBranchPush, replanStale, securityFixInputs, securityInputs } = await import('#server/utils/security')
+const { PLAN_STALE_MS, ensureSecurityPlans, planSecurity, projectChecks, projectSecurity, onNewSecurityIssues, onSecurityNotice, onDefaultBranchPush, replanStale, securityFixInputs, securityInputs } = await import('#server/utils/security')
 const { getProject } = await import('#server/stores/projects')
 const { createSecurityWorkflow, fireSecurityTriggers } = await import('#server/utils/security-trigger')
 const { getSecurityPlan, saveSecurityPlan, securitySummaries } = await import('#server/stores/security-plans')
@@ -83,6 +83,7 @@ describe('project security', () => {
     releases = {}
     readFile.mockClear()
     notices.length = 0
+    onNewSecurityIssues(() => {})
     updateSettings({ securityMinSeverity: 'high', securityNpm: false })
   })
 
@@ -124,18 +125,19 @@ describe('project security', () => {
     const project = craftProject()
     await planSecurity(project)
     const reported = vi.fn()
+    onNewSecurityIssues(reported)
 
     notices.push(notice('OTHER-1', 'vendor/other', '1.0.0'))
-    onSecurityNotice(notices.at(-1)!, reported)
+    onSecurityNotice(notices.at(-1)!)
     notices.push(notice('TWIG-1', 'twig/twig', '3.31.1'))
-    onSecurityNotice(notices.at(-1)!, reported)
+    onSecurityNotice(notices.at(-1)!)
 
     await vi.waitFor(() => expect(reported).toHaveBeenCalledOnce())
     expect(reported.mock.calls[0]![1].issues.map((i: { id: string }) => i.id)).toEqual(['TWIG-1'])
     expect(reported.mock.calls[0]![2]).toEqual(['TWIG-1'])
 
     reported.mockClear()
-    onSecurityNotice(notices.at(-1)!, reported)
+    onSecurityNotice(notices.at(-1)!)
     await planSecurity(project)
     expect(reported).not.toHaveBeenCalled()
   })
@@ -145,17 +147,41 @@ describe('project security', () => {
     await planSecurity(project)
     const workflow = securityTrigger([project.id])
     const reported = vi.fn((p, plan, ids: string[]) => fireSecurityTriggers(p, plan, ids))
+    onNewSecurityIssues(reported)
 
     notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'))
     notices.push(notice('PSR7-1', 'guzzlehttp/psr7', '2.7.1', 'Packagist', 'high'))
-    onSecurityNotice(notices[0]!, reported)
-    onSecurityNotice(notices[1]!, reported)
+    onSecurityNotice(notices[0]!)
+    onSecurityNotice(notices[1]!)
 
     const forProject = () => reported.mock.calls.filter(([p]) => p.id === project.id)
     await vi.waitFor(() => expect(forProject()).toHaveLength(1))
     expect(forProject()[0]![2]).toEqual(['TWIG-1', 'PSR7-1'])
     expect(runsOf(workflow.id)).toHaveLength(1)
     expect(runsOf(workflow.id)[0]!.inputs.identifier).toBe('TWIG-1, PSR7-1')
+  })
+
+  it('reports a new notice whatever asked for the plan, but not an issue a lockfile change brought', async () => {
+    const project = craftProject()
+    notices.push(notice('SYMFONY-1', 'symfony/yaml', '7.0.1'))
+    await planSecurity(project)
+    const reported = vi.fn()
+    onNewSecurityIssues(reported)
+
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1'))
+    await planSecurity(project, { force: true })
+    expect(reported).toHaveBeenCalledOnce()
+    expect(reported.mock.calls[0]![2]).toEqual(['TWIG-1'])
+
+    reported.mockClear()
+    files['composer.lock'] = JSON.stringify({ packages: [
+      { name: 'twig/twig', version: '3.27.0' },
+      { name: 'symfony/yaml', version: '7.0.0' },
+    ] })
+    releases['symfony/yaml'] = [{ version: '7.0.0', requires: {} }, { version: '7.0.1', requires: {} }]
+    onDefaultBranchPush(project)
+    expect((await planSecurity(project)).issues.map(i => i.id).sort()).toEqual(['SYMFONY-1', 'TWIG-1'])
+    expect(reported).not.toHaveBeenCalled()
   })
 
   it('starts the security workflows of the project with the actions for the notice', async () => {
@@ -419,5 +445,34 @@ describe('project security', () => {
     expect(getSecurityPlan(fresh.id)!.plan.issues).toEqual([])
     const called = fileShas.mock.calls.map(c => (c[0] as { id: number }).id).filter(id => id === fresh.id || id === stale.id || id === missing.id)
     expect(called.sort((a, b) => a - b)).toEqual([stale.id, missing.id].sort((a, b) => a - b))
+  })
+
+  it('reports a new notice with the next plan when its own plan failed', async () => {
+    const project = craftProject()
+    await planSecurity(project)
+    const reported = vi.fn()
+    onNewSecurityIssues(reported)
+    const forProject = () => reported.mock.calls.filter(([p]) => p.id === project.id)
+
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1'))
+    let failing = true
+    fileShas.mockImplementation(async (p, dir) => {
+      if (failing && (p as { id: number }).id === project.id) throw new Error('GitHub 502')
+      return defaultFileShas(p, dir)
+    })
+    try {
+      onSecurityNotice(notices.at(-1)!)
+      await vi.waitFor(() => expect(projectSecurity(project).error).toBe('GitHub 502'))
+      expect(forProject()).toEqual([])
+
+      failing = false
+      replanStale()
+      await vi.waitFor(() => expect(forProject()).toHaveLength(1))
+      expect(forProject()[0]![2]).toEqual(['TWIG-1'])
+      expect(projectSecurity(project).error).toBeNull()
+    }
+    finally {
+      fileShas.mockImplementation(defaultFileShas)
+    }
   })
 })
