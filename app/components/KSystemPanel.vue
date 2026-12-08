@@ -2,12 +2,22 @@
 import { useSystemInfo } from '~/composables/useSystemInfo'
 import { useFetch, $fetch, setInterval } from '#imports'
 import { computed, ref } from 'vue'
-import { timeAgo } from '~/utils/dashboard'
-import KStatusDot from '~/components/KStatusDot.vue'
+import { timeAgo, type RunStatusMeta } from '~/utils/dashboard'
 import KPanel from '~/components/KPanel.vue'
+import KStatusBadge from '~/components/KStatusBadge.vue'
 import { UButton, UIcon } from '#components'
 
 const { data, status, error, refresh } = useSystemInfo()
+
+type ContainerStatus = NonNullable<typeof data.value>['hostContainers'][number]['status']
+const CONTAINER_STATUS: Record<ContainerStatus, RunStatusMeta> = {
+  running: { dot: 'primary', pulse: false, text: 'var(--text-primary)', label: 'Running' },
+  healthy: { dot: 'primary', pulse: false, text: 'var(--text-primary)', label: 'Healthy' },
+  starting: { dot: 'orange', pulse: false, text: 'var(--status-orange)', label: 'Starting' },
+  restarting: { dot: 'orange', pulse: false, text: 'var(--status-orange)', label: 'Restarting' },
+  unhealthy: { dot: 'error', pulse: false, text: 'var(--status-error)', label: 'Unhealthy' },
+  paused: { dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'Paused' },
+}
 
 const { data: changelog, status: changelogStatus } = useFetch('/api/system/releases', { lazy: true })
 const newReleases = computed(() => changelog.value?.releases.filter(r => r.isNew) ?? [])
@@ -111,52 +121,64 @@ async function runUpdate() {
     </div>
     <div
       v-else-if="data"
-      class="grid grid-cols-1 gap-8 lg:grid-cols-2"
+      class="grid grid-cols-1 gap-x-8 gap-y-5 lg:grid-cols-2"
     >
       <div>
-        <span class="k-label">System</span>
-        <div class="mt-2.5 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <span class="text-xs text-dimmed">knecht</span>
-            <span class="text-xs text-default">{{ data.version.current }}</span>
+        <h3 class="text-sm font-medium text-highlighted">
+          System
+        </h3>
+        <dl class="mt-2 flex flex-col gap-1.5 text-sm tabular-nums">
+          <div class="flex items-center justify-between gap-4">
+            <dt class="text-muted">
+              knecht
+            </dt>
+            <dd class="text-default">
+              {{ data.version.current }}
+            </dd>
           </div>
-          <div class="flex items-center justify-between">
-            <span class="text-xs text-dimmed">docker</span>
-            <span class="text-xs text-default">{{ data.dockerVersion }}</span>
+          <div class="flex items-center justify-between gap-4">
+            <dt class="text-muted">
+              docker
+            </dt>
+            <dd class="text-default">
+              {{ data.dockerVersion }}
+            </dd>
           </div>
-          <div class="flex items-center justify-between">
-            <span class="text-xs text-dimmed">ddev</span>
-            <span
-              class="text-xs"
-              :class="data.ddevVersion ? 'text-default' : 'text-error'"
-            >{{ data.ddevVersion ?? 'missing' }}</span>
+          <div class="flex items-center justify-between gap-4">
+            <dt class="text-muted">
+              ddev
+            </dt>
+            <dd :class="data.ddevVersion ? 'text-default' : 'text-error'">
+              {{ data.ddevVersion ?? 'missing' }}
+            </dd>
           </div>
-        </div>
+        </dl>
       </div>
       <div class="lg:border-l lg:border-muted lg:pl-8">
-        <span class="k-label">Host containers · {{ data.hostContainers.length }}</span>
-        <div class="mt-2.5 flex flex-col gap-2">
+        <h3 class="text-sm font-medium text-highlighted">
+          Host containers <span class="font-normal tabular-nums text-muted">{{ data.hostContainers.length }}</span>
+        </h3>
+        <div class="mt-2 flex flex-col gap-1.5">
           <div
-            v-for="name in data.hostContainers"
-            :key="name"
-            class="flex items-center gap-2"
+            v-for="c in data.hostContainers"
+            :key="c.name"
+            class="flex items-center justify-between gap-4"
           >
-            <KStatusDot
-              color="primary"
-              :size="5"
-            />
-            <span class="text-xs text-muted">{{ name }}</span>
+            <span class="truncate text-sm text-default">{{ c.name }}</span>
+            <KStatusBadge :meta="CONTAINER_STATUS[c.status]" />
           </div>
           <span
             v-if="!data.hostContainers.length"
-            class="text-xs text-dimmed"
+            class="text-sm text-muted"
           >None running.</span>
         </div>
       </div>
 
-      <div class="border-t border-muted pt-6 lg:col-span-2">
+      <div class="border-t border-muted pt-5 lg:col-span-2">
         <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <span class="k-label">What's new</span>
+          <h3 class="text-sm font-medium text-highlighted">
+            What's new
+          </h3>
           <div class="flex items-center gap-4">
             <a
               :href="FULL_CHANGELOG_URL"
@@ -220,9 +242,9 @@ async function runUpdate() {
                 class="size-3.5 flex-none text-dimmed transition-[transform,color] group-hover/row:text-primary"
                 :class="expanded[rel.tag] && 'rotate-90'"
               />
-              <span class="text-xs text-default transition-colors group-hover/row:text-highlighted">{{ rel.tag }}</span>
-              <span class="text-xs text-dimmed">{{ timeAgo(rel.publishedAt) }}</span>
-              <span class="ml-auto text-xs text-dimmed">{{ changeCount(rel.notes) }}</span>
+              <span class="text-sm tabular-nums text-default transition-colors group-hover/row:text-highlighted">{{ rel.tag }}</span>
+              <span class="text-xs text-muted">{{ timeAgo(rel.publishedAt) }}</span>
+              <span class="ml-auto text-xs tabular-nums text-muted">{{ changeCount(rel.notes) }}</span>
             </button>
             <ul
               v-if="expanded[rel.tag]"
