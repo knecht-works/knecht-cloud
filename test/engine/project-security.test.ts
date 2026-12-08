@@ -251,6 +251,26 @@ describe('project security', () => {
     expect(projectSecurity(atRoot).checks).toMatchObject({ composer: true, npm: true, npmDir: '' })
   })
 
+  it('plans a bun project from bun.lock and names a binary bun.lockb without reading it', async () => {
+    const project = craftProject()
+    notices.push(notice('LODASH-1', 'lodash', '4.17.21', 'npm'))
+    releases.lodash = [{ version: '4.17.20', requires: {} }, { version: '4.17.21', requires: {} }]
+    updateSettings({ securityNpm: true })
+    files['package.json'] = JSON.stringify({ dependencies: { lodash: '^4.17.0' } })
+    files['bun.lockb'] = 'binary'
+
+    const binary = await planSecurity(project)
+    expect(binary.lockfiles.map(l => l.manager)).toEqual(['composer'])
+    expect(binary.problems.map(p => p.file)).toEqual(['bun.lockb'])
+    expect(readFile.mock.calls.map(c => c[1])).not.toContain('bun.lockb')
+
+    files['bun.lock'] = JSON.stringify({ lockfileVersion: 1, workspaces: { '': { dependencies: { lodash: '^4.17.0' } } }, packages: { lodash: ['lodash@4.17.20', '', {}, 'sha512-x'] } })
+    const text = await planSecurity(project)
+    expect(text.lockfiles.map(l => [l.manager, l.command])).toEqual([['composer', 'composer update'], ['bun', 'bun update']])
+    expect(text.problems).toEqual([])
+    expect(text.actions.map(a => [a.manager, a.package, a.target])).toEqual([['bun', 'lodash', '4.17.21']])
+  })
+
   it('counts the issues at or above the minimum severity and fixes every closable update', async () => {
     const project = craftProject()
     notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'), notice('PSR7-1', 'guzzlehttp/psr7', '2.7.1', 'Packagist', 'low'))

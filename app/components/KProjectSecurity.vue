@@ -28,20 +28,21 @@ const status = computed(() => {
   return ''
 })
 
+const binaryLockfile = computed(() => plan.value?.problems.find(p => p.file === 'bun.lockb'))
 const checkFailed = computed(() => props.failed || (!!props.security?.error && !plan.value))
 const checking = computed(() => !checkFailed.value && !plan.value)
 const empty = computed(() => {
   if (checkFailed.value) return 'Could not check for security issues.'
   if (!plan.value) return ''
-  if (!plan.value.lockfiles.length) return 'No lockfile on the default branch.'
+  if (!plan.value.lockfiles.length) return binaryLockfile.value?.message ?? 'No lockfile on the default branch.'
   if (plan.value.issues.length) return ''
   return 'No known security issues.'
 })
 const clean = computed(() => !props.failed && summary.value && !plan.value!.issues.length)
 const npmMissing = computed(() => {
   const checks = props.security?.checks
-  if (!checks?.npm || !plan.value?.lockfiles.length || plan.value.lockfiles.some(l => l.ecosystem === 'npm')) return ''
-  return `No package-lock.json, pnpm-lock.yaml or yarn.lock in ${checks.npmDir ? `${checks.npmDir}/` : 'the repository root'}.`
+  if (!checks?.npm || !plan.value?.lockfiles.length || binaryLockfile.value || plan.value.lockfiles.some(l => l.ecosystem === 'npm')) return ''
+  return `No package-lock.json, pnpm-lock.yaml, yarn.lock or bun.lock in ${checks.npmDir ? `${checks.npmDir}/` : 'the repository root'}.`
 })
 </script>
 
