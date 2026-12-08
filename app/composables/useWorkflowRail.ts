@@ -7,6 +7,7 @@ export interface RailCtx {
   /** Tracked by step OBJECT, not id. */
   openSteps: Ref<Set<WorkflowStep>>
   toggleStep: (step: WorkflowStep) => void
+  addStep: (type: WorkflowStep['type'], list?: WorkflowStep[]) => void
   root: Ref<WorkflowStep[]>
   statuses: Ref<Map<string, NodeStatus>>
   submitted: Ref<boolean>

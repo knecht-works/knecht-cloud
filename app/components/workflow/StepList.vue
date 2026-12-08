@@ -7,6 +7,7 @@ import { inject, computed } from 'vue'
 import { LOOP_VARS, stepOutputGroups } from '~/utils/workflow-steps'
 import WorkflowStepList from '~/components/workflow/StepList.vue'
 import WorkflowStepCard from '~/components/workflow/StepCard.vue'
+import WorkflowAddStep from '~/components/workflow/AddStep.vue'
 import { UIcon } from '#components'
 
 const props = defineProps<{
@@ -38,7 +39,6 @@ function loopOf(step: WorkflowStep) {
 }
 
 const dropTarget = computed(() => dnd.drop.value)
-const droppable = computed(() => dnd.canDropIn(props.steps, props.depth))
 function dropLineAt(index: number): boolean {
   return !!dropTarget.value && dropTarget.value.list === props.steps && dropTarget.value.index === index
 }
@@ -55,11 +55,10 @@ function branchSkipped(branch: WorkflowStep[]): boolean {
     @dragover="dnd.overList(steps, depth, $event)"
   >
     <p
-      v-if="!steps.length && !top"
-      class="rounded-md border border-dashed px-3 py-2.5 text-center text-xs text-dimmed"
-      :class="droppable ? 'border-primary' : 'border-default'"
+      v-if="!steps.length && !top && !rail.editable.value"
+      class="rounded-md border border-dashed border-default px-3 py-2.5 text-center text-xs text-dimmed"
     >
-      {{ droppable ? 'Drop step here.' : 'No steps yet.' }}
+      No steps yet.
     </p>
 
     <template
@@ -142,6 +141,12 @@ function branchSkipped(branch: WorkflowStep[]): boolean {
       v-if="steps.length && dropLineAt(steps.length)"
       class="h-1 rounded-full bg-primary"
       :class="top ? 'mb-3 ml-11' : 'mt-1'"
+    />
+
+    <WorkflowAddStep
+      v-if="!top && rail.editable.value"
+      :list="steps"
+      :depth="depth"
     />
   </div>
 </template>
