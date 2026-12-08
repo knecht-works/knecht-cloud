@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import KCodeInput from '~/components/KCodeInput.vue'
 import { UFormField } from '#components'
+import { scheduleFormState } from '#shared/utils/trigger-form'
 
 const config = defineModel<Record<string, unknown>>('config', { required: true })
 const valid = defineModel<boolean>('valid', { default: false })
@@ -18,8 +19,9 @@ function browserTimeZone(): string {
   return import.meta.client ? Intl.DateTimeFormat().resolvedOptions().timeZone || '' : ''
 }
 
-const cron = ref(typeof config.value.cron === 'string' ? config.value.cron : '0 9 * * *')
-const timezone = ref(typeof config.value.timezone === 'string' && config.value.timezone ? config.value.timezone : browserTimeZone())
+const initial = scheduleFormState(config.value, browserTimeZone())
+const cron = ref(initial.cron)
+const timezone = ref(initial.timezone)
 const cronLooksValid = computed(() => cron.value.trim().split(/\s+/).length === 5)
 
 watch([cron, timezone], () => {
@@ -58,10 +60,10 @@ watch([cron, timezone], () => {
       A cron expression has 5 fields: minute hour day month weekday.
     </p>
     <p
-      v-else-if="timezone"
+      v-else
       class="mt-2 text-2xs text-dimmed"
     >
-      Runs in {{ timezone }} time.
+      Runs in {{ timezone || 'server' }} time.
     </p>
   </div>
 </template>
