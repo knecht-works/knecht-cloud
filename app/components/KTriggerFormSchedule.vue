@@ -47,7 +47,7 @@ watch([cron, timezone], () => {
         class="cursor-pointer rounded-md border px-2.5 py-1 text-xs tabular-nums transition-colors"
         :class="cron.trim() === p.cron
           ? 'border-transparent bg-(--primary-bg) text-primary'
-          : 'border-default text-muted hover:text-default'"
+          : 'border-default text-muted hover:bg-hover hover:text-default'"
         @click="cron = p.cron"
       >
         {{ p.label }}

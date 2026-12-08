@@ -13,7 +13,6 @@ import KPreviewShareButton from '~/components/KPreviewShareButton.vue'
 import KSessionHeader from '~/components/KSessionHeader.vue'
 import KRunPreviewSection from '~/components/KRunPreviewSection.vue'
 import KRunFollowupChat from '~/components/KRunFollowupChat.vue'
-import KStatusBadge from '~/components/KStatusBadge.vue'
 import KRunLog from '~/components/KRunLog.vue'
 import KPanel from '~/components/KPanel.vue'
 import KRunTerminalModal from '~/components/KRunTerminalModal.vue'
@@ -38,7 +37,6 @@ const id = props.runId
 const { data: run } = useRun(id)
 
 const isLive = computed(() => isLiveStatus(run.value?.status))
-
 const statusMeta = computed(() => runStatusMeta(run.value))
 
 const previewOnline = computed(() =>
@@ -162,7 +160,10 @@ const headerEvents = {
       :pad="0"
     >
       <template #action>
-        <KStatusBadge :meta="statusMeta" />
+        <span
+          class="text-xs"
+          :style="{ color: statusMeta.text }"
+        >{{ statusMeta.label }}</span>
       </template>
       <KRunLog
         :runs="logRuns"

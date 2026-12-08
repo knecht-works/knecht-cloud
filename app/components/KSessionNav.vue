@@ -165,7 +165,7 @@ onMounted(placeBox)
       >
         <span
           v-if="box?.list === 'active'"
-          class="pointer-events-none absolute inset-x-0 top-0 rounded-md border border-default bg-default ease-out"
+          class="pointer-events-none absolute inset-x-0 top-0 rounded-md border border-default bg-hover ease-out"
           :class="boxSlides ? 'transition-[translate,height] duration-200' : ''"
           :style="{ translate: `0 ${box.top}px`, height: `${box.height}px` }"
         />
@@ -186,7 +186,7 @@ onMounted(placeBox)
           <span
             v-if="r.group.sessionId === selectedSessionId"
             class="pointer-events-none absolute inset-y-3 -left-px w-0.5 rounded-sm"
-            :style="{ background: DOT_COLOR_VAR[r.status.dot], boxShadow: `0 0 8px ${DOT_COLOR_VAR[r.status.dot]}` }"
+            :style="{ background: DOT_COLOR_VAR[r.status.dot] }"
           />
           <UTooltip
             :text="r.title"
@@ -335,7 +335,7 @@ onMounted(placeBox)
         >
           <span
             v-if="box?.list === 'done'"
-            class="pointer-events-none absolute inset-x-5 top-0 rounded-md border border-default bg-default ease-out"
+            class="pointer-events-none absolute inset-x-5 top-0 rounded-md border border-default bg-hover ease-out"
             :class="boxSlides ? 'transition-[translate,height] duration-200' : ''"
             :style="{ translate: `0 ${box.top}px`, height: `${box.height}px` }"
           />

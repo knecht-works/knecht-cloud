@@ -174,20 +174,19 @@ const updateTarget = computed(() =>
               class="group relative flex items-center gap-3 rounded-md border py-2 text-sm font-medium transition-colors"
               :class="[
                 isActive(item) && !(item.to === '/projects' && currentProject)
-                  ? 'border-default bg-default text-highlighted'
-                  : isActive(item) ? 'border-transparent text-highlighted' : 'border-transparent text-muted hover:text-default',
+                  ? 'border-default bg-hover text-highlighted'
+                  : isActive(item) ? 'border-transparent text-highlighted hover:bg-hover' : 'border-transparent text-muted hover:bg-hover hover:text-default',
                 collapsed ? 'px-3 lg:justify-center lg:px-0' : 'px-3',
               ]"
             >
               <span
                 v-if="isActive(item) && !(item.to === '/projects' && currentProject)"
                 class="absolute inset-y-2 -left-px w-0.5 rounded-sm bg-primary"
-                style="box-shadow: 0 0 8px var(--primary)"
               />
               <UIcon
                 :name="item.icon"
                 class="size-4 flex-none"
-                :class="isActive(item) ? 'text-primary' : 'text-dimmed'"
+                :class="isActive(item) && 'text-primary'"
               />
               <span :class="collapsed ? 'lg:hidden' : ''">{{ item.label }}</span>
             </NuxtLink>
@@ -210,8 +209,8 @@ const updateTarget = computed(() =>
                 class="relative flex items-center rounded-md border py-1.5 text-sm font-medium transition-colors"
                 :class="[
                   sub.active
-                    ? 'border-default bg-default text-highlighted'
-                    : 'border-transparent text-muted hover:text-default',
+                    ? 'border-default bg-hover text-highlighted'
+                    : 'border-transparent text-muted hover:bg-hover hover:text-default',
                   collapsed ? 'gap-2.5 px-2.5 lg:justify-center lg:gap-0 lg:px-0' : 'gap-2.5 px-2.5',
                 ]"
                 :aria-current="sub.active ? 'page' : undefined"
@@ -220,13 +219,12 @@ const updateTarget = computed(() =>
                   v-if="sub.active"
                   class="absolute inset-y-1.5 w-0.5 rounded-sm bg-primary"
                   :class="collapsed ? '-left-2.5 lg:-left-px' : '-left-2.5'"
-                  style="box-shadow: 0 0 8px var(--primary)"
                 />
                 <UIcon
                   v-if="sub.icon"
                   :name="sub.icon"
                   class="size-4 flex-none"
-                  :class="sub.active ? 'text-primary' : 'text-dimmed'"
+                  :class="sub.active && 'text-primary'"
                 />
                 <img
                   v-else-if="currentProject.favicon"
@@ -238,7 +236,7 @@ const updateTarget = computed(() =>
                   v-else
                   name="i-lucide-box"
                   class="size-4 flex-none"
-                  :class="sub.active ? 'text-primary' : 'text-dimmed'"
+                  :class="sub.active && 'text-primary'"
                 />
                 <span
                   class="truncate"
@@ -255,13 +253,13 @@ const updateTarget = computed(() =>
           <NuxtLink
             v-if="!collapsed"
             to="/system"
-            class="flex items-center gap-2.5 rounded-lg bg-(--primary-bg) px-3 py-2 text-primary transition-opacity hover:opacity-90"
+            class="flex items-center gap-3 rounded-md bg-(--primary-bg) px-3 py-2 text-primary transition hover:brightness-125"
           >
             <UIcon
               name="i-lucide-arrow-up-circle"
               class="size-4 flex-none"
             />
-            <span class="truncate text-sm font-medium leading-snug">
+            <span class="truncate text-sm font-medium">
               Update available
             </span>
           </NuxtLink>
@@ -273,7 +271,7 @@ const updateTarget = computed(() =>
             <NuxtLink
               to="/system"
               :aria-label="`Update ${updateTarget} available`"
-              class="flex items-center justify-center rounded-md bg-(--primary-bg) py-2.5 text-primary transition-opacity hover:opacity-90"
+              class="flex items-center justify-center rounded-md bg-(--primary-bg) py-2.5 text-primary transition hover:brightness-125"
             >
               <UIcon
                 name="i-lucide-arrow-up-circle"
@@ -289,7 +287,7 @@ const updateTarget = computed(() =>
           :ui="{ content: collapsed ? 'w-52' : 'w-(--reka-dropdown-menu-trigger-width)' }"
         >
           <button
-            class="group flex w-full items-center gap-2.5 rounded-md py-1.5 text-left transition-colors hover:bg-elevated data-[state=open]:bg-elevated"
+            class="group flex w-full items-center gap-2 rounded-md py-1.5 text-left transition-colors hover:bg-hover data-[state=open]:bg-hover"
             :class="collapsed ? 'px-2 lg:justify-center lg:px-0' : 'px-2'"
             aria-label="Account menu"
           >
@@ -335,7 +333,7 @@ const updateTarget = computed(() =>
           </template>
           <template #system-trailing>
             <span
-              class="ml-auto text-xs"
+              class="ml-auto text-xs/5"
               :class="systemLine.color === 'error' ? 'text-error' : systemLine.color === 'primary' ? 'text-primary' : 'text-dimmed'"
             >
               {{ systemLine.text }}
@@ -345,7 +343,7 @@ const updateTarget = computed(() =>
       </div>
     </aside>
 
-    <main class="relative z-10 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+    <main class="relative z-10 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] lg:[scrollbar-gutter:stable]">
       <div class="mx-auto max-w-480 px-4 pt-4 pb-6 sm:px-6 lg:px-8 lg:pt-5 lg:pb-7">
         <slot />
       </div>

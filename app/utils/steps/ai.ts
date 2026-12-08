@@ -9,9 +9,9 @@ export const aiStep = defineStep({
   icon: 'i-lucide-sparkles',
   group: 'AI',
   fields: [
-    { key: 'prompt', label: 'Prompt', input: 'textarea', rows: 4, required: true, vars: true, placeholder: 'Fix the failing test: {{ steps.s2.stdout }}' },
+    { key: 'prompt', label: 'Prompt', input: 'code', lang: 'markdown', rows: 4, required: true, vars: true, placeholder: 'Fix the failing test: {{ steps.s2.stdout }}' },
     { key: 'output', label: 'Output format', input: 'textarea', rows: 3, placeholder: 'Optional. One field per line:\nprTitle: string\nlabels: string[]' },
-    { key: 'model', label: 'Preferred model', input: 'model', placeholder: 'Default model' },
+    { key: 'model', label: 'Preferred model', input: 'model', width: 50, placeholder: 'Default model' },
   ],
   outputs: [
     { path: 'text', hint: 'The agent\'s output' },

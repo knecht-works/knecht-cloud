@@ -165,7 +165,7 @@ watch(built, () => {
             :key="k.kind"
             type="button"
             class="cursor-pointer rounded px-2.5 py-1 text-xs transition-colors"
-            :class="k.kind === kind ? 'bg-elevated text-highlighted' : 'text-muted hover:text-default'"
+            :class="k.kind === kind ? 'bg-accented text-highlighted' : 'text-muted hover:text-default'"
             :aria-pressed="k.kind === kind"
             @click="k.kind !== kind && load(defaultTriggerConfig(form, k.kind))"
           >

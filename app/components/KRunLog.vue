@@ -168,7 +168,6 @@ function jumpTo(key: SectionKey) {
             <span class="min-w-0 flex-1 truncate text-xs tabular-nums text-dimmed">{{ g.run.label }} #{{ g.run.id }}</span>
             <KStatusDot
               :color="RUN_STATUS_META[g.run.status].dot"
-              :pulse="g.run.live"
               :size="5"
             />
           </button>
@@ -179,8 +178,8 @@ function jumpTo(key: SectionKey) {
         >
           <button
             type="button"
-            class="relative flex w-full cursor-pointer items-center gap-2 px-3.5 py-1.5 text-left transition-colors hover:bg-elevated"
-            :class="activeKey === seg.key || seg.row?.status === 'running' ? 'bg-elevated' : ''"
+            class="relative flex w-full cursor-pointer items-center gap-2 px-3.5 py-1.5 text-left transition-colors hover:bg-hover"
+            :class="activeKey === seg.key || seg.row?.status === 'running' ? 'bg-hover' : ''"
             :style="seg.row?.depth ? { paddingLeft: `${14 + seg.row.depth * 14}px` } : undefined"
             @click="jumpTo(seg.key)"
           >
@@ -189,21 +188,20 @@ function jumpTo(key: SectionKey) {
               class="absolute inset-y-1 left-0 w-0.5 rounded-full"
               :style="{ background: (seg.row?.statusMeta ?? preludeStatusMeta(g.run)).text }"
             />
-            <UIcon
-              :name="seg.row?.icon ?? 'i-lucide-container'"
-              class="size-3.5 flex-none"
-              :class="seg.row ? '' : 'text-dimmed'"
-              :style="seg.row ? { color: seg.row.color } : undefined"
-            />
             <span
-              class="min-w-0 flex-1 truncate text-sm"
+              class="flex min-w-0 flex-1 items-center gap-2"
               :class="seg.row?.status === 'running' ? 'text-highlighted' : 'text-muted'"
               :style="seg.row?.status === 'failed' ? 'color: var(--status-error)' : undefined"
-            >{{ seg.row?.label ?? 'Preparation' }}</span>
+            >
+              <UIcon
+                :name="seg.row?.icon ?? 'i-lucide-container'"
+                class="size-3.5 flex-none"
+              />
+              <span class="min-w-0 truncate text-sm">{{ seg.row?.label ?? 'Preparation' }}</span>
+            </span>
             <span class="text-xs tabular-nums text-dimmed">{{ seg.row ? runDuration(seg.row.startedAt, seg.row.finishedAt, now) : preludeDuration(g.run) }}</span>
             <KStatusDot
               :color="(seg.row?.statusMeta ?? preludeStatusMeta(g.run)).dot"
-              :pulse="(seg.row?.statusMeta ?? preludeStatusMeta(g.run)).pulse"
               :size="5"
             />
           </button>

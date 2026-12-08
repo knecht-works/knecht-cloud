@@ -298,7 +298,7 @@ async function save() {
         <UFormField
           v-if="auth === 'headers'"
           label="Headers"
-          description="Sent with every request, for example an API key."
+          help="Sent with every request, for example an API key."
         >
           <div class="flex flex-col gap-2">
             <div

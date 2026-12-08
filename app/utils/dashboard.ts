@@ -22,17 +22,16 @@ export const DOT_COLOR_VAR = {
 
 export interface RunStatusMeta {
   dot: DotColor
-  pulse: boolean
   text: string
   label: string
 }
 
 export const RUN_STATUS_META: Record<RunStatus, RunStatusMeta> = {
-  success: { dot: 'primary', pulse: false, text: 'var(--text-primary)', label: 'Succeeded' },
-  running: { dot: 'orange', pulse: true, text: 'var(--status-orange)', label: 'Running' },
-  queued: { dot: 'neutral', pulse: false, text: 'var(--text-dimmed)', label: 'Queued' },
-  failed: { dot: 'error', pulse: false, text: 'var(--status-error)', label: 'Failed' },
-  cancelled: { dot: 'neutral', pulse: false, text: 'var(--text-dimmed)', label: 'Cancelled' },
+  success: { dot: 'primary', text: 'var(--text-primary)', label: 'Succeeded' },
+  running: { dot: 'orange', text: 'var(--status-orange)', label: 'Running' },
+  queued: { dot: 'neutral', text: 'var(--text-dimmed)', label: 'Queued' },
+  failed: { dot: 'error', text: 'var(--status-error)', label: 'Failed' },
+  cancelled: { dot: 'neutral', text: 'var(--text-dimmed)', label: 'Cancelled' },
 }
 
 export function isLiveStatus(status: RunStatus | null | undefined): boolean {
@@ -41,7 +40,6 @@ export function isLiveStatus(status: RunStatus | null | undefined): boolean {
 
 export const IDLE_STATUS_META: RunStatusMeta = {
   dot: 'neutral',
-  pulse: false,
   text: 'var(--text-dimmed)',
   label: 'No runs yet',
 }
@@ -63,10 +61,10 @@ export function runStatusMeta(run: { status: RunStatus, envState: EnvState, envT
   if (!run) return IDLE_STATUS_META
   const meta = RUN_STATUS_META[run.status]
   if (run.envTransition && !isLiveStatus(run.status)) {
-    return { dot: 'orange', pulse: true, text: 'var(--status-orange)', label: TRANSITION_LABEL[run.envTransition] }
+    return { dot: 'orange', text: 'var(--status-orange)', label: TRANSITION_LABEL[run.envTransition] }
   }
   if (run.status !== 'success' || run.envState === 'up') return meta
-  return { dot: 'neutral', pulse: false, text: 'var(--text-dimmed)', label: ENV_LABEL[run.envState] ?? meta.label }
+  return { dot: 'neutral', text: 'var(--text-dimmed)', label: ENV_LABEL[run.envState] ?? meta.label }
 }
 
 const WORKFLOW_STATUS_META: Partial<Record<RunStatus, RunStatusMeta>> = {
@@ -85,10 +83,10 @@ export function workflowStatusMeta(runs: { status: RunStatus }[]): RunStatusMeta
 }
 
 const SESSION_ENV_META: Record<EnvState, RunStatusMeta> = {
-  up: { dot: 'primary', pulse: false, text: 'var(--text-primary)', label: 'Up' },
-  stopped: { dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'Stopped' },
-  archived: { dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'Archived' },
-  down: { dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'Idle' },
+  up: { dot: 'primary', text: 'var(--text-primary)', label: 'Up' },
+  stopped: { dot: 'neutral', text: 'var(--text-muted)', label: 'Stopped' },
+  archived: { dot: 'neutral', text: 'var(--text-muted)', label: 'Archived' },
+  down: { dot: 'neutral', text: 'var(--text-muted)', label: 'Idle' },
 }
 
 export interface ProjectRunSummary {
@@ -266,11 +264,11 @@ export function frameworkMeta(type?: string | null): FrameworkMeta {
 }
 
 const SEVERITY_META: Record<Severity, RunStatusMeta> = {
-  critical: { dot: 'error', pulse: false, text: 'var(--chart-red)', label: 'Critical' },
-  high: { dot: 'orange', pulse: false, text: 'var(--chart-orange)', label: 'High' },
-  moderate: { dot: 'amber', pulse: false, text: 'var(--chart-amber)', label: 'Moderate' },
-  low: { dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'Low' },
-  unknown: { dot: 'neutral', pulse: false, text: 'var(--text-dimmed)', label: 'Unknown' },
+  critical: { dot: 'error', text: 'var(--chart-red)', label: 'Critical' },
+  high: { dot: 'orange', text: 'var(--chart-orange)', label: 'High' },
+  moderate: { dot: 'amber', text: 'var(--chart-amber)', label: 'Moderate' },
+  low: { dot: 'neutral', text: 'var(--text-muted)', label: 'Low' },
+  unknown: { dot: 'neutral', text: 'var(--text-dimmed)', label: 'Unknown' },
 }
 
 export const SEVERITY_COLOR: Record<Severity, string> = {

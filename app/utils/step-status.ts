@@ -1,5 +1,6 @@
 import type { Step } from '#shared/utils/workflow'
-import type { WorkflowStep } from '~/utils/dashboard'
+import type { RunStatusMeta, WorkflowStep } from '~/utils/dashboard'
+import { RUN_STATUS_META } from '~/utils/dashboard'
 import type { StepIssue } from '~/utils/workflow-steps'
 import { workflowStepMeta } from '~/utils/workflow-steps'
 
@@ -68,22 +69,22 @@ export function buildStatusMap(
 }
 
 export const TREAT: Record<StepStatus, { border: string, bg: string, accent: string | null, dim?: boolean }> = {
-  idle: { border: 'var(--border-default)', bg: 'var(--ui-bg)', accent: null },
-  selected: { border: 'var(--border-accented)', bg: 'var(--ui-bg)', accent: null },
-  done: { border: 'var(--border-default)', bg: 'var(--ui-bg)', accent: 'var(--primary)' },
-  running: { border: 'transparent', bg: 'var(--status-orange-bg)', accent: 'var(--status-orange)' },
-  error: { border: 'transparent', bg: 'var(--status-error-bg)', accent: 'var(--status-error)' },
-  pending: { border: 'var(--border-muted)', bg: 'var(--ui-bg)', accent: null, dim: true },
-  skipped: { border: 'var(--border-muted)', bg: 'transparent', accent: null, dim: true },
-  cancelled: { border: 'var(--border-muted)', bg: 'transparent', accent: null, dim: true },
+  idle: { border: 'border-default has-[>[data-step-head]:hover]:border-accented', bg: 'bg-default', accent: null },
+  selected: { border: 'border-accented', bg: 'bg-default', accent: null },
+  done: { border: 'border-default has-[>[data-step-head]:hover]:border-accented', bg: 'bg-default', accent: 'bg-primary' },
+  running: { border: 'border-transparent', bg: 'bg-(--status-orange-bg)', accent: 'bg-(--status-orange)' },
+  error: { border: 'border-transparent', bg: 'bg-(--status-error-bg)', accent: 'bg-(--status-error)' },
+  pending: { border: 'border-muted has-[>[data-step-head]:hover]:border-accented', bg: 'bg-default', accent: null, dim: true },
+  skipped: { border: 'border-muted has-[>[data-step-head]:hover]:border-accented', bg: '', accent: null, dim: true },
+  cancelled: { border: 'border-muted has-[>[data-step-head]:hover]:border-accented', bg: '', accent: null, dim: true },
 }
 
-export const STATUS_LABEL: Partial<Record<StepStatus, { text: string, color: string }>> = {
-  running: { text: 'running', color: 'var(--status-orange)' },
-  done: { text: 'done', color: 'var(--text-primary)' },
-  error: { text: 'failed', color: 'var(--status-error)' },
-  skipped: { text: 'skipped', color: 'var(--text-dimmed)' },
-  cancelled: { text: 'cancelled', color: 'var(--text-dimmed)' },
+export const STEP_STATUS_META: Partial<Record<StepStatus, RunStatusMeta>> = {
+  running: RUN_STATUS_META.running,
+  done: { ...RUN_STATUS_META.success, label: 'Done' },
+  error: RUN_STATUS_META.failed,
+  skipped: { dot: 'neutral', text: 'var(--text-dimmed)', label: 'Skipped' },
+  cancelled: RUN_STATUS_META.cancelled,
 }
 
 export function issueSummary(r: { step: WorkflowStep, issues: StepIssue[] }): string {
