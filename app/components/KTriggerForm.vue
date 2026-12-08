@@ -4,6 +4,7 @@ import { ref, computed, watch } from 'vue'
 import { $fetch } from '#imports'
 import KIconButton from '~/components/KIconButton.vue'
 import KSegmented from '~/components/KSegmented.vue'
+import KAlertBanner from '~/components/KAlertBanner.vue'
 import { UIcon, UTooltip, URadioGroup, USelectMenu, UFormField, UButton, UDropdownMenu } from '#components'
 
 const props = withDefaults(defineProps<{ form: TriggerFormDef, optionTargets?: { key: string, name: string }[], showIssues?: boolean }>(), { optionTargets: () => [] })
@@ -240,20 +241,16 @@ watch(built, () => {
           </p>
         </div>
       </div>
-      <p
+      <KAlertBanner
         v-for="miss in missing"
         :key="miss.value"
-        class="mt-2 flex gap-2.5 rounded-md bg-(--status-amber-bg) px-3 py-2.5 text-xs leading-normal text-(--status-amber)"
+        icon="i-lucide-triangle-alert"
+        tone="warning"
+        class="mt-2"
       >
-        <UIcon
-          name="i-lucide-triangle-alert"
-          class="mt-px size-4 shrink-0"
-        />
-        <span>
-          <span class="font-medium text-highlighted">"{{ miss.value }}" does not exist in {{ miss.projects }}.</span>
-          Nothing there will ever fire this trigger. Pick a value all projects share or create a separate trigger for them.
-        </span>
-      </p>
+        <span class="font-medium">"{{ miss.value }}" does not exist in {{ miss.projects }}.</span>
+        Nothing there will ever fire this trigger. Pick a value all projects share or create a separate trigger for them.
+      </KAlertBanner>
     </UFormField>
 
     <UFormField

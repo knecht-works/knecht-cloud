@@ -2,6 +2,7 @@
 import { lineDiff } from '#shared/utils/line-diff'
 import type { ChatItem } from '~/composables/useSessionTranscript'
 import { ref, computed } from 'vue'
+import KInset from '~/components/KInset.vue'
 import KSpinner from '~/components/KSpinner.vue'
 import { UIcon } from '#components'
 
@@ -77,9 +78,10 @@ const diffCounts = computed(() => ({
         :class="[open ? '' : '-rotate-90', open ? 'opacity-100' : 'opacity-0 group-hover:opacity-100']"
       />
     </button>
-    <div
+    <KInset
       v-if="open"
-      class="my-1 ml-6 overflow-x-auto rounded-md border border-muted bg-elevated"
+      flush
+      class="my-1 ml-6 overflow-x-auto"
     >
       <template v-if="item.diff">
         <p class="k-mono border-b border-muted px-3 py-1.5 text-xs text-dimmed">
@@ -96,6 +98,6 @@ const diffCounts = computed(() => ({
         v-else
         class="k-mono max-h-80 overflow-y-auto whitespace-pre-wrap wrap-break-word px-3 py-2 text-xs leading-relaxed text-muted"
       >{{ item.output }}</pre>
-    </div>
+    </KInset>
   </div>
 </template>
