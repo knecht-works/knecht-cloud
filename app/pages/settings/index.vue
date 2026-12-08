@@ -10,7 +10,8 @@ import { copyText } from '~/utils/clipboard'
 import KProfilePanel from '~/components/KProfilePanel.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KPanel from '~/components/KPanel.vue'
-import { UAvatar, UBadge, UButton, UDropdownMenu, UIcon, UTooltip } from '#components'
+import { UAvatar, UButton, UDropdownMenu, UIcon, UTooltip } from '#components'
+import KStatusBadge from '~/components/KStatusBadge.vue'
 
 const { user } = useUserSession()
 const toast = useToast()
@@ -147,13 +148,13 @@ async function remove() {
       accent="var(--primary)"
     >
       <template #action>
-        <span class="k-mono text-2xs text-dimmed">
+        <span class="text-xs text-dimmed">
           {{ members?.length ?? 0 }} {{ (members?.length ?? 0) === 1 ? 'member' : 'members' }}
         </span>
       </template>
 
       <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-        <div class="flex items-center gap-3 rounded-lg border border-default bg-(--surface-muted) px-3.5 py-3">
+        <div class="flex items-center gap-3 rounded-lg border border-default bg-default px-3.5 py-3">
           <UAvatar
             :src="user?.avatarUrl ?? undefined"
             :alt="user?.login"
@@ -162,15 +163,14 @@ async function remove() {
           />
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
-              <span class="truncate text-sm text-toned">{{ user?.name || user?.login }}</span>
-              <UBadge
-                :color="me?.isOwner ? 'primary' : 'neutral'"
-                variant="subtle"
-                size="sm"
-                :label="me?.isOwner ? 'Owner' : 'You'"
+              <span class="truncate text-sm text-default">{{ user?.name || user?.login }}</span>
+              <KStatusBadge
+                :meta="me?.isOwner
+                  ? { dot: 'primary', pulse: false, text: 'var(--primary)', label: 'Owner' }
+                  : { dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'You' }"
               />
             </div>
-            <div class="k-mono text-2xs text-dimmed">
+            <div class="text-xs text-dimmed">
               @{{ user?.login }}
             </div>
           </div>
@@ -179,7 +179,7 @@ async function remove() {
         <div
           v-for="m in others"
           :key="m.login"
-          class="flex items-center gap-3 rounded-lg border border-default bg-(--surface-muted) px-3.5 py-3"
+          class="flex items-center gap-3 rounded-lg border border-default bg-default px-3.5 py-3"
         >
           <UAvatar
             :src="m.avatarUrl ?? undefined"
@@ -189,16 +189,13 @@ async function remove() {
           />
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
-              <span class="truncate text-sm text-toned">{{ m.name || m.login }}</span>
-              <UBadge
+              <span class="truncate text-sm text-default">{{ m.name || m.login }}</span>
+              <KStatusBadge
                 v-if="m.isOwner"
-                color="primary"
-                variant="subtle"
-                size="sm"
-                label="Owner"
+                :meta="{ dot: 'primary', pulse: false, text: 'var(--primary)', label: 'Owner' }"
               />
             </div>
-            <div class="k-mono text-2xs text-dimmed">
+            <div class="text-xs text-dimmed">
               @{{ m.login }}
             </div>
           </div>
@@ -231,15 +228,12 @@ async function remove() {
             </span>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
-                <span class="truncate text-sm text-toned">Invite link</span>
-                <UBadge
-                  color="neutral"
-                  variant="subtle"
-                  size="sm"
-                  label="Pending"
+                <span class="truncate text-sm text-default">Invite link</span>
+                <KStatusBadge
+                  :meta="{ dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'Pending' }"
                 />
               </div>
-              <div class="k-mono truncate text-2xs text-dimmed">
+              <div class="truncate text-xs text-dimmed">
                 expires {{ expiresIn(i.expiresAt) }}<template v-if="i.createdBy">
                   · @{{ i.createdBy }}
                 </template>
@@ -273,7 +267,7 @@ async function remove() {
 
           <button
             type="button"
-            class="flex items-center gap-3 rounded-lg border border-dashed border-default px-3.5 py-3 text-left text-sm text-muted hover:text-toned disabled:opacity-60"
+            class="flex items-center gap-3 rounded-lg border border-dashed border-default px-3.5 py-3 text-left text-sm text-muted hover:text-default disabled:opacity-60"
             :disabled="inviting"
             @click="invite"
           >

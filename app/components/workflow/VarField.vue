@@ -172,10 +172,10 @@ defineExpose({ insertVar, acceptsVars: () => !!props.field.vars })
     >
       <div
         v-if="field.input === 'code'"
-        class="w-full overflow-hidden rounded-md bg-default ring ring-inset transition-colors focus-within:ring-2 focus-within:ring-primary"
+        class="w-full overflow-hidden rounded-md ring ring-inset transition-colors focus-within:ring-2 focus-within:ring-primary"
         :class="[
-          invalid ? 'ring-(--accent-orange)' : 'ring-accented',
-          disabled ? 'opacity-75' : '',
+          invalid ? 'ring-(--status-orange)' : disabled ? 'ring-muted' : 'ring-accented',
+          disabled ? 'bg-default' : 'bg-elevated',
         ]"
       >
         <WorkflowCodeEditor
@@ -224,7 +224,7 @@ defineExpose({ insertVar, acceptsVars: () => !!props.field.vars })
         <div
           v-if="open && matches.length"
           ref="list"
-          class="fixed z-50 max-h-60 overflow-y-auto rounded-md border border-default bg-(--surface-elevated)"
+          class="fixed z-50 max-h-60 overflow-y-auto rounded-md border border-default bg-elevated"
           :style="{ boxShadow: 'var(--shadow-panel)', top: `${pos.top}px`, left: `${pos.left}px`, width: `${pos.width}px` }"
         >
           <button
@@ -232,12 +232,12 @@ defineExpose({ insertVar, acceptsVars: () => !!props.field.vars })
             :key="v.path"
             type="button"
             class="flex w-full items-baseline gap-2.5 px-3 py-2 text-left"
-            :style="i === active ? { background: 'var(--surface-accented)' } : undefined"
+            :style="i === active ? { background: 'var(--ui-bg-accented)' } : undefined"
             @mousedown.prevent="pick(v.path)"
             @mousemove="active = i"
           >
             <span class="k-mono text-xs"><span class="text-dimmed">{{ varPathParts(v.path)[0] }}</span><span :style="{ color: v.color }">{{ varPathParts(v.path)[1] }}</span></span>
-            <span class="truncate text-2xs text-dimmed">{{ v.hint }}</span>
+            <span class="truncate text-xs text-dimmed">{{ v.hint }}</span>
           </button>
         </div>
       </Teleport>

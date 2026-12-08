@@ -25,3 +25,4 @@ logs
 internals
 *.pem
 audits
+public/__audit

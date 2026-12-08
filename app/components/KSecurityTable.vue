@@ -182,12 +182,12 @@ function toggle(key: string) {
   open.value = next
 }
 
-const GRID = 'grid grid-cols-[minmax(0,1fr)_8.5rem_2.5rem_1rem] items-center gap-x-3 @3xl:grid-cols-[minmax(0,1fr)_10rem_13rem_3rem_1rem] @3xl:gap-x-6'
+const GRID = 'grid grid-cols-[minmax(0,1fr)_auto_2.5rem_1rem] items-center gap-x-3 @lg:grid-cols-[minmax(0,1fr)_8.5rem_2.5rem_1rem] @3xl:grid-cols-[minmax(0,1fr)_10rem_13rem_3rem_1rem] @3xl:gap-x-6'
 </script>
 
 <template>
   <div class="@container min-w-0">
-    <div class="mb-4 flex items-start gap-2">
+    <div class="mb-4 flex flex-wrap items-start gap-2">
       <KFilterBuilder
         v-model="filters"
         :fields="FILTER_FIELDS"
@@ -197,7 +197,7 @@ const GRID = 'grid grid-cols-[minmax(0,1fr)_8.5rem_2.5rem_1rem] items-center gap
         v-model="filters"
         :fields="FILTER_FIELDS"
         :options="filterOptions"
-        class="min-h-8 min-w-0 flex-1"
+        class="min-h-8 min-w-0 flex-[1_1_12rem]"
       />
       <div class="flex h-8 flex-none items-center gap-3">
         <slot name="actions" />
@@ -213,7 +213,7 @@ const GRID = 'grid grid-cols-[minmax(0,1fr)_8.5rem_2.5rem_1rem] items-center gap
 
     <div class="k-card overflow-clip">
       <div
-        class="sticky top-0 z-10 border-b border-default bg-default px-4.5 py-2.5 text-2sm text-dimmed"
+        class="sticky top-0 z-10 border-b border-default bg-default px-4.5 py-2.5 text-xs text-dimmed"
         :class="GRID"
       >
         <button
@@ -254,13 +254,13 @@ const GRID = 'grid grid-cols-[minmax(0,1fr)_8.5rem_2.5rem_1rem] items-center gap
           name="i-lucide-shield-check"
           class="size-7 text-primary"
         />
-        <p class="text-2sm text-muted">
+        <p class="text-sm text-muted">
           No issues match.
         </p>
         <UButton
           label="Clear filters"
           color="neutral"
-          variant="outline"
+          variant="subtle"
           size="sm"
           @click="filters = []"
         />
@@ -286,13 +286,13 @@ const GRID = 'grid grid-cols-[minmax(0,1fr)_8.5rem_2.5rem_1rem] items-center gap
                 class="flex-none text-xs text-dimmed"
               >{{ r.installed }}</span>
             </span>
-            <span class="mt-0.5 block truncate text-2sm text-dimmed">{{ r.shown[0]!.title }}<template v-if="r.shown.length > 1"> and {{ r.shown.length - 1 }} more</template></span>
+            <span class="mt-0.5 block truncate text-xs text-dimmed">{{ r.shown[0]!.title }}<template v-if="r.shown.length > 1"> and {{ r.shown.length - 1 }} more</template></span>
           </span>
           <span class="flex items-center gap-2">
             <KStatusBadge :meta="{ ...severityMeta(r.top!), label: `${r.topCount > 1 ? `${r.topCount} ` : ''}${severityMeta(r.top!).label}` }" />
             <span
               v-if="r.shown.length > r.topCount"
-              class="text-2sm text-dimmed"
+              class="text-xs text-dimmed"
             >+{{ r.shown.length - r.topCount }}</span>
           </span>
           <span class="hidden min-w-0 @3xl:block">
@@ -307,7 +307,7 @@ const GRID = 'grid grid-cols-[minmax(0,1fr)_8.5rem_2.5rem_1rem] items-center gap
             />
             <span
               v-if="r.note"
-              class="mt-0.5 block truncate text-2sm text-dimmed"
+              class="mt-0.5 block truncate text-xs text-dimmed"
               :title="r.note"
             >{{ r.note }}</span>
           </span>

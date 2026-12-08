@@ -68,18 +68,18 @@ export function buildStatusMap(
 }
 
 export const TREAT: Record<StepStatus, { border: string, bg: string, accent: string | null, dim?: boolean }> = {
-  idle: { border: 'var(--border-default)', bg: 'var(--surface-muted)', accent: null },
-  selected: { border: 'var(--border-accented)', bg: 'var(--surface-muted)', accent: null },
-  done: { border: 'var(--border-default)', bg: 'var(--surface-muted)', accent: 'var(--primary)' },
-  running: { border: 'var(--accent-orange)', bg: 'color-mix(in oklab, var(--accent-orange) 10%, var(--surface-muted))', accent: 'var(--accent-orange)' },
-  error: { border: 'var(--status-error)', bg: 'color-mix(in oklab, var(--status-error) 8%, var(--surface-muted))', accent: 'var(--status-error)' },
-  pending: { border: 'var(--border-muted)', bg: 'color-mix(in oklab, var(--surface-muted) 60%, transparent)', accent: null, dim: true },
+  idle: { border: 'var(--border-default)', bg: 'var(--ui-bg)', accent: null },
+  selected: { border: 'var(--border-accented)', bg: 'var(--ui-bg)', accent: null },
+  done: { border: 'var(--border-default)', bg: 'var(--ui-bg)', accent: 'var(--primary)' },
+  running: { border: 'transparent', bg: 'var(--status-orange-bg)', accent: 'var(--status-orange)' },
+  error: { border: 'transparent', bg: 'var(--status-error-bg)', accent: 'var(--status-error)' },
+  pending: { border: 'var(--border-muted)', bg: 'var(--ui-bg)', accent: null, dim: true },
   skipped: { border: 'var(--border-muted)', bg: 'transparent', accent: null, dim: true },
   cancelled: { border: 'var(--border-muted)', bg: 'transparent', accent: null, dim: true },
 }
 
 export const STATUS_LABEL: Partial<Record<StepStatus, { text: string, color: string }>> = {
-  running: { text: 'running', color: 'var(--accent-orange)' },
+  running: { text: 'running', color: 'var(--status-orange)' },
   done: { text: 'done', color: 'var(--text-primary)' },
   error: { text: 'failed', color: 'var(--status-error)' },
   skipped: { text: 'skipped', color: 'var(--text-dimmed)' },

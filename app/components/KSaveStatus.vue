@@ -8,7 +8,7 @@ defineProps<{
 <template>
   <span
     v-if="state !== 'idle'"
-    class="k-mono text-2xs"
+    class="text-xs"
     :class="state === 'error' ? 'text-error' : 'text-primary'"
   >
     {{ state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : (errorText || 'Not saved') }}

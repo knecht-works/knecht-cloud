@@ -133,3 +133,78 @@ export const iconOrLabel = {
     })
   },
 }
+
+const ALLOWED_BUTTON_COLORS = new Set(['primary', 'neutral', 'error'])
+const ALLOWED_BUTTON_VARIANTS = new Set(['solid', 'subtle', 'ghost'])
+
+function stringLiterals(expr) {
+  if (!expr) return []
+  if (expr.type === 'Literal' && typeof expr.value === 'string') return [expr.value]
+  if (expr.type === 'ConditionalExpression') return [...stringLiterals(expr.consequent), ...stringLiterals(expr.alternate)]
+  if (expr.type === 'LogicalExpression') return [...stringLiterals(expr.left), ...stringLiterals(expr.right)]
+  return []
+}
+
+function hasButtonText(el) {
+  return hasAttr(el, 'label') || el.children.some(c =>
+    (c.type === 'VText' && c.value.trim())
+    || c.type === 'VExpressionContainer'
+    || (c.type === 'VElement' && !(c.rawName === 'template' && c.startTag.attributes.some(a => a.directive && a.key.name.name === 'slot' && ['leading', 'trailing'].includes(a.key.argument?.name)))),
+  )
+}
+
+// Only three button styles exist: solid (primary/neutral/error), subtle (neutral), and icon-only ghost (neutral).
+export const buttonVariant = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    return visitor(context, {
+      VElement(el) {
+        if (name(el) !== 'UButton' && name(el) !== 'KUploadButton') return
+        const staticColor = attr(el, 'color')?.value?.value
+        const boundColor = bound(el, 'color')
+        const staticVariant = attr(el, 'variant')?.value?.value
+        const boundVariant = bound(el, 'variant')
+
+        const colors = boundColor ? stringLiterals(boundColor.value?.expression) : [staticColor ?? 'primary']
+        const variants = boundVariant ? stringLiterals(boundVariant.value?.expression) : [staticVariant ?? 'solid']
+
+        for (const c of colors) {
+          if (!ALLOWED_BUTTON_COLORS.has(c)) {
+            context.report({ node: el.startTag, message: `Button color "${c}" is not allowed; use primary, neutral, or error.` })
+          }
+        }
+
+        for (const v of variants) {
+          if (!ALLOWED_BUTTON_VARIANTS.has(v)) {
+            context.report({ node: el.startTag, message: `Button variant "${v}" is not allowed; use solid, subtle (neutral), or ghost (neutral icon-only).` })
+          }
+        }
+
+        const staticColorOnly = !boundColor ? (staticColor ?? 'primary') : null
+        const staticVariantOnly = !boundVariant ? (staticVariant ?? 'solid') : null
+
+        if (staticVariantOnly === 'ghost' && hasButtonText(el)) {
+          context.report({ node: el.startTag, message: 'Ghost buttons are for icons only; use variant="subtle" for text actions.' })
+        }
+
+        if ((staticVariantOnly === 'subtle' || staticVariantOnly === 'ghost') && staticColorOnly && staticColorOnly !== 'neutral') {
+          context.report({ node: el.startTag, message: `Variant "${staticVariantOnly}" is only allowed with color="neutral".` })
+        }
+        else if (staticVariantOnly && (staticVariantOnly === 'subtle' || staticVariantOnly === 'ghost') && boundColor) {
+          for (const c of colors) {
+            if (c !== 'neutral') {
+              context.report({ node: el.startTag, message: `Variant "${staticVariantOnly}" is only allowed with color="neutral".` })
+            }
+          }
+        }
+        else if (staticColorOnly && staticColorOnly !== 'neutral' && boundVariant) {
+          for (const v of variants) {
+            if (v === 'subtle' || v === 'ghost') {
+              context.report({ node: el.startTag, message: `Variant "${v}" is only allowed with color="neutral".` })
+            }
+          }
+        }
+      },
+    })
+  },
+}

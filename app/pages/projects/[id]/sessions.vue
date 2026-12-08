@@ -108,7 +108,7 @@ async function onRunDeleted() {
 </script>
 
 <template>
-  <div class="-mx-8 -mb-7 flex flex-col lg:flex-row">
+  <div class="-mx-4 -mb-6 flex flex-col sm:-mx-6 lg:-mx-8 lg:-mb-7 lg:flex-row">
     <!-- Bleeds out of the page padding so the list sits flush against the app sidebar. -->
     <div
       ref="navColumn"
@@ -121,7 +121,7 @@ async function onRunDeleted() {
       >
         <p
           v-if="!projectRuns.length"
-          class="px-3 py-2 text-2sm text-muted"
+          class="px-3 py-2 text-sm text-muted"
         >
           No sessions yet.
         </p>
@@ -134,7 +134,7 @@ async function onRunDeleted() {
       </nav>
     </div>
 
-    <div class="flex min-w-0 flex-1 flex-col gap-4.5 px-8 pb-7 lg:pl-1">
+    <div class="flex min-w-0 flex-1 flex-col gap-4.5 px-4 pb-6 pt-4 sm:px-6 lg:px-8 lg:pb-7 lg:pt-0 lg:pl-1">
       <KRunWorkspace
         v-if="selectedRun"
         :key="selectedRun.id"
@@ -163,7 +163,7 @@ async function onRunDeleted() {
           alt="Knecht"
           class="h-16 w-auto drop-shadow-mascot"
         >
-        <p class="max-w-70 text-2sm text-muted">
+        <p class="max-w-70 text-sm text-muted">
           No live preview yet. Start a workflow to boot the project, then preview it here.
         </p>
       </KPreviewBrowser>

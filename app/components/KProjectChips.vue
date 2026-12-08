@@ -46,7 +46,7 @@ watch([width, () => props.projects], layout, { flush: 'post' })
       <span
         v-for="p in projects"
         :key="p"
-        class="k-code text-2xs"
+        class="k-code text-xs"
       >{{ p }}</span>
     </div>
     <UTooltip
@@ -57,11 +57,11 @@ watch([width, () => props.projects], layout, { flush: 'post' })
         <span
           v-for="p in shown"
           :key="p"
-          class="k-code min-w-0 truncate text-2xs"
+          class="k-code min-w-0 truncate text-xs"
         >{{ p }}</span>
         <span
           v-if="projects.length > shown.length"
-          class="k-code flex-none text-2xs"
+          class="k-code flex-none text-xs"
         >+{{ projects.length - shown.length }}</span>
         <span
           v-if="!projects.length"

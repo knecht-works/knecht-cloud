@@ -17,7 +17,7 @@ const shown = computed(() => props.segments
       :key="i"
       :class="{
         'k-code': segment.kind === 'value',
-        'text-accent-orange': segment.kind === 'not',
+        'text-(--status-orange)': segment.kind === 'not',
       }"
     >{{ segment.text }}</span>
   </span>

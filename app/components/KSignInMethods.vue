@@ -69,7 +69,7 @@ async function disconnect() {
         <UButton
           :label="methods.password ? 'Change' : 'Set password'"
           color="neutral"
-          variant="outline"
+          variant="subtle"
           size="sm"
           @click="editingPassword = true"
         />
@@ -99,7 +99,7 @@ async function disconnect() {
           <UButton
             label="Disconnect"
             color="neutral"
-            variant="outline"
+            variant="subtle"
             size="sm"
             :loading="disconnecting"
             :disabled="!methods.password"
@@ -110,7 +110,7 @@ async function disconnect() {
           v-else
           label="Connect"
           color="neutral"
-          variant="outline"
+          variant="subtle"
           size="sm"
           @click="connect"
         />

@@ -3,7 +3,7 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import { useUserSession, useRoute, useCookie, navigateTo } from '#imports'
 import { useMembers } from '~/composables/useMembers'
 import { useProjects } from '~/composables/useProjects'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useDbImportToasts } from '~/composables/useDbImportToasts'
 import { useSystemInfo } from '~/composables/useSystemInfo'
 import KBgField from '~/components/KBgField.vue'
@@ -20,6 +20,10 @@ const route = useRoute()
 useDbImportToasts()
 
 const collapsed = useCookie<boolean>('knecht-sidebar-collapsed', { default: () => false })
+const mobileNavOpen = ref(false)
+watch(() => route.fullPath, () => {
+  mobileNavOpen.value = false
+})
 
 const NAV = [
   { label: 'Projects', icon: 'i-lucide-box', to: '/projects', match: ['/', '/projects'] },
@@ -81,29 +85,71 @@ const updateTarget = computed(() =>
 </script>
 
 <template>
-  <div class="relative flex h-screen overflow-hidden bg-(--surface-base) text-default">
+  <div class="relative flex h-screen flex-col overflow-hidden bg-base text-default lg:flex-row">
     <KBgField />
 
-    <aside
-      class="relative z-20 flex h-full flex-none flex-col border-r border-default transition-[width] duration-200"
-      :class="collapsed ? 'w-16' : 'w-56'"
-    >
-      <div
-        class="flex items-center border-b border-muted py-3"
-        :class="collapsed ? 'justify-center px-2' : 'justify-between px-4'"
-      >
+    <header class="relative z-20 flex h-13 flex-none items-center justify-between gap-3 border-b border-default bg-base px-4 lg:hidden">
+      <div class="flex items-center gap-2">
+        <UButton
+          icon="i-lucide-menu"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          aria-label="Open navigation"
+          @click="mobileNavOpen = true"
+        />
         <NuxtLink
-          v-if="!collapsed"
           to="/projects"
           class="flex"
         >
+          <KLogo :height="22" />
+        </NuxtLink>
+      </div>
+      <div class="w-9">
+        <KAppSearch collapsed />
+      </div>
+    </header>
+
+    <div
+      v-if="mobileNavOpen"
+      class="fixed inset-0 z-30 bg-black/60 lg:hidden"
+      aria-hidden="true"
+      @click="mobileNavOpen = false"
+    />
+
+    <aside
+      class="fixed inset-y-0 left-0 z-40 flex h-full w-64 flex-none flex-col border-r border-default bg-base transition-[transform,width] duration-200 lg:static lg:z-20 lg:translate-x-0"
+      :class="[
+        mobileNavOpen ? 'translate-x-0' : '-translate-x-full',
+        collapsed ? 'lg:w-16' : 'lg:w-56',
+      ]"
+    >
+      <div
+        class="flex items-center border-b border-muted py-3"
+        :class="collapsed ? 'justify-between px-4 lg:justify-center lg:px-2' : 'justify-between px-4'"
+      >
+        <NuxtLink
+          to="/projects"
+          class="flex"
+          :class="collapsed ? 'lg:hidden' : ''"
+        >
           <KLogo :height="24" />
         </NuxtLink>
+        <UButton
+          icon="i-lucide-x"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          class="lg:hidden"
+          aria-label="Close navigation"
+          @click="mobileNavOpen = false"
+        />
         <UButton
           :icon="collapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'"
           color="neutral"
           variant="ghost"
           size="sm"
+          class="hidden lg:inline-flex"
           :aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
           @click="() => { collapsed = !collapsed }"
         />
@@ -113,7 +159,7 @@ const updateTarget = computed(() =>
         <KAppSearch :collapsed="collapsed" />
       </div>
 
-      <nav class="flex flex-col gap-1 p-3">
+      <nav class="flex flex-col gap-1 overflow-y-auto p-3">
         <template
           v-for="item in NAV"
           :key="item.to"
@@ -128,9 +174,9 @@ const updateTarget = computed(() =>
               class="group relative flex items-center gap-3 rounded-md border py-2 text-sm font-medium transition-colors"
               :class="[
                 isActive(item) && !(item.to === '/projects' && currentProject)
-                  ? 'border-default bg-(--surface-glass) text-highlighted'
-                  : isActive(item) ? 'border-transparent text-highlighted' : 'border-transparent text-muted hover:text-toned',
-                collapsed ? 'justify-center px-0' : 'px-3',
+                  ? 'border-default bg-default text-highlighted'
+                  : isActive(item) ? 'border-transparent text-highlighted' : 'border-transparent text-muted hover:text-default',
+                collapsed ? 'px-3 lg:justify-center lg:px-0' : 'px-3',
               ]"
             >
               <span
@@ -143,14 +189,14 @@ const updateTarget = computed(() =>
                 class="size-4 flex-none"
                 :class="isActive(item) ? 'text-primary' : 'text-dimmed'"
               />
-              <span v-if="!collapsed">{{ item.label }}</span>
+              <span :class="collapsed ? 'lg:hidden' : ''">{{ item.label }}</span>
             </NuxtLink>
           </UTooltip>
 
           <div
             v-if="item.to === '/projects' && currentProject"
             class="flex flex-col gap-0.5"
-            :class="collapsed ? '' : 'ml-5 border-l border-default pl-2'"
+            :class="collapsed ? 'ml-5 border-l border-default pl-2 lg:ml-0 lg:border-l-0 lg:pl-0' : 'ml-5 border-l border-default pl-2'"
           >
             <UTooltip
               v-for="sub in [{ label: currentProject.name, icon: '', to: `/projects/${currentProject.id}`, active: route.path === `/projects/${currentProject.id}` }, ...projectNav]"
@@ -161,19 +207,19 @@ const updateTarget = computed(() =>
             >
               <NuxtLink
                 :to="sub.to"
-                class="relative flex items-center rounded-md border py-1.5 text-2sm font-medium transition-colors"
+                class="relative flex items-center rounded-md border py-1.5 text-sm font-medium transition-colors"
                 :class="[
                   sub.active
-                    ? 'border-default bg-(--surface-glass) text-highlighted'
-                    : 'border-transparent text-muted hover:text-toned',
-                  collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
+                    ? 'border-default bg-default text-highlighted'
+                    : 'border-transparent text-muted hover:text-default',
+                  collapsed ? 'gap-2.5 px-2.5 lg:justify-center lg:gap-0 lg:px-0' : 'gap-2.5 px-2.5',
                 ]"
                 :aria-current="sub.active ? 'page' : undefined"
               >
                 <span
                   v-if="sub.active"
                   class="absolute inset-y-1.5 w-0.5 rounded-sm bg-primary"
-                  :class="collapsed ? '-left-px' : '-left-2.5'"
+                  :class="collapsed ? '-left-2.5 lg:-left-px' : '-left-2.5'"
                   style="box-shadow: 0 0 8px var(--primary)"
                 />
                 <UIcon
@@ -195,8 +241,8 @@ const updateTarget = computed(() =>
                   :class="sub.active ? 'text-primary' : 'text-dimmed'"
                 />
                 <span
-                  v-if="!collapsed"
                   class="truncate"
+                  :class="collapsed ? 'lg:hidden' : ''"
                 >{{ sub.label }}</span>
               </NuxtLink>
             </UTooltip>
@@ -209,20 +255,15 @@ const updateTarget = computed(() =>
           <NuxtLink
             v-if="!collapsed"
             to="/system"
-            class="flex items-center gap-2.5 rounded-lg border border-(--primary-border) bg-[color-mix(in_oklab,var(--primary)_8%,transparent)] px-3 py-2 transition-colors hover:border-primary hover:bg-[color-mix(in_oklab,var(--primary)_16%,transparent)]"
+            class="flex items-center gap-2.5 rounded-lg bg-(--primary-bg) px-3 py-2 text-primary transition-opacity hover:opacity-90"
           >
             <UIcon
               name="i-lucide-arrow-up-circle"
-              class="size-4 flex-none text-primary"
+              class="size-4 flex-none"
             />
-            <div class="min-w-0 flex-1">
-              <div class="truncate text-2sm font-medium leading-snug text-primary">
-                Update available
-              </div>
-              <div class="mt-0.5 whitespace-nowrap text-2xs tabular-nums text-dimmed">
-                {{ system?.version.current }} → {{ updateTarget }}
-              </div>
-            </div>
+            <span class="truncate text-sm font-medium leading-snug">
+              Update available
+            </span>
           </NuxtLink>
           <UTooltip
             v-else
@@ -232,11 +273,11 @@ const updateTarget = computed(() =>
             <NuxtLink
               to="/system"
               :aria-label="`Update ${updateTarget} available`"
-              class="flex items-center justify-center rounded-md border border-(--primary-border) bg-[color-mix(in_oklab,var(--primary)_8%,transparent)] py-2.5 transition-colors hover:border-primary hover:bg-[color-mix(in_oklab,var(--primary)_16%,transparent)]"
+              class="flex items-center justify-center rounded-md bg-(--primary-bg) py-2.5 text-primary transition-opacity hover:opacity-90"
             >
               <UIcon
                 name="i-lucide-arrow-up-circle"
-                class="size-4.5 text-primary"
+                class="size-4.5"
               />
             </NuxtLink>
           </UTooltip>
@@ -248,14 +289,13 @@ const updateTarget = computed(() =>
           :ui="{ content: collapsed ? 'w-52' : 'w-(--reka-dropdown-menu-trigger-width)' }"
         >
           <button
-            class="group flex w-full items-center gap-2.5 rounded-md py-1.5 text-left transition-colors hover:bg-(--surface-elevated) data-[state=open]:bg-(--surface-elevated)"
-            :class="collapsed ? 'justify-center' : 'px-2'"
+            class="group flex w-full items-center gap-2.5 rounded-md py-1.5 text-left transition-colors hover:bg-elevated data-[state=open]:bg-elevated"
+            :class="collapsed ? 'px-2 lg:justify-center lg:px-0' : 'px-2'"
             aria-label="Account menu"
           >
             <span
               v-if="!user?.avatarUrl"
-              class="grid size-6 flex-none place-items-center rounded-full border text-3xs font-semibold text-primary"
-              style="background: var(--lime-950); border-color: var(--primary-border); font-family: var(--font-mono)"
+              class="grid size-6 flex-none place-items-center rounded-full bg-(--primary-bg) text-xs font-semibold text-primary"
             >{{ initials }}</span>
             <UAvatar
               v-else
@@ -264,38 +304,41 @@ const updateTarget = computed(() =>
               size="xs"
               class="flex-none"
             />
-            <template v-if="!collapsed">
-              <span class="min-w-0 flex-1 truncate text-2sm text-toned group-hover:text-highlighted">
-                {{ user?.name || user?.login }}
-              </span>
-              <KStatusDot
-                v-if="systemLine.color === 'error'"
-                color="error"
-                :size="6"
-              />
-              <UIcon
-                name="i-lucide-chevrons-up-down"
-                class="size-3.5 flex-none text-dimmed"
-              />
-            </template>
+            <span
+              class="min-w-0 flex-1 truncate text-sm text-default group-hover:text-highlighted"
+              :class="collapsed ? 'lg:hidden' : ''"
+            >
+              {{ user?.name || user?.login }}
+            </span>
+            <KStatusDot
+              v-if="systemLine.color === 'error'"
+              color="error"
+              :size="6"
+              :class="collapsed ? 'lg:hidden' : ''"
+            />
+            <UIcon
+              name="i-lucide-chevrons-up-down"
+              class="size-3.5 flex-none text-dimmed"
+              :class="collapsed ? 'lg:hidden' : ''"
+            />
           </button>
 
           <template #account>
             <div class="min-w-0">
-              <div class="truncate text-2sm font-medium text-highlighted">
+              <div class="truncate text-sm font-medium text-highlighted">
                 {{ user?.name || user?.login }}
               </div>
-              <div class="truncate text-2xs font-normal text-dimmed">
+              <div class="truncate text-xs font-normal text-dimmed">
                 {{ isOwner ? 'Owner' : 'Member' }}
               </div>
             </div>
           </template>
           <template #system-trailing>
-            <span class="ml-auto flex items-center gap-1.5 text-2xs text-dimmed">
-              <KStatusDot
-                :color="systemLine.color"
-                :size="5"
-              /> {{ systemLine.text }}
+            <span
+              class="ml-auto text-xs"
+              :class="systemLine.color === 'error' ? 'text-error' : systemLine.color === 'primary' ? 'text-primary' : 'text-dimmed'"
+            >
+              {{ systemLine.text }}
             </span>
           </template>
         </UDropdownMenu>
@@ -303,7 +346,7 @@ const updateTarget = computed(() =>
     </aside>
 
     <main class="relative z-10 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-      <div class="mx-auto max-w-480 px-8 pt-5 pb-7">
+      <div class="mx-auto max-w-480 px-4 pt-4 pb-6 sm:px-6 lg:px-8 lg:pt-5 lg:pb-7">
         <slot />
       </div>
     </main>

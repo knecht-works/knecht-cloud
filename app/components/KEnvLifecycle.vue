@@ -23,7 +23,7 @@ defineEmits<{
 
 <template>
   <template v-if="envState === 'stopped' && !bootUnfinished">
-    <p class="max-w-100 text-2sm text-muted">
+    <p class="max-w-100 text-sm text-muted">
       The environment is stopped. Reboot it to work in it again.
     </p>
     <UButton
@@ -36,7 +36,7 @@ defineEmits<{
     />
   </template>
   <template v-else-if="envState === 'archived'">
-    <p class="max-w-100 text-2sm text-muted">
+    <p class="max-w-100 text-sm text-muted">
       This environment was archived. Its exact code state and database are kept
       <template v-if="archiveExpiresAt">
         until
@@ -62,7 +62,7 @@ defineEmits<{
     />
   </template>
   <template v-else-if="envState === 'down'">
-    <p class="max-w-100 text-2sm text-muted">
+    <p class="max-w-100 text-sm text-muted">
       This run's environment and its archive are gone, so there is nothing left to
       restore.{{ workflowId ? ' Run the workflow again to get a fresh environment.' : '' }}
     </p>
@@ -81,7 +81,7 @@ defineEmits<{
     </UTooltip>
   </template>
   <template v-else-if="previewLost">
-    <p class="max-w-100 text-2sm text-muted">
+    <p class="max-w-100 text-sm text-muted">
       The preview of this session is not running. Boot it to bring it back with the
       project's database and boot commands.
     </p>
@@ -95,7 +95,7 @@ defineEmits<{
     />
   </template>
   <template v-else>
-    <p class="max-w-70 text-2sm text-muted">
+    <p class="max-w-70 text-sm text-muted">
       The boot step didn't finish, so this run has no preview. Retry the run to boot it.
     </p>
   </template>

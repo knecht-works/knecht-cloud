@@ -74,7 +74,7 @@ watch(open, (isOpen) => {
                 Work on the branch yourself.
               </p>
             </div>
-            <div class="flex items-center justify-between gap-4 rounded-md bg-(--surface-glass) px-3 py-2.5">
+            <div class="flex items-center justify-between gap-4 rounded-md bg-elevated px-3 py-2.5">
               <div class="min-w-0">
                 <div class="text-sm text-default">
                   Boot a preview
@@ -109,7 +109,7 @@ watch(open, (isOpen) => {
                   Let Knecht do the work.
                 </p>
               </div>
-              <span class="text-2xs text-dimmed">{{ startableWorkflows.length }} available</span>
+              <span class="text-xs text-dimmed">{{ startableWorkflows.length }} available</span>
             </div>
             <UInput
               v-model="query"
@@ -123,7 +123,7 @@ watch(open, (isOpen) => {
                 v-for="w in filteredWorkflows"
                 :key="w.id"
                 type="button"
-                class="group flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left ring-inset transition-colors hover:bg-(--surface-glass) focus-visible:outline-none disabled:cursor-default"
+                class="group flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left ring-inset transition-colors hover:bg-elevated focus-visible:outline-none disabled:cursor-default"
                 :disabled="starting"
                 @click="start(w.id, selectedBranch)"
               >
@@ -132,10 +132,10 @@ watch(open, (isOpen) => {
                   class="size-4 flex-none text-primary"
                 />
                 <span class="min-w-0 flex-1">
-                  <span class="k-mono block truncate text-xs text-default">{{ w.name }}</span>
+                  <span class="block truncate text-xs text-default">{{ w.name }}</span>
                   <span
                     v-if="w.description"
-                    class="block truncate text-2xs text-dimmed"
+                    class="block truncate text-xs text-dimmed"
                   >{{ w.description }}</span>
                 </span>
                 <UIcon

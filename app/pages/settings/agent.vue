@@ -34,7 +34,7 @@ watch(agentInstructions, () => {
     <KPanel
       title="Instructions"
       icon="i-lucide-list-checks"
-      accent="var(--accent-orange)"
+      accent="var(--status-orange)"
     >
       <template #action>
         <KSaveStatus
@@ -58,7 +58,7 @@ watch(agentInstructions, () => {
       </div>
       <p
         v-if="isPreset(settings, 'agentInstructions')"
-        class="k-mono mt-2 text-2xs text-dimmed"
+        class="mt-2 text-xs text-dimmed"
       >
         Preset by the installation.
       </p>

@@ -216,14 +216,14 @@ const hostItems = computed(() => props.hosts.map(host => ({
 
 <template>
   <div
-    class="overflow-hidden rounded-lg border border-default bg-(--surface-muted) shadow-browser"
+    class="overflow-hidden rounded-lg border border-default bg-default shadow-browser"
   >
-    <div class="flex items-center gap-3 border-b border-default bg-(--surface-elevated) px-4 py-2.5">
+    <div class="flex items-center gap-3 border-b border-default bg-elevated px-4 py-2.5">
       <div class="flex flex-1 items-center gap-3">
-        <div class="flex flex-none items-center gap-2">
-          <span class="size-3 rounded-full bg-error/80" />
-          <span class="size-3 rounded-full bg-accent-violet/85" />
-          <span class="size-3 rounded-full bg-accent-mint/85" />
+        <div class="hidden flex-none items-center gap-2 sm:flex">
+          <span class="size-3 rounded-full bg-(--status-error)" />
+          <span class="size-3 rounded-full bg-(--status-amber)" />
+          <span class="size-3 rounded-full bg-primary" />
         </div>
 
         <div class="flex flex-none items-center gap-0.5">
@@ -258,7 +258,7 @@ const hostItems = computed(() => props.hosts.map(host => ({
       </div>
 
       <div class="flex min-w-0 flex-[0_1_36rem] items-center">
-        <div class="flex min-w-0 flex-1 items-center gap-2 rounded-sm bg-(--surface-base) px-3 py-1">
+        <div class="flex min-w-0 flex-1 items-center gap-2 rounded-sm bg-default px-3 py-1">
           <UIcon
             name="i-lucide-lock"
             class="size-3 flex-none text-muted"
@@ -300,7 +300,7 @@ const hostItems = computed(() => props.hosts.map(host => ({
       </div>
 
       <div class="flex flex-1 items-center justify-end gap-3">
-        <div class="flex flex-none items-center gap-0.5 rounded-md bg-(--surface-base) p-0.5">
+        <div class="hidden flex-none items-center gap-0.5 rounded-md bg-default p-0.5 sm:flex">
           <UTooltip
             v-for="s in SCREENS"
             :key="s.id"
@@ -312,7 +312,7 @@ const hostItems = computed(() => props.hosts.map(host => ({
               :aria-pressed="screen.id === s.id"
               :disabled="!live"
               class="flex cursor-pointer items-center rounded-sm px-2 py-1 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-              :class="screen.id === s.id ? 'bg-(--surface-accented) text-default' : 'text-dimmed hover:text-muted'"
+              :class="screen.id === s.id ? 'bg-accented text-default' : 'text-dimmed hover:text-muted'"
               @click="screen = s"
             >
               <UIcon
@@ -343,7 +343,7 @@ const hostItems = computed(() => props.hosts.map(host => ({
 
     <div
       ref="viewport"
-      class="relative aspect-video min-h-60 w-full bg-(--surface-base)"
+      class="relative aspect-video min-h-60 w-full bg-default"
       :style="viewportHeight ? { height: `${viewportHeight}px`, aspectRatio: 'auto' } : undefined"
     >
       <!-- The iframe would swallow pointermove while the handle is dragged across it. -->
@@ -370,7 +370,7 @@ const hostItems = computed(() => props.hosts.map(host => ({
         class="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center"
       >
         <KMascotVideo name="mascotWorking" />
-        <p class="text-2sm text-muted">
+        <p class="text-sm text-muted">
           {{ busyCopy.text }}
         </p>
       </div>

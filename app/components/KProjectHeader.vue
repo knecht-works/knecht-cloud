@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { frameworkMeta } from '~/utils/dashboard'
+import KPageHeader from '~/components/KPageHeader.vue'
 import KStartSessionModal from '~/components/KStartSessionModal.vue'
-import KStepIcon from '~/components/KStepIcon.vue'
 import { useRoute } from '#imports'
 import { NuxtLink, UButton, UDropdownMenu, UIcon, UTooltip } from '#components'
 
@@ -38,71 +38,65 @@ const section = computed(() => sections.value.find(s => s.active))
 
 <template>
   <div>
-    <div class="flex min-h-10 items-center justify-between gap-4">
-      <div class="flex min-w-0 items-center gap-3">
-        <span
-          v-if="project.favicon"
-          class="grid size-10 flex-none place-items-center rounded-lg border border-default bg-(--surface-accented)"
+    <KPageHeader
+      icon="i-lucide-box"
+      :icon-color="fw.color"
+      :favicon="project.favicon"
+    >
+      <h1 class="min-w-0 text-xl font-semibold leading-tight tracking-tight text-highlighted">
+        <NuxtLink
+          :to="`/projects/${project.id}`"
+          class="-mx-1.5 block truncate rounded-md px-1.5 ring-inset"
+          :class="section && 'text-muted transition-colors hover:text-default'"
         >
-          <img
-            :src="project.favicon"
-            alt=""
-            class="size-5 object-contain"
-          >
-        </span>
-        <KStepIcon
-          v-else
-          icon="i-lucide-box"
-          :color="fw.color"
-          :size="40"
-          :radius="8"
-        />
-        <UTooltip :text="project.fullName">
-          <h1 class="min-w-0 text-2xl font-semibold tracking-tight text-highlighted">
-            <NuxtLink
-              :to="`/projects/${project.id}`"
-              class="-mx-1.5 block truncate rounded-md px-1.5 ring-inset"
-              :class="section && 'text-dimmed transition-colors hover:text-muted'"
-            >
-              {{ repoName }}
-            </NuxtLink>
-          </h1>
-        </UTooltip>
+          {{ repoName }}
+        </NuxtLink>
+      </h1>
+      <template v-if="section">
         <span
-          v-if="section"
-          class="flex flex-none items-center gap-3 text-2xl font-semibold tracking-tight text-highlighted"
+          aria-hidden="true"
+          class="flex-none text-xl font-light leading-tight text-dimmed select-none"
+        >/</span>
+        <UDropdownMenu
+          :items="sections"
+          :content="{ align: 'start' }"
         >
-          <span class="text-dimmed">\</span>
-          <UDropdownMenu
-            :items="sections"
-            :content="{ align: 'start' }"
+          <button
+            type="button"
+            class="-mx-1.5 flex flex-none items-center gap-1.5 rounded-md px-1.5 text-xl font-semibold leading-tight tracking-tight text-highlighted transition-colors hover:bg-elevated ring-inset"
           >
-            <button
-              type="button"
-              class="-mx-1.5 flex items-center gap-1.5 rounded-md px-1.5 ring-inset"
-            >
-              {{ section.label }}
-              <UIcon
-                name="i-lucide-chevron-down"
-                class="size-4 text-dimmed"
-              />
-            </button>
-          </UDropdownMenu>
-        </span>
-      </div>
+            {{ section.label }}
+            <UIcon
+              name="i-lucide-chevron-down"
+              class="size-4 text-dimmed"
+            />
+          </button>
+        </UDropdownMenu>
+      </template>
 
-      <div class="flex flex-none items-center gap-2.5">
-        <UTooltip text="Open on GitHub">
-          <UButton
-            size="lg"
-            color="neutral"
-            variant="ghost"
-            icon="i-simple-icons-github"
-            :to="project.repoUrl"
-            target="_blank"
-            :aria-label="`${project.fullName} on GitHub`"
+      <template #sub>
+        <a
+          :href="project.repoUrl"
+          target="_blank"
+          rel="noopener"
+          class="inline-flex min-w-0 items-center gap-1.5 transition-colors hover:text-highlighted"
+        >
+          <UIcon
+            name="i-simple-icons-github"
+            class="size-3.5 flex-none text-dimmed"
           />
-        </UTooltip>
+          <span class="truncate">{{ project.fullName }}</span>
+        </a>
+        <span class="inline-flex flex-none items-center gap-1">
+          <UIcon
+            name="i-lucide-git-branch"
+            class="size-3.5 flex-none text-dimmed"
+          />
+          {{ project.defaultBranch }}
+        </span>
+      </template>
+
+      <template #actions>
         <UTooltip text="Open a session on this project, with or without a workflow">
           <UButton
             size="lg"
@@ -111,12 +105,13 @@ const section = computed(() => sections.value.find(s => s.active))
             @click="startOpen = true"
           />
         </UTooltip>
-        <KStartSessionModal
-          v-model:open="startOpen"
-          :project="project"
-          @run-started="runId => emit('runStarted', runId)"
-        />
-      </div>
-    </div>
+      </template>
+    </KPageHeader>
+
+    <KStartSessionModal
+      v-model:open="startOpen"
+      :project="project"
+      @run-started="runId => emit('runStarted', runId)"
+    />
   </div>
 </template>

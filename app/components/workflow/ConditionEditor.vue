@@ -81,7 +81,7 @@ function removeCondition(gi: number, ci: number) {
       >
         <div
           v-if="gi > 0"
-          class="k-mono text-3xs uppercase tracking-widest text-dimmed"
+          class="text-xs font-medium text-muted"
         >
           or
         </div>
@@ -132,7 +132,7 @@ function removeCondition(gi: number, ci: number) {
           <div>
             <UButton
               color="neutral"
-              variant="ghost"
+              variant="subtle"
               size="xs"
               label="and"
               :disabled="!editable"
@@ -144,7 +144,7 @@ function removeCondition(gi: number, ci: number) {
       <div>
         <UButton
           color="neutral"
-          variant="ghost"
+          variant="subtle"
           size="xs"
           label="or group"
           :disabled="!editable"

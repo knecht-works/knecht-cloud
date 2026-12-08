@@ -8,8 +8,8 @@ import { useToastError } from '~/composables/useToastError'
 import KPanel from '~/components/KPanel.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KMcpServerModal from '~/components/KMcpServerModal.vue'
-import KStatusDot from '~/components/KStatusDot.vue'
-import { NuxtLink, NuxtTime, UBadge, UButton, UDropdownMenu, UIcon, USwitch, UTooltip } from '#components'
+import KStatusBadge from '~/components/KStatusBadge.vue'
+import { NuxtLink, NuxtTime, UButton, UDropdownMenu, UIcon, USwitch, UTooltip } from '#components'
 
 const props = defineProps<{ projectId?: number }>()
 
@@ -166,15 +166,15 @@ async function remove() {
   <KPanel
     title="MCP servers"
     icon="i-lucide-plug"
-    accent="var(--accent-orange)"
+    accent="var(--status-orange)"
   >
-    <div class="mb-2 flex items-center justify-between gap-6">
-      <p class="max-w-2xl text-xs leading-relaxed text-balance text-muted">
+    <div class="mb-2 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+      <p class="max-w-2xl min-w-0 flex-[1_1_16rem] text-xs leading-relaxed text-balance text-muted">
         <template v-if="projectId">
           Tools the agent gets in this project, on top of the servers from the global
           <NuxtLink
             to="/settings/agent"
-            class="text-toned underline underline-offset-2"
+            class="text-default underline underline-offset-2"
           >Agent settings</NuxtLink>. Switch a global server off here, or replace it with a project server of the same name.
         </template>
         <template v-else>
@@ -198,12 +198,12 @@ async function remove() {
       <li
         v-for="{ server, global } in rows"
         :key="server.id"
-        class="flex h-11 items-center gap-3 pe-2"
+        class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1.5 py-2 pe-2 sm:flex-nowrap sm:py-0"
       >
         <component
           :is="global ? 'div' : 'button'"
           v-bind="global ? {} : { type: 'button', disabled: !isOwner }"
-          class="flex h-full min-w-0 flex-1 items-center gap-3 ps-3.5 text-left enabled:cursor-pointer"
+          class="flex h-full min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 ps-3.5 text-left enabled:cursor-pointer sm:flex-nowrap"
           :class="{ 'opacity-60': global && (ownNames.has(server.name) || !server.enabled || offHere.has(server.id)) }"
           @click="global ? undefined : openModal(server)"
         >
@@ -212,31 +212,24 @@ async function remove() {
             class="size-4.5 shrink-0"
             :class="mcpIconColor(server.catalogId)"
           />
-          <span class="flex w-44 shrink-0 items-center gap-2">
+          <span class="flex min-w-0 items-center gap-2 sm:w-44 sm:shrink-0">
             <span class="truncate text-sm text-highlighted">{{ server.name }}</span>
-            <UBadge
+            <KStatusBadge
               v-if="projectId"
-              :label="global ? 'Global' : 'Project'"
-              :color="global ? 'neutral' : 'primary'"
-              variant="subtle"
-              size="sm"
+              :meta="global
+                ? { dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'Global' }
+                : { dot: 'primary', pulse: false, text: 'var(--primary)', label: 'Project' }"
             />
           </span>
-          <span class="flex min-w-0 items-center gap-1.5 text-xs">
-            <KStatusDot
-              :color="rowStatus(server, global).color"
-              :glow="false"
+          <span
+            class="min-w-0 truncate text-xs"
+            :class="rowStatus(server, global).color === 'error' ? 'text-error' : rowStatus(server, global).color === 'primary' ? 'text-primary' : 'text-muted'"
+          >
+            {{ rowStatus(server, global).text }}
+            <NuxtTime
+              v-if="rowStatus(server, global).connectedAt"
+              :datetime="rowStatus(server, global).connectedAt!"
             />
-            <span
-              class="truncate"
-              :class="rowStatus(server, global).color === 'error' ? 'text-error' : 'text-muted'"
-            >
-              {{ rowStatus(server, global).text }}
-              <NuxtTime
-                v-if="rowStatus(server, global).connectedAt"
-                :datetime="rowStatus(server, global).connectedAt!"
-              />
-            </span>
           </span>
         </component>
         <template v-if="global">
@@ -307,7 +300,7 @@ async function remove() {
         v-for="entry in MCP_CATALOG"
         :key="entry.id"
         type="button"
-        class="flex h-9 items-center gap-2 rounded-md border border-muted bg-elevated/50 px-3 text-sm text-highlighted transition-colors enabled:hover:border-accented enabled:hover:bg-elevated disabled:cursor-not-allowed disabled:opacity-60"
+        class="flex h-9 items-center gap-2 rounded-md border border-muted bg-elevated px-3 text-sm text-highlighted transition-colors enabled:hover:border-accented enabled:hover:bg-accented disabled:cursor-not-allowed disabled:opacity-60"
         :disabled="!isOwner"
         @click="openModal(null, entry.id)"
       >

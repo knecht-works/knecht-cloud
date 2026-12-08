@@ -24,4 +24,10 @@ describe('ChatComark', () => {
   it('still renders markdown', async () => {
     expect(await render('[ok](https://example.com) **bold**')).toContain('<a href="https://example.com">ok</a> <strong>bold</strong>')
   })
+
+  it('highlights fenced code blocks with shiki', async () => {
+    const out = await render('```php\n<?php\necho "hi";\n```')
+    expect(out).toContain('shiki')
+    expect(out).toContain('--shiki-dark:#')
+  })
 })

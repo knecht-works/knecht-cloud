@@ -1,31 +1,37 @@
 <script setup lang="ts">
 import { NuxtLink, UIcon } from '#components'
 
-defineProps<{ icon: string, iconColor?: string, title: string, to?: string }>()
+withDefaults(defineProps<{
+  icon: string
+  title?: string
+  tone?: 'error' | 'warning'
+  to?: string
+}>(), {
+  tone: 'error',
+})
 </script>
 
 <template>
-  <div class="k-card flex flex-wrap items-center gap-x-4 gap-y-3 border-(--status-error)/60 px-5 py-4">
+  <div
+    class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-4 py-3 text-sm"
+    :class="tone === 'warning' ? 'bg-(--status-amber-bg) text-(--status-amber)' : 'bg-(--status-error-bg) text-(--status-error)'"
+  >
     <UIcon
       :name="icon"
-      class="size-5 flex-none"
-      :style="{ color: iconColor ?? 'var(--status-error)' }"
+      class="size-4.5 flex-none"
     />
     <component
-      :is="to ? NuxtLink : 'div'"
+      :is="to ? NuxtLink : 'p'"
       :to="to"
-      class="group min-w-0 flex-1"
+      class="min-w-0 flex-[1_1_14rem]"
+      :class="to && 'transition-colors hover:text-highlighted'"
     >
-      <p class="text-sm font-medium text-highlighted">
-        {{ title }}
-      </p>
-      <p
-        v-if="$slots.default"
-        class="text-xs text-dimmed"
-        :class="to && 'transition-colors group-hover:text-muted'"
-      >
-        <slot />
-      </p>
+      <template v-if="title">
+        <span class="font-medium">{{ title }}</span><template v-if="$slots.default">
+          · <slot />
+        </template>
+      </template>
+      <slot v-else />
     </component>
     <div
       v-if="$slots.actions"

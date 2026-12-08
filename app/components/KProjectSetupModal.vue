@@ -246,11 +246,11 @@ watch(open, (isOpen) => {
               @click="() => { step = s.key }"
             >
               <span
-                class="k-mono grid size-6 flex-none place-items-center rounded-full border text-2xs transition-colors"
+                class="grid size-6 flex-none place-items-center rounded-full border text-xs tabular-nums transition-colors"
                 :class="stepComplete(i)
-                  ? 'border-(--primary-border) bg-(--lime-950) text-primary'
+                  ? 'border-transparent bg-(--primary-bg) text-primary'
                   : i === stepIndex
-                    ? 'border-default bg-(--surface-glass) text-highlighted'
+                    ? 'border-default bg-elevated text-highlighted'
                     : 'border-muted text-dimmed'"
               >
                 <UIcon
@@ -261,8 +261,8 @@ watch(open, (isOpen) => {
                 <span v-else>{{ i + 1 }}</span>
               </span>
               <span
-                class="text-xs transition-colors group-enabled:group-hover:text-toned"
-                :class="i === stepIndex ? 'text-toned' : 'text-dimmed'"
+                class="text-xs transition-colors group-enabled:group-hover:text-default"
+                :class="i === stepIndex ? 'text-default' : 'hidden text-dimmed sm:inline'"
               >{{ s.label }}</span>
             </button>
             <div
@@ -359,13 +359,13 @@ watch(open, (isOpen) => {
             >
             <div
               v-if="dumpFile"
-              class="flex h-9 items-center gap-2 rounded-md border border-muted bg-(--surface-muted) ps-3 pe-1"
+              class="flex h-9 items-center gap-2 rounded-md border border-muted bg-default ps-3 pe-1"
             >
               <UIcon
                 name="i-lucide-database"
                 class="size-4 flex-none text-primary"
               />
-              <span class="k-mono flex-1 truncate text-xs text-muted">{{ dumpFile.name }}</span>
+              <span class="flex-1 truncate text-xs text-muted">{{ dumpFile.name }}</span>
               <UButton
                 size="xs"
                 color="neutral"
@@ -378,7 +378,7 @@ watch(open, (isOpen) => {
             <UButton
               v-else
               label="Choose dump"
-              variant="outline"
+              variant="subtle"
               color="neutral"
               @click="dumpInput?.click()"
             />
@@ -388,7 +388,7 @@ watch(open, (isOpen) => {
               size="lg"
               :label="hasEnv ? 'Continue' : 'Skip'"
               :color="hasEnv ? 'primary' : 'neutral'"
-              :variant="hasEnv ? 'solid' : 'outline'"
+              :variant="hasEnv ? 'solid' : 'subtle'"
               @click="() => { step = 'commands' }"
             />
           </div>
@@ -436,8 +436,7 @@ watch(open, (isOpen) => {
           </UFormField>
           <p
             v-if="createError"
-            class="flex items-start gap-2 rounded-md border px-3 py-2.5 text-xs"
-            style="border-color: color-mix(in oklab, var(--status-error) 45%, transparent); background: color-mix(in oklab, var(--status-error) 10%, transparent); color: var(--status-error)"
+            class="flex items-start gap-2 rounded-md bg-(--status-error-bg) px-3 py-2.5 text-xs text-(--status-error)"
           >
             <UIcon
               name="i-lucide-triangle-alert"
@@ -461,14 +460,14 @@ watch(open, (isOpen) => {
           v-else
           class="flex flex-1 flex-col items-center justify-center gap-4 py-2 text-center"
         >
-          <span class="grid size-12 place-items-center rounded-full border border-(--primary-border) bg-(--lime-950) text-primary">
+          <span class="grid size-12 place-items-center rounded-full bg-(--primary-bg) text-primary">
             <UIcon
               name="i-lucide-check"
               class="size-6"
             />
           </span>
           <div>
-            <p class="text-base font-medium text-highlighted">
+            <p class="text-sm font-medium text-highlighted">
               {{ project?.fullName.split('/').pop() }} is ready
             </p>
             <p
@@ -488,7 +487,7 @@ watch(open, (isOpen) => {
             <UButton
               size="lg"
               color="neutral"
-              variant="outline"
+              variant="subtle"
               label="Open project"
               @click="openProject"
             />
