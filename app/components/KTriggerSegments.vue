@@ -11,7 +11,7 @@ const shown = computed(() => props.segments
 </script>
 
 <template>
-  <span class="inline-flex flex-wrap items-center gap-1.5">
+  <span class="contents">
     <span
       v-for="(segment, i) in shown"
       :key="i"

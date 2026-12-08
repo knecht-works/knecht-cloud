@@ -2,7 +2,8 @@
 import { agentImageUrl } from '#shared/utils/agent-images'
 import { computed, useTemplateRef } from 'vue'
 import { defineShortcuts } from '#imports'
-import { UButton, UModal } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import { UModal } from '#components'
 
 const props = defineProps<{ sessionId: number, files: string[] }>()
 const file = defineModel<string | null>({ required: true })
@@ -43,12 +44,12 @@ defineShortcuts({
         class="flex items-center gap-2 outline-none"
         @click="file = null"
       >
-        <UButton
+        <KIconButton
           v-if="files.length > 1"
           icon="i-lucide-chevron-left"
-          color="neutral"
           variant="subtle"
-          aria-label="Previous screenshot"
+          label="Previous screenshot"
+          size="md"
           @mousedown.prevent
           @click.stop="step(-1)"
         />
@@ -58,12 +59,12 @@ defineShortcuts({
           alt="Screenshot"
           class="block max-h-[90vh] max-w-[calc(100vw-8rem)] cursor-zoom-out rounded-md object-contain"
         >
-        <UButton
+        <KIconButton
           v-if="files.length > 1"
           icon="i-lucide-chevron-right"
-          color="neutral"
           variant="subtle"
-          aria-label="Next screenshot"
+          label="Next screenshot"
+          size="md"
           @mousedown.prevent
           @click.stop="step(1)"
         />

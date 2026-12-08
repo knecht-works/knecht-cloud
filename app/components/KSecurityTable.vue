@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { ProjectAction, ProjectIssue, Severity } from '@knecht-works/bote'
-import { UButton, UIcon } from '#components'
 import { matchesFilters, uniqueOptions, type FilterCondition, type FilterFields } from '#shared/utils/filter'
 import { actionKey, isAlert, type AlertSeverity, type SecurityPlanView } from '#shared/utils/security'
+import KEmptyState from '~/components/KEmptyState.vue'
 import KFilterBuilder from '~/components/KFilterBuilder.vue'
 import KFilterChips from '~/components/KFilterChips.vue'
 import KSecurityIssueList from '~/components/KSecurityIssueList.vue'
@@ -198,9 +198,9 @@ const COLUMNS = [
         v-model="filters"
         :fields="FILTER_FIELDS"
         :options="filterOptions"
-        class="min-h-8 min-w-0 flex-[1_1_12rem]"
+        class="hidden min-h-8 min-w-0 flex-[1_1_12rem] @lg:flex"
       />
-      <div class="flex h-8 items-end gap-3">
+      <div class="ml-auto flex h-8 items-center gap-3 @lg:items-end">
         <slot name="actions" />
       </div>
     </div>
@@ -217,25 +217,14 @@ const COLUMNS = [
       :columns="COLUMNS"
       :grid="GRID"
     >
-      <div
+      <KEmptyState
         v-if="!rows.length"
-        class="flex flex-col items-center gap-3 px-5 py-14 text-center"
+        icon="i-lucide-shield-check"
+        action-label="Clear filters"
+        @action="filters = []"
       >
-        <UIcon
-          name="i-lucide-shield-check"
-          class="size-7 text-primary"
-        />
-        <p class="text-sm text-muted">
-          No issues match.
-        </p>
-        <UButton
-          label="Clear filters"
-          color="neutral"
-          variant="subtle"
-          size="sm"
-          @click="filters = []"
-        />
-      </div>
+        No issues match.
+      </KEmptyState>
 
       <KTableRow
         v-for="r in rows"
@@ -255,7 +244,10 @@ const COLUMNS = [
           <span class="mt-0.5 block truncate text-xs text-dimmed">{{ r.shown[0]!.title }}<template v-if="r.shown.length > 1"> and {{ r.shown.length - 1 }} more</template></span>
         </span>
         <span class="flex items-center gap-2">
-          <KStatusBadge :meta="{ ...severityMeta(r.top!), label: `${r.topCount > 1 ? `${r.topCount} ` : ''}${severityMeta(r.top!).label}` }" />
+          <KStatusBadge
+            :meta="severityMeta(r.top!)"
+            :label="`${r.topCount > 1 ? `${r.topCount} ` : ''}${severityMeta(r.top!).label}`"
+          />
           <span
             v-if="r.shown.length > r.topCount"
             class="text-xs text-dimmed"
@@ -269,7 +261,8 @@ const COLUMNS = [
           <KStatusBadge
             v-else
             class="w-fit"
-            :meta="{ dot: 'neutral', text: '', label: 'Not fixable' }"
+            tone="neutral"
+            label="Not fixable"
           />
           <span
             v-if="r.note"

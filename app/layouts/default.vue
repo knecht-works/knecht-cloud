@@ -8,9 +8,11 @@ import { useDbImportToasts } from '~/composables/useDbImportToasts'
 import { useSystemInfo } from '~/composables/useSystemInfo'
 import KBgField from '~/components/KBgField.vue'
 import KLogo from '~/components/KLogo.vue'
+import KNavHighlight from '~/components/KNavHighlight.vue'
 import KAppSearch from '~/components/KAppSearch.vue'
 import KStatusDot from '~/components/KStatusDot.vue'
-import { NuxtLink, UButton, UIcon, UTooltip, UAvatar, UDropdownMenu } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import { NuxtLink, UIcon, UTooltip, UAvatar, UDropdownMenu } from '#components'
 
 const { user, clear } = useUserSession()
 const { data: members } = useMembers()
@@ -90,12 +92,9 @@ const updateTarget = computed(() =>
 
     <header class="relative z-20 flex h-13 flex-none items-center justify-between gap-3 border-b border-default bg-base px-4 lg:hidden">
       <div class="flex items-center gap-2">
-        <UButton
+        <KIconButton
           icon="i-lucide-menu"
-          color="neutral"
-          variant="ghost"
-          size="sm"
-          aria-label="Open navigation"
+          label="Open navigation"
           @click="mobileNavOpen = true"
         />
         <NuxtLink
@@ -135,22 +134,16 @@ const updateTarget = computed(() =>
         >
           <KLogo :height="24" />
         </NuxtLink>
-        <UButton
+        <KIconButton
           icon="i-lucide-x"
-          color="neutral"
-          variant="ghost"
-          size="sm"
           class="lg:hidden"
-          aria-label="Close navigation"
+          label="Close navigation"
           @click="mobileNavOpen = false"
         />
-        <UButton
+        <KIconButton
           :icon="collapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'"
-          color="neutral"
-          variant="ghost"
-          size="sm"
           class="hidden lg:inline-flex"
-          :aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+          :label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
           @click="() => { collapsed = !collapsed }"
         />
       </div>
@@ -159,7 +152,10 @@ const updateTarget = computed(() =>
         <KAppSearch :collapsed="collapsed" />
       </div>
 
-      <nav class="flex flex-col gap-1 overflow-y-auto p-3">
+      <KNavHighlight
+        as="nav"
+        class="flex flex-col gap-1 overflow-y-auto p-3"
+      >
         <template
           v-for="item in NAV"
           :key="item.to"
@@ -171,11 +167,11 @@ const updateTarget = computed(() =>
           >
             <NuxtLink
               :to="item.to"
-              class="group relative flex items-center gap-3 rounded-md border py-2 text-sm font-medium transition-colors"
+              data-nav-item
+              :data-nav-active="isActive(item) && !(item.to === '/projects' && currentProject)"
+              class="group relative flex items-center gap-3 rounded-md border border-transparent py-2 text-sm font-medium transition-colors"
               :class="[
-                isActive(item) && !(item.to === '/projects' && currentProject)
-                  ? 'border-default bg-hover text-highlighted'
-                  : isActive(item) ? 'border-transparent text-highlighted hover:bg-hover' : 'border-transparent text-muted hover:bg-hover hover:text-default',
+                isActive(item) ? 'text-highlighted' : 'text-muted hover:text-default',
                 collapsed ? 'px-3 lg:justify-center lg:px-0' : 'px-3',
               ]"
             >
@@ -206,11 +202,11 @@ const updateTarget = computed(() =>
             >
               <NuxtLink
                 :to="sub.to"
-                class="relative flex items-center rounded-md border py-1.5 text-sm font-medium transition-colors"
+                data-nav-item
+                :data-nav-active="sub.active"
+                class="relative flex items-center rounded-md border border-transparent py-1.5 text-sm font-medium transition-colors"
                 :class="[
-                  sub.active
-                    ? 'border-default bg-hover text-highlighted'
-                    : 'border-transparent text-muted hover:bg-hover hover:text-default',
+                  sub.active ? 'text-highlighted' : 'text-muted hover:text-default',
                   collapsed ? 'gap-2.5 px-2.5 lg:justify-center lg:gap-0 lg:px-0' : 'gap-2.5 px-2.5',
                 ]"
                 :aria-current="sub.active ? 'page' : undefined"
@@ -246,7 +242,7 @@ const updateTarget = computed(() =>
             </UTooltip>
           </div>
         </template>
-      </nav>
+      </KNavHighlight>
 
       <div class="mt-auto flex flex-col gap-2 p-3">
         <template v-if="updateTarget">

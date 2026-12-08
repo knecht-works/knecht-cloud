@@ -2,6 +2,7 @@
 import { lineDiff } from '#shared/utils/line-diff'
 import type { ChatItem } from '~/composables/useSessionTranscript'
 import { ref, computed } from 'vue'
+import KSpinner from '~/components/KSpinner.vue'
 import { UIcon } from '#components'
 
 const props = defineProps<{ item: ChatItem }>()
@@ -39,10 +40,9 @@ const diffCounts = computed(() => ({
       @click="hasDetails && (open = !open)"
     >
       <span class="flex size-4 flex-none items-center justify-center">
-        <UIcon
+        <KSpinner
           v-if="running"
-          name="i-lucide-loader-circle"
-          class="size-3.5 animate-spin text-dimmed"
+          class="size-3.5 text-dimmed"
         />
         <UIcon
           v-else-if="item.status === 'failed'"

@@ -8,7 +8,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="grid grid-cols-1 gap-2 py-2.5 first:pt-0 last:pb-0 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-10 lg:border-b lg:border-muted lg:py-3.5 lg:last:border-0">
+  <div class="grid grid-cols-1 gap-2 py-2.5 first:pt-0 last:pb-0 @2xl:grid-cols-[minmax(0,1fr)_min(40cqi,24rem)] @2xl:items-start @2xl:gap-10 @2xl:border-b @2xl:border-muted @2xl:py-3.5 @2xl:last:border-0">
     <div class="min-w-0">
       <div
         class="text-sm"

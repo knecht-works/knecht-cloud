@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { createError, definePageMeta } from '#imports'
+import KIconButton from '~/components/KIconButton.vue'
 import {
   UAlert,
   UButton,
@@ -13,13 +14,13 @@ import {
   UIcon,
   UInput,
   UInputNumber,
-  UModal,
   USelect,
   USelectMenu,
   USwitch,
   UTextarea,
 } from '#components'
 import KAlertBanner from '~/components/KAlertBanner.vue'
+import KModal from '~/components/KModal.vue'
 import KBgField from '~/components/KBgField.vue'
 import KLastUsedBadge from '~/components/KLastUsedBadge.vue'
 import KPanel from '~/components/KPanel.vue'
@@ -616,20 +617,25 @@ const dropdownItems = computed(() => [
                 />
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <UButton
+                <KIconButton
                   color="primary"
                   icon="i-lucide-plus"
-                  aria-label="Add"
+                  label="Add"
+                  size="md"
+                  variant="solid"
                 />
-                <UButton
-                  color="neutral"
+                <KIconButton
                   icon="i-lucide-arrow-right"
-                  aria-label="Open"
+                  label="Open"
+                  size="md"
+                  variant="solid"
                 />
-                <UButton
+                <KIconButton
                   color="error"
                   icon="i-lucide-trash-2"
-                  aria-label="Delete"
+                  label="Delete"
+                  size="md"
+                  variant="solid"
                 />
               </div>
               <span class="k-label pt-1">Disabled</span>
@@ -660,17 +666,17 @@ const dropdownItems = computed(() => [
                   variant="subtle"
                   label="Secondary"
                 />
-                <UButton
-                  color="neutral"
+                <KIconButton
                   variant="subtle"
                   icon="i-lucide-sliders-horizontal"
-                  aria-label="Filter"
+                  label="Filter"
+                  size="md"
                 />
-                <UButton
-                  color="neutral"
+                <KIconButton
                   variant="subtle"
                   icon="i-lucide-ellipsis"
-                  aria-label="More"
+                  label="More"
+                  size="md"
                 />
               </div>
               <span class="k-label pt-1">Disabled</span>
@@ -681,12 +687,12 @@ const dropdownItems = computed(() => [
                   label="Secondary"
                   disabled
                 />
-                <UButton
-                  color="neutral"
+                <KIconButton
                   variant="subtle"
                   icon="i-lucide-sliders-horizontal"
-                  aria-label="Filter"
+                  label="Filter"
                   disabled
+                  size="md"
                 />
               </div>
             </div>
@@ -694,51 +700,33 @@ const dropdownItems = computed(() => [
             <div class="flex flex-col gap-3 rounded-lg border border-default bg-base p-4">
               <span class="k-label">3. Ghost neutral (small icons only)</span>
               <div class="flex flex-wrap items-center gap-2">
-                <UButton
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
+                <KIconButton
                   icon="i-lucide-arrow-right"
-                  aria-label="Open"
+                  label="Open"
                 />
-                <UButton
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
+                <KIconButton
                   icon="i-lucide-plus"
-                  aria-label="Add"
+                  label="Add"
                 />
-                <UButton
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
+                <KIconButton
                   icon="i-lucide-copy"
-                  aria-label="Copy"
+                  label="Copy"
                 />
-                <UButton
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
+                <KIconButton
                   icon="i-lucide-trash-2"
-                  aria-label="Remove"
+                  label="Remove"
                 />
               </div>
               <span class="k-label pt-1">Disabled</span>
               <div class="flex flex-wrap items-center gap-2">
-                <UButton
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
+                <KIconButton
                   icon="i-lucide-rotate-cw"
-                  aria-label="Reload"
+                  label="Reload"
                   disabled
                 />
-                <UButton
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
+                <KIconButton
                   icon="i-lucide-plus"
-                  aria-label="Add"
+                  label="Add"
                   disabled
                 />
               </div>
@@ -767,19 +755,13 @@ const dropdownItems = computed(() => [
                   color="error"
                   label="Delete"
                 />
-                <UButton
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
+                <KIconButton
                   icon="i-lucide-arrow-right"
-                  aria-label="Open"
+                  label="Open"
                 />
-                <UButton
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
+                <KIconButton
                   icon="i-lucide-plus"
-                  aria-label="Add"
+                  label="Add"
                 />
               </div>
             </div>
@@ -894,12 +876,9 @@ const dropdownItems = computed(() => [
                 :autofocus="false"
               >
                 <template #footer>
-                  <UButton
+                  <KIconButton
                     icon="i-lucide-plus"
-                    color="neutral"
-                    variant="ghost"
-                    size="sm"
-                    aria-label="Attach"
+                    label="Attach"
                   />
                   <UChatPromptSubmit
                     :color="chatPromptVal.trim() ? 'primary' : 'neutral'"
@@ -1006,12 +985,9 @@ const dropdownItems = computed(() => [
                 disabled
               >
                 <template #footer>
-                  <UButton
+                  <KIconButton
                     icon="i-lucide-plus"
-                    color="neutral"
-                    variant="ghost"
-                    size="sm"
-                    aria-label="Attach"
+                    label="Attach"
                     disabled
                   />
                   <UChatPromptSubmit
@@ -1143,35 +1119,31 @@ const dropdownItems = computed(() => [
         </div>
       </KPanel>
 
-      <UModal
+      <KModal
         v-model:open="modalOpen"
         title="Sample modal"
         description="Inspect modal surface (bg-default), inputs (bg-elevated) and buttons together."
       >
-        <template #body>
-          <div class="flex flex-col gap-4">
-            <UFormField label="Project name">
-              <UInput
-                v-model="inputVal"
-                class="w-full"
-              />
-            </UFormField>
-            <div class="flex justify-end gap-2">
-              <UButton
-                color="neutral"
-                variant="subtle"
-                label="Cancel"
-                @click="modalOpen = false"
-              />
-              <UButton
-                color="primary"
-                label="Confirm"
-                @click="modalOpen = false"
-              />
-            </div>
-          </div>
+        <UFormField label="Project name">
+          <UInput
+            v-model="inputVal"
+            class="w-full"
+          />
+        </UFormField>
+        <template #footer>
+          <UButton
+            color="neutral"
+            variant="subtle"
+            label="Cancel"
+            @click="modalOpen = false"
+          />
+          <UButton
+            color="primary"
+            label="Confirm"
+            @click="modalOpen = false"
+          />
         </template>
-      </UModal>
+      </KModal>
     </div>
   </div>
 </template>

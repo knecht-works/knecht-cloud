@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import KTopBar from '~/components/KTopBar.vue'
+import KPageHeader from '~/components/KPageHeader.vue'
+import KSectionTitle from '~/components/KSectionTitle.vue'
 import KSettingsNav from '~/components/KSettingsNav.vue'
 import { NuxtPage } from '#components'
 
@@ -13,12 +14,15 @@ const SECTIONS = [
 
 <template>
   <div>
-    <KTopBar title="Settings" />
+    <KPageHeader icon="i-lucide-settings-2">
+      <KSectionTitle
+        label="Settings"
+        to="/settings"
+        :sections="SECTIONS"
+      />
+    </KPageHeader>
 
-    <KSettingsNav
-      :sections="SECTIONS"
-      tabs
-    >
+    <KSettingsNav :sections="SECTIONS">
       <NuxtPage />
     </KSettingsNav>
   </div>

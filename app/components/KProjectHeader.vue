@@ -2,9 +2,9 @@
 import { computed, ref } from 'vue'
 import { frameworkMeta } from '~/utils/dashboard'
 import KPageHeader from '~/components/KPageHeader.vue'
+import KSectionTitle from '~/components/KSectionTitle.vue'
 import KStartSessionModal from '~/components/KStartSessionModal.vue'
-import { useRoute } from '#imports'
-import { NuxtLink, UButton, UDropdownMenu, UIcon, UTooltip } from '#components'
+import { UButton, UIcon, UTooltip } from '#components'
 
 const props = defineProps<{
   project: {
@@ -24,16 +24,14 @@ const startOpen = ref(false)
 const fw = computed(() => frameworkMeta(props.project.framework))
 const repoName = computed(() => props.project.fullName.split('/').pop() ?? 'Project')
 
-const route = useRoute()
 const sections = computed(() => {
   const base = `/projects/${props.project.id}`
   return [
     { label: 'Sessions', icon: 'i-lucide-messages-square', to: `${base}/sessions` },
     { label: 'Health', icon: 'i-lucide-heart-pulse', to: `${base}/health` },
     { label: 'Settings', icon: 'i-lucide-settings', to: `${base}/settings` },
-  ].map(s => ({ ...s, active: route.path.startsWith(s.to) }))
+  ]
 })
-const section = computed(() => sections.value.find(s => s.active))
 </script>
 
 <template>
@@ -43,36 +41,11 @@ const section = computed(() => sections.value.find(s => s.active))
       :icon-color="fw.color"
       :favicon="project.favicon"
     >
-      <h1 class="min-w-0 text-xl font-semibold leading-tight tracking-tight text-highlighted">
-        <NuxtLink
-          :to="`/projects/${project.id}`"
-          class="-mx-1.5 block truncate rounded-md px-1.5 ring-inset"
-          :class="section && 'text-muted transition-colors hover:text-default'"
-        >
-          {{ repoName }}
-        </NuxtLink>
-      </h1>
-      <template v-if="section">
-        <span
-          aria-hidden="true"
-          class="flex-none text-xl font-light leading-tight text-muted select-none"
-        >/</span>
-        <UDropdownMenu
-          :items="sections"
-          :content="{ align: 'start' }"
-        >
-          <button
-            type="button"
-            class="-mx-1.5 flex flex-none items-center gap-1.5 rounded-md px-1.5 text-xl font-semibold leading-tight tracking-tight text-highlighted transition-colors hover:bg-hover ring-inset"
-          >
-            {{ section.label }}
-            <UIcon
-              name="i-lucide-chevron-down"
-              class="size-4 text-muted"
-            />
-          </button>
-        </UDropdownMenu>
-      </template>
+      <KSectionTitle
+        :label="repoName"
+        :to="`/projects/${project.id}`"
+        :sections="sections"
+      />
 
       <template #sub>
         <a
@@ -102,6 +75,7 @@ const section = computed(() => sections.value.find(s => s.active))
             size="lg"
             color="primary"
             label="Start session"
+            class="max-sm:flex-1 max-sm:justify-center"
             @click="startOpen = true"
           />
         </UTooltip>

@@ -90,13 +90,13 @@ export function varPathParts(path: string): [string, string] {
   return [path.slice(0, at + 1), path.slice(at + 1)]
 }
 
-export function stepOutputGroup(step: WorkflowStep, position: number): VarGroup | null {
+export function stepOutputGroup(step: WorkflowStep): VarGroup | null {
   const def = stepDef(step.type)
   const outputs = [...def.outputs, ...(def.dynamicOutputs?.(step) ?? [])]
   if (!outputs.length || !step.id) return null
   const meta = workflowStepMeta(step)
   return {
-    label: `${position} · ${meta.label}`,
+    label: meta.label,
     color: STEP_KIND_COLOR[meta.kind],
     vars: outputs.map(v => ({ ...v, path: `steps.${step.id}.${v.path}` })),
   }
@@ -113,8 +113,8 @@ export const LOOP_VARS: VarGroup = {
 
 export function stepOutputGroups(steps: WorkflowStep[], index: number): VarGroup[] {
   const groups: VarGroup[] = []
-  steps.slice(0, index).forEach((step, i) => {
-    const group = stepOutputGroup(step, i + 1)
+  steps.slice(0, index).forEach((step) => {
+    const group = stepOutputGroup(step)
     if (group) groups.push(group)
   })
   return groups

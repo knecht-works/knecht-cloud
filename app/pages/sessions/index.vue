@@ -7,6 +7,7 @@ import { computed, onMounted, ref } from 'vue'
 import { formatDuration, groupRunsBySession, projectStatusMeta, runDuration, runStatusMeta, sessionObjectMeta, sessionTitle, timeAgo } from '~/utils/dashboard'
 import { NuxtLink, UIcon } from '#components'
 import KTopBar from '~/components/KTopBar.vue'
+import KEmptyState from '~/components/KEmptyState.vue'
 import KMetric from '~/components/KMetric.vue'
 import KProgressRing from '~/components/KProgressRing.vue'
 import KRunSparkline from '~/components/KRunSparkline.vue'
@@ -145,25 +146,14 @@ function toggle(sessionId: number) {
       </div>
     </div>
 
-    <div
+    <KEmptyState
       v-if="!runs.length"
-      class="k-card flex flex-col items-center gap-4 px-6 py-16 text-center"
+      icon="i-lucide-play"
+      class="k-card"
     >
-      <img
-        src="/mascot/mascotRight.png"
-        alt="Knecht"
-        class="h-20 w-auto drop-shadow-mascot"
-      >
-      <div>
-        <div class="text-sm font-medium text-default">
-          No runs yet
-        </div>
-        <p class="mx-auto mt-1.5 max-w-105 text-sm leading-normal text-muted">
-          A run is one execution of a workflow against a project. Start a workflow from a
-          project, a workflow, or a trigger, and it shows up here.
-        </p>
-      </div>
-    </div>
+      No runs yet. A run is one execution of a workflow against a project. Start a workflow from a
+      project, a workflow, or a trigger, and it shows up here.
+    </KEmptyState>
 
     <div
       v-else

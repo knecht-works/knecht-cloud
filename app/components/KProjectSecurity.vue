@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue'
+import KSpinner from '~/components/KSpinner.vue'
 import { NuxtLink, UIcon, UTooltip } from '#components'
 import type { ProjectIssue, Severity } from '@knecht-works/bote'
 import type { ProjectSecurity } from '#shared/utils/security'
-import KMascotVideo from '~/components/KMascotVideo.vue'
+import KEmptyState from '~/components/KEmptyState.vue'
 import KSecurityFixButton from '~/components/KSecurityFixButton.vue'
 import KSecurityTable from '~/components/KSecurityTable.vue'
 import { timeAgo } from '~/utils/dashboard'
@@ -27,9 +28,11 @@ const status = computed(() => {
   return ''
 })
 
+const checkFailed = computed(() => props.failed || (!!props.security?.error && !plan.value))
+const checking = computed(() => !checkFailed.value && !plan.value)
 const empty = computed(() => {
-  if (props.failed || (props.security?.error && !plan.value)) return 'Could not check for security issues.'
-  if (!plan.value) return 'Checking the lockfiles…'
+  if (checkFailed.value) return 'Could not check for security issues.'
+  if (!plan.value) return ''
   if (!plan.value.lockfiles.length) return 'No lockfile on the default branch.'
   if (plan.value.issues.length) return ''
   return 'No known security issues.'
@@ -44,37 +47,27 @@ const npmMissing = computed(() => {
 
 <template>
   <div class="min-w-0">
-    <div
-      v-if="clean"
-      class="k-card flex flex-col items-center justify-center gap-4 px-5 py-10"
+    <KEmptyState
+      v-if="checking"
+      knecht="working"
+      class="k-card"
     >
-      <KMascotVideo name="mascotDance" />
-      <p class="text-sm text-muted">
-        {{ empty }}
-      </p>
-    </div>
-    <div
+      Knecht is checking the lockfiles.
+    </KEmptyState>
+    <KEmptyState
+      v-else-if="clean"
+      knecht="dancing"
+      class="k-card"
+    >
+      {{ empty }}
+    </KEmptyState>
+    <KEmptyState
       v-else-if="empty"
-      class="k-card flex items-center gap-3 px-5 py-4"
+      icon="i-lucide-shield-question"
+      class="k-card"
     >
-      <p class="min-w-0 flex-1 text-sm text-muted">
-        {{ empty }}
-      </p>
-      <UTooltip
-        v-if="!summary"
-        :text="checkedAt"
-        :disabled="!checkedAt"
-      >
-        <span class="flex flex-none items-center gap-1.5 text-xs text-dimmed">
-          <UIcon
-            v-if="security?.planning"
-            name="i-lucide-loader-circle"
-            class="size-3 animate-spin motion-reduce:animate-none"
-          />
-          {{ status }}
-        </span>
-      </UTooltip>
-    </div>
+      {{ empty }}
+    </KEmptyState>
 
     <template v-else-if="plan && security">
       <KSecurityTable
@@ -89,10 +82,9 @@ const npmMissing = computed(() => {
             :disabled="!checkedAt"
           >
             <span class="flex items-center gap-1.5 text-xs text-dimmed">
-              <UIcon
+              <KSpinner
                 v-if="security.planning"
-                name="i-lucide-loader-circle"
-                class="size-3 animate-spin motion-reduce:animate-none"
+                class="size-3"
               />
               {{ status }}
             </span>

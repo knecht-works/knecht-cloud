@@ -1,60 +1,35 @@
 <script setup lang="ts">
+import type { Section } from '~/utils/sections'
+import { isSectionActive } from '~/utils/sections'
 import { useRoute } from '#imports'
-import { UIcon, NuxtLink } from '#components'
+import KNavHighlight from '~/components/KNavHighlight.vue'
+import { NuxtLink } from '#components'
 
 const props = defineProps<{
-  sections: { label: string, icon?: string, to: string }[]
-  tabs?: boolean
+  sections: Section[]
 }>()
 
 const route = useRoute()
 
-// A section whose path prefixes another section's matches only itself.
 function isActive(to: string) {
-  const hasChildSection = props.sections.some(s => s.to !== to && s.to.startsWith(`${to}/`))
-  return hasChildSection ? route.path === to : route.path.startsWith(to)
+  return isSectionActive(props.sections, to, route.path)
 }
 </script>
 
 <template>
-  <div
-    v-if="tabs"
-    class="flex flex-col gap-5"
-  >
-    <nav class="-m-0.5 flex gap-6 overflow-x-auto p-0.5">
+  <div class="-mx-4 -mb-6 flex flex-col sm:-mx-6 lg:-mx-8 lg:-mb-7 lg:flex-row">
+    <KNavHighlight
+      as="nav"
+      class="k-scrollbar-none mx-4 mb-4 flex flex-none gap-px overflow-x-auto rounded-lg border border-default bg-default p-1 sm:mx-6 lg:sticky lg:top-2 lg:mx-0 lg:mb-0 lg:w-64 lg:flex-col lg:self-start lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent lg:px-5 lg:pt-0 lg:pb-2"
+    >
       <NuxtLink
         v-for="s in sections"
         :key="s.to"
         :to="s.to"
-        class="flex flex-none items-center gap-2.5 border-b pb-2 text-sm font-medium transition-colors"
-        :class="isActive(s.to)
-          ? 'border-primary text-highlighted'
-          : 'border-transparent text-muted hover:text-default'"
-      >
-        <UIcon
-          v-if="s.icon"
-          :name="s.icon"
-          class="size-4 flex-none"
-          :class="isActive(s.to) && 'text-primary'"
-        />
-        {{ s.label }}
-      </NuxtLink>
-    </nav>
-    <slot />
-  </div>
-  <div
-    v-else
-    class="-mx-4 -mb-6 flex flex-col sm:-mx-6 lg:-mx-8 lg:-mb-7 lg:flex-row"
-  >
-    <nav class="k-scrollbar-none flex flex-none gap-px overflow-x-auto px-4 pb-4 sm:px-6 lg:sticky lg:top-2 lg:w-64 lg:flex-col lg:self-start lg:overflow-visible lg:px-5 lg:pb-2">
-      <NuxtLink
-        v-for="s in sections"
-        :key="s.to"
-        :to="s.to"
-        class="relative flex flex-none items-center rounded-md border px-3 py-2 text-sm font-medium transition-colors"
-        :class="isActive(s.to)
-          ? 'border-default bg-hover text-highlighted'
-          : 'border-transparent text-muted hover:bg-hover hover:text-default'"
+        data-nav-item
+        :data-nav-active="isActive(s.to)"
+        class="relative flex flex-auto items-center justify-center rounded-md border border-transparent px-1.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:px-2 sm:text-sm lg:flex-none lg:justify-start lg:px-3 lg:py-2"
+        :class="isActive(s.to) ? 'text-highlighted' : 'text-muted hover:text-default'"
       >
         <span
           v-if="isActive(s.to)"
@@ -62,7 +37,7 @@ function isActive(to: string) {
         />
         {{ s.label }}
       </NuxtLink>
-    </nav>
+    </KNavHighlight>
 
     <div class="min-w-0 flex-1 px-4 pb-6 sm:px-6 lg:px-8 lg:pb-7 lg:pl-1">
       <slot />

@@ -34,15 +34,8 @@
   --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
-  /* Elevation shadows: neutral, tuned for near-black. */
-  --shadow-panel:
-    0 1px 2px -1px oklch(0 0 0 / 0.5),
-    0 10px 24px -14px oklch(0 0 0 / 0.65);
-  --shadow-browser:
-    inset 0 1px 0 0 oklch(1 0 0 / 0.08),
-    0 18px 40px -24px oklch(0 0 0 / 0.65),
-    0 50px 90px -40px oklch(0 0 0 / 0.85);
-  --drop-shadow-mascot: 0 26px 42px oklch(0 0 0 / 0.6);
+  /* Knecht is flat: this also drops the shadows Nuxt UI puts on menus, modals and toasts. */
+  --shadow-*: initial;
 
   --color-knecht-50: #f5fef1;
   --color-knecht-100: #ecfde6;
@@ -216,7 +209,6 @@ html {
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-default);
   background: var(--ui-bg);
-  box-shadow: var(--shadow-panel);
 }
 
 /* Hover-highlight variant: pair with `.k-card` on interactive cards. */

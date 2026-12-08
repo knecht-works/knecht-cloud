@@ -5,7 +5,8 @@ import { useIntegrations } from '~/composables/useIntegrations'
 import { ref, computed } from 'vue'
 import { defineShortcuts } from '#imports'
 import { frameworkMeta } from '~/utils/dashboard'
-import { UIcon, UKbd, UTooltip, UCommandPalette, UModal } from '#components'
+import KModal from '~/components/KModal.vue'
+import { UIcon, UKbd, UTooltip, UCommandPalette } from '#components'
 
 defineProps<{ collapsed?: boolean }>()
 
@@ -105,7 +106,7 @@ const groups = computed(() => [
     </button>
   </UTooltip>
 
-  <UModal v-model:open="open">
+  <KModal v-model:open="open">
     <template #content>
       <UCommandPalette
         :groups="groups"
@@ -114,5 +115,5 @@ const groups = computed(() => [
         @update:open="open = $event"
       />
     </template>
-  </UModal>
+  </KModal>
 </template>

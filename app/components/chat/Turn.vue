@@ -5,7 +5,8 @@ import { chatTimestamp, displayPrompt } from '~/utils/chat'
 import { computed, ref } from 'vue'
 import ChatComark from '~/components/chat/Comark'
 import KChatTranscript from '~/components/KChatTranscript.vue'
-import { UButton, UChatMessage, UIcon } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import { UChatMessage, UIcon } from '#components'
 
 const props = defineProps<{
   turn: ChatTurn
@@ -140,20 +141,16 @@ const assistantActions = computed(() => {
             <span
               style="color: var(--status-error)"
             >· not sent</span>
-            <UButton
-              color="neutral"
-              variant="ghost"
+            <KIconButton
               size="xs"
               icon="i-lucide-rotate-ccw"
-              aria-label="Send again"
+              label="Send again"
               @click="emit('remove', turn); emit('resend', turn)"
             />
-            <UButton
-              color="neutral"
-              variant="ghost"
+            <KIconButton
               size="xs"
               icon="i-lucide-x"
-              aria-label="Dismiss"
+              label="Dismiss"
               @click="emit('remove', turn)"
             />
           </template>

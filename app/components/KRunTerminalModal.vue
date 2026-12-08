@@ -4,7 +4,9 @@ import { useToast, $fetch } from '#imports'
 import { ref, computed, watch } from 'vue'
 import { copyText } from '~/utils/clipboard'
 import KRunTerminal from '~/components/KRunTerminal.vue'
-import { UButton, UModal } from '#components'
+import KModal from '~/components/KModal.vue'
+import KSegmented from '~/components/KSegmented.vue'
+import { UButton } from '#components'
 
 interface SshInfo { services: string[], sshCommands: Record<string, string> | null }
 
@@ -42,30 +44,21 @@ async function copySshCommand() {
 </script>
 
 <template>
-  <UModal
+  <KModal
     v-model:open="open"
     :title="`Terminal · Run #${runId}`"
     description="A shell inside the run's environment. Files and databases you touch here are the preview's."
-    :ui="{ content: 'max-w-4xl' }"
+    size="lg"
   >
-    <template #body>
+    <template #default>
       <div class="space-y-4">
         <div v-if="terminalServices.length > 1">
           <span class="k-label">Container</span>
-          <div class="mt-2 flex flex-wrap gap-1.5">
-            <button
-              v-for="s in terminalServices"
-              :key="s"
-              type="button"
-              class="cursor-pointer rounded-md border px-2.5 py-1 text-xs transition-colors"
-              :class="terminalService === s
-                ? 'border-transparent bg-(--primary-bg) text-primary'
-                : 'border-default text-muted hover:bg-hover hover:text-default'"
-              @click="terminalService = s"
-            >
-              {{ s }}
-            </button>
-          </div>
+          <KSegmented
+            v-model="terminalService"
+            :options="terminalServices.map(s => ({ value: s, label: s }))"
+            class="mt-2 w-fit"
+          />
         </div>
         <KRunTerminal
           v-if="open"
@@ -90,5 +83,5 @@ async function copySshCommand() {
         />
       </div>
     </template>
-  </UModal>
+  </KModal>
 </template>
