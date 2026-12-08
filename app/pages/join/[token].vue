@@ -2,7 +2,8 @@
 import { definePageMeta, useRoute, useFetch } from '#imports'
 import { computed } from 'vue'
 import KAuthForm from '~/components/KAuthForm.vue'
-import { UButton, UAlert } from '#components'
+import KAlertBanner from '~/components/KAlertBanner.vue'
+import { UButton } from '#components'
 
 definePageMeta({ layout: 'auth' })
 
@@ -48,12 +49,12 @@ const githubTaken = route.query.error === 'username'
         </p>
       </div>
 
-      <UAlert
+      <KAlertBanner
         v-if="githubTaken"
-        color="error"
-        variant="subtle"
-        description="Your GitHub username is already taken here. Pick a username and password instead."
-      />
+        icon="i-lucide-circle-alert"
+      >
+        Your GitHub username is already taken here. Pick a username and password instead.
+      </KAlertBanner>
 
       <KAuthForm
         :endpoint="`/auth/invite/${token}`"

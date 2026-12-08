@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { createError, definePageMeta } from '#imports'
 import KIconButton from '~/components/KIconButton.vue'
 import {
-  UAlert,
   UButton,
   UChatMessage,
   UChatPrompt,
@@ -525,21 +524,6 @@ const dropdownItems = computed(() => [
               />
             </template>
           </KAlertBanner>
-
-          <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <UAlert
-              color="error"
-              variant="subtle"
-              icon="i-lucide-circle-alert"
-              description="UAlert error subtle without stacked headline."
-            />
-            <UAlert
-              color="warning"
-              variant="subtle"
-              icon="i-lucide-triangle-alert"
-              description="UAlert warning subtle without stacked headline."
-            />
-          </div>
         </div>
       </KPanel>
 
