@@ -20,11 +20,12 @@ interface SessionEnvRow {
 
 export function withSessionEnv<R extends SessionEnvRow>(row: R): Omit<R, 'projectEnv' | 'projectDevServer' | 'projectPreviewPort'> & { hasPreviewTarget: boolean, hasEnv: boolean, previewReady: boolean, rolledBack: boolean } {
   const { projectEnv, projectDevServer, projectPreviewPort, ...rest } = row
+  const target = hasPreviewTarget(row, { ddevEnv: projectEnv, devServer: projectDevServer, previewPort: projectPreviewPort })
   return {
     ...rest,
-    hasPreviewTarget: hasPreviewTarget(row, { ddevEnv: projectEnv, devServer: projectDevServer, previewPort: projectPreviewPort }),
+    hasPreviewTarget: target,
     hasEnv: runHasEnv(row.tier, row.steps, row.status === 'cancelled'),
-    previewReady: row.tier === 'preview',
+    previewReady: row.tier === 'preview' && target,
     rolledBack: runRolledBack(row),
   }
 }
