@@ -8,6 +8,8 @@ import KFilterBuilder from '~/components/KFilterBuilder.vue'
 import KFilterChips from '~/components/KFilterChips.vue'
 import KSecurityIssueList from '~/components/KSecurityIssueList.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
+import KTable from '~/components/KTable.vue'
+import KTableRow from '~/components/KTableRow.vue'
 import { severityMeta } from '~/utils/dashboard'
 
 const props = defineProps<{
@@ -120,15 +122,7 @@ const notFixable = computed<Row[]>(() => {
   }))
 })
 
-type SortKey = 'name' | 'severity' | 'issues'
-const sort = ref<{ key: SortKey, asc: boolean }>({ key: 'severity', asc: false })
-function sortBy(key: SortKey) {
-  sort.value = sort.value.key === key ? { key, asc: !sort.value.asc } : { key, asc: key === 'name' }
-}
-function sortIcon(key: SortKey) {
-  if (sort.value.key !== key) return 'i-lucide-chevrons-up-down'
-  return sort.value.asc ? 'i-lucide-arrow-up' : 'i-lucide-arrow-down'
-}
+const sort = ref({ key: 'severity', asc: false })
 
 const bySeverity = (list: ProjectIssue[]) => list.toSorted((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity))
 
@@ -183,6 +177,13 @@ function toggle(key: string) {
 }
 
 const GRID = 'grid grid-cols-[minmax(0,1fr)_auto_2.5rem_1rem] items-center gap-x-3 @lg:grid-cols-[minmax(0,1fr)_8.5rem_2.5rem_1rem] @3xl:grid-cols-[minmax(0,1fr)_10rem_13rem_3rem_1rem] @3xl:gap-x-6'
+const COLUMNS = [
+  { key: 'name', label: 'Package', sortable: true, ascFirst: true },
+  { key: 'severity', label: 'Severity', sortable: true },
+  { key: 'update', label: 'Update', class: 'hidden @3xl:block' },
+  { key: 'issues', label: 'Issues', sortable: true, end: true },
+  { key: 'toggle' },
+]
 </script>
 
 <template>
@@ -211,41 +212,11 @@ const GRID = 'grid grid-cols-[minmax(0,1fr)_auto_2.5rem_1rem] items-center gap-x
       {{ updateHint }}
     </p>
 
-    <div class="k-card overflow-clip">
-      <div
-        class="sticky top-0 z-10 border-b border-default bg-default px-4.5 py-2.5 text-xs text-dimmed"
-        :class="GRID"
-      >
-        <button
-          v-for="column in (['name', 'severity'] as const)"
-          :key="column"
-          type="button"
-          class="flex cursor-pointer items-center gap-1 justify-self-start transition-colors hover:text-highlighted"
-          @click="sortBy(column)"
-        >
-          {{ column === 'name' ? 'Package' : 'Severity' }}
-          <UIcon
-            :name="sortIcon(column)"
-            class="size-3"
-            :class="sort.key === column ? 'text-highlighted' : ''"
-          />
-        </button>
-        <span class="hidden @3xl:block">Update</span>
-        <button
-          type="button"
-          class="flex cursor-pointer items-center gap-1 justify-self-end transition-colors hover:text-highlighted"
-          @click="sortBy('issues')"
-        >
-          Issues
-          <UIcon
-            :name="sortIcon('issues')"
-            class="size-3"
-            :class="sort.key === 'issues' ? 'text-highlighted' : ''"
-          />
-        </button>
-        <span />
-      </div>
-
+    <KTable
+      v-model:sort="sort"
+      :columns="COLUMNS"
+      :grid="GRID"
+    >
       <div
         v-if="!rows.length"
         class="flex flex-col items-center gap-3 px-5 py-14 text-center"
@@ -266,62 +237,48 @@ const GRID = 'grid grid-cols-[minmax(0,1fr)_auto_2.5rem_1rem] items-center gap-x
         />
       </div>
 
-      <div
+      <KTableRow
         v-for="r in rows"
         :key="r.key"
-        class="border-b border-muted last:border-b-0"
+        :grid="GRID"
+        :open="open.has(r.key)"
+        @toggle="toggle(r.key)"
       >
-        <button
-          type="button"
-          :aria-expanded="open.has(r.key)"
-          class="group w-full cursor-pointer px-4.5 py-3.5 text-left transition-colors hover:bg-elevated"
-          :class="GRID"
-          @click="toggle(r.key)"
-        >
-          <span class="min-w-0">
-            <span class="flex min-w-0 items-baseline gap-2">
-              <span class="truncate text-sm font-medium text-highlighted">{{ r.name }}</span>
-              <span
-                v-if="!r.target"
-                class="flex-none text-xs text-dimmed"
-              >{{ r.installed }}</span>
-            </span>
-            <span class="mt-0.5 block truncate text-xs text-dimmed">{{ r.shown[0]!.title }}<template v-if="r.shown.length > 1"> and {{ r.shown.length - 1 }} more</template></span>
-          </span>
-          <span class="flex items-center gap-2">
-            <KStatusBadge :meta="{ ...severityMeta(r.top!), label: `${r.topCount > 1 ? `${r.topCount} ` : ''}${severityMeta(r.top!).label}` }" />
+        <span class="min-w-0">
+          <span class="flex min-w-0 items-baseline gap-2">
+            <span class="truncate text-sm font-medium text-highlighted">{{ r.name }}</span>
             <span
-              v-if="r.shown.length > r.topCount"
-              class="text-xs text-dimmed"
-            >+{{ r.shown.length - r.topCount }}</span>
+              v-if="!r.target"
+              class="flex-none text-xs text-dimmed"
+            >{{ r.installed }}</span>
           </span>
-          <span class="hidden min-w-0 @3xl:block">
-            <span
-              v-if="r.target"
-              class="block truncate text-sm text-default"
-            >{{ r.installed }} → {{ r.target }}</span>
-            <KStatusBadge
-              v-else
-              class="w-fit"
-              :meta="{ dot: 'neutral', pulse: false, text: '', label: 'Not fixable' }"
-            />
-            <span
-              v-if="r.note"
-              class="mt-0.5 block truncate text-xs text-dimmed"
-              :title="r.note"
-            >{{ r.note }}</span>
-          </span>
-          <span class="text-right text-sm tabular-nums text-default">{{ r.shown.length }}</span>
-          <UIcon
-            name="i-lucide-chevron-down"
-            class="size-4 text-dimmed transition-transform group-hover:text-highlighted"
-            :class="open.has(r.key) ? 'rotate-180' : ''"
+          <span class="mt-0.5 block truncate text-xs text-dimmed">{{ r.shown[0]!.title }}<template v-if="r.shown.length > 1"> and {{ r.shown.length - 1 }} more</template></span>
+        </span>
+        <span class="flex items-center gap-2">
+          <KStatusBadge :meta="{ ...severityMeta(r.top!), label: `${r.topCount > 1 ? `${r.topCount} ` : ''}${severityMeta(r.top!).label}` }" />
+          <span
+            v-if="r.shown.length > r.topCount"
+            class="text-xs text-dimmed"
+          >+{{ r.shown.length - r.topCount }}</span>
+        </span>
+        <span class="hidden min-w-0 @3xl:block">
+          <span
+            v-if="r.target"
+            class="block truncate text-sm text-default"
+          >{{ r.installed }} → {{ r.target }}</span>
+          <KStatusBadge
+            v-else
+            class="w-fit"
+            :meta="{ dot: 'neutral', pulse: false, text: '', label: 'Not fixable' }"
           />
-        </button>
-        <div
-          v-if="open.has(r.key)"
-          class="border-t border-muted bg-base px-2 py-2"
-        >
+          <span
+            v-if="r.note"
+            class="mt-0.5 block truncate text-xs text-dimmed"
+            :title="r.note"
+          >{{ r.note }}</span>
+        </span>
+        <span class="text-right text-sm tabular-nums text-default">{{ r.shown.length }}</span>
+        <template #expanded>
           <p
             v-if="r.packages.length > 3"
             class="px-2.5 py-1.5 text-xs text-dimmed"
@@ -341,8 +298,8 @@ const GRID = 'grid grid-cols-[minmax(0,1fr)_auto_2.5rem_1rem] items-center gap-x
           >
             {{ r.hidden }} more {{ r.hidden === 1 ? 'issue' : 'issues' }} outside this filter.
           </p>
-        </div>
-      </div>
-    </div>
+        </template>
+      </KTableRow>
+    </KTable>
   </div>
 </template>
