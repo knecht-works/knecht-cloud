@@ -4,7 +4,7 @@ import { previewHostname } from '#shared/utils/preview-host'
 import { formatDatabase, projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { useRoute, useRequestURL, navigateTo } from '#imports'
 import { useProject } from '~/composables/useProjects'
-import { useRuns, useRunStatsBy } from '~/composables/useRuns'
+import { useRuns, useRunStats, useRunStatsBy } from '~/composables/useRuns'
 import { useProjectSecurity } from '~/composables/useProjectSecurity'
 import { computed } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
@@ -34,9 +34,15 @@ if (route.query.run || route.query.session) {
   await navigateTo({ path: sessionsPath, query: route.query }, { replace: true })
 }
 
-const { data: project } = await useProject(id)
-const { data: runs } = await useRuns(id)
-const { data: security } = useProjectSecurity(id)
+// Awaited together: the page appears complete, after its slowest request instead of the sum of them.
+const [{ data: project }, { data: runs }, { data: security }, { data: workflowList }, { data: triggers }] = await Promise.all([
+  useProject(id),
+  useRuns(id),
+  useProjectSecurity(id),
+  useWorkflows(),
+  useTriggers(),
+  useRunStats(),
+])
 
 const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
 const sessionTo = (g: { sessionId: number }) => ({ path: sessionsPath, query: { session: String(g.sessionId) } })
@@ -112,8 +118,6 @@ const environmentFacts = computed(() => {
   ].filter(f => f.text)
 })
 
-const { data: workflowList } = useWorkflows()
-const { data: triggers } = useTriggers()
 // A schedule or manual trigger needs no object, so its workflow can be started right here.
 const startsDirectly = (t: { source: string }) => t.source === 'schedule' || t.source === 'manual'
 const workflowRows = computed(() => (workflowList.value ?? []).filter(workflowRunnable).flatMap((w) => {
