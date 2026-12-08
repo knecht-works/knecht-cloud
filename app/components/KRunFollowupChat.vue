@@ -24,7 +24,8 @@ import KResizeHandle from '~/components/KResizeHandle.vue'
 import KPanel from '~/components/KPanel.vue'
 import KIconButton from '~/components/KIconButton.vue'
 import KLink from '~/components/KLink.vue'
-import { UIcon, UButton, UChatMessages, UChatPromptSubmit, UChatPrompt } from '#components'
+import KAlertBanner from '~/components/KAlertBanner.vue'
+import { UButton, UChatMessages, UChatPromptSubmit, UChatPrompt } from '#components'
 
 const props = defineProps<{
   runId: number
@@ -416,31 +417,27 @@ await Promise.all([ready, projectAiRequest])
         </KEmptyState>
       </div>
       <div class="px-5 pb-3.5">
-        <div
+        <KAlertBanner
           v-if="!canFollowup || !aiConfigured || followupHint"
-          class="mb-3 flex items-center gap-2.5 rounded-lg bg-(--status-amber-bg) px-3.5 py-2.5 text-sm text-(--status-amber)"
+          icon="i-lucide-triangle-alert"
+          tone="warning"
+          class="mb-3"
         >
-          <UIcon
-            name="i-lucide-triangle-alert"
-            class="size-4 flex-none"
-          />
-          <span>
-            <template v-if="!canFollowup">
-              {{ blockedHint }}
-            </template>
-            <template v-else-if="!aiConfigured">
-              Add your AI provider key under
-              <KLink
-                to="/settings/agent"
-                highlighted
-              >Settings → Agent</KLink>
-              first.
-            </template>
-            <template v-else>
-              {{ followupHint }}
-            </template>
-          </span>
-        </div>
+          <template v-if="!canFollowup">
+            {{ blockedHint }}
+          </template>
+          <template v-else-if="!aiConfigured">
+            Add your AI provider key under
+            <KLink
+              to="/settings/agent"
+              highlighted
+            >Settings → Agent</KLink>
+            first.
+          </template>
+          <template v-else>
+            {{ followupHint }}
+          </template>
+        </KAlertBanner>
         <!-- No autofocus (Nuxt UI defaults it on): stealing focus scrolls the page away from the preview above. -->
         <div
           class="relative"

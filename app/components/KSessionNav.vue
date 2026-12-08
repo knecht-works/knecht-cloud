@@ -6,6 +6,7 @@ import { computed, ref } from 'vue'
 import { sessionObjectMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, projectStatusMeta, timeAgo, DOT_COLOR_VAR } from '~/utils/dashboard'
 import { integrationUi } from '~/utils/integrations'
 import KEmptyState from '~/components/KEmptyState.vue'
+import KIconButton from '~/components/KIconButton.vue'
 import KNavHighlight from '~/components/KNavHighlight.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import { NuxtLink, UIcon, UInput, UTooltip } from '#components'
@@ -218,23 +219,15 @@ function enterRow(e: MouseEvent) {
                 <span class="relative z-2 flex-none text-xs tabular-nums text-dimmed">{{ timeAgo(r.at).replace(' ago', '') }}</span>
               </UTooltip>
             </div>
-            <UTooltip
+            <KIconButton
               v-if="r.manual"
-              :text="r.closed ? 'Reopen' : 'Mark done'"
-            >
-              <button
-                type="button"
-                class="relative z-2 -my-1 hidden size-6 flex-none cursor-pointer items-center justify-center rounded-md text-dimmed transition-colors hover:bg-accented hover:text-highlighted group-focus-within:flex group-hover:flex"
-                :aria-label="`${r.closed ? 'Reopen' : 'Mark done'}: ${r.title}`"
-                :disabled="togglingId === r.group.sessionId"
-                @click="setStatus(r, r.closed ? 'open' : 'closed')"
-              >
-                <UIcon
-                  :name="r.closed ? 'i-lucide-rotate-ccw' : 'i-lucide-check'"
-                  class="size-3.5"
-                />
-              </button>
-            </UTooltip>
+              size="xs"
+              :icon="r.closed ? 'i-lucide-rotate-ccw' : 'i-lucide-check'"
+              :label="r.closed ? 'Reopen' : 'Mark done'"
+              class="relative z-2 -my-1 hidden flex-none group-focus-within:inline-flex group-hover:inline-flex"
+              :disabled="togglingId === r.group.sessionId"
+              @click="setStatus(r, r.closed ? 'open' : 'closed')"
+            />
           </div>
           <p
             data-title
@@ -336,23 +329,15 @@ function enterRow(e: MouseEvent) {
             >
               <span class="text-xs tabular-nums text-dimmed">{{ timeAgo(r.at).replace(' ago', '') }}</span>
             </div>
-            <UTooltip
+            <KIconButton
               v-if="r.manual"
-              text="Reopen"
-            >
-              <button
-                type="button"
-                class="relative z-2 -mr-1.5 hidden size-6 flex-none cursor-pointer items-center justify-center rounded-md text-dimmed transition-colors hover:bg-accented hover:text-highlighted group-focus-within:flex group-hover:flex"
-                :aria-label="`Reopen: ${r.title}`"
-                :disabled="togglingId === r.group.sessionId"
-                @click="setStatus(r, 'open')"
-              >
-                <UIcon
-                  name="i-lucide-rotate-ccw"
-                  class="size-3.5"
-                />
-              </button>
-            </UTooltip>
+              size="xs"
+              icon="i-lucide-rotate-ccw"
+              label="Reopen"
+              class="relative z-2 -mr-1.5 hidden flex-none group-focus-within:inline-flex group-hover:inline-flex"
+              :disabled="togglingId === r.group.sessionId"
+              @click="setStatus(r, 'open')"
+            />
           </div>
           <button
             v-if="doneMore > 0"
