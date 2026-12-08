@@ -42,7 +42,7 @@ const emit = defineEmits<{
 const toastError = useToastError()
 const toast = useToast()
 
-const { runs, turns, active, refresh, send, unqueue, retry, stop } = useSessionTranscript(props.sessionId, () => props.runId)
+const { runs, turns, active, ready, refresh, send, unqueue, retry, stop } = useSessionTranscript(props.sessionId, () => props.runId)
 
 const activeModel = defineModel<boolean>('active', { default: false })
 watch(active, (v, was) => {
@@ -66,7 +66,8 @@ const blockedHint = computed(() => {
   return 'The environment is gone. Run the workflow again to continue the conversation.'
 })
 
-const { data: projectAi } = useProjectAi(props.projectId)
+const projectAiRequest = useProjectAi(props.projectId)
+const { data: projectAi } = projectAiRequest
 const aiConfigured = computed(() => !!projectAi.value?.effective.aiKeyConfigured)
 const promptDisabled = computed(() => !aiConfigured.value || !canFollowup.value)
 
@@ -345,6 +346,9 @@ onMounted(() => window.addEventListener('keydown', onWindowKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onWindowKeydown))
 
 const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
+
+// Last, so every hook above registers first: the chat first renders with its transcript and AI settings.
+await Promise.all([ready, projectAiRequest])
 </script>
 
 <template>

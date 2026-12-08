@@ -10,6 +10,7 @@ import KRunWorkspace from '~/components/KRunWorkspace.vue'
 import KPreviewBrowser from '~/components/KPreviewBrowser.vue'
 import KSessionNav from '~/components/KSessionNav.vue'
 import KSessionStatus from '~/components/KSessionStatus.vue'
+import KSpinner from '~/components/KSpinner.vue'
 import { UIcon } from '#components'
 
 const route = useRoute()
@@ -103,6 +104,41 @@ watch(runs, () => {
   }
 })
 
+// A slow switch shows the spinner, and then long enough that it never just flashes.
+const SPINNER_DELAY = 400
+const SPINNER_MIN = 600
+const spinner = ref(false)
+let pageMounted = false
+let spinnerSince = 0
+let showTimer: ReturnType<typeof setTimeout> | undefined
+let hideTimer: ReturnType<typeof setTimeout> | undefined
+// Entering the page waits on the previous one instead, so its first load never arms the spinner.
+onMounted(() => {
+  pageMounted = true
+})
+function onSwitchPending() {
+  if (!pageMounted) return
+  clearTimeout(hideTimer)
+  if (spinner.value || showTimer) return
+  showTimer = setTimeout(() => {
+    showTimer = undefined
+    spinnerSince = Date.now()
+    spinner.value = true
+  }, SPINNER_DELAY)
+}
+function onSwitchResolve() {
+  clearTimeout(showTimer)
+  showTimer = undefined
+  if (!spinner.value) return
+  hideTimer = setTimeout(() => {
+    spinner.value = false
+  }, Math.max(0, SPINNER_MIN - (Date.now() - spinnerSince)))
+}
+onBeforeUnmount(() => {
+  clearTimeout(showTimer)
+  clearTimeout(hideTimer)
+})
+
 async function onRunStarted(runId: number) {
   await invalidate(liveTopics.runs)
   await navigateTo({ query: { ...route.query, session: undefined, run: String(runId) } }, { replace: true })
@@ -158,37 +194,54 @@ async function onRunDeleted() {
       </nav>
     </div>
 
-    <div class="flex min-w-0 flex-1 flex-col gap-4.5 px-4 pb-6 pt-4 sm:px-6 lg:px-8 lg:pb-7 lg:pt-0 lg:pl-1">
-      <KRunWorkspace
-        v-if="selectedRun"
-        :key="selectedRun.id"
-        :run-id="selectedRun.id"
-        :session-id="selectedRun.sessionId"
-        :session-runs="selectedGroup!.runs"
-        :group="selectedGroup!"
-        @deleted="onRunDeleted"
-        @started="onRunStarted"
-        @changed="invalidate(liveTopics.runs)"
+    <!-- invisible, not hidden: the session behind the spinner keeps its layout, so its chat can scroll to the end before it shows. -->
+    <div
+      class="relative flex min-w-0 flex-1 flex-col gap-4.5 px-4 pb-6 pt-4 sm:px-6 lg:px-8 lg:pb-7 lg:pt-0 lg:pl-1"
+      :class="spinner ? 'invisible' : ''"
+    >
+      <div
+        v-if="spinner"
+        class="visible absolute inset-x-0 top-0 flex justify-center py-16"
       >
-        <template #status>
-          <KSessionStatus
-            v-if="selectedRun?.status === 'failed'"
-            :run="selectedRun"
-          />
-        </template>
-      </KRunWorkspace>
-      <KPreviewBrowser
-        v-else
-        :session-id="0"
-        :online="false"
+        <KSpinner class="size-5 text-dimmed" />
+      </div>
+      <!-- The previous session stays on screen until the next one is loaded. -->
+      <Suspense
+        suspensible
+        @pending="onSwitchPending"
+        @resolve="onSwitchResolve"
       >
-        <KEmptyState
-          icon="i-lucide-monitor-off"
-          class="p-0!"
+        <KRunWorkspace
+          v-if="selectedRun"
+          :key="selectedRun.id"
+          :run-id="selectedRun.id"
+          :session-id="selectedRun.sessionId"
+          :session-runs="selectedGroup!.runs"
+          :group="selectedGroup!"
+          @deleted="onRunDeleted"
+          @started="onRunStarted"
+          @changed="invalidate(liveTopics.runs)"
         >
-          No live preview yet. Start a workflow to boot the project, then preview it here.
-        </KEmptyState>
-      </KPreviewBrowser>
+          <template #status>
+            <KSessionStatus
+              v-if="selectedRun?.status === 'failed'"
+              :run="selectedRun"
+            />
+          </template>
+        </KRunWorkspace>
+        <KPreviewBrowser
+          v-else
+          :session-id="0"
+          :online="false"
+        >
+          <KEmptyState
+            icon="i-lucide-monitor-off"
+            class="p-0!"
+          >
+            No live preview yet. Start a workflow to boot the project, then preview it here.
+          </KEmptyState>
+        </KPreviewBrowser>
+      </Suspense>
     </div>
   </div>
 </template>
