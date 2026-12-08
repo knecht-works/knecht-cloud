@@ -7,7 +7,7 @@ const MONO_CLASS = /^(?:k-mono|font-mono)$/
 const COLORED_STATUS_BG = /^bg-\(--(?:primary|status-[a-z]+)-bg\)$/
 const VISIBLE_BORDER = /^(?:border(?:-(?:[trblxyse]|muted|default|accented|primary|error|warning|success|\(--\S+\)|\d+))?|ring(?:-(?:1|2|4|8|muted|default|accented|primary|error|\(--\S+\)))?)$/
 const GRAY_TEXT = /^text-(?:muted|dimmed|default)$/
-const DASH_CHAR = /[—–]/
+const DASH_CHARS = /[\u2014\u2013]/g
 const TALL_PADDING = /^py-(?:[89]|\d{2,})$/
 const HOVER_FILL = /(?:^|[:-])(?:hover|data-highlighted):(?:[a-z-]+:)*bg-(base|default|elevated|muted)$/
 
@@ -347,33 +347,14 @@ export const noStatusDotWithText = {
 export const noDashes = {
   meta: { type: 'problem', schema: [] },
   create(context) {
-    const check = (node, value) => {
-      if (typeof value === 'string' && DASH_CHAR.test(value)) {
-        context.report({ node, message: 'Do not use em-dashes or en-dashes; use a plain hyphen, colon, comma, or separate sentences.' })
-      }
-    }
-    const scriptVisitor = {
-      Literal(node) {
-        if (typeof node.value === 'string') check(node, node.value)
-      },
-      TemplateElement(node) {
-        check(node, node.value.raw)
+    return {
+      Program() {
+        const { sourceCode } = context
+        for (const match of sourceCode.text.matchAll(DASH_CHARS)) {
+          const start = sourceCode.getLocFromIndex(match.index)
+          context.report({ loc: { start, end: sourceCode.getLocFromIndex(match.index + 1) }, message: 'Do not use em-dashes or en-dashes; use a plain hyphen, colon, comma, or separate sentences.' })
+        }
       },
     }
-    const templateVisitor = {
-      VText(node) {
-        check(node, node.value)
-      },
-      Literal(node) {
-        if (typeof node.value === 'string') check(node, node.value)
-      },
-      TemplateElement(node) {
-        check(node, node.value.raw)
-      },
-    }
-    if (context.sourceCode.parserServices?.defineTemplateBodyVisitor) {
-      return context.sourceCode.parserServices.defineTemplateBodyVisitor(templateVisitor, scriptVisitor)
-    }
-    return scriptVisitor
   },
 }
