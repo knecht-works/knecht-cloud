@@ -10,11 +10,10 @@ import { useToastError } from '~/composables/useToastError'
 import { useRoute, useRouter, useToast } from '#imports'
 import { useSessionTranscript, isTurnActive } from '~/composables/useSessionTranscript'
 import { watch, computed, ref, nextTick, onMounted, onUnmounted, provide } from 'vue'
-import { isLiveStatus, runStatusMeta, RUN_STATUS_META, timeAgo } from '~/utils/dashboard'
+import { isLiveStatus, RUN_STATUS_META, timeAgo } from '~/utils/dashboard'
 import { useProjectAi } from '~/composables/useProjects'
 import { useMembers } from '~/composables/useMembers'
 import { useResizableHeight } from '~/composables/useResizableHeight'
-import KStatusDot from '~/components/KStatusDot.vue'
 import ChatDivider from '~/components/chat/Divider.vue'
 import ChatTurnItem from '~/components/chat/Turn.vue'
 import ChatLightbox from '~/components/chat/Lightbox.vue'
@@ -349,7 +348,7 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
   <KPanel
     title="Follow-up"
     icon="i-lucide-message-circle-reply"
-    accent="var(--accent-orange)"
+    accent="var(--status-orange)"
     :pad="0"
   >
     <template
@@ -360,7 +359,7 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
     </template>
     <div
       ref="chatBox"
-      class="flex aspect-video min-h-80 flex-col"
+      class="flex h-80 flex-col sm:aspect-video sm:h-auto sm:min-h-80"
       :style="chatHeight ? { height: `${chatHeight}px`, aspectRatio: 'auto' } : undefined"
     >
       <div
@@ -382,14 +381,8 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
               :key="entry.key"
             >
               <ChatDivider v-if="entry.kind === 'run'">
-                <KStatusDot
-                  :color="runStatusMeta({ status: entry.run.status, envState }).dot"
-                  :pulse="RUN_STATUS_META[entry.run.status].pulse"
-                  :glow="false"
-                  :size="5"
-                />
-                <span class="k-mono truncate">{{ entry.run.workflow }} #{{ entry.run.id }}</span>
-                <span>· {{ RUN_STATUS_META[entry.run.status].label.toLowerCase() }}<template v-if="entry.run.freshContext && !turns.some(t => t.runId === entry.run.id && t.origin === 'workflow')"> · fresh context</template> · {{ timeAgo(entry.run.createdAt) }}</span>
+                <span class="truncate tabular-nums">{{ entry.run.workflow }} #{{ entry.run.id }}</span>
+                <span>· <span :style="{ color: RUN_STATUS_META[entry.run.status].text }">{{ RUN_STATUS_META[entry.run.status].label.toLowerCase() }}</span><template v-if="entry.run.freshContext && !turns.some(t => t.runId === entry.run.id && t.origin === 'workflow')"> · fresh context</template> · {{ timeAgo(entry.run.createdAt) }}</span>
               </ChatDivider>
               <ChatTurnItem
                 v-else
@@ -411,20 +404,18 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
         v-else
         class="flex flex-1 flex-col items-center justify-center gap-3 px-5 pt-3.5 pb-4 text-center"
       >
-        <p class="max-w-80 text-2sm text-muted">
+        <p class="max-w-80 text-sm text-muted">
           Nothing here yet. Ask the agent to tweak the result, or type / for commands.
         </p>
       </div>
       <div class="px-5 pb-3.5">
         <div
           v-if="!canFollowup || !aiConfigured || followupHint"
-          class="mb-3 flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-2sm text-highlighted"
-          style="border-color: color-mix(in oklab, var(--status-orange) 40%, transparent); background: color-mix(in oklab, var(--status-orange) 10%, transparent)"
+          class="mb-3 flex items-center gap-2.5 rounded-lg bg-(--status-amber-bg) px-3.5 py-2.5 text-sm text-(--status-amber)"
         >
           <UIcon
             name="i-lucide-triangle-alert"
             class="size-4 flex-none"
-            :style="{ color: 'var(--status-orange)' }"
           />
           <span>
             <template v-if="!canFollowup">
@@ -434,7 +425,7 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
               Add your AI provider key under
               <NuxtLink
                 to="/settings/agent"
-                class="underline underline-offset-2"
+                class="text-highlighted underline underline-offset-2"
               >Settings → Agent</NuxtLink>
               first.
             </template>
@@ -460,12 +451,12 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
               <button
                 type="button"
                 class="flex w-full cursor-pointer items-baseline gap-3 rounded-md px-2 py-1.5 text-left"
-                :class="i === commandIndex ? 'bg-elevated/60' : ''"
+                :class="i === commandIndex ? 'bg-elevated' : ''"
                 @mouseenter="commandIndex = i"
                 @click="pickCommand(command.name)"
               >
                 <span class="k-mono text-xs text-highlighted">{{ command.name }}</span>
-                <span class="min-w-0 truncate text-2xs text-dimmed">{{ command.description }}</span>
+                <span class="min-w-0 truncate text-xs text-muted">{{ command.description }}</span>
               </button>
             </li>
           </ul>
@@ -492,12 +483,12 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
                   :avatar="attachmentPreview(file) ? { src: attachmentPreview(file) } : undefined"
                   :icon="attachmentPreview(file) ? undefined : 'i-lucide-file'"
                   color="neutral"
-                  variant="soft"
+                  variant="subtle"
                   size="xs"
                   trailing-icon="i-lucide-x"
                   @click="removeFile(i)"
                 >
-                  <span class="k-mono max-w-48 truncate">{{ file.name }}</span>
+                  <span class="max-w-48 truncate">{{ file.name }}</span>
                 </UButton>
               </div>
             </template>
@@ -530,9 +521,11 @@ const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
                 <ChatModelPicker
                   v-model="model"
                   :project-id="projectId"
+                  :disabled="promptDisabled"
                 />
                 <UChatPromptSubmit
-                  color="primary"
+                  :color="chatStatus === 'streaming' || (!promptDisabled && prompt.trim()) ? 'primary' : 'neutral'"
+                  :variant="chatStatus === 'streaming' || (!promptDisabled && prompt.trim()) ? 'solid' : 'ghost'"
                   size="sm"
                   :status="chatStatus"
                   :disabled="promptDisabled || !prompt.trim()"

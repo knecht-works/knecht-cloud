@@ -155,7 +155,7 @@ async function saveName() {
         >
       </div>
 
-      <div class="grid gap-x-10 gap-y-5 lg:grid-cols-2">
+      <div class="grid grid-cols-1 gap-x-10 gap-y-5 lg:grid-cols-2">
         <div class="flex flex-col gap-5">
           <form @submit.prevent="saveName">
             <UFormField label="Display name">
@@ -172,7 +172,6 @@ async function saveName() {
                     type="submit"
                     label="Save"
                     color="primary"
-                    variant="soft"
                     size="xs"
                     :loading="savingName"
                   />

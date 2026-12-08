@@ -344,7 +344,7 @@ watch(bootCommands, () => {
               <UButton
                 size="xs"
                 color="neutral"
-                variant="outline"
+                variant="subtle"
                 :label="dumpState.action"
                 :loading="startingBase"
                 @click="startBase"
@@ -359,7 +359,7 @@ watch(bootCommands, () => {
             accept=".sql,.gz,.sql.gz,.zip,.bz2,.xz,.tar,.mysql"
             quiet
             label="Upload dump"
-            variant="outline"
+            variant="subtle"
             color="neutral"
             size="sm"
           />
@@ -415,7 +415,7 @@ watch(bootCommands, () => {
               type="submit"
               icon="i-lucide-plus"
               aria-label="Add folder"
-              variant="outline"
+              variant="subtle"
               color="neutral"
               :loading="savingFolders"
               :disabled="!newFolder.trim()"
@@ -470,7 +470,7 @@ watch(bootCommands, () => {
               <button
                 type="button"
                 class="flex-1 cursor-pointer rounded px-2.5 py-1 text-xs transition-colors"
-                :class="urlMode === option.value ? 'bg-(--surface-accented) text-highlighted' : 'text-dimmed hover:text-muted'"
+                :class="urlMode === option.value ? 'bg-elevated text-highlighted' : 'text-muted hover:text-default'"
                 :aria-pressed="urlMode === option.value"
                 @click="setUrlMode(option.value)"
               >
@@ -483,8 +483,7 @@ watch(bootCommands, () => {
       <p
         v-for="warning in detectedEnv.warnings"
         :key="warning"
-        class="mt-3 text-xs"
-        style="color: var(--status-warning, var(--accent-orange))"
+        class="mt-3 text-xs text-(--status-orange)"
       >
         {{ warning }}
       </p>

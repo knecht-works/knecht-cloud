@@ -70,7 +70,7 @@ function projectsWith(source: string, name: string): string[] {
   return props.optionTargets.filter(t => remoteOptions.value[source]?.[t.key]?.includes(name)).map(t => t.name)
 }
 
-const heading = 'k-mono text-3xs font-normal uppercase tracking-(--tracking-label) text-dimmed'
+const heading = 'text-xs font-medium text-muted'
 
 type OptionSource = Pick<TriggerValueInput, 'options' | 'optionsHeading' | 'optionsUrl' | 'remoteHeading'>
 
@@ -133,6 +133,14 @@ const eventIssue = computed(() => shown.value.find(i => i.event)?.message)
 const scopeIssue = computed(() => shown.value.find(i => i.scope)?.message)
 const conditionIssue = (index: number) => shown.value.find(i => i.condition === index)?.message
 const generalIssue = computed(() => shown.value.find(i => !i.event && !i.scope && i.condition === undefined)?.message)
+const showEventPicker = computed(() =>
+  props.form.length > 1
+  || eventItems.value.length > 1
+  || !!event.value?.value
+  || !!(scopeRequired.value && def.value.scope)
+  || !!generalIssue.value
+  || missing.value.length > 0,
+)
 
 watch(built, () => {
   config.value = { ...built.value }
@@ -143,6 +151,7 @@ watch(built, () => {
 <template>
   <div class="space-y-4">
     <UFormField
+      v-if="showEventPicker"
       label="Fires when"
       :error="generalIssue"
     >
@@ -150,15 +159,14 @@ watch(built, () => {
         v-if="form.length > 1"
         #hint
       >
-        <div class="flex gap-2">
+        <div class="flex rounded-md border border-default p-0.5">
           <button
             v-for="k in form"
             :key="k.kind"
             type="button"
-            class="k-mono cursor-pointer rounded-full border px-3 py-1 text-2xs transition-colors"
-            :class="k.kind === kind
-              ? 'border-(--primary-border) bg-(--lime-950) text-primary'
-              : 'border-default text-dimmed hover:text-muted'"
+            class="cursor-pointer rounded px-2.5 py-1 text-xs transition-colors"
+            :class="k.kind === kind ? 'bg-elevated text-highlighted' : 'text-muted hover:text-default'"
+            :aria-pressed="k.kind === kind"
             @click="k.kind !== kind && load(defaultTriggerConfig(form, k.kind))"
           >
             {{ k.label }}
@@ -207,7 +215,7 @@ watch(built, () => {
               <template #item-trailing="{ item: option }">
                 <span
                   v-if="option.projects"
-                  class="k-mono text-2xs text-dimmed"
+                  class="text-xs text-dimmed"
                 >{{ option.projects }}</span>
               </template>
             </USelectMenu>
@@ -225,14 +233,14 @@ watch(built, () => {
               <template #item-trailing="{ item: option }">
                 <span
                   v-if="option.projects"
-                  class="k-mono text-2xs text-dimmed"
+                  class="text-xs text-dimmed"
                 >{{ option.projects }}</span>
               </template>
             </USelectMenu>
           </div>
           <p
             v-if="item.value === eventType && (eventIssue || (scopeRequired && scopeIssue))"
-            class="mb-1 text-2xs text-error"
+            class="mb-1 text-xs text-error"
           >
             {{ eventIssue ?? scopeIssue }}
           </p>
@@ -241,14 +249,14 @@ watch(built, () => {
       <p
         v-for="miss in missing"
         :key="miss.value"
-        class="mt-2 flex gap-2.5 rounded-md border border-(--status-orange)/35 bg-(--status-orange)/8 px-3 py-2.5 text-2xs leading-normal text-muted"
+        class="mt-2 flex gap-2.5 rounded-md bg-(--status-amber-bg) px-3 py-2.5 text-xs leading-normal text-(--status-amber)"
       >
         <UIcon
           name="i-lucide-triangle-alert"
-          class="mt-px size-4 shrink-0 text-(--status-orange)"
+          class="mt-px size-4 shrink-0"
         />
         <span>
-          <span class="font-medium text-default">"{{ miss.value }}" does not exist in {{ miss.projects }}.</span>
+          <span class="font-medium text-highlighted">"{{ miss.value }}" does not exist in {{ miss.projects }}.</span>
           Nothing there will ever fire this trigger. Pick a value all projects share or create a separate trigger for them.
         </span>
       </p>
@@ -271,7 +279,7 @@ watch(built, () => {
         <template #item-trailing="{ item }">
           <span
             v-if="item.projects"
-            class="k-mono text-2xs text-dimmed"
+            class="text-xs text-dimmed"
           >{{ item.projects }}</span>
         </template>
       </USelectMenu>
@@ -324,7 +332,7 @@ watch(built, () => {
               <template #item-trailing="{ item }">
                 <span
                   v-if="item.projects"
-                  class="k-mono text-2xs text-dimmed"
+                  class="text-xs text-dimmed"
                 >{{ item.projects }}</span>
               </template>
             </USelectMenu>
@@ -339,7 +347,7 @@ watch(built, () => {
           </div>
           <p
             v-if="conditionIssue(ci)"
-            class="mt-1 text-2xs text-error"
+            class="mt-1 text-xs text-error"
           >
             {{ conditionIssue(ci) }}
           </p>
@@ -350,7 +358,7 @@ watch(built, () => {
           <UButton
             :label="conditions.length ? 'and' : 'Add condition'"
             color="neutral"
-            variant="outline"
+            variant="subtle"
             size="xs"
             class="mt-2 border-dashed"
           />

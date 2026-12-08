@@ -230,7 +230,7 @@ const status = computed(() => {
   <KPanel
     :title="projectId ? 'AI connection' : 'Agent'"
     icon="i-lucide-sparkles"
-    accent="var(--accent-orange)"
+    accent="var(--status-orange)"
   >
     <template #action>
       <KSaveStatus
@@ -240,7 +240,7 @@ const status = computed(() => {
       />
       <span
         v-else
-        class="k-mono text-2xs"
+        class="text-xs"
         :class="status === 'Not configured' || status === 'Key needed' ? 'text-dimmed' : 'text-primary'"
       >
         {{ status }}
@@ -315,7 +315,7 @@ const status = computed(() => {
             >
               <UButton
                 color="neutral"
-                variant="outline"
+                variant="subtle"
                 icon="i-lucide-undo-2"
                 aria-label="Use the global key"
                 :disabled="savingAiKey || !isOwner"

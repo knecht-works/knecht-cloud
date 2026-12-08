@@ -60,8 +60,8 @@ function runTooltip(r: Run): string {
   <div
     v-for="(g, gi) in groups"
     :key="g.sessionId"
-    class="relative pb-1 pl-2.5 pt-2.5 pr-[calc(18px-(100cqw-100%))] transition-colors hover:bg-elevated/30"
-    :class="[gi ? 'border-t border-muted' : '', g.sessionId === selectedSessionId ? 'bg-elevated/30' : '']"
+    class="relative pb-1 pl-2.5 pt-2.5 pr-[calc(18px-(100cqw-100%))] transition-colors hover:bg-elevated"
+    :class="[gi ? 'border-t border-muted' : '', g.sessionId === selectedSessionId ? 'bg-elevated' : '']"
   >
     <!-- Stretched over the group; the links, tooltips and buttons inside sit above it on z-2. -->
     <NuxtLink
@@ -87,7 +87,7 @@ function runTooltip(r: Run): string {
       <div
         v-for="r in visibleRuns(g)"
         :key="r.id"
-        class="relative flex h-6 items-center gap-2.5 pl-2.5 text-2sm"
+        class="relative flex h-6 items-center gap-2.5 pl-2.5 text-sm"
         :class="g.sessionId === selectedSessionId ? 'text-highlighted' : 'text-muted'"
       >
         <KStatusDot
@@ -106,7 +106,7 @@ function runTooltip(r: Run): string {
       <button
         v-if="visibleRuns(g).length < g.runs.length"
         type="button"
-        class="relative z-2 px-2.5 py-0.5 text-xs text-dimmed transition-colors hover:text-muted"
+        class="relative z-2 px-2.5 py-0.5 text-xs text-muted transition-colors hover:text-default"
         @click="expand(g.sessionId)"
       >
         + {{ g.runs.length - visibleRuns(g).length }} earlier

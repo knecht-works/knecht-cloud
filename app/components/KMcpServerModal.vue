@@ -172,7 +172,7 @@ async function save() {
           :href="entry.docsUrl"
           target="_blank"
           rel="noopener"
-          class="text-toned underline underline-offset-2"
+          class="text-default underline underline-offset-2"
         >Docs</a>
       </template>
       <template v-else>
@@ -266,7 +266,7 @@ async function save() {
                   <UTooltip text="Copy redirect URL">
                     <UButton
                       color="neutral"
-                      variant="link"
+                      variant="ghost"
                       size="sm"
                       icon="i-lucide-copy"
                       aria-label="Copy redirect URL"
@@ -329,7 +329,7 @@ async function save() {
               <UTooltip :text="header.secret ? 'Stored as a secret. Click to store it in plain text.' : 'Stored in plain text. Click to store it as a secret.'">
                 <UButton
                   color="neutral"
-                  variant="outline"
+                  variant="subtle"
                   :icon="header.secret ? 'i-lucide-lock' : 'i-lucide-lock-open'"
                   :aria-label="header.secret ? 'Secret, click to store it in plain text' : 'Plain text, click to store it as a secret'"
                   :aria-pressed="header.secret"
@@ -348,7 +348,7 @@ async function save() {
             </div>
             <UButton
               color="neutral"
-              variant="outline"
+              variant="subtle"
               label="Add header"
               class="self-start"
               :disabled="headers.length >= MCP_MAX_HEADERS"

@@ -10,10 +10,10 @@ const props = defineProps<{ dependency: CoreDependency }>()
 const now = useNow()
 
 const STATUS: Record<LifecycleStatus, RunStatusMeta> = {
-  lts: { dot: 'primary', pulse: false, text: 'var(--text-primary)', label: 'LTS' },
-  active: { dot: 'primary', pulse: false, text: 'var(--text-primary)', label: 'Active' },
-  security: { dot: 'orange', pulse: false, text: 'var(--accent-orange)', label: 'Security' },
-  eol: { dot: 'error', pulse: false, text: 'var(--status-error)', label: 'EOL' },
+  lts: { dot: 'primary', pulse: false, text: 'var(--chart-green)', label: 'LTS' },
+  active: { dot: 'primary', pulse: false, text: 'var(--chart-green)', label: 'Active' },
+  security: { dot: 'orange', pulse: false, text: 'var(--chart-orange)', label: 'Security' },
+  eol: { dot: 'error', pulse: false, text: 'var(--chart-red)', label: 'EOL' },
 }
 
 const month = (date: string) => new Date(date).toLocaleDateString('en', { month: 'short', year: 'numeric' })
@@ -64,7 +64,7 @@ const newer = computed(() => {
         rel="noopener"
         :aria-label="`${dependency.label} lifecycle on endoflife.date`"
         title="Source: endoflife.date"
-        class="flex-none text-dimmed transition-colors hover:text-toned"
+        class="flex-none text-dimmed transition-colors hover:text-default"
       >
         <UIcon
           name="i-lucide-arrow-up-right"
@@ -78,7 +78,7 @@ const newer = computed(() => {
       />
     </div>
     <div class="mt-4 flex items-baseline justify-between gap-3">
-      <span class="flex-none text-2sm text-default">{{ headline }}</span>
+      <span class="flex-none text-sm text-default">{{ headline }}</span>
       <span
         v-if="newer"
         class="truncate text-xs text-dimmed"

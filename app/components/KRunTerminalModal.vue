@@ -57,10 +57,10 @@ async function copySshCommand() {
               v-for="s in terminalServices"
               :key="s"
               type="button"
-              class="k-mono cursor-pointer rounded-full border px-2.5 py-1 text-2xs transition-colors"
+              class="cursor-pointer rounded-md border px-2.5 py-1 text-xs transition-colors"
               :class="terminalService === s
-                ? 'border-(--primary-border) bg-(--lime-950) text-primary'
-                : 'border-default text-dimmed hover:text-muted'"
+                ? 'border-transparent bg-(--primary-bg) text-primary'
+                : 'border-default text-muted hover:text-default'"
               @click="terminalService = s"
             >
               {{ s }}
@@ -80,10 +80,10 @@ async function copySshCommand() {
       #footer
     >
       <div class="flex w-full items-center justify-between gap-2">
-        <span class="text-2xs text-dimmed">Prefer your own terminal?</span>
+        <span class="text-xs text-dimmed">Prefer your own terminal?</span>
         <UButton
           color="neutral"
-          variant="outline"
+          variant="subtle"
           size="xs"
           label="Copy SSH command"
           @click="copySshCommand"

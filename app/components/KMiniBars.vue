@@ -19,14 +19,14 @@ const max = computed(() => Math.max(1, ...props.days.map(d => d.success + d.fail
     <div
       v-for="(d, i) in days"
       :key="i"
-      class="flex min-h-0.5 flex-1 flex-col-reverse overflow-hidden rounded-0.75 bg-(--surface-glass)"
+      class="flex min-h-0.5 flex-1 flex-col-reverse overflow-hidden rounded-0.75 bg-elevated"
     >
       <div
-        class="bg-primary"
+        class="bg-(--chart-green)"
         :style="{ height: `${(d.success / max) * HEIGHT}px` }"
       />
       <div
-        class="bg-(--status-error)"
+        class="bg-(--chart-red)"
         :style="{ height: `${(d.failed / max) * HEIGHT}px` }"
       />
     </div>

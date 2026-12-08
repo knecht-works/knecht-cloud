@@ -161,17 +161,17 @@ const open = ref(false)
 
       <button
         type="button"
-        class="k-dashed group flex items-center gap-3 rounded-lg bg-(--surface-muted) px-5 py-3.5 text-left cursor-pointer"
+        class="k-dashed group flex items-center gap-3 rounded-lg bg-default px-5 py-3.5 text-left cursor-pointer"
         @click="open = true"
       >
-        <span class="grid size-[34px] place-items-center rounded-lg border border-accented bg-(--surface-muted) text-primary transition-colors group-hover:bg-(--surface-accented)">
+        <span class="grid size-[34px] place-items-center rounded-lg border border-accented bg-default text-primary transition-colors group-hover:bg-accented">
           <UIcon
             name="i-lucide-plus"
             class="size-4"
           />
         </span>
         <div>
-          <div class="text-sm font-medium text-toned">
+          <div class="text-sm font-medium text-default">
             Connect a new project
           </div>
           <div class="mt-0.5 text-xs text-dimmed">
@@ -204,17 +204,17 @@ const open = ref(false)
 
       <button
         type="button"
-        class="k-dashed group flex h-full flex-col items-center justify-center gap-3.5 rounded-lg bg-(--surface-muted) p-6 text-center cursor-pointer"
+        class="k-dashed group flex h-full flex-col items-center justify-center gap-3.5 rounded-lg bg-default p-6 text-center cursor-pointer"
         @click="open = true"
       >
-        <span class="grid size-12 place-items-center rounded-xl border border-accented bg-(--surface-muted) text-primary transition-colors group-hover:bg-(--surface-accented)">
+        <span class="grid size-12 place-items-center rounded-xl border border-accented bg-default text-primary transition-colors group-hover:bg-accented">
           <UIcon
             name="i-lucide-plus"
             class="size-6"
           />
         </span>
         <div>
-          <div class="text-sm font-medium text-toned">
+          <div class="text-sm font-medium text-default">
             Connect a new project
           </div>
           <div class="mx-auto mt-1 max-w-50 text-xs text-dimmed">

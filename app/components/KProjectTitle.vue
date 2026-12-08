@@ -25,7 +25,7 @@ const fwLabel = computed(() => props.frameworkVersion ? `${fw.value.label} ${pro
   <div class="flex min-w-0 items-center gap-3">
     <span
       v-if="favicon"
-      class="grid size-9 flex-none place-items-center rounded-lg border border-default bg-(--surface-accented)"
+      class="grid size-9 flex-none place-items-center rounded-lg border border-default bg-accented"
     >
       <img
         :src="favicon"
@@ -41,7 +41,7 @@ const fwLabel = computed(() => props.frameworkVersion ? `${fw.value.label} ${pro
       :radius="9"
     />
     <div class="min-w-0">
-      <div class="flex items-center gap-1.5 text-[15px] font-medium leading-tight text-highlighted">
+      <div class="flex items-center gap-1.5 text-sm font-medium leading-tight text-highlighted">
         <UIcon
           v-if="private"
           name="i-lucide-lock"

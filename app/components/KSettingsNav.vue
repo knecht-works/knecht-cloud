@@ -29,7 +29,7 @@ function isActive(to: string) {
         class="flex flex-none items-center gap-2.5 border-b pb-2 text-sm font-medium transition-colors"
         :class="isActive(s.to)
           ? 'border-primary text-highlighted'
-          : 'border-transparent text-muted hover:text-toned'"
+          : 'border-transparent text-muted hover:text-default'"
       >
         <UIcon
           v-if="s.icon"
@@ -44,17 +44,17 @@ function isActive(to: string) {
   </div>
   <div
     v-else
-    class="-mx-8 -mb-7 flex flex-col lg:flex-row"
+    class="-mx-4 -mb-6 flex flex-col sm:-mx-6 lg:-mx-8 lg:-mb-7 lg:flex-row"
   >
-    <nav class="k-scrollbar-none flex flex-none gap-px overflow-x-auto px-5 pb-4 lg:sticky lg:top-2 lg:w-64 lg:flex-col lg:self-start lg:overflow-visible lg:pb-2">
+    <nav class="k-scrollbar-none flex flex-none gap-px overflow-x-auto px-4 pb-4 sm:px-6 lg:sticky lg:top-2 lg:w-64 lg:flex-col lg:self-start lg:overflow-visible lg:px-5 lg:pb-2">
       <NuxtLink
         v-for="s in sections"
         :key="s.to"
         :to="s.to"
         class="relative flex flex-none items-center rounded-md border px-3 py-2 text-sm font-medium transition-colors"
         :class="isActive(s.to)
-          ? 'border-default bg-(--surface-glass) text-highlighted'
-          : 'border-transparent text-muted hover:text-toned'"
+          ? 'border-default bg-default text-highlighted'
+          : 'border-transparent text-muted hover:text-default'"
       >
         <span
           v-if="isActive(s.to)"
@@ -65,7 +65,7 @@ function isActive(to: string) {
       </NuxtLink>
     </nav>
 
-    <div class="min-w-0 flex-1 px-8 pb-7 lg:pl-1">
+    <div class="min-w-0 flex-1 px-4 pb-6 sm:px-6 lg:px-8 lg:pb-7 lg:pl-1">
       <slot />
     </div>
   </div>

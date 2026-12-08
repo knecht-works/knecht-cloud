@@ -63,7 +63,7 @@ const addItems = computed(() => fieldItems.value.map(f => ({ label: f.label, onS
       <UButton
         icon="i-lucide-funnel"
         :color="active ? 'primary' : 'neutral'"
-        :variant="active ? 'solid' : 'outline'"
+        :variant="active ? 'solid' : 'subtle'"
         size="sm"
         aria-label="Filter"
       />
@@ -142,7 +142,7 @@ const addItems = computed(() => fieldItems.value.map(f => ({ label: f.label, onS
             <UButton
               icon="i-lucide-plus"
               color="neutral"
-              variant="outline"
+              variant="subtle"
               size="sm"
               aria-label="Add condition"
             />

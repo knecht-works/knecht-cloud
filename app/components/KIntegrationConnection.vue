@@ -66,7 +66,7 @@ const setupUrl = computed(() => props.form.webhook.setupUrl.replace(/\{(\w+)\}/g
   >
     <template #action>
       <span
-        class="k-mono text-2xs"
+        class="text-xs"
         :class="connection?.configured ? 'text-primary' : 'text-dimmed'"
       >
         {{ connection ? (connection.configured ? `Connected as ${connection.accountName}` : 'Not connected') : 'Checking…' }}
@@ -87,13 +87,13 @@ const setupUrl = computed(() => props.form.webhook.setupUrl.replace(/\{(\w+)\}/g
       </UDropdownMenu>
     </template>
 
-    <p class="mb-4 max-w-3xl text-2sm leading-relaxed text-muted">
+    <p class="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
       {{ form.intro }}
       <a
         v-if="form.docs"
         :href="form.docs.url"
         target="_blank"
-        class="text-toned underline underline-offset-2"
+        class="text-default underline underline-offset-2"
       >{{ form.docs.label }}</a>
     </p>
 
@@ -167,7 +167,7 @@ const setupUrl = computed(() => props.form.webhook.setupUrl.replace(/\{(\w+)\}/g
 
     <p
       v-if="connection?.configured && !connection.accountId"
-      class="mt-4 text-2xs leading-normal text-error"
+      class="mt-4 text-xs leading-normal text-error"
     >
       Reconnect once so mentions and "assigned to Knecht" triggers know the account.
     </p>

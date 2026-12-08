@@ -61,7 +61,7 @@ watch([autoUpdateCron, prereleaseUpdates], () => {
         <span class="k-code">0 3 * * *</span> updates nightly at 03:00. Empty updates only via the
         <NuxtLink
           to="/system"
-          class="text-toned underline underline-offset-2"
+          class="text-default underline underline-offset-2"
         >System</NuxtLink> page.
       </template>
       <UInput
@@ -80,7 +80,7 @@ watch([autoUpdateCron, prereleaseUpdates], () => {
         Offers release candidates on the
         <NuxtLink
           to="/system"
-          class="text-toned underline underline-offset-2"
+          class="text-default underline underline-offset-2"
         >System</NuxtLink> page. They can be unstable. The schedule always installs stable releases only.
       </template>
       <div class="flex lg:justify-end">

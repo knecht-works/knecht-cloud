@@ -34,18 +34,6 @@
   --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
-  /* Dense dashboard type scale below text-xs. Like arbitrary values,
-     these set only font-size; line-height stays inherited. */
-  --text-3xs: 10px;
-  --text-2xs: 11px;
-  --text-2sm: 13px;
-
-  /* Accent colours from the mascot/logo artwork, as utility colours
-     (text-accent-orange, bg-accent-mint/85, ...). */
-  --color-accent-mint: #b7f8a2;
-  --color-accent-orange: #fa7a2c;
-  --color-accent-violet: #fcc46e;
-
   /* Elevation shadows: neutral, tuned for near-black. */
   --shadow-panel:
     0 1px 2px -1px oklch(0 0 0 / 0.5),
@@ -69,72 +57,93 @@
   --color-knecht-950: #16220f;
 }
 
-/* ============================================================
-   Knecht design tokens: the semantic variables our dashboard
-   components reach for (surfaces, borders, text, status, shadows).
-   Mirrors the design system's tokens 1:1.
-   ============================================================ */
-:root {
-  /* accents (mascot / logo artwork) */
-  --accent-mint: #b7f8a2;
-  --accent-orange: #fa7a2c;
-  --accent-violet: #fcc46e;
-  --accent-clay: #b46258;
-  --accent-ink: #16220f;
+@theme inline {
+  --background-color-base: var(--ui-bg-base);
+}
 
+/* ============================================================
+   Knecht design tokens: single source of truth shared between
+   app components and Nuxt UI.
+   ============================================================ */
+:root,
+.dark {
   /* third-party brand colors */
   --brand-jira: #579dff;
   --brand-plane: #3f76ff;
   --brand-linear: #5e6ad2;
-  --lime-950: #16220f;
+  --brand-sentry: #8d6bff;
+  --brand-craft: #7aa8d8;
+  --brand-statamic: #fcc46e;
+  --brand-kirby: #b7f8a2;
+  --brand-typo3: #fa7a2c;
+  --brand-shopware: #b7f8a2;
+  --brand-magento: #fa7a2c;
+  --brand-drupal: #7aa8d8;
+  --brand-wordpress: #fcc46e;
+  --brand-silverstripe: #7aa8d8;
+  --brand-laravel: #b46258;
+  --brand-nuxt: #b7f8a2;
+  --brand-nextjs: #e4e4e7;
+  --brand-vue: #b7f8a2;
+  --brand-backdrop: #7aa8d8;
+
+  /* charts & health: solid data colors */
+  --chart-green: #b7f8a2;
+  --chart-red: #ff6166;
+  --chart-orange: #ff7c3a;
+  --chart-amber: #f2a20d;
+  --chart-blue: #60a5fa;
+  --chart-purple: #a78bfa;
+  --chart-neutral: #71717a;
 
   /* primary / brand */
   --primary: #b7f8a2;
   --primary-hover: #ccfcbb;
-  --primary-muted: color-mix(in oklab, #b7f8a2 12%, transparent);
-  --primary-border: color-mix(in oklab, #b7f8a2 30%, transparent);
+  --primary-bg: #2c3a29;
   --on-primary: #16220f;
 
-  /* surfaces (dark theme) */
-  --surface-base: #000000;
-  --surface-muted: oklch(0.142 0 0);
-  --surface-elevated: #18181b;
-  --surface-accented: #27272a;
-  --surface-inset: #09090b;
-  --surface-glass: rgba(255, 255, 255, 0.04);
+  /* surfaces: 4 solid steps shared by app and Nuxt UI */
+  --ui-bg-base: #000000;
+  --ui-bg: oklch(0.142 0 0);
+  --ui-bg-muted: var(--ui-bg);
+  --ui-bg-elevated: #111113;
+  --ui-bg-accented: #232327;
 
   /* borders: hairlines as white alpha */
   --border-muted: oklch(1 0 0 / 0.06);
   --border-default: oklch(1 0 0 / 0.09);
   --border-accented: oklch(1 0 0 / 0.16);
+  --ui-border-muted: var(--border-muted);
+  --ui-border: var(--border-default);
+  --ui-border-accented: var(--border-accented);
 
-  /* text */
+  /* text: 4 neutral steps shared by app and Nuxt UI */
   --text-highlighted: #ffffff;
   --text-default: #e4e4e7;
-  --text-toned: #d4d4d8;
   --text-muted: #a1a1aa;
   --text-dimmed: #71717a;
   --text-primary: #b7f8a2;
+  --ui-text-highlighted: var(--text-highlighted);
+  --ui-text: var(--text-default);
+  --ui-text-toned: var(--text-default);
+  --ui-text-muted: var(--text-muted);
+  --ui-text-dimmed: var(--text-dimmed);
 
-  /* status */
+  /* status: solid text and borderless surface pairs */
   --status-success: #b7f8a2;
-  --status-orange: #fa7a2c;
-  --status-violet: #fcc46e;
-  --status-error: #f87171;
+  --status-success-bg: var(--primary-bg);
+  --status-orange: #ff7c3a;
+  --status-orange-bg: #381808;
+  --status-amber: #f2a20d;
+  --status-amber-bg: #331b00;
+  --status-error: #ff6166;
+  --status-error-bg: #3c1618;
   --status-neutral: #71717a;
 
   /* typography helpers */
   --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   --tracking-tight: -0.025em;
-  --tracking-label: 0.1em;
-
-  /* Nuxt UI semantic border aliases, aligned with the knecht hairlines
-     so border-default/muted/accented render the design-system values.
-     The text/bg aliases already match (neutral is zinc) and stay as-is. */
-  --ui-border: var(--border-default);
-  --ui-border-muted: var(--border-muted);
-  --ui-border-accented: var(--border-accented);
 }
 
 /* The product ships in a single dark theme. */
@@ -143,14 +152,14 @@ html {
 }
 
 body {
-  background: var(--surface-base);
-  color: var(--text-default);
+  background: var(--ui-bg-base);
+  color: var(--ui-text);
   font-family: var(--font-sans);
 }
 
 ::selection {
   background-color: var(--primary);
-  color: var(--accent-ink);
+  color: var(--on-primary);
 }
 
 /* Thin, track-less scrollbars everywhere. Chrome and Firefox read the
@@ -204,7 +213,7 @@ html {
   position: relative;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-default);
-  background: var(--surface-muted);
+  background: var(--ui-bg);
   box-shadow: var(--shadow-panel);
 }
 
@@ -230,19 +239,16 @@ html {
   font-variant-numeric: tabular-nums;
 }
 
-/* Uppercase, wide-tracked mono section label. */
 @utility k-label {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--text-dimmed);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
 /* The field box around a code editor (WorkflowCodeEditor paints no surface
    of its own): hairline ring at rest, primary ring while editing. */
 @utility k-code-box {
-  @apply w-full overflow-hidden rounded-md bg-default ring ring-inset ring-accented transition-colors focus-within:ring-2 focus-within:ring-primary;
+  @apply w-full overflow-hidden rounded-md bg-elevated ring ring-inset ring-accented transition-colors focus-within:ring-2 focus-within:ring-primary;
 }
 
 /* Inline mono chip inside text (a command, a file name, an env var, a value
@@ -251,7 +257,7 @@ html {
 @utility k-code {
   font-family: var(--font-mono);
   color: var(--text-muted);
-  background: var(--surface-glass);
+  background: var(--ui-bg-elevated);
   border: 1px solid var(--border-muted);
   border-radius: 4px;
   padding: 0.05em 0.35em;

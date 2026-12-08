@@ -1,12 +1,5 @@
-<script setup lang="ts">
-import { UBadge } from '#components'
-</script>
-
 <template>
-  <UBadge
-    label="Last used"
-    color="neutral"
-    variant="subtle"
-    size="sm"
-  />
+  <span class="flex flex-none items-center rounded-md bg-base px-2 py-0.5 text-xs font-medium text-highlighted">
+    Last used
+  </span>
 </template>

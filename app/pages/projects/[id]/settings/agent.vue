@@ -83,7 +83,7 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
     <KPanel
       title="Agent instructions"
       icon="i-lucide-list-checks"
-      accent="var(--accent-orange)"
+      accent="var(--status-orange)"
     >
       <template #action>
         <KSaveStatus
@@ -97,7 +97,7 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
           Rules the agent follows in this project only, on top of the instructions from the global
           <NuxtLink
             to="/settings/agent"
-            class="text-toned underline underline-offset-2"
+            class="text-default underline underline-offset-2"
           >Agent settings</NuxtLink>.
         </p>
         <div class="k-code-box">
@@ -113,7 +113,7 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
     <KPanel
       title="Mentions"
       icon="i-lucide-at-sign"
-      accent="var(--accent-orange)"
+      accent="var(--status-orange)"
     >
       <KSettingRow label="Start with a preview">
         <template #hint>
@@ -122,7 +122,7 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
             Needs boot commands. Until then, mentions work on the code only.
             <NuxtLink
               :to="`/projects/${id}/settings`"
-              class="text-toned underline underline-offset-2 hover:text-highlighted"
+              class="text-default underline underline-offset-2 hover:text-highlighted"
             >Add them in Environment</NuxtLink>.
           </template>
         </template>
@@ -160,11 +160,11 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
           >
             <span
               tabindex="0"
-              class="flex items-center gap-1.5 rounded-full border border-default px-2.5 py-1 text-xs text-muted outline-hidden"
+              class="flex h-8 items-center gap-2 rounded-md border border-default px-2.5 text-sm text-default outline-hidden"
             >
               <UIcon
                 :name="integrationUi(i.id).icon"
-                class="size-3"
+                class="size-4"
                 :style="{ color: integrationUi(i.id).color }"
               />
               {{ i.name }}

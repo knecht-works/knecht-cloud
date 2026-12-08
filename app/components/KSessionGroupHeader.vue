@@ -17,15 +17,12 @@ const props = defineProps<{
 const badges = computed(() => props.objects.map(o => ({ ...o, meta: sessionObjectMeta(o.integration, o.kind) })))
 const allClosed = computed(() => props.objects.length > 0 && props.objects.every(o => o.closed))
 const icon = computed(() => badges.value[0]?.meta.icon ?? 'i-lucide-message-square')
-const tint = computed(() => allClosed.value ? 'var(--text-dimmed)' : badges.value[0]?.meta.color ?? 'var(--text-toned)')
+const tint = computed(() => allClosed.value ? 'var(--text-dimmed)' : badges.value[0]?.meta.color ?? 'var(--text-default)')
 </script>
 
 <template>
   <div class="flex items-center gap-2.5 pl-2">
-    <span
-      class="grid size-5 flex-none place-items-center rounded-md"
-      :style="{ background: `color-mix(in oklab, ${tint} 16%, transparent)` }"
-    >
+    <span class="grid size-5 flex-none place-items-center rounded-md bg-elevated">
       <UIcon
         :name="icon"
         class="size-3"
@@ -38,7 +35,7 @@ const tint = computed(() => allClosed.value ? 'var(--text-dimmed)' : badges.valu
         :replace="replace"
         tabindex="-1"
         class="relative z-2 min-w-0 truncate text-sm font-medium"
-        :class="allClosed ? (quiet ? 'text-dimmed' : 'text-muted') : quiet ? 'text-toned transition-colors group-hover:text-highlighted' : 'text-highlighted'"
+        :class="allClosed ? (quiet ? 'text-dimmed' : 'text-muted') : quiet ? 'text-default transition-colors group-hover:text-highlighted' : 'text-highlighted'"
       >
         {{ title }}
       </NuxtLink>
@@ -65,7 +62,7 @@ const tint = computed(() => allClosed.value ? 'var(--text-dimmed)' : badges.valu
     <NuxtLink
       v-if="project"
       :to="`/projects/${project.id}`"
-      class="relative z-2 ml-auto hidden flex-none text-xs text-dimmed transition-colors hover:text-muted md:block"
+      class="relative z-2 ml-auto hidden flex-none text-xs text-muted transition-colors hover:text-default md:block"
     >{{ project.name }}</NuxtLink>
   </div>
 </template>

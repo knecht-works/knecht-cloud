@@ -13,7 +13,7 @@ import KPreviewShareButton from '~/components/KPreviewShareButton.vue'
 import KSessionHeader from '~/components/KSessionHeader.vue'
 import KRunPreviewSection from '~/components/KRunPreviewSection.vue'
 import KRunFollowupChat from '~/components/KRunFollowupChat.vue'
-import KStatusDot from '~/components/KStatusDot.vue'
+import KStatusBadge from '~/components/KStatusBadge.vue'
 import KRunLog from '~/components/KRunLog.vue'
 import KPanel from '~/components/KPanel.vue'
 import KRunTerminalModal from '~/components/KRunTerminalModal.vue'
@@ -162,17 +162,7 @@ const headerEvents = {
       :pad="0"
     >
       <template #action>
-        <span class="flex items-center gap-2">
-          <KStatusDot
-            :color="statusMeta.dot"
-            :pulse="statusMeta.pulse"
-            :size="6"
-          />
-          <span
-            class="k-mono text-2xs"
-            :style="{ color: statusMeta.text }"
-          >{{ statusMeta.label }}</span>
-        </span>
+        <KStatusBadge :meta="statusMeta" />
       </template>
       <KRunLog
         :runs="logRuns"

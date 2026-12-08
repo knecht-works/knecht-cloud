@@ -15,9 +15,9 @@ let socket: WebSocket | undefined
 let observer: ResizeObserver | undefined
 
 onMounted(() => {
-  // Must match the wrapper's --surface-inset (#09090b) or the padding reads as
-  // a frame; xterm cannot resolve CSS variables.
-  term = new Terminal({ cursorBlink: true, fontSize: 13, scrollback: 4000, theme: { background: '#09090b' } })
+  // xterm cannot resolve CSS variables directly, so read --ui-bg-base to match the wrapper.
+  const background = getComputedStyle(document.documentElement).getPropertyValue('--ui-bg-base').trim() || '#000000'
+  term = new Terminal({ cursorBlink: true, fontSize: 13, scrollback: 4000, theme: { background } })
   const fit = new FitAddon()
   term.loadAddon(fit)
   term.open(host.value!)
@@ -59,6 +59,6 @@ onBeforeUnmount(() => {
 <template>
   <div
     ref="host"
-    class="h-[60vh] overflow-hidden rounded-md bg-(--surface-inset) p-2"
+    class="h-[60vh] overflow-hidden rounded-md bg-base p-2"
   />
 </template>

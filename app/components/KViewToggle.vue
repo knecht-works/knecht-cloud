@@ -21,7 +21,7 @@ const OPTIONS = [
         :aria-label="o.label"
         :aria-pressed="model === o.value"
         color="neutral"
-        :variant="model === o.value ? 'outline' : 'ghost'"
+        :variant="model === o.value ? 'subtle' : 'ghost'"
         size="sm"
         @click="model = o.value"
       />

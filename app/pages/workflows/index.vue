@@ -175,7 +175,7 @@ const filtered = computed(() => {
             size="lg"
             label="Import"
             color="neutral"
-            variant="outline"
+            variant="subtle"
             :loading="importing"
             @click="importInput?.click()"
           />
@@ -210,7 +210,7 @@ const filtered = computed(() => {
         name="i-lucide-workflow"
         class="size-7 text-dimmed"
       />
-      <p class="text-2sm text-muted">
+      <p class="text-sm text-muted">
         {{ enriched.length ? 'No workflows match.' : 'No workflows configured yet.' }}
       </p>
     </div>

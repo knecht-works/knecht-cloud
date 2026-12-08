@@ -27,9 +27,9 @@ function remove(i: number) {
     <span
       v-for="{ c, i } in chips"
       :key="i"
-      class="flex h-8 items-center gap-1 rounded-md bg-(--surface-accented) pl-2.5 pr-1.5 text-sm"
+      class="flex h-8 items-center gap-1 rounded-md border border-default bg-elevated pl-2.5 pr-1.5 text-sm"
     >
-      <span class="text-toned">{{ fields[c.field]?.label ?? c.field }} {{ c.op }}</span>
+      <span class="text-default">{{ fields[c.field]?.label ?? c.field }} {{ c.op }}</span>
       <span class="font-medium text-highlighted">{{ valueLabel(c) }}</span>
       <button
         type="button"

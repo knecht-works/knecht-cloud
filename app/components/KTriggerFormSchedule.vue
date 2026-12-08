@@ -44,10 +44,10 @@ watch([cron, timezone], () => {
         v-for="p in CRON_PRESETS"
         :key="p.cron"
         type="button"
-        class="k-mono cursor-pointer rounded-full border px-2.5 py-1 text-2xs transition-colors"
+        class="cursor-pointer rounded-md border px-2.5 py-1 text-xs tabular-nums transition-colors"
         :class="cron.trim() === p.cron
-          ? 'border-(--primary-border) bg-(--lime-950) text-primary'
-          : 'border-default text-dimmed hover:text-muted'"
+          ? 'border-transparent bg-(--primary-bg) text-primary'
+          : 'border-default text-muted hover:text-default'"
         @click="cron = p.cron"
       >
         {{ p.label }}
@@ -55,13 +55,13 @@ watch([cron, timezone], () => {
     </div>
     <p
       v-if="!cronLooksValid"
-      class="mt-2 text-2xs text-error"
+      class="mt-2 text-sm text-error"
     >
       A cron expression has 5 fields: minute hour day month weekday.
     </p>
     <p
       v-else
-      class="mt-2 text-2xs text-dimmed"
+      class="mt-2 text-sm text-muted"
     >
       Runs in {{ timezone || 'server' }} time.
     </p>
