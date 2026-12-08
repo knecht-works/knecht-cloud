@@ -72,14 +72,16 @@ export function listSessionsInEnvState(
     .all()
 }
 
+// The preview condition mirrors hasPreviewTarget for a booted session.
 export function listProjectSessionCounts() {
   const s = schema.sessions
+  const p = schema.projects
   return db.select({
     projectId: s.projectId,
     open: sql<number>`coalesce(sum(${s.status} = 'open'), 0)`,
-    live: sql<number>`coalesce(sum(${s.envState} = 'up' and ${s.tier} = 'preview'), 0)`,
+    live: sql<number>`coalesce(sum(${s.envState} = 'up' and ${s.tier} = 'preview' and (json_array_length(${s.previewHosts}) > 0 or ${s.previewPort} is not null or coalesce(json_extract(${p.ddevEnv}, '$.detected.source'), 'ddev') = 'ddev')), 0)`,
     prs: sql<number>`coalesce(sum(${s.status} = 'open' and exists (select 1 from ${schema.runs} where ${schema.runs.sessionId} = ${s.id} and ${schema.runs.prUrl} is not null)), 0)`,
-  }).from(s).groupBy(s.projectId).all()
+  }).from(s).innerJoin(p, eq(p.id, s.projectId)).groupBy(s.projectId).all()
 }
 
 export function createSession(values: NewSession): Session {
