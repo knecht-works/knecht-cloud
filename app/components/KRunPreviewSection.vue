@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { EnvAction, EnvState, EnvTransition } from '#shared/utils/run'
 import { useToastError } from '~/composables/useToastError'
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { $fetch } from '#imports'
 import KEnvLifecycle from '~/components/KEnvLifecycle.vue'
 import KPreviewBrowser from '~/components/KPreviewBrowser.vue'
@@ -31,7 +31,6 @@ const emit = defineEmits<{
 }>()
 
 const toastError = useToastError()
-const reviving = computed(() => props.busy === 'waiting' || props.busy === 'booting' || props.busy === 'rebooting' || props.busy === 'restoring')
 
 async function reboot() {
   const restoring = props.envState === 'archived'
@@ -85,7 +84,6 @@ async function runAgain() {
       :preview-lost="previewLost"
       :boot-unfinished="bootUnfinished"
       :archive-expires-at="archiveExpiresAt"
-      :reviving="reviving"
       :restarting="restarting"
       @revive="reboot"
       @run-again="runAgain"

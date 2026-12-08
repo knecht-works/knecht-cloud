@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { EnvAction, EnvState } from '#shared/utils/run'
-import { NuxtTime, UButton, UTooltip } from '#components'
+import KEmptyState from '~/components/KEmptyState.vue'
+import { NuxtTime } from '#components'
 
 const props = defineProps<{
   actions: EnvAction[]
@@ -9,7 +10,6 @@ const props = defineProps<{
   previewLost: boolean
   bootUnfinished: boolean
   archiveExpiresAt: string | null
-  reviving: boolean
   restarting: boolean
 }>()
 
@@ -22,81 +22,72 @@ defineEmits<{
 </script>
 
 <template>
-  <template v-if="envState === 'stopped' && !bootUnfinished">
-    <p class="max-w-100 text-sm text-muted">
-      The environment is stopped. Reboot it to work in it again.
-    </p>
-    <UButton
-      size="lg"
-      color="primary"
-      label="Reboot"
-      :loading="reviving"
-      :disabled="!can('reboot')"
-      @click="$emit('revive')"
-    />
-  </template>
-  <template v-else-if="envState === 'archived'">
-    <p class="max-w-100 text-sm text-muted">
-      This environment was archived. Its exact code state and database are kept
-      <template v-if="archiveExpiresAt">
-        until
-        <NuxtTime
-          :datetime="archiveExpiresAt"
-          day="numeric"
-          month="short"
-          year="numeric"
-        />,
-      </template>
-      <template v-else>
-        until you delete the session,
-      </template>
-      and restoring rebuilds it in a few minutes.
-    </p>
-    <UButton
-      size="lg"
-      color="primary"
-      label="Restore"
-      :loading="reviving"
-      :disabled="!can('restore')"
-      @click="$emit('revive')"
-    />
-  </template>
-  <template v-else-if="envState === 'down'">
-    <p class="max-w-100 text-sm text-muted">
-      This run's environment and its archive are gone, so there is nothing left to
-      restore.{{ workflowId ? ' Run the workflow again to get a fresh environment.' : '' }}
-    </p>
-    <UTooltip
-      text="The workflow was deleted"
-      :disabled="!!workflowId"
-    >
-      <UButton
-        size="lg"
-        color="primary"
-        label="Run again"
-        :loading="restarting"
-        :disabled="!workflowId"
-        @click="$emit('runAgain')"
-      />
-    </UTooltip>
-  </template>
-  <template v-else-if="previewLost">
-    <p class="max-w-100 text-sm text-muted">
-      The preview of this session is not running. Boot it to bring it back with the
-      project's database and boot commands.
-    </p>
-    <UButton
-      size="lg"
-      color="primary"
-      label="Boot preview"
-      :loading="reviving"
-      :disabled="!can('bootPreview')"
-      @click="$emit('revive')"
-    />
-  </template>
-  <template v-else>
-    <p class="max-w-70 text-sm text-muted">
-      The boot step didn't finish, so this run has no preview. Retry the run to boot it.
-    </p>
-  </template>
+  <KEmptyState
+    v-if="restarting"
+    knecht="working"
+    class="p-0!"
+  >
+    Knecht is starting a new run. It opens as soon as it exists.
+  </KEmptyState>
+  <KEmptyState
+    v-else-if="envState === 'stopped' && !bootUnfinished"
+    icon="i-lucide-monitor-off"
+    action-label="Reboot"
+    :action-disabled="!can('reboot')"
+    class="p-0!"
+    @action="$emit('revive')"
+  >
+    The environment is stopped. Reboot it to work in it again.
+  </KEmptyState>
+  <KEmptyState
+    v-else-if="envState === 'archived'"
+    icon="i-lucide-monitor-off"
+    action-label="Restore"
+    :action-disabled="!can('restore')"
+    class="p-0!"
+    @action="$emit('revive')"
+  >
+    This environment was archived. Its exact code state and database are kept
+    <template v-if="archiveExpiresAt">
+      until
+      <NuxtTime
+        :datetime="archiveExpiresAt"
+        day="numeric"
+        month="short"
+        year="numeric"
+      />,
+    </template>
+    <template v-else>
+      until you delete the session,
+    </template>
+    and restoring rebuilds it in a few minutes.
+  </KEmptyState>
+  <KEmptyState
+    v-else-if="envState === 'down'"
+    icon="i-lucide-monitor-off"
+    :action-label="workflowId ? 'Run again' : undefined"
+    class="p-0!"
+    @action="$emit('runAgain')"
+  >
+    This run's environment and its archive are gone, so there is nothing left to
+    restore. {{ workflowId ? 'Run the workflow again to get a fresh environment.' : 'Its workflow was deleted, so it cannot run again.' }}
+  </KEmptyState>
+  <KEmptyState
+    v-else-if="previewLost"
+    icon="i-lucide-monitor-off"
+    action-label="Boot preview"
+    :action-disabled="!can('bootPreview')"
+    class="p-0!"
+    @action="$emit('revive')"
+  >
+    The preview of this session is not running. Boot it to bring it back with the
+    project's database and boot commands.
+  </KEmptyState>
+  <KEmptyState
+    v-else
+    icon="i-lucide-monitor-off"
+    class="p-0!"
+  >
+    The boot step didn't finish, so this run has no preview. Retry the run to boot it.
+  </KEmptyState>
 </template>

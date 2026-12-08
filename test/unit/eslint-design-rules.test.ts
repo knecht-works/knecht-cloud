@@ -8,6 +8,12 @@ import * as formRules from '../../eslint/form-rules.mjs'
 
 const RULES = {
   'no-ubadge': designRules.noUBadge,
+  'no-umodal': designRules.noUModal,
+  'badge-tone': designRules.badgeTone,
+  'inline-link': designRules.inlineLink,
+  'spinner': designRules.spinner,
+  'inset': designRules.inset,
+  'no-shadow': designRules.noShadow,
   'no-uppercase-label': designRules.noUppercaseLabel,
   'type-scale': designRules.typeScale,
   'rare-mono': designRules.rareMono,
@@ -15,7 +21,10 @@ const RULES = {
   'no-status-dot-with-text': designRules.noStatusDotWithText,
   'no-dashes': designRules.noDashes,
   'hover-fill': designRules.hoverFill,
+  'empty-state': designRules.emptyState,
   'help-below': formRules.helpBelow,
+  'icon-button': formRules.iconButton,
+  'control-row-size': formRules.controlRowSize,
 }
 
 function lint(rule: keyof typeof RULES, template: string, options: unknown[] = []) {
@@ -29,18 +38,12 @@ function lint(rule: keyof typeof RULES, template: string, options: unknown[] = [
 }
 
 describe('knecht-design lint rules', () => {
-  it('type-scale allows only text-xs, text-sm and text-xl', () => {
-    expect(lint('type-scale', '<p class="text-xs sm:text-sm text-xl text-muted text-sm/5" />')).toEqual([])
-    for (const size of ['text-2xs', 'text-2sm', 'text-base', 'text-lg', 'text-3xl', 'text-[15px]', 'md:text-lg']) {
+  it('type-scale allows text-xs to text-2xl', () => {
+    expect(lint('type-scale', '<p class="text-xs sm:text-sm text-base text-lg md:text-xl text-2xl text-muted text-sm/5" />')).toEqual([])
+    for (const size of ['text-2xs', 'text-2sm', 'text-3xl', 'text-[15px]', 'md:text-4xl']) {
       expect(lint('type-scale', `<p class="${size}" />`), size).toHaveLength(1)
     }
-    expect(lint('type-scale', `<p :class="big ? 'text-lg' : 'text-sm'" />`)).toHaveLength(1)
-  })
-
-  it('type-scale reserves text-2xl for files that opt in', () => {
-    expect(lint('type-scale', '<h1 class="text-2xl" />')).toHaveLength(1)
-    expect(lint('type-scale', '<h1 class="text-2xl" />', [{ allow2xl: true }])).toEqual([])
-    expect(lint('type-scale', '<h2 class="text-lg" /><p class="text-base" />', [{ allow: ['text-lg'] }])).toHaveLength(1)
+    expect(lint('type-scale', `<p :class="big ? 'text-3xl' : 'text-sm'" />`)).toHaveLength(1)
   })
 
   it('rare-mono flags mono fonts but leaves the code chip alone', () => {
@@ -56,6 +59,42 @@ describe('knecht-design lint rules', () => {
   it('no-ubadge flags UBadge', () => {
     expect(lint('no-ubadge', '<UBadge label="x" />')).toHaveLength(1)
     expect(lint('no-ubadge', '<KStatusBadge :meta="meta" />')).toEqual([])
+  })
+
+  it('no-umodal flags UModal', () => {
+    expect(lint('no-umodal', '<UModal title="x" />')).toHaveLength(1)
+    expect(lint('no-umodal', '<KModal title="x" />')).toEqual([])
+  })
+
+  it('badge-tone flags inline meta objects on KStatusBadge', () => {
+    expect(lint('badge-tone', `<KStatusBadge :meta="{ dot: 'primary', text: 'var(--primary)', label: 'Owner' }" />`)).toHaveLength(1)
+    expect(lint('badge-tone', '<KStatusBadge tone="primary" label="Owner" />')).toEqual([])
+    expect(lint('badge-tone', '<KStatusBadge :meta="status" />')).toEqual([])
+  })
+
+  it('inline-link flags a hand-built underline', () => {
+    expect(lint('inline-link', '<NuxtLink to="/x" class="text-default underline underline-offset-2">x</NuxtLink>')).toHaveLength(1)
+    expect(lint('inline-link', '<a class="hover:underline">x</a>')).toHaveLength(1)
+    expect(lint('inline-link', '<KLink to="/x">x</KLink>')).toEqual([])
+  })
+
+  it('spinner flags a hand-built spinning icon', () => {
+    expect(lint('spinner', '<UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />')).toHaveLength(1)
+    expect(lint('spinner', `<UIcon :class="{ 'animate-spin': busy }" />`)).toHaveLength(1)
+    expect(lint('spinner', '<KSpinner class="size-4" />')).toEqual([])
+  })
+
+  it('inset flags a hand-built elevated box', () => {
+    expect(lint('inset', '<div class="rounded-md border border-default bg-elevated px-3 py-2.5" />')).toHaveLength(1)
+    expect(lint('inset', '<KInset class="flex items-center gap-3" />')).toEqual([])
+    expect(lint('inset', '<button class="rounded-md border border-default bg-elevated px-3 py-2.5" />')).toEqual([])
+    expect(lint('inset', '<div class="flex h-8 rounded-md border border-default bg-elevated pl-2.5 pr-1.5" />')).toEqual([])
+  })
+
+  it('no-shadow flags every shadow utility', () => {
+    expect(lint('no-shadow', '<div class="rounded-lg shadow-sm hover:shadow-md" />')).toHaveLength(1)
+    expect(lint('no-shadow', '<div class="drop-shadow-lg" />')).toHaveLength(1)
+    expect(lint('no-shadow', '<div class="shadow-none transition-colors" />')).toEqual([])
   })
 
   it('status-surface forbids borders on colored surfaces', () => {
@@ -96,9 +135,29 @@ describe('knecht-design lint rules', () => {
     expect(lint('hover-fill', '<a class="hover:bg-default" />', [{ allowElevated: true }])).toHaveLength(1)
   })
 
+  it('empty-state flags hand-built centered placeholder blocks', () => {
+    expect(lint('empty-state', '<div class="k-card flex flex-col items-center gap-3 px-6 py-14 text-center" />')).toHaveLength(1)
+    expect(lint('empty-state', '<div class="flex flex-col items-center py-8" />')).toHaveLength(1)
+    expect(lint('empty-state', '<KEmptyState icon="i-lucide-plug">Nothing here.</KEmptyState>')).toEqual([])
+    expect(lint('empty-state', '<div class="flex flex-col items-center gap-2 py-2" /><div class="flex items-center justify-center py-16" />')).toEqual([])
+  })
+
   it('help-below keeps field descriptions under the field', () => {
     expect(lint('help-below', '<UFormField label="Name" help="Shown on the card." />')).toEqual([])
     expect(lint('help-below', '<UFormField label="Name" hint="Optional" />')).toHaveLength(1)
     expect(lint('help-below', '<UFormField label="Name" :description="text" />')).toHaveLength(1)
+  })
+
+  it('icon-button flags a UButton that shows only an icon', () => {
+    expect(lint('icon-button', '<UButton icon="i-lucide-x" aria-label="Close" />')).toHaveLength(1)
+    expect(lint('icon-button', '<UButton :icon="icon" />')).toHaveLength(1)
+    expect(lint('icon-button', '<UButton label="Save" />')).toEqual([])
+    expect(lint('icon-button', '<UButton label="Open" trailing-icon="i-lucide-arrow-right" />')).toEqual([])
+    expect(lint('icon-button', '<KIconButton icon="i-lucide-x" label="Close" />')).toEqual([])
+  })
+
+  it('control-row-size knows the smaller default of KIconButton', () => {
+    expect(lint('control-row-size', '<div class="flex"><UInput /><KIconButton icon="i-lucide-x" label="Remove" /></div>')).toHaveLength(1)
+    expect(lint('control-row-size', '<div class="flex"><UInput /><KIconButton icon="i-lucide-x" label="Remove" size="md" /></div>')).toEqual([])
   })
 })

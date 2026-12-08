@@ -2,6 +2,8 @@
 import { defaultTriggerConfig, triggerConfigIssues, type TriggerCondition, type TriggerConfig, type TriggerFormDef, type TriggerValueInput } from '#shared/utils/trigger-form'
 import { ref, computed, watch } from 'vue'
 import { $fetch } from '#imports'
+import KIconButton from '~/components/KIconButton.vue'
+import KSegmented from '~/components/KSegmented.vue'
 import { UIcon, UTooltip, URadioGroup, USelectMenu, UFormField, UButton, UDropdownMenu } from '#components'
 
 const props = withDefaults(defineProps<{ form: TriggerFormDef, optionTargets?: { key: string, name: string }[], showIssues?: boolean }>(), { optionTargets: () => [] })
@@ -159,19 +161,11 @@ watch(built, () => {
         v-if="form.length > 1"
         #hint
       >
-        <div class="flex rounded-md border border-default p-0.5">
-          <button
-            v-for="k in form"
-            :key="k.kind"
-            type="button"
-            class="cursor-pointer rounded px-2.5 py-1 text-xs transition-colors"
-            :class="k.kind === kind ? 'bg-accented text-highlighted' : 'text-muted hover:text-default'"
-            :aria-pressed="k.kind === kind"
-            @click="k.kind !== kind && load(defaultTriggerConfig(form, k.kind))"
-          >
-            {{ k.label }}
-          </button>
-        </div>
+        <KSegmented
+          :model-value="kind"
+          :options="form.map(k => ({ value: k.kind, label: k.label }))"
+          @update:model-value="load(defaultTriggerConfig(form, $event))"
+        />
       </template>
       <div class="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
         <div
@@ -297,7 +291,7 @@ watch(built, () => {
           v-for="(condition, ci) in conditions"
           :key="ci"
         >
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <USelectMenu
               :model-value="condition.field"
               value-key="value"
@@ -326,7 +320,7 @@ watch(built, () => {
               :placeholder="filterDef(condition.field)?.placeholder"
               aria-label="Values"
               size="sm"
-              class="min-w-0 flex-1"
+              class="min-w-32 flex-1"
               @create="pattern => condition.values = [...condition.values, pattern.trim()]"
             >
               <template #item-trailing="{ item }">
@@ -336,12 +330,9 @@ watch(built, () => {
                 >{{ item.projects }}</span>
               </template>
             </USelectMenu>
-            <UButton
+            <KIconButton
               icon="i-lucide-x"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              aria-label="Remove condition"
+              label="Remove condition"
               @click="conditions.splice(ci, 1)"
             />
           </div>

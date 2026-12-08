@@ -4,7 +4,10 @@ import { computed, ref, watch } from 'vue'
 import { workflowRunnable } from '~/utils/workflow-steps'
 import { useBranchPicker } from '~/composables/useBranchPicker'
 import { useStartRun } from '~/composables/useStartRun'
-import { USelectMenu, UFormField, USwitch, UButton, UInput, UIcon, UModal } from '#components'
+import KEmptyState from '~/components/KEmptyState.vue'
+import KModal from '~/components/KModal.vue'
+import KInset from '~/components/KInset.vue'
+import { USelectMenu, UFormField, USwitch, UButton, UInput, UIcon } from '#components'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
@@ -46,13 +49,13 @@ watch(open, (isOpen) => {
 </script>
 
 <template>
-  <UModal
+  <KModal
     v-model:open="open"
     title="Start session"
     description="Work on a branch yourself, or let a workflow do it."
-    :ui="{ content: 'max-w-2xl' }"
+    size="md"
   >
-    <template #body>
+    <template #default>
       <div class="flex flex-col gap-4">
         <UFormField label="Branch">
           <USelectMenu
@@ -74,7 +77,7 @@ watch(open, (isOpen) => {
                 Work on the branch yourself.
               </p>
             </div>
-            <div class="flex items-center justify-between gap-4 rounded-md bg-elevated px-3 py-2.5">
+            <KInset class="flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <div class="text-sm text-default">
                   Boot a preview
@@ -87,7 +90,7 @@ watch(open, (isOpen) => {
                 v-model="withPreview"
                 aria-label="Boot a preview"
               />
-            </div>
+            </KInset>
             <UButton
               color="primary"
               size="lg"
@@ -143,16 +146,16 @@ watch(open, (isOpen) => {
                   class="size-3.5 flex-none text-dimmed opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
                 />
               </button>
-              <p
+              <KEmptyState
                 v-if="!filteredWorkflows.length"
-                class="px-2.5 py-2 text-xs text-dimmed"
+                class="px-2.5 py-2"
               >
                 {{ startableWorkflows.length ? 'No workflow matches.' : 'No workflows yet.' }}
-              </p>
+              </KEmptyState>
             </div>
           </div>
         </div>
       </div>
     </template>
-  </UModal>
+  </KModal>
 </template>

@@ -10,7 +10,11 @@ import { useIntegrations } from '~/composables/useIntegrations'
 import { useBranchPicker } from '~/composables/useBranchPicker'
 import KTriggerFormSchedule from '~/components/KTriggerFormSchedule.vue'
 import KTriggerForm from '~/components/KTriggerForm.vue'
-import { USelectMenu, UFormField, UIcon, NuxtLink, UButton, UModal } from '#components'
+import KModal from '~/components/KModal.vue'
+import KLink from '~/components/KLink.vue'
+import KInset from '~/components/KInset.vue'
+import KPickTile from '~/components/KPickTile.vue'
+import { USelectMenu, UFormField, UButton } from '#components'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
@@ -186,140 +190,127 @@ watch(open, (isOpen) => {
 </script>
 
 <template>
-  <UModal
+  <KModal
     v-model:open="open"
     :title="editing ? 'Edit trigger' : 'New trigger'"
     :description="editing
       ? 'Change how and when this workflow runs.'
       : 'Fire this workflow automatically or on demand.'"
-    :ui="{ content: 'sm:max-w-2xl' }"
+    size="md"
+    :min-height="540"
   >
-    <template #body>
-      <div class="flex flex-col gap-4 min-h-150">
-        <div class="space-y-4 h-full flex-1">
-          <UFormField label="Projects">
-            <USelectMenu
-              v-model="projectIds"
-              value-key="value"
-              multiple
-              :items="projectItems"
-              icon="i-lucide-box"
-              class="w-full"
-            >
-              <template #default>
-                <span
-                  v-if="projectIds.length"
-                  class="flex flex-wrap gap-1"
-                >
-                  <span
-                    v-for="item in projectItems.filter(p => projectIds.includes(p.value))"
-                    :key="item.value"
-                    class="rounded-sm border border-default bg-accented px-1.5 py-0.5 text-xs text-default"
-                  >{{ item.label }}</span>
-                </span>
-                <span
-                  v-else
-                  class="truncate text-dimmed"
-                >Select projects…</span>
-              </template>
-            </USelectMenu>
-          </UFormField>
-
-          <fieldset
-            :disabled="!projectIds.length"
-            class="space-y-4 disabled:opacity-50"
+    <template #default>
+      <div class="space-y-4">
+        <UFormField label="Projects">
+          <USelectMenu
+            v-model="projectIds"
+            value-key="value"
+            multiple
+            :items="projectItems"
+            icon="i-lucide-box"
+            class="w-full"
           >
-            <UFormField label="Branch">
-              <USelectMenu
-                v-if="takesBranch"
-                v-model="branch"
-                value-key="value"
-                :items="branchItems"
-                icon="i-lucide-git-branch"
-                :search-input="{ placeholder: 'Filter branches…' }"
-                class="w-full"
-              />
-              <USelectMenu
+            <template #default>
+              <span
+                v-if="projectIds.length"
+                class="flex min-w-0 flex-wrap gap-1"
+              >
+                <span
+                  v-for="item in projectItems.filter(p => projectIds.includes(p.value))"
+                  :key="item.value"
+                  class="max-w-full truncate rounded-sm border border-default bg-accented px-1.5 py-0.5 text-xs text-default"
+                >{{ item.label }}</span>
+              </span>
+              <span
                 v-else
-                :model-value="null"
-                value-key="value"
-                :items="[{ label: 'Pull request branch', value: null }]"
-                icon="i-lucide-git-pull-request"
-                disabled
-                class="w-full"
-              />
-            </UFormField>
-            <div>
-              <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6">
-                <button
-                  v-for="src in tiles"
-                  :key="src.key"
-                  type="button"
-                  class="flex cursor-pointer flex-col items-center gap-1.5 rounded-md border p-3.5 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-                  :disabled="!supported(src.key)"
-                  :class="tile === src.key
-                    ? 'border-transparent bg-(--primary-bg) text-primary'
-                    : 'border-default bg-elevated enabled:hover:border-accented enabled:hover:bg-accented'"
-                  @click="tile = src.key"
-                >
-                  <UIcon
-                    :name="src.icon"
-                    class="size-5"
-                    :class="tile === src.key ? 'text-primary' : 'text-dimmed'"
-                  />
-                  <span
-                    class="text-xs font-medium"
-                    :class="tile === src.key ? 'text-primary' : 'text-muted'"
-                  >{{ src.label }}</span>
-                </button>
-              </div>
-            </div>
-            <div>
-              <KTriggerFormSchedule
-                v-if="source === 'schedule'"
-                v-model:config="config"
-                v-model:valid="valid"
-              />
-              <p
-                v-else-if="source === 'manual'"
-                class="text-sm leading-normal text-muted"
-              >
-                Runs only when you start it: the Run button in the workflow's trigger list starts one run in every selected project.
-              </p>
-              <p
-                v-else-if="integration && !integration.configured"
-                class="rounded-md border border-default bg-elevated px-3 py-2.5 text-xs leading-normal text-muted"
-              >
-                {{ integration.name }} is not connected yet. Connect it in
-                <NuxtLink
-                  to="/settings/integrations"
-                  class="text-default underline underline-offset-2"
-                >Settings → Integrations</NuxtLink>
-                first.
-              </p>
-              <KTriggerForm
-                v-else-if="form"
-                :key="tile"
-                v-model:config="config"
-                v-model:valid="valid"
-                :form="form"
-                :show-issues="attempted"
-                :option-targets="optionTargets"
+                class="truncate text-dimmed"
+              >Select projects…</span>
+            </template>
+          </USelectMenu>
+        </UFormField>
+
+        <fieldset
+          :disabled="!projectIds.length"
+          class="min-w-0 space-y-4 disabled:opacity-50"
+        >
+          <UFormField label="Branch">
+            <USelectMenu
+              v-if="takesBranch"
+              v-model="branch"
+              value-key="value"
+              :items="branchItems"
+              icon="i-lucide-git-branch"
+              :search-input="{ placeholder: 'Filter branches…' }"
+              class="w-full"
+            />
+            <USelectMenu
+              v-else
+              :model-value="null"
+              value-key="value"
+              :items="[{ label: 'Pull request branch', value: null }]"
+              icon="i-lucide-git-pull-request"
+              disabled
+              class="w-full"
+            />
+          </UFormField>
+          <div>
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6">
+              <KPickTile
+                v-for="src in tiles"
+                :key="src.key"
+                :label="src.label"
+                :icon="src.icon"
+                stacked
+                :selected="tile === src.key"
+                :disabled="!supported(src.key)"
+                @click="tile = src.key"
               />
             </div>
-          </fieldset>
-        </div>
-        <div class="flex justify-end gap-2">
-          <UButton
-            size="lg"
-            :label="editing ? 'Save changes' : 'Create trigger'"
-            color="primary"
-            :loading="creating"
-            :disabled="!canCreate"
-            @click="create"
-          />
-        </div>
+          </div>
+          <div>
+            <KTriggerFormSchedule
+              v-if="source === 'schedule'"
+              v-model:config="config"
+              v-model:valid="valid"
+            />
+            <p
+              v-else-if="source === 'manual'"
+              class="text-sm leading-normal text-muted"
+            >
+              Runs only when you start it: the Run button in the workflow's trigger list starts one run in every selected project.
+            </p>
+            <KInset
+              v-else-if="integration && !integration.configured"
+              class="text-xs leading-normal text-muted"
+            >
+              {{ integration.name }} is not connected yet. Connect it in
+              <KLink
+                to="/settings/integrations"
+              >Settings → Integrations</KLink>
+              first.
+            </KInset>
+            <KTriggerForm
+              v-else-if="form"
+              :key="tile"
+              v-model:config="config"
+              v-model:valid="valid"
+              :form="form"
+              :show-issues="attempted"
+              :option-targets="optionTargets"
+            />
+          </div>
+        </fieldset>
       </div>
     </template>
-  </UModal>
+    <template #footer>
+      <UButton
+        size="lg"
+        :label="editing ? 'Save changes' : 'Create trigger'"
+        color="primary"
+        :loading="creating"
+        :disabled="!canCreate"
+        @click="create"
+      />
+    </template>
+  </KModal>
 </template>

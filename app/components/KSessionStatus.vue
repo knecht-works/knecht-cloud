@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { sessionStatusLine } from '~/utils/dashboard'
-import { UIcon, UButton } from '#components'
+import KSpinner from '~/components/KSpinner.vue'
+import { UButton } from '#components'
 import KAlertBanner from '~/components/KAlertBanner.vue'
 
 type StatusRun = NonNullable<Parameters<typeof sessionStatusLine>[0]> & { workflowId: number | null }
@@ -32,10 +33,9 @@ onBeforeUnmount(() => observer?.disconnect())
     v-if="failed"
     icon="i-lucide-triangle-alert"
   >
-    <UIcon
+    <KSpinner
       v-if="diagnosis?.state === 'pending'"
-      name="i-lucide-loader-circle"
-      class="mr-1 inline-block size-3 animate-spin motion-reduce:animate-none align-[-1px]"
+      class="mr-1 inline-block size-3 align-[-1px]"
     />{{ sessionStatusLine(run) }}
     <template
       v-if="diagnosis?.state === 'done' && diagnosis.steps.length && run?.workflowId"
@@ -59,7 +59,7 @@ onBeforeUnmount(() => observer?.disconnect())
       <img
         src="/mascot/mascotRight.png"
         alt="Knecht"
-        class="min-h-13 w-auto flex-none drop-shadow-mascot"
+        class="min-h-13 w-auto flex-none"
         :style="{ height: `${textHeight}px` }"
       >
       <div

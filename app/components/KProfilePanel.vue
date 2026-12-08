@@ -7,6 +7,9 @@ import { squareImageDataUrl } from '~/utils/image'
 import KSignInMethods from '~/components/KSignInMethods.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KPanel from '~/components/KPanel.vue'
+import KIconButton from '~/components/KIconButton.vue'
+import KSpinner from '~/components/KSpinner.vue'
+import KInset from '~/components/KInset.vue'
 import { UButton, UTooltip, UAvatar, UIcon, UInput, UFormField } from '#components'
 
 const { user, clear, fetch: refreshSession } = useUserSession()
@@ -83,16 +86,12 @@ async function saveName() {
     accent="var(--primary)"
   >
     <template #action>
-      <UTooltip text="Sign out">
-        <UButton
-          icon="i-lucide-log-out"
-          aria-label="Sign out"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          @click="logout"
-        />
-      </UTooltip>
+      <KIconButton
+        icon="i-lucide-log-out"
+        label="Sign out"
+        size="xs"
+        @click="logout"
+      />
     </template>
 
     <div class="flex flex-col gap-6">
@@ -114,10 +113,14 @@ async function saveName() {
               class="absolute inset-0 grid place-items-center bg-black/55 text-white transition-opacity"
               :class="uploading ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'"
             >
-              <UIcon
-                :name="uploading ? 'i-lucide-loader-circle' : 'i-lucide-camera'"
+              <KSpinner
+                v-if="uploading"
                 class="size-5"
-                :class="{ 'animate-spin': uploading }"
+              />
+              <UIcon
+                v-else
+                name="i-lucide-camera"
+                class="size-5"
               />
             </span>
           </button>
@@ -127,7 +130,7 @@ async function saveName() {
           >
             <button
               type="button"
-              class="absolute -right-0.5 -top-0.5 grid size-5 place-items-center rounded-full bg-error text-inverted opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+              class="absolute -right-0.5 -top-0.5 grid size-5 place-items-center rounded-full bg-error text-inverted opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
               aria-label="Remove picture"
               @click="confirmingRemove = true"
             >
@@ -155,7 +158,7 @@ async function saveName() {
         >
       </div>
 
-      <div class="grid grid-cols-1 gap-x-10 gap-y-5 lg:grid-cols-2">
+      <div class="grid grid-cols-1 gap-x-10 gap-y-5 @3xl:grid-cols-2">
         <div class="flex flex-col gap-5">
           <form @submit.prevent="saveName">
             <UFormField label="Display name">
@@ -192,10 +195,12 @@ async function saveName() {
           <div class="text-sm font-medium text-default">
             Sign-in methods
           </div>
-          <KSignInMethods
-            :methods="signIn"
-            class="mt-2 overflow-hidden rounded-lg border border-default bg-elevated"
-          />
+          <KInset
+            flush
+            class="mt-2 overflow-hidden"
+          >
+            <KSignInMethods :methods="signIn" />
+          </KInset>
         </div>
       </div>
     </div>

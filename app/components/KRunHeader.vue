@@ -7,7 +7,8 @@ import { useRunServices } from '~/composables/useRuns'
 import { useRunRetry } from '~/composables/useRunRetry'
 import { $fetch } from '#imports'
 import KConfirmModal from '~/components/KConfirmModal.vue'
-import { UTooltip, UButton, UDropdownMenu } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import { UDropdownMenu } from '#components'
 
 const props = defineProps<{
   runId: number
@@ -222,36 +223,27 @@ const pinned = computed<PinnedAction[]>(() => [
 
 <template>
   <div class="flex items-center gap-2">
-    <UTooltip
+    <KIconButton
       v-for="item in pinned"
       :key="item.label"
-      :text="item.label"
-    >
-      <UButton
-        :color="item.color ?? 'neutral'"
-        :variant="item.color ? 'solid' : 'subtle'"
-        :icon="item.icon"
-        :aria-label="item.label"
-        :to="item.to"
-        :target="item.to ? '_blank' : undefined"
-        :disabled="item.disabled"
-        size="sm"
-        @click="item.onSelect?.()"
-      />
-    </UTooltip>
+      :color="item.color ?? 'neutral'"
+      :variant="item.color ? 'solid' : 'subtle'"
+      :icon="item.icon"
+      :label="item.label"
+      :to="item.to"
+      :target="item.to ? '_blank' : undefined"
+      :disabled="item.disabled"
+      @click="item.onSelect?.()"
+    />
     <UDropdownMenu
       :items="menuItems"
       :content="{ align: 'end' }"
     >
-      <UTooltip text="Session actions">
-        <UButton
-          color="neutral"
-          variant="subtle"
-          icon="i-lucide-ellipsis-vertical"
-          aria-label="Session actions"
-          size="sm"
-        />
-      </UTooltip>
+      <KIconButton
+        variant="subtle"
+        icon="i-lucide-ellipsis-vertical"
+        label="Session actions"
+      />
     </UDropdownMenu>
 
     <KConfirmModal

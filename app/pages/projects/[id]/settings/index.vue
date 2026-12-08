@@ -17,7 +17,9 @@ import KDumpProgress from '~/components/KDumpProgress.vue'
 import KUploadButton from '~/components/KUploadButton.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KSettingRow from '~/components/KSettingRow.vue'
-import { UIcon, UTooltip, UInput, USelectMenu, UButton } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import KSegmented from '~/components/KSegmented.vue'
+import { UIcon, UInput, USelectMenu, UButton } from '#components'
 
 const toastError = useToastError()
 const id = Number(useRoute().params.id)
@@ -107,12 +109,12 @@ const urlMode = ref<'env' | 'rewrite'>(project.value?.urlMode ?? 'env')
 const urlModeOptions = [
   {
     value: 'env' as const,
-    title: 'From env',
+    label: 'From env',
     description: 'The site builds every URL from its env variables. Previews are fastest and most accurate.',
   },
   {
     value: 'rewrite' as const,
-    title: 'In database',
+    label: 'In database',
     description: 'Absolute URLs live in content, config or templates (e.g. WordPress, imported dumps). Knecht rewrites every response so links keep working.',
   },
 ]
@@ -321,16 +323,12 @@ watch(bootCommands, () => {
                 color="neutral"
                 variant="ghost"
               />
-              <UTooltip text="Remove dump">
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  icon="i-lucide-trash-2"
-                  aria-label="Remove dump"
-                  @click="confirmRemoveDump = true"
-                />
-              </UTooltip>
+              <KIconButton
+                size="xs"
+                icon="i-lucide-trash-2"
+                label="Remove dump"
+                @click="confirmRemoveDump = true"
+              />
             </div>
             <div
               v-if="!dumpProgress && dumpState"
@@ -390,16 +388,12 @@ watch(bootCommands, () => {
               color="neutral"
               variant="ghost"
             />
-            <UTooltip text="Stop persisting this folder">
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                icon="i-lucide-trash-2"
-                :aria-label="`Stop persisting ${folder}`"
-                @click="removeFolderTarget = folder"
-              />
-            </UTooltip>
+            <KIconButton
+              size="xs"
+              icon="i-lucide-trash-2"
+              :label="`Stop persisting ${folder}`"
+              @click="removeFolderTarget = folder"
+            />
           </div>
           <form
             class="flex items-center gap-2"
@@ -411,14 +405,14 @@ watch(bootCommands, () => {
               aria-label="Folder"
               class="flex-1"
             />
-            <UButton
+            <KIconButton
               type="submit"
               icon="i-lucide-plus"
-              aria-label="Add folder"
+              label="Add folder"
               variant="subtle"
-              color="neutral"
               :loading="savingFolders"
               :disabled="!newFolder.trim()"
+              size="md"
             />
           </form>
         </KSettingRow>
@@ -461,23 +455,12 @@ watch(bootCommands, () => {
           label="Base URLs"
           hint="Where the site's base URLs live. Applies to new runs."
         >
-          <div class="flex h-9 rounded-md border border-default p-0.5">
-            <UTooltip
-              v-for="option in urlModeOptions"
-              :key="option.value"
-              :text="option.description"
-            >
-              <button
-                type="button"
-                class="flex-1 cursor-pointer rounded px-2.5 py-1 text-xs transition-colors"
-                :class="urlMode === option.value ? 'bg-accented text-highlighted' : 'text-muted hover:text-default'"
-                :aria-pressed="urlMode === option.value"
-                @click="setUrlMode(option.value)"
-              >
-                {{ option.title }}
-              </button>
-            </UTooltip>
-          </div>
+          <KSegmented
+            :model-value="urlMode"
+            :options="urlModeOptions"
+            class="h-9"
+            @update:model-value="setUrlMode"
+          />
         </KSettingRow>
       </div>
       <p

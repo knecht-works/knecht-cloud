@@ -5,10 +5,12 @@ import { useRuns } from '~/composables/useRuns'
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { groupRunsBySession } from '~/utils/dashboard'
 import { invalidate } from '~/composables/useLiveTopics'
+import KEmptyState from '~/components/KEmptyState.vue'
 import KRunWorkspace from '~/components/KRunWorkspace.vue'
 import KPreviewBrowser from '~/components/KPreviewBrowser.vue'
 import KSessionNav from '~/components/KSessionNav.vue'
 import KSessionStatus from '~/components/KSessionStatus.vue'
+import { UIcon } from '#components'
 
 const route = useRoute()
 const id = Number(route.params.id)
@@ -49,6 +51,11 @@ const selectedGroup = computed(() =>
     ? { sessionId: offListRun.value.sessionId, objects: offListRun.value.objects, runs: [offListRun.value] }
     : null))
 const selectedRun = computed(() => selectedGroup.value?.runs[0] ?? null)
+
+const navOpen = ref(false)
+watch(selectedSessionId, () => {
+  navOpen.value = false
+})
 
 function selectSession(sessionId: number) {
   navigateTo({ query: { ...route.query, run: undefined, session: String(sessionId) } }, { replace: true })
@@ -112,19 +119,36 @@ async function onRunDeleted() {
     <!-- Bleeds out of the page padding so the list sits flush against the app sidebar. -->
     <div
       ref="navColumn"
-      class="flex-none border-b border-default lg:w-64 lg:border-b-0"
+      class="flex-none lg:w-64"
+      :class="navOpen ? 'border-b border-default lg:border-b-0' : ''"
     >
+      <button
+        v-if="projectRuns.length"
+        type="button"
+        class="mx-4 flex h-10 w-[calc(100%-2rem)] cursor-pointer items-center gap-2 rounded-md border border-default bg-default px-3 text-left text-sm font-medium text-highlighted sm:mx-6 sm:w-[calc(100%-3rem)] lg:hidden"
+        :aria-expanded="navOpen"
+        @click="navOpen = !navOpen"
+      >
+        All sessions
+        <span class="ml-auto text-xs font-normal tabular-nums text-dimmed">{{ sessionGroups.length }}</span>
+        <UIcon
+          name="i-lucide-chevron-down"
+          class="size-3.5 text-dimmed transition-transform"
+          :class="navOpen ? 'rotate-180' : ''"
+        />
+      </button>
       <nav
         aria-label="Sessions"
-        class="flex h-80 flex-col px-5 lg:sticky lg:top-2 lg:h-[var(--nav-h,calc(100dvh-0.5rem))]"
+        class="h-80 flex-col px-5 pt-2 lg:sticky lg:top-2 lg:flex lg:h-[var(--nav-h,calc(100dvh-0.5rem))] lg:pt-0"
+        :class="navOpen ? 'flex' : 'hidden'"
         :style="navHeight ? { '--nav-h': `${navHeight}px` } : undefined"
       >
-        <p
+        <KEmptyState
           v-if="!projectRuns.length"
-          class="px-3 py-2 text-sm text-muted"
+          class="px-3 py-2"
         >
           No sessions yet.
-        </p>
+        </KEmptyState>
         <KSessionNav
           :groups="sessionGroups"
           :session-to="g => ({ query: { session: String(g.sessionId) } })"
@@ -158,14 +182,12 @@ async function onRunDeleted() {
         :session-id="0"
         :online="false"
       >
-        <img
-          src="/mascot/mascotRight.png"
-          alt="Knecht"
-          class="h-16 w-auto drop-shadow-mascot"
+        <KEmptyState
+          icon="i-lucide-monitor-off"
+          class="p-0!"
         >
-        <p class="max-w-70 text-sm text-muted">
           No live preview yet. Start a workflow to boot the project, then preview it here.
-        </p>
+        </KEmptyState>
       </KPreviewBrowser>
     </div>
   </div>

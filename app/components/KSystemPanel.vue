@@ -3,10 +3,12 @@ import { useSystemInfo } from '~/composables/useSystemInfo'
 import { useFetch, $fetch, setInterval } from '#imports'
 import { computed, ref } from 'vue'
 import { timeAgo, type RunStatusMeta } from '~/utils/dashboard'
+import KEmptyState from '~/components/KEmptyState.vue'
 import KPanel from '~/components/KPanel.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import KTable from '~/components/KTable.vue'
 import KTableRow from '~/components/KTableRow.vue'
+import KIconButton from '~/components/KIconButton.vue'
 import { UButton } from '#components'
 
 const { data, status, error, refresh } = useSystemInfo()
@@ -108,10 +110,9 @@ async function runUpdate() {
       accent="var(--primary)"
     >
       <template #action>
-        <UButton
+        <KIconButton
           size="xs"
-          color="neutral"
-          variant="ghost"
+          label="Refresh"
           icon="i-lucide-refresh-cw"
           :loading="status === 'pending'"
           @click="refresh()"
@@ -178,10 +179,9 @@ async function runUpdate() {
               <span class="truncate text-sm text-default">{{ c.name }}</span>
               <KStatusBadge :meta="CONTAINER_STATUS[c.status]" />
             </div>
-            <span
-              v-if="!data.hostContainers.length"
-              class="text-sm text-muted"
-            >None running.</span>
+            <KEmptyState v-if="!data.hostContainers.length">
+              None running.
+            </KEmptyState>
           </div>
         </div>
       </div>
@@ -233,12 +233,9 @@ async function runUpdate() {
       >
         Loading changelog…
       </p>
-      <p
-        v-else-if="!newReleases.length"
-        class="text-sm text-muted"
-      >
+      <KEmptyState v-else-if="!newReleases.length">
         Up to date. Nothing to install.
-      </p>
+      </KEmptyState>
       <KTable
         v-else
         :columns="COLUMNS"
@@ -284,11 +281,10 @@ async function runUpdate() {
                   class="min-w-0 break-words"
                 >{{ line.text }}</span>
               </li>
-              <li
-                v-if="!rel.lines.length"
-                class="text-sm text-dimmed"
-              >
-                No notes.
+              <li v-if="!rel.lines.length">
+                <KEmptyState>
+                  No notes.
+                </KEmptyState>
               </li>
             </ul>
           </template>

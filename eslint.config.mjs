@@ -1,7 +1,7 @@
 import withNuxt from './.nuxt/eslint.config.mjs'
-import { buttonClasses, buttonVariant, controlRowSize, defaultControlSize, iconOrLabel, labeledControl, themedOnly, helpBelow } from './eslint/form-rules.mjs'
+import { buttonClasses, buttonVariant, controlRowSize, defaultControlSize, iconButton, iconOrLabel, labeledControl, themedOnly, helpBelow } from './eslint/form-rules.mjs'
 import { neutralTokens } from './eslint/color-rules.mjs'
-import { hoverFill, noDashes, noStatusDotWithText, noUBadge, noUppercaseLabel, rareMono, statusSurface, typeScale } from './eslint/design-rules.mjs'
+import { badgeTone, emptyState, hoverFill, inlineLink, inset, noShadow, noDashes, noStatusDotWithText, noUBadge, noUModal, noUppercaseLabel, rareMono, spinner, statusSurface, typeScale } from './eslint/design-rules.mjs'
 
 // Every query goes through a store, so live updates cannot be skipped.
 const storeQueries = {
@@ -16,6 +16,9 @@ const storeQueries = {
     }
   },
 }
+
+// The Vue defaults plus KLink: it sits inside sentences, a line break in it would render as a space under the underline.
+const INLINE_TAGS = ['pre', 'textarea', 'router-link', 'RouterLink', 'nuxt-link', 'NuxtLink', 'u-link', 'ULink', 'KLink', 'a', 'abbr', 'audio', 'b', 'bdi', 'bdo', 'canvas', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'i', 'iframe', 'ins', 'kbd', 'label', 'map', 'mark', 'noscript', 'object', 'output', 'picture', 'q', 'ruby', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'svg', 'time', 'u', 'var', 'video']
 
 export default withNuxt(
   // The Claude Design handoff bundle (HTML/CSS/JS prototypes) is reference
@@ -51,18 +54,24 @@ export default withNuxt(
   },
   {
     files: ['app/**/*.vue'],
-    plugins: { 'knecht-forms': { rules: { 'button-classes': buttonClasses, 'button-variant': buttonVariant, 'help-below': helpBelow, 'control-row-size': controlRowSize, 'default-control-size': defaultControlSize, 'icon-or-label': iconOrLabel, 'labeled-control': labeledControl, 'themed-only': themedOnly } } },
-    rules: { 'vue/no-undef-components': 'error', 'knecht-forms/button-classes': 'error', 'knecht-forms/button-variant': 'error', 'knecht-forms/help-below': 'error', 'knecht-forms/control-row-size': 'error', 'knecht-forms/default-control-size': 'error', 'knecht-forms/icon-or-label': 'error', 'knecht-forms/labeled-control': 'error', 'knecht-forms/themed-only': 'error' },
+    plugins: { 'knecht-forms': { rules: { 'button-classes': buttonClasses, 'button-variant': buttonVariant, 'help-below': helpBelow, 'control-row-size': controlRowSize, 'default-control-size': defaultControlSize, 'icon-or-label': iconOrLabel, 'icon-button': iconButton, 'labeled-control': labeledControl, 'themed-only': themedOnly } } },
+    rules: { 'vue/no-undef-components': 'error', 'knecht-forms/button-classes': 'error', 'knecht-forms/button-variant': 'error', 'knecht-forms/help-below': 'error', 'knecht-forms/control-row-size': 'error', 'knecht-forms/default-control-size': 'error', 'knecht-forms/icon-or-label': 'error', 'knecht-forms/icon-button': 'error', 'knecht-forms/labeled-control': 'error', 'knecht-forms/themed-only': 'error' },
   },
   {
     files: ['app/**/*.{ts,vue}'],
     plugins: {
       'knecht-colors': { rules: { 'neutral-tokens': neutralTokens } },
-      'knecht-design': { rules: { 'no-ubadge': noUBadge, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes, 'hover-fill': hoverFill } },
+      'knecht-design': { rules: { 'no-ubadge': noUBadge, 'badge-tone': badgeTone, 'inline-link': inlineLink, 'spinner': spinner, 'inset': inset, 'no-shadow': noShadow, 'no-umodal': noUModal, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes, 'hover-fill': hoverFill, 'empty-state': emptyState } },
     },
     rules: {
       'knecht-colors/neutral-tokens': 'error',
       'knecht-design/no-ubadge': 'error',
+      'knecht-design/no-umodal': 'error',
+      'knecht-design/badge-tone': 'error',
+      'knecht-design/inline-link': 'error',
+      'knecht-design/spinner': 'error',
+      'knecht-design/inset': 'error',
+      'knecht-design/no-shadow': 'error',
       'knecht-design/no-uppercase-label': 'error',
       'knecht-design/type-scale': 'error',
       'knecht-design/rare-mono': 'error',
@@ -70,27 +79,35 @@ export default withNuxt(
       'knecht-design/no-status-dot-with-text': 'error',
       'knecht-design/no-dashes': 'error',
       'knecht-design/hover-fill': 'error',
+      'knecht-design/empty-state': 'error',
     },
   },
   {
-    // Nuxt UI base theme keeps text-base/5 on mobile inputs so iOS Safari does not auto-zoom on focus.
-    files: ['app/app.config.ts'],
-    rules: { 'knecht-design/type-scale': 'off' },
+    files: ['app/components/KEmptyState.vue'],
+    rules: { 'knecht-design/empty-state': 'off' },
   },
   {
-    // Rare display headings and KPI values are the only places allowed to use text-2xl.
-    files: ['app/components/KLogo.vue', 'app/components/KTopBar.vue', 'app/components/KMetric.vue'],
-    rules: { 'knecht-design/type-scale': ['error', { allow2xl: true }] },
+    files: ['app/**/*.vue'],
+    rules: {
+      'vue/multiline-html-element-content-newline': ['error', { ignoreWhenEmpty: true, ignores: INLINE_TAGS, allowEmptyLines: false }],
+      'vue/singleline-html-element-content-newline': ['error', { ignoreWhenNoAttributes: true, ignoreWhenEmpty: true, ignores: INLINE_TAGS, externalIgnores: [] }],
+    },
   },
   {
-    // Section headings above a table or workspace sit one step below the page title.
-    files: ['app/components/KSessionHeader.vue'],
-    rules: { 'knecht-design/type-scale': ['error', { allow: ['text-lg'] }] },
+    files: ['app/components/KModal.vue', 'app/components/chat/Lightbox.vue'],
+    rules: { 'knecht-design/no-umodal': 'off' },
   },
   {
-    // Release notes are long-form reading text: larger section heading and note headings.
-    files: ['app/components/KSystemPanel.vue'],
-    rules: { 'knecht-design/type-scale': ['error', { allow: ['text-lg', 'text-base'] }] },
+    files: ['app/components/KIconButton.vue'],
+    rules: { 'knecht-forms/icon-button': 'off' },
+  },
+  {
+    files: ['app/components/KLink.vue'],
+    rules: { 'knecht-design/inline-link': 'off' },
+  },
+  {
+    files: ['app/components/KInset.vue'],
+    rules: { 'knecht-design/inset': 'off' },
   },
   {
     // Monospace is strictly reserved for code editors, logs, diffs, URLs, slash commands, and variable paths.
@@ -105,6 +122,7 @@ export default withNuxt(
       'app/components/workflow/VarField.vue',
       'app/components/workflow/StepSettings.vue',
       'app/components/workflow/StepList.vue',
+      'app/components/workflow/VarPicker*.vue',
     ],
     rules: { 'knecht-design/rare-mono': 'off' },
   },
@@ -121,11 +139,11 @@ export default withNuxt(
   },
   {
     // Dev-only design system showcase demonstrates tokens and display sizes.
-    files: ['app/pages/kitchen-sink.vue'],
+    files: ['app/pages/kitchen-sink/*.vue'],
     rules: {
       'knecht-design/hover-fill': ['error', { allowElevated: true }],
-      'knecht-design/type-scale': ['error', { allow2xl: true }],
       'knecht-design/rare-mono': 'off',
+      'knecht-design/inset': 'off',
     },
   },
   {

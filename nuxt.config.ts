@@ -122,8 +122,9 @@ export default defineNuxtConfig({
   hooks: {
     'pages:extend'(pages) {
       if (process.env.NODE_ENV === 'production') {
-        const i = pages.findIndex(p => p.path === '/kitchen-sink')
-        if (i !== -1) pages.splice(i, 1)
+        for (let i = pages.length - 1; i >= 0; i--) {
+          if (pages[i]!.path.startsWith('/kitchen-sink')) pages.splice(i, 1)
+        }
       }
     },
   },

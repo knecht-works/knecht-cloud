@@ -5,7 +5,8 @@ import { useAutosave } from '~/composables/useAutosave'
 import KSaveStatus from '~/components/KSaveStatus.vue'
 import KSettingRow from '~/components/KSettingRow.vue'
 import KPanel from '~/components/KPanel.vue'
-import { NuxtLink, UInput, USwitch } from '#components'
+import KLink from '~/components/KLink.vue'
+import { UInput, USwitch } from '#components'
 
 defineProps<{ editable: boolean }>()
 
@@ -59,10 +60,9 @@ watch([autoUpdateCron, prereleaseUpdates], () => {
       <template #hint>
         Cron in {{ displayTimezone }} time, installs only while no run is active.
         <span class="k-code">0 3 * * *</span> updates nightly at 03:00. Empty updates only via the
-        <NuxtLink
+        <KLink
           to="/system"
-          class="text-default underline underline-offset-2"
-        >System</NuxtLink> page.
+        >System</KLink> page.
       </template>
       <UInput
         v-model="autoUpdateCron"
@@ -78,12 +78,11 @@ watch([autoUpdateCron, prereleaseUpdates], () => {
     >
       <template #hint>
         Offers release candidates on the
-        <NuxtLink
+        <KLink
           to="/system"
-          class="text-default underline underline-offset-2"
-        >System</NuxtLink> page. They can be unstable. The schedule always installs stable releases only.
+        >System</KLink> page. They can be unstable. The schedule always installs stable releases only.
       </template>
-      <div class="flex lg:justify-end">
+      <div class="flex @2xl:justify-end">
         <USwitch
           v-model="prereleaseUpdates"
           :disabled="!editable || isPreset(settings, 'prereleaseUpdates')"

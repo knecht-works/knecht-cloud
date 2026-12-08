@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useTemplateRef, watch } from 'vue'
 
-defineProps<{
+const props = defineProps<{
   name: string
+  loopFrom?: number
 }>()
 
 // Starts a beat after it appears, from its standing-forward rest frame, instead of
@@ -10,33 +11,50 @@ defineProps<{
 const video = useTemplateRef<HTMLVideoElement>('video')
 watch(video, (el, _old, onCleanup) => {
   if (!el) return
-  const timer = setTimeout(() => el.play().catch(() => {}), 1000)
-  onCleanup(() => clearTimeout(timer))
+  const ext = el.canPlayType('video/mp4; codecs=hvc1') ? 'mov' : 'webm'
+  const wait = new Promise(resolve => setTimeout(resolve, 400))
+  let url = ''
+  let gone = false
+  // Played from a blob: the server answers without Range, and without it Chrome cannot seek back to `loopFrom`.
+  fetch(`/mascot/${props.name}.${ext}`)
+    .then(res => res.blob())
+    .then(async (blob) => {
+      await wait
+      if (gone) return
+      url = URL.createObjectURL(blob)
+      el.src = url
+      await el.play()
+    })
+    .catch(() => {})
+  onCleanup(() => {
+    gone = true
+    if (url) URL.revokeObjectURL(url)
+  })
 })
+
+// The seconds before `loopFrom` are an intro out of the rest frame, only what follows repeats.
+function repeat() {
+  const el = video.value
+  if (!el) return
+  el.currentTime = props.loopFrom ?? 0
+  el.play().catch(() => {})
+}
 </script>
 
 <template>
   <video
     ref="video"
-    loop
+    :loop="loopFrom === undefined"
     muted
     playsinline
     aria-hidden="true"
     :poster="`/mascot/${name}.png`"
-    class="h-96 w-auto drop-shadow-mascot motion-reduce:hidden"
-  >
-    <source
-      :src="`/mascot/${name}.mov`"
-      type="video/mp4; codecs=hvc1"
-    >
-    <source
-      :src="`/mascot/${name}.webm`"
-      type="video/webm"
-    >
-  </video>
+    class="aspect-818/768 h-[var(--mascot-h,24rem)] w-auto motion-reduce:hidden"
+    @ended="repeat"
+  />
   <img
     :src="`/mascot/${name}.png`"
     alt=""
-    class="hidden h-96 w-auto drop-shadow-mascot motion-reduce:block"
+    class="hidden aspect-818/768 h-[var(--mascot-h,24rem)] w-auto motion-reduce:block"
   >
 </template>

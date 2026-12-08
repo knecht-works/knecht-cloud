@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { UButton, UInput } from '#components'
+import KIconButton from '~/components/KIconButton.vue'
+import { UInput } from '#components'
 
 defineOptions({ inheritAttrs: false })
 
@@ -16,13 +17,10 @@ const visible = ref(false)
     :ui="{ trailing: 'pe-1' }"
   >
     <template #trailing>
-      <UButton
+      <KIconButton
         :icon="visible ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-        :aria-label="visible ? 'Hide password' : 'Show password'"
+        :label="visible ? 'Hide password' : 'Show password'"
         :aria-pressed="visible"
-        color="neutral"
-        variant="ghost"
-        size="sm"
         @click="visible = !visible"
       />
     </template>
