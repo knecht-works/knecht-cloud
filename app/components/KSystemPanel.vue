@@ -5,32 +5,28 @@ import { computed, ref } from 'vue'
 import { timeAgo, type RunStatusMeta } from '~/utils/dashboard'
 import KPanel from '~/components/KPanel.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
-import { UButton, UIcon } from '#components'
+import KTable from '~/components/KTable.vue'
+import KTableRow from '~/components/KTableRow.vue'
+import { UButton } from '#components'
 
 const { data, status, error, refresh } = useSystemInfo()
 
 type ContainerStatus = NonNullable<typeof data.value>['hostContainers'][number]['status']
 const CONTAINER_STATUS: Record<ContainerStatus, RunStatusMeta> = {
-  running: { dot: 'primary', pulse: false, text: 'var(--text-primary)', label: 'Running' },
-  healthy: { dot: 'primary', pulse: false, text: 'var(--text-primary)', label: 'Healthy' },
-  starting: { dot: 'orange', pulse: false, text: 'var(--status-orange)', label: 'Starting' },
-  restarting: { dot: 'orange', pulse: false, text: 'var(--status-orange)', label: 'Restarting' },
-  unhealthy: { dot: 'error', pulse: false, text: 'var(--status-error)', label: 'Unhealthy' },
-  paused: { dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'Paused' },
+  running: { dot: 'primary', text: 'var(--text-primary)', label: 'Running' },
+  healthy: { dot: 'primary', text: 'var(--text-primary)', label: 'Healthy' },
+  starting: { dot: 'orange', text: 'var(--status-orange)', label: 'Starting' },
+  restarting: { dot: 'orange', text: 'var(--status-orange)', label: 'Restarting' },
+  unhealthy: { dot: 'error', text: 'var(--status-error)', label: 'Unhealthy' },
+  paused: { dot: 'neutral', text: 'var(--text-muted)', label: 'Paused' },
 }
 
 const { data: changelog, status: changelogStatus } = useFetch('/api/system/releases', { lazy: true })
-const newReleases = computed(() => changelog.value?.releases.filter(r => r.isNew) ?? [])
 const FULL_CHANGELOG_URL = 'https://github.com/knecht-works/knecht-cloud/releases'
 
 const expanded = ref<Record<string, boolean>>({})
 function toggleRelease(tag: string) {
   expanded.value[tag] = !expanded.value[tag]
-}
-
-function changeCount(notes: string): string {
-  const n = notesLines(notes).filter(l => l.kind === 'item' || l.kind === 'title').length
-  return n === 1 ? '1 change' : `${n} changes`
 }
 
 type NoteLine = { text: string, kind: 'heading' | 'title' | 'item' | 'text' | 'image' }
@@ -57,6 +53,20 @@ function notesLines(notes: string): NoteLine[] {
     })
     .filter(line => !(line.kind === 'heading' && line.text === 'Highlights'))
 }
+
+const COLUMNS = [
+  { key: 'version', label: 'Version' },
+  { key: 'released', label: 'Released', end: true, class: 'hidden @lg:block' },
+  { key: 'changes', label: 'Changes', end: true },
+  { key: 'toggle' },
+]
+const GRID = 'grid grid-cols-[minmax(0,1fr)_4rem_1rem] items-center gap-x-3 @lg:grid-cols-[minmax(0,1fr)_6rem_4rem_1rem] @lg:gap-x-6'
+
+const newReleases = computed(() => (changelog.value?.releases.filter(r => r.isNew) ?? []).map((rel) => {
+  const lines = notesLines(rel.notes)
+  const changes = lines.filter(l => l.kind === 'item' || l.kind === 'title')
+  return { ...rel, lines, changes: changes.length, preview: changes[0]?.text ?? 'No notes.' }
+}))
 
 const updating = ref(false)
 const updateError = ref('')
@@ -91,172 +101,171 @@ async function runUpdate() {
 </script>
 
 <template>
-  <KPanel
-    title="Host · Sandbox"
-    icon="i-lucide-server"
-    accent="var(--primary)"
-  >
-    <template #action>
-      <UButton
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        icon="i-lucide-refresh-cw"
-        :loading="status === 'pending'"
-        @click="refresh()"
-      />
-    </template>
+  <div>
+    <KPanel
+      title="Host · Sandbox"
+      icon="i-lucide-server"
+      accent="var(--primary)"
+    >
+      <template #action>
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-refresh-cw"
+          :loading="status === 'pending'"
+          @click="refresh()"
+        />
+      </template>
 
-    <div
-      v-if="status === 'pending'"
-      class="text-xs text-dimmed"
-    >
-      Loading system info…
-    </div>
-    <div
-      v-else-if="error"
-      class="text-xs text-error"
-    >
-      {{ error.message }}
-    </div>
-    <div
-      v-else-if="data"
-      class="grid grid-cols-1 gap-x-8 gap-y-5 lg:grid-cols-2"
-    >
-      <div>
-        <h3 class="text-sm font-medium text-highlighted">
-          System
-        </h3>
-        <dl class="mt-2 flex flex-col gap-1.5 text-sm tabular-nums">
-          <div class="flex items-center justify-between gap-4">
-            <dt class="text-muted">
-              knecht
-            </dt>
-            <dd class="text-default">
-              {{ data.version.current }}
-            </dd>
-          </div>
-          <div class="flex items-center justify-between gap-4">
-            <dt class="text-muted">
-              docker
-            </dt>
-            <dd class="text-default">
-              {{ data.dockerVersion }}
-            </dd>
-          </div>
-          <div class="flex items-center justify-between gap-4">
-            <dt class="text-muted">
-              ddev
-            </dt>
-            <dd :class="data.ddevVersion ? 'text-default' : 'text-error'">
-              {{ data.ddevVersion ?? 'missing' }}
-            </dd>
-          </div>
-        </dl>
+      <div
+        v-if="status === 'pending'"
+        class="text-xs text-dimmed"
+      >
+        Loading system info…
       </div>
-      <div class="lg:border-l lg:border-muted lg:pl-8">
-        <h3 class="text-sm font-medium text-highlighted">
-          Host containers <span class="font-normal tabular-nums text-muted">{{ data.hostContainers.length }}</span>
-        </h3>
-        <div class="mt-2 flex flex-col gap-1.5">
-          <div
-            v-for="c in data.hostContainers"
-            :key="c.name"
-            class="flex items-center justify-between gap-4"
-          >
-            <span class="truncate text-sm text-default">{{ c.name }}</span>
-            <KStatusBadge :meta="CONTAINER_STATUS[c.status]" />
-          </div>
-          <span
-            v-if="!data.hostContainers.length"
-            class="text-sm text-muted"
-          >None running.</span>
-        </div>
+      <div
+        v-else-if="error"
+        class="text-xs text-error"
+      >
+        {{ error.message }}
       </div>
-
-      <div class="border-t border-muted pt-5 lg:col-span-2">
-        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div
+        v-else-if="data"
+        class="grid grid-cols-1 gap-x-8 gap-y-5 lg:grid-cols-2"
+      >
+        <div>
           <h3 class="text-sm font-medium text-highlighted">
-            What's new
+            System
           </h3>
-          <div class="flex items-center gap-4">
-            <a
-              :href="FULL_CHANGELOG_URL"
-              target="_blank"
-              rel="noopener"
-              class="flex items-center gap-1 text-xs text-dimmed transition-colors hover:text-default"
+          <dl class="mt-4 flex flex-col gap-1.5 text-sm tabular-nums">
+            <div class="flex items-center justify-between gap-4">
+              <dt class="text-muted">
+                knecht
+              </dt>
+              <dd class="text-default">
+                {{ data.version.current }}
+              </dd>
+            </div>
+            <div class="flex items-center justify-between gap-4">
+              <dt class="text-muted">
+                docker
+              </dt>
+              <dd class="text-default">
+                {{ data.dockerVersion }}
+              </dd>
+            </div>
+            <div class="flex items-center justify-between gap-4">
+              <dt class="text-muted">
+                ddev
+              </dt>
+              <dd :class="data.ddevVersion ? 'text-default' : 'text-error'">
+                {{ data.ddevVersion ?? 'missing' }}
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <div class="lg:border-l lg:border-muted lg:pl-8">
+          <h3 class="text-sm font-medium text-highlighted">
+            Host containers <span class="font-normal tabular-nums text-muted ml-0.5">{{ data.hostContainers.length }}</span>
+          </h3>
+          <div class="mt-4 flex flex-col gap-1.5">
+            <div
+              v-for="c in data.hostContainers"
+              :key="c.name"
+              class="flex items-center justify-between gap-4"
             >
-              Full changelog
-              <UIcon
-                name="i-lucide-arrow-up-right"
-                class="size-3"
-              />
-            </a>
-            <UButton
-              v-if="data.version.updateAvailable"
-              size="lg"
-              color="primary"
-              :loading="updating"
-              @click="runUpdate()"
-            >
-              {{ updating ? `Updating to ${data.version.latest}…` : `Update to ${data.version.latest}` }}
-            </UButton>
+              <span class="truncate text-sm text-default">{{ c.name }}</span>
+              <KStatusBadge :meta="CONTAINER_STATUS[c.status]" />
+            </div>
+            <span
+              v-if="!data.hostContainers.length"
+              class="text-sm text-muted"
+            >None running.</span>
           </div>
         </div>
-        <span
-          v-if="updateError"
-          class="mt-2 block text-xs text-error"
-        >{{ updateError }}</span>
-        <span
-          v-if="updateStale"
-          class="mt-2 block text-xs text-dimmed"
-        >Still updating. Check `docker logs knecht-updater` on the server.</span>
-        <div
-          v-if="changelogStatus === 'pending'"
-          class="mt-3 text-xs text-dimmed"
-        >
-          Loading changelog…
-        </div>
-        <div
-          v-else-if="!newReleases.length"
-          class="mt-3 text-xs text-dimmed"
-        >
-          Up to date. Nothing to install.
-        </div>
-        <div
-          v-else
-          class="mt-2 flex flex-col"
-        >
-          <div
-            v-for="rel in newReleases"
-            :key="rel.tag"
-            class="border-b border-muted last:border-0"
+      </div>
+    </KPanel>
+
+    <section
+      v-if="data"
+      class="@container mt-6"
+    >
+      <div class="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+        <h2 class="text-lg font-medium text-highlighted">
+          What's new
+        </h2>
+        <div class="flex items-center gap-2.5">
+          <UButton
+            :to="FULL_CHANGELOG_URL"
+            target="_blank"
+            label="Full changelog"
+            color="neutral"
+            variant="subtle"
+            size="lg"
+          />
+          <UButton
+            v-if="data.version.updateAvailable"
+            size="lg"
+            color="primary"
+            :loading="updating"
+            @click="runUpdate()"
           >
-            <button
-              type="button"
-              class="group/row flex w-full cursor-pointer items-center gap-2.5 py-2.5 text-left"
-              @click="toggleRelease(rel.tag)"
-            >
-              <UIcon
-                name="i-lucide-chevron-right"
-                class="size-3.5 flex-none text-dimmed transition-[transform,color] group-hover/row:text-primary"
-                :class="expanded[rel.tag] && 'rotate-90'"
-              />
-              <span class="text-sm tabular-nums text-default transition-colors group-hover/row:text-highlighted">{{ rel.tag }}</span>
-              <span class="text-xs text-muted">{{ timeAgo(rel.publishedAt) }}</span>
-              <span class="ml-auto text-xs tabular-nums text-muted">{{ changeCount(rel.notes) }}</span>
-            </button>
-            <ul
-              v-if="expanded[rel.tag]"
-              class="flex flex-col gap-1.5 pb-3 pl-6"
-            >
+            {{ updating ? `Updating to ${data.version.latest}…` : `Update to ${data.version.latest}` }}
+          </UButton>
+        </div>
+      </div>
+      <p
+        v-if="updateError"
+        class="mb-3 text-xs text-error"
+      >
+        {{ updateError }}
+      </p>
+      <p
+        v-if="updateStale"
+        class="mb-3 text-xs text-muted"
+      >
+        Still updating. Check `docker logs knecht-updater` on the server.
+      </p>
+      <p
+        v-if="changelogStatus === 'pending'"
+        class="text-sm text-muted"
+      >
+        Loading changelog…
+      </p>
+      <p
+        v-else-if="!newReleases.length"
+        class="text-sm text-muted"
+      >
+        Up to date. Nothing to install.
+      </p>
+      <KTable
+        v-else
+        :columns="COLUMNS"
+        :grid="GRID"
+      >
+        <KTableRow
+          v-for="rel in newReleases"
+          :key="rel.tag"
+          :grid="GRID"
+          :open="!!expanded[rel.tag]"
+          @toggle="toggleRelease(rel.tag)"
+        >
+          <span class="min-w-0">
+            <span class="block truncate text-sm font-medium tabular-nums text-highlighted">{{ rel.tag }}</span>
+            <span class="mt-0.5 block truncate text-xs text-dimmed">{{ rel.preview }}</span>
+          </span>
+          <span class="hidden text-right text-sm tabular-nums text-muted @lg:block">{{ timeAgo(rel.publishedAt) }}</span>
+          <span class="text-right text-sm tabular-nums text-default">{{ rel.changes }}</span>
+          <template #expanded>
+            <ul class="flex flex-col gap-1.5 px-2.5 py-1.5">
               <li
-                v-for="(line, i) in notesLines(rel.notes)"
+                v-for="(line, i) in rel.lines"
                 :key="i"
                 class="flex gap-2 leading-normal"
                 :class="{
-                  'mt-2 text-sm font-medium text-highlighted first:mt-0': line.kind === 'heading' || line.kind === 'title',
-                  'max-w-prose text-xs text-muted': line.kind === 'item' || line.kind === 'text',
+                  'mt-2 text-base font-medium text-highlighted first:mt-0': line.kind === 'heading' || line.kind === 'title',
+                  'max-w-4xl text-sm text-muted': line.kind === 'item' || line.kind === 'text',
                 }"
               >
                 <span
@@ -276,15 +285,15 @@ async function runUpdate() {
                 >{{ line.text }}</span>
               </li>
               <li
-                v-if="!notesLines(rel.notes).length"
-                class="text-xs text-dimmed"
+                v-if="!rel.lines.length"
+                class="text-sm text-dimmed"
               >
                 No notes.
               </li>
             </ul>
-          </div>
-        </div>
-      </div>
-    </div>
-  </KPanel>
+          </template>
+        </KTableRow>
+      </KTable>
+    </section>
+  </div>
 </template>

@@ -224,15 +224,15 @@ defineExpose({ insertVar, acceptsVars: () => !!props.field.vars })
         <div
           v-if="open && matches.length"
           ref="list"
-          class="fixed z-50 max-h-60 overflow-y-auto rounded-md border border-default bg-elevated"
-          :style="{ boxShadow: 'var(--shadow-panel)', top: `${pos.top}px`, left: `${pos.left}px`, width: `${pos.width}px` }"
+          class="fixed z-50 max-h-60 overflow-y-auto rounded-md border border-default bg-elevated shadow-panel"
+          :style="{ top: `${pos.top}px`, left: `${pos.left}px`, width: `${pos.width}px` }"
         >
           <button
             v-for="(v, i) in matches"
             :key="v.path"
             type="button"
             class="flex w-full items-baseline gap-2.5 px-3 py-2 text-left"
-            :style="i === active ? { background: 'var(--ui-bg-accented)' } : undefined"
+            :class="i === active && 'bg-accented'"
             @mousedown.prevent="pick(v.path)"
             @mousemove="active = i"
           >

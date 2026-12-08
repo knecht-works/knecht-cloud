@@ -1,7 +1,7 @@
 import withNuxt from './.nuxt/eslint.config.mjs'
-import { buttonClasses, buttonVariant, controlRowSize, defaultControlSize, iconOrLabel, labeledControl, themedOnly } from './eslint/form-rules.mjs'
+import { buttonClasses, buttonVariant, controlRowSize, defaultControlSize, iconOrLabel, labeledControl, themedOnly, helpBelow } from './eslint/form-rules.mjs'
 import { neutralTokens } from './eslint/color-rules.mjs'
-import { noDashes, noStatusDotWithText, noUBadge, noUppercaseLabel, rareMono, statusSurface, typeScale } from './eslint/design-rules.mjs'
+import { hoverFill, noDashes, noStatusDotWithText, noUBadge, noUppercaseLabel, rareMono, statusSurface, typeScale } from './eslint/design-rules.mjs'
 
 // Every query goes through a store, so live updates cannot be skipped.
 const storeQueries = {
@@ -51,14 +51,14 @@ export default withNuxt(
   },
   {
     files: ['app/**/*.vue'],
-    plugins: { 'knecht-forms': { rules: { 'button-classes': buttonClasses, 'button-variant': buttonVariant, 'control-row-size': controlRowSize, 'default-control-size': defaultControlSize, 'icon-or-label': iconOrLabel, 'labeled-control': labeledControl, 'themed-only': themedOnly } } },
-    rules: { 'vue/no-undef-components': 'error', 'knecht-forms/button-classes': 'error', 'knecht-forms/button-variant': 'error', 'knecht-forms/control-row-size': 'error', 'knecht-forms/default-control-size': 'error', 'knecht-forms/icon-or-label': 'error', 'knecht-forms/labeled-control': 'error', 'knecht-forms/themed-only': 'error' },
+    plugins: { 'knecht-forms': { rules: { 'button-classes': buttonClasses, 'button-variant': buttonVariant, 'help-below': helpBelow, 'control-row-size': controlRowSize, 'default-control-size': defaultControlSize, 'icon-or-label': iconOrLabel, 'labeled-control': labeledControl, 'themed-only': themedOnly } } },
+    rules: { 'vue/no-undef-components': 'error', 'knecht-forms/button-classes': 'error', 'knecht-forms/button-variant': 'error', 'knecht-forms/help-below': 'error', 'knecht-forms/control-row-size': 'error', 'knecht-forms/default-control-size': 'error', 'knecht-forms/icon-or-label': 'error', 'knecht-forms/labeled-control': 'error', 'knecht-forms/themed-only': 'error' },
   },
   {
     files: ['app/**/*.{ts,vue}'],
     plugins: {
       'knecht-colors': { rules: { 'neutral-tokens': neutralTokens } },
-      'knecht-design': { rules: { 'no-ubadge': noUBadge, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes } },
+      'knecht-design': { rules: { 'no-ubadge': noUBadge, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes, 'hover-fill': hoverFill } },
     },
     rules: {
       'knecht-colors/neutral-tokens': 'error',
@@ -69,6 +69,7 @@ export default withNuxt(
       'knecht-design/status-surface': 'error',
       'knecht-design/no-status-dot-with-text': 'error',
       'knecht-design/no-dashes': 'error',
+      'knecht-design/hover-fill': 'error',
     },
   },
   {
@@ -80,6 +81,16 @@ export default withNuxt(
     // Rare display headings and KPI values are the only places allowed to use text-2xl.
     files: ['app/components/KLogo.vue', 'app/components/KTopBar.vue', 'app/components/KMetric.vue'],
     rules: { 'knecht-design/type-scale': ['error', { allow2xl: true }] },
+  },
+  {
+    // Section headings above a table or workspace sit one step below the page title.
+    files: ['app/components/KSessionHeader.vue'],
+    rules: { 'knecht-design/type-scale': ['error', { allow: ['text-lg'] }] },
+  },
+  {
+    // Release notes are long-form reading text: larger section heading and note headings.
+    files: ['app/components/KSystemPanel.vue'],
+    rules: { 'knecht-design/type-scale': ['error', { allow: ['text-lg', 'text-base'] }] },
   },
   {
     // Monospace is strictly reserved for code editors, logs, diffs, URLs, slash commands, and variable paths.
@@ -98,9 +109,21 @@ export default withNuxt(
     rules: { 'knecht-design/rare-mono': 'off' },
   },
   {
+    // Full-width rows (table rows, list rows, drawer rows) are the only places allowed to hover with bg-elevated.
+    files: [
+      'app/components/KTableRow.vue',
+      'app/components/KSecurityIssueList.vue',
+      'app/pages/sessions/index.vue',
+      'app/pages/projects/\\[id\\]/index.vue',
+      'app/pages/workflows/\\[id\\].vue',
+    ],
+    rules: { 'knecht-design/hover-fill': ['error', { allowElevated: true }] },
+  },
+  {
     // Dev-only design system showcase demonstrates tokens and display sizes.
     files: ['app/pages/kitchen-sink.vue'],
     rules: {
+      'knecht-design/hover-fill': ['error', { allowElevated: true }],
       'knecht-design/type-scale': ['error', { allow2xl: true }],
       'knecht-design/rare-mono': 'off',
     },

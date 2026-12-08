@@ -59,6 +59,7 @@
 
 @theme inline {
   --background-color-base: var(--ui-bg-base);
+  --background-color-hover: var(--ui-bg-hover);
 }
 
 /* ============================================================
@@ -107,6 +108,7 @@
   --ui-bg: oklch(0.142 0 0);
   --ui-bg-muted: var(--ui-bg);
   --ui-bg-elevated: #111113;
+  --ui-bg-hover: #1a1a1d;
   --ui-bg-accented: #232327;
 
   /* borders: hairlines as white alpha */
@@ -233,6 +235,42 @@ html {
   }
 }
 
+/* Field layout: a child fills the row unless it carries k-field-25/50/75,
+   which only apply once the form itself is wide enough. An element with
+   k-field-break is not rendered; the child after it starts a new row. */
+@utility k-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  container-type: inline-size;
+}
+@layer components {
+  .k-fields > * {
+    grid-column-end: span 4;
+  }
+}
+@utility k-field-25 {
+  @container (width >= 32rem) {
+    grid-column-end: span 1;
+  }
+}
+@utility k-field-50 {
+  @container (width >= 32rem) {
+    grid-column-end: span 2;
+  }
+}
+@utility k-field-75 {
+  @container (width >= 32rem) {
+    grid-column-end: span 3;
+  }
+}
+@utility k-field-break {
+  display: none;
+  & + * {
+    grid-column-start: 1;
+  }
+}
+
 /* Mono caption text: the load-bearing brand element. */
 @utility k-mono {
   font-family: var(--font-mono);
@@ -306,9 +344,6 @@ html {
 /* ============================================================
    Animations
    ============================================================ */
-@keyframes knecht-ping {
-  75%, 100% { transform: scale(2.2); opacity: 0; }
-}
 @keyframes knecht-march {
   to { stroke-dashoffset: -22; }
 }

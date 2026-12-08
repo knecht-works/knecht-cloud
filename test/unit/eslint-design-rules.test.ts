@@ -3,6 +3,8 @@ import { Linter } from 'eslint'
 import vueParser from 'vue-eslint-parser'
 // @ts-expect-error plain ESLint rule module without types
 import * as designRules from '../../eslint/design-rules.mjs'
+// @ts-expect-error plain ESLint rule module without types
+import * as formRules from '../../eslint/form-rules.mjs'
 
 const RULES = {
   'no-ubadge': designRules.noUBadge,
@@ -12,6 +14,8 @@ const RULES = {
   'status-surface': designRules.statusSurface,
   'no-status-dot-with-text': designRules.noStatusDotWithText,
   'no-dashes': designRules.noDashes,
+  'hover-fill': designRules.hoverFill,
+  'help-below': formRules.helpBelow,
 }
 
 function lint(rule: keyof typeof RULES, template: string, options: unknown[] = []) {
@@ -36,6 +40,7 @@ describe('knecht-design lint rules', () => {
   it('type-scale reserves text-2xl for files that opt in', () => {
     expect(lint('type-scale', '<h1 class="text-2xl" />')).toHaveLength(1)
     expect(lint('type-scale', '<h1 class="text-2xl" />', [{ allow2xl: true }])).toEqual([])
+    expect(lint('type-scale', '<h2 class="text-lg" /><p class="text-base" />', [{ allow: ['text-lg'] }])).toHaveLength(1)
   })
 
   it('rare-mono flags mono fonts but leaves the code chip alone', () => {
@@ -77,5 +82,23 @@ describe('knecht-design lint rules', () => {
     expect(lint('no-dashes', '<p>Paused — triggers will not fire</p>')).toHaveLength(1)
     expect(lint('no-dashes', `<p>{{ value ?? '–' }}</p>`)).toHaveLength(1)
     expect(lint('no-dashes', '<p>Paused: triggers will not fire</p>')).toEqual([])
+  })
+
+  it('hover-fill only allows bg-hover and bg-accented as hover fills', () => {
+    expect(lint('hover-fill', '<a class="bg-elevated hover:bg-accented" /><a class="hover:bg-hover group-hover:bg-accented data-highlighted:before:bg-accented" />')).toEqual([])
+    for (const cls of ['hover:bg-elevated', 'hover:bg-default', 'enabled:hover:bg-elevated', 'group-hover:bg-base', 'data-highlighted:not-data-disabled:before:bg-elevated']) {
+      expect(lint('hover-fill', `<a class="${cls}" />`), cls).toHaveLength(1)
+    }
+  })
+
+  it('hover-fill lets files with full-width rows opt into bg-elevated', () => {
+    expect(lint('hover-fill', '<a class="hover:bg-elevated" />', [{ allowElevated: true }])).toEqual([])
+    expect(lint('hover-fill', '<a class="hover:bg-default" />', [{ allowElevated: true }])).toHaveLength(1)
+  })
+
+  it('help-below keeps field descriptions under the field', () => {
+    expect(lint('help-below', '<UFormField label="Name" help="Shown on the card." />')).toEqual([])
+    expect(lint('help-below', '<UFormField label="Name" hint="Optional" />')).toHaveLength(1)
+    expect(lint('help-below', '<UFormField label="Name" :description="text" />')).toHaveLength(1)
   })
 })

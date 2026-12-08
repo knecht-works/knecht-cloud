@@ -154,7 +154,7 @@ async function remove() {
       </template>
 
       <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-        <div class="flex items-center gap-3 rounded-lg border border-default bg-default px-3.5 py-3">
+        <div class="flex items-center gap-3 rounded-lg border border-default bg-elevated px-3.5 py-3">
           <UAvatar
             :src="user?.avatarUrl ?? undefined"
             :alt="user?.login"
@@ -166,8 +166,8 @@ async function remove() {
               <span class="truncate text-sm text-default">{{ user?.name || user?.login }}</span>
               <KStatusBadge
                 :meta="me?.isOwner
-                  ? { dot: 'primary', pulse: false, text: 'var(--primary)', label: 'Owner' }
-                  : { dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'You' }"
+                  ? { dot: 'primary', text: 'var(--primary)', label: 'Owner' }
+                  : { dot: 'neutral', text: 'var(--text-muted)', label: 'You' }"
               />
             </div>
             <div class="text-xs text-dimmed">
@@ -179,7 +179,7 @@ async function remove() {
         <div
           v-for="m in others"
           :key="m.login"
-          class="flex items-center gap-3 rounded-lg border border-default bg-default px-3.5 py-3"
+          class="flex items-center gap-3 rounded-lg border border-default bg-elevated px-3.5 py-3"
         >
           <UAvatar
             :src="m.avatarUrl ?? undefined"
@@ -192,7 +192,7 @@ async function remove() {
               <span class="truncate text-sm text-default">{{ m.name || m.login }}</span>
               <KStatusBadge
                 v-if="m.isOwner"
-                :meta="{ dot: 'primary', pulse: false, text: 'var(--primary)', label: 'Owner' }"
+                :meta="{ dot: 'primary', text: 'var(--primary)', label: 'Owner' }"
               />
             </div>
             <div class="text-xs text-dimmed">
@@ -218,9 +218,9 @@ async function remove() {
           <div
             v-for="i in invites"
             :key="`invite-${i.id}`"
-            class="flex items-center gap-3 rounded-lg border border-dashed border-default px-3.5 py-3"
+            class="flex items-center gap-3 rounded-lg border border-dashed border-default bg-elevated px-3.5 py-3"
           >
-            <span class="flex size-7 flex-none items-center justify-center rounded-full border border-dashed border-default text-dimmed">
+            <span class="grid size-7 flex-none place-items-center rounded-md bg-accented text-muted">
               <UIcon
                 name="i-lucide-link"
                 class="size-3.5"
@@ -230,7 +230,7 @@ async function remove() {
               <div class="flex items-center gap-2">
                 <span class="truncate text-sm text-default">Invite link</span>
                 <KStatusBadge
-                  :meta="{ dot: 'neutral', pulse: false, text: 'var(--text-muted)', label: 'Pending' }"
+                  :meta="{ dot: 'neutral', text: 'var(--text-muted)', label: 'Pending' }"
                 />
               </div>
               <div class="truncate text-xs text-dimmed">
@@ -267,11 +267,11 @@ async function remove() {
 
           <button
             type="button"
-            class="flex items-center gap-3 rounded-lg border border-dashed border-default px-3.5 py-3 text-left text-sm text-muted hover:text-default disabled:opacity-60"
+            class="k-dashed flex cursor-pointer items-center gap-3 rounded-lg bg-elevated px-3.5 py-3 text-left text-sm font-medium text-default disabled:opacity-60"
             :disabled="inviting"
             @click="invite"
           >
-            <span class="flex size-7 flex-none items-center justify-center rounded-full border border-dashed border-default text-dimmed">
+            <span class="grid size-7 flex-none place-items-center rounded-md border border-accented text-primary">
               <UIcon
                 :name="inviting ? 'i-lucide-loader-circle' : 'i-lucide-plus'"
                 class="size-3.5"

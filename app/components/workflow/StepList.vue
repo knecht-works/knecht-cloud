@@ -57,7 +57,7 @@ function branchSkipped(branch: WorkflowStep[]): boolean {
     <p
       v-if="!steps.length && !top"
       class="rounded-md border border-dashed px-3 py-2.5 text-center text-xs text-dimmed"
-      :style="{ borderColor: droppable ? 'var(--primary)' : 'var(--border-muted)' }"
+      :class="droppable ? 'border-primary' : 'border-default'"
     >
       {{ droppable ? 'Drop step here.' : 'No steps yet.' }}
     </p>
@@ -70,7 +70,6 @@ function branchSkipped(branch: WorkflowStep[]): boolean {
         v-if="dropLineAt(i)"
         class="h-1 rounded-full bg-primary"
         :class="top ? 'mb-3 ml-11' : 'my-1'"
-        style="box-shadow: 0 0 10px var(--primary)"
       />
       <div
         v-else-if="!top && i > 0"
@@ -91,7 +90,6 @@ function branchSkipped(branch: WorkflowStep[]): boolean {
         >
           <div
             class="border-t border-muted bg-base px-3 pb-3 pt-2.5 @container"
-            style="box-shadow: inset 0 2px 6px -3px oklch(0 0 0 / 0.5)"
           >
             <div class="grid grid-cols-1 gap-y-4 @[36rem]:grid-cols-2 @[36rem]:gap-x-4">
               <div
@@ -119,7 +117,6 @@ function branchSkipped(branch: WorkflowStep[]): boolean {
         >
           <div
             class="border-t border-muted bg-base px-3 pb-3 pt-2.5"
-            style="box-shadow: inset 0 2px 6px -3px oklch(0 0 0 / 0.5)"
             @dragover="dnd.overAt(loopOf(s).steps, depth + 1, loopOf(s).steps.length, $event)"
           >
             <div class="mb-2.5 flex items-center gap-2">
@@ -145,7 +142,6 @@ function branchSkipped(branch: WorkflowStep[]): boolean {
       v-if="steps.length && dropLineAt(steps.length)"
       class="h-1 rounded-full bg-primary"
       :class="top ? 'mb-3 ml-11' : 'mt-1'"
-      style="box-shadow: 0 0 10px var(--primary)"
     />
   </div>
 </template>

@@ -110,7 +110,7 @@ function compact() {
   >
     <button
       type="button"
-      class="flex size-8 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-elevated"
+      class="flex size-8 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-accented"
       :aria-expanded="open"
       aria-label="Context window usage"
       @mouseenter="scheduleOpen"

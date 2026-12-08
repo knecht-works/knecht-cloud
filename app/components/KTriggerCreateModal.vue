@@ -288,7 +288,7 @@ watch(open, (isOpen) => {
               </p>
               <p
                 v-else-if="integration && !integration.configured"
-                class="rounded-md border border-muted bg-default px-3 py-2.5 text-xs leading-normal text-muted"
+                class="rounded-md border border-default bg-elevated px-3 py-2.5 text-xs leading-normal text-muted"
               >
                 {{ integration.name }} is not connected yet. Connect it in
                 <NuxtLink

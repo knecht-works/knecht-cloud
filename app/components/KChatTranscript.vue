@@ -100,7 +100,7 @@ const activity = computed(() => replyActivity(props.turns))
       >
         <button
           type="button"
-          class="flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 text-left text-xs hover:bg-elevated"
+          class="flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 text-left text-xs hover:bg-hover"
           @click="toggleGroup(block.items[0]!.id)"
         >
           <span class="flex size-4 flex-none items-center justify-center">

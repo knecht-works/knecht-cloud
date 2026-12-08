@@ -46,9 +46,10 @@ if (!import.meta.dev) {
 
 const SURFACE_DEFAULTS = [
   { key: '--ui-bg-base', label: 'bg-base', role: 'Canvas, sidebar, terminal', value: '#000000' },
-  { key: '--ui-bg', label: 'bg-default', role: 'Cards, panels, modals, dropdowns, active sidebar', value: '#0a0a0a' },
-  { key: '--ui-bg-elevated', label: 'bg-elevated', role: 'Inputs, chat prompt, badges, hovers on default', value: '#111113' },
-  { key: '--ui-bg-accented', label: 'bg-accented', role: 'Button hover, icon boxes, chips, hovers on elevated', value: '#232327' },
+  { key: '--ui-bg', label: 'bg-default', role: 'Cards, panels, modals, dropdowns', value: '#0a0a0a' },
+  { key: '--ui-bg-elevated', label: 'bg-elevated', role: 'Inputs, chat prompt, badges, code blocks', value: '#111113' },
+  { key: '--ui-bg-hover', label: 'bg-hover', role: 'Hover and active on base and default', value: '#1a1a1d' },
+  { key: '--ui-bg-accented', label: 'bg-accented', role: 'Icon boxes, chips, hover and active on elevated', value: '#232327' },
 ] as const
 
 const surfaceValues = ref<Record<string, string>>(
@@ -86,9 +87,17 @@ onBeforeUnmount(resetSurfaces)
 const SURFACE_SAMPLES = [
   { name: 'bg-base', cls: 'bg-base', desc: 'Step 0: page canvas, sidebar, terminal' },
   { name: 'bg-default', cls: 'bg-default', desc: 'Step 1: cards, panels, modals, dropdowns' },
-  { name: 'bg-elevated', cls: 'bg-elevated', desc: 'Step 2: inputs, badges, user bubbles, row hover' },
-  { name: 'bg-accented', cls: 'bg-accented', desc: 'Step 3: button hover, icon boxes, chips' },
+  { name: 'bg-elevated', cls: 'bg-elevated', desc: 'Step 2: inputs, badges, user bubbles' },
+  { name: 'bg-accented', cls: 'bg-accented', desc: 'Step 3: icon boxes, chips, hover on elevated' },
 ] as const
+
+const HOVER_RULES = [
+  { surface: 'bg-base', hover: 'hover:bg-hover', pinned: 'bg-hover', use: 'Sidebar, session nav, page header' },
+  { surface: 'bg-default', hover: 'hover:bg-hover', pinned: 'bg-hover', use: 'Menu items, chips, small rows in cards' },
+  { surface: 'bg-elevated', hover: 'hover:bg-accented', pinned: 'bg-accented', use: 'Tiles, select menu items, rows in nested boxes' },
+] as const
+
+const HOVER_ROW = 'relative flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors'
 
 const TEXT_LEVELS = [
   { name: 'text-highlighted', cls: 'text-highlighted', sample: 'Headings and active labels' },
@@ -219,7 +228,7 @@ const dropdownItems = computed(() => [
             />
           </div>
         </template>
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <div
             v-for="s in SURFACE_DEFAULTS"
             :key="s.key"
@@ -263,11 +272,11 @@ const dropdownItems = computed(() => [
               </div>
               <div class="rounded-lg border border-default bg-elevated p-4">
                 <div class="mb-2 text-xs font-medium text-muted">
-                  bg-elevated (input / badge / row hover)
+                  bg-elevated (input / badge)
                 </div>
                 <div class="rounded-lg border border-accented bg-accented p-3">
                   <div class="text-xs font-medium text-highlighted">
-                    bg-accented (button hover / chip / icon box)
+                    bg-accented (chip / icon box / hover on elevated)
                   </div>
                 </div>
               </div>
@@ -286,12 +295,123 @@ const dropdownItems = computed(() => [
                 <span class="font-medium text-default">border-accented</span> · inputs and interactive hover borders
               </div>
             </div>
-            <div class="rounded-md border border-default bg-default p-1">
-              <div class="cursor-pointer rounded-md px-3 py-2 text-sm text-default transition-colors hover:bg-elevated">
-                Hover me: row on <span class="k-code">bg-default</span> -> <span class="k-code">hover:bg-elevated</span>
+          </div>
+        </div>
+      </KPanel>
+
+      <KPanel
+        title="Hover & active states"
+        icon="i-lucide-pointer"
+      >
+        <div class="flex flex-col gap-5">
+          <div class="grid grid-cols-1 gap-3 lg:grid-cols-3">
+            <div
+              v-for="r in HOVER_RULES"
+              :key="r.surface"
+              class="flex flex-col gap-1 rounded-lg border border-default p-3"
+              :class="r.surface"
+            >
+              <div class="mb-1 px-1">
+                <div class="text-xs font-medium text-highlighted">
+                  On {{ r.surface }}
+                </div>
+                <div class="text-xs text-muted">
+                  {{ r.use }}
+                </div>
               </div>
-              <div class="cursor-pointer rounded-md bg-elevated px-3 py-2 text-sm text-default transition-colors hover:bg-accented">
-                Hover me: tile on <span class="k-code">bg-elevated</span> -> <span class="k-code">hover:bg-accented</span>
+              <div :class="[HOVER_ROW, r.hover, 'text-muted hover:text-default']">
+                <UIcon
+                  name="i-lucide-play"
+                  class="size-4 flex-none"
+                />
+                Rest (hover me)
+                <span class="k-mono ml-auto text-xs text-dimmed">{{ r.hover }}</span>
+              </div>
+              <div :class="[HOVER_ROW, r.pinned, 'text-default']">
+                <UIcon
+                  name="i-lucide-play"
+                  class="size-4 flex-none"
+                />
+                Hover
+                <span class="k-mono ml-auto text-xs text-dimmed">{{ r.pinned }}</span>
+              </div>
+              <div :class="[HOVER_ROW, r.pinned, 'text-highlighted']">
+                <span class="absolute inset-y-2 left-0 w-0.5 rounded-sm bg-primary" />
+                <UIcon
+                  name="i-lucide-play"
+                  class="size-4 flex-none text-primary"
+                />
+                Active
+                <span class="k-mono ml-auto text-xs text-dimmed">{{ r.pinned }}</span>
+              </div>
+            </div>
+          </div>
+
+          <ul class="flex list-disc flex-col gap-1 pl-5 text-xs text-muted">
+            <li>Anything with its own box (nav item, menu item, row, tile) hovers with a fill: <span class="k-code">bg-hover</span> on base and default, <span class="k-code">bg-accented</span> on elevated.</li>
+            <li>Full-width rows (table, list and drawer rows) are large surfaces, so they hover with <span class="k-code">bg-elevated</span>.</li>
+            <li>Active uses the hover fill and stays there. Text goes <span class="k-code">text-muted</span>, <span class="k-code">text-default</span> on hover, <span class="k-code">text-highlighted</span> when active.</li>
+            <li>The icon inherits the text color at rest and on hover. Only the active nav icon is primary.</li>
+          </ul>
+
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="flex flex-col gap-2 rounded-lg border border-default bg-base p-3">
+              <div class="px-1 text-xs text-muted">
+                Full-width row
+              </div>
+              <div class="overflow-hidden rounded-lg border border-default bg-default text-sm text-default">
+                <div class="cursor-pointer border-b border-muted px-3.5 py-2.5 transition-colors hover:bg-elevated">
+                  Rest (hover me)
+                </div>
+                <div class="bg-elevated px-3.5 py-2.5">
+                  Hover
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-2 rounded-lg border border-default bg-base p-3">
+              <div class="px-1 text-xs text-muted">
+                Status surface: brighten, never fade
+              </div>
+              <div class="flex cursor-pointer items-center gap-2.5 rounded-lg bg-(--primary-bg) px-3 py-2 text-sm font-medium text-primary transition hover:brightness-125">
+                <UIcon
+                  name="i-lucide-arrow-up-circle"
+                  class="size-4 flex-none"
+                />
+                Rest (hover me)
+              </div>
+              <div class="flex items-center gap-2.5 rounded-lg bg-(--primary-bg) px-3 py-2 text-sm font-medium text-primary brightness-125">
+                <UIcon
+                  name="i-lucide-arrow-up-circle"
+                  class="size-4 flex-none"
+                />
+                Hover
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-2 rounded-lg border border-default bg-base p-3">
+              <div class="px-1 text-xs text-muted">
+                Card: the border hovers, the icon box stays
+              </div>
+              <div class="k-dashed group flex cursor-pointer items-center gap-3 rounded-lg bg-default px-3.5 py-3">
+                <span class="grid size-8 flex-none place-items-center rounded-md border border-accented bg-elevated text-primary">
+                  <UIcon
+                    name="i-lucide-plus"
+                    class="size-4"
+                  />
+                </span>
+                <span class="text-sm font-medium text-default transition-colors group-hover:text-highlighted">Connect a new project</span>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-2 rounded-lg border border-default bg-base p-3">
+              <div class="px-1 text-xs text-muted">
+                Inline link or bare icon: one text step, no fill
+              </div>
+              <div class="flex items-center gap-4 px-1 py-2 text-sm">
+                <span class="cursor-pointer text-dimmed transition-colors hover:text-muted">dimmed</span>
+                <span class="cursor-pointer text-muted transition-colors hover:text-default">muted</span>
+                <span class="cursor-pointer text-default transition-colors hover:text-highlighted">default</span>
               </div>
             </div>
           </div>
@@ -371,10 +491,7 @@ const dropdownItems = computed(() => [
                 <KLastUsedBadge />
                 <span class="flex items-center gap-2 pl-2">
                   <KStatusDot color="primary" />
-                  <KStatusDot
-                    color="orange"
-                    pulse
-                  />
+                  <KStatusDot color="orange" />
                   <KStatusDot color="amber" />
                   <KStatusDot color="error" />
                   <KStatusDot color="neutral" />
@@ -907,6 +1024,87 @@ const dropdownItems = computed(() => [
               </UChatPrompt>
             </div>
           </div>
+        </div>
+      </KPanel>
+
+      <KPanel
+        title="Field layout"
+        icon="i-lucide-layout-grid"
+      >
+        <p class="mb-4 max-w-3xl text-xs leading-relaxed text-muted">
+          Forms sit in <span class="k-code">k-fields</span>. A field fills the row unless it carries
+          <span class="k-code">k-field-25</span>, <span class="k-code">k-field-50</span> or
+          <span class="k-code">k-field-75</span>; the widths of a row add up to 100 and fields stack once the form gets narrow.
+          Every gap is 16px. A description sits below its field (<span class="k-code">help</span>). An element with
+          <span class="k-code">k-field-break</span> starts a new row, an <span class="k-code">hr</span> separates groups and a headline names them.
+        </p>
+        <div class="k-fields">
+          <UFormField
+            label="50"
+            help="A description always sits below the field."
+            class="k-field-50"
+          >
+            <UInput
+              placeholder="k-field-50"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="25"
+            class="k-field-25"
+          >
+            <UInput
+              placeholder="k-field-25"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="25"
+            class="k-field-25"
+          >
+            <UInput
+              placeholder="k-field-25"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="75"
+            class="k-field-75"
+          >
+            <UInput
+              placeholder="k-field-75"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="25"
+            class="k-field-25"
+          >
+            <UInput
+              placeholder="k-field-25"
+              class="w-full"
+            />
+          </UFormField>
+          <hr class="border-muted">
+          <h3 class="text-sm font-medium text-highlighted">
+            Headline
+          </h3>
+          <UFormField
+            label="50"
+            class="k-field-50"
+          >
+            <UInput
+              placeholder="k-field-50"
+              class="w-full"
+            />
+          </UFormField>
+          <span class="k-field-break" />
+          <UFormField label="100 after a break">
+            <UInput
+              placeholder="No width class"
+              class="w-full"
+            />
+          </UFormField>
         </div>
       </KPanel>
 

@@ -73,6 +73,12 @@ export default defineNuxtConfig({
     watchOptions: {
       usePolling: !!process.env.KNECHT_DEV_POLLING,
     },
+    // With polling, Rollup re-arms its watch on every change via fs.unwatchFile,
+    // which also drops Vite's poll on the same file: after one edit the app
+    // would stay on a stale app.config.ts until a restart.
+    rollupConfig: {
+      watch: { exclude: ['**/app/app.config.ts'] },
+    },
     // The run page's web terminal (server/api/runs/[id]/terminal.ts).
     experimental: {
       websocket: true,

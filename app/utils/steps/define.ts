@@ -5,12 +5,13 @@ export interface StepField {
   key: string
   label: string
   input: 'text' | 'textarea' | 'switch' | 'model' | 'code'
-  lang?: 'javascript' | 'bash'
+  lang?: 'javascript' | 'bash' | 'markdown'
   hint?: string
   placeholder?: string
   required?: boolean
   rows?: number
   vars?: boolean
+  width?: 25 | 50 | 75
 }
 
 export interface StepVar {

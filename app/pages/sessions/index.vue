@@ -221,7 +221,7 @@ function toggle(sessionId: number) {
               v-for="run in r.group.runs"
               :key="run.id"
               :to="runWorkspacePath(run.projectId, run.id)"
-              class="rounded-md px-2.5 py-2 transition-colors hover:bg-default"
+              class="rounded-md px-2.5 py-2 transition-colors hover:bg-elevated"
               :class="GRID"
             >
               <span class="flex min-w-0 items-baseline gap-2">
