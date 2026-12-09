@@ -1,8 +1,9 @@
 import type { ProjectPlan } from '@knecht-works/bote'
-import type { Project, Session, WorkflowRow } from '#server/db/schema'
+import type { Project, Session, Trigger, WorkflowRow } from '#server/db/schema'
 import type { TriggerConfig } from '#shared/utils/trigger-form'
 import { isAlert, PROJECT_MINIMUM } from '#shared/utils/security'
 import type { Step } from '#shared/utils/workflow'
+import type { TriggerInputs } from '#server/utils/inputs'
 import { conditionsPass, listedOnlyKeys, triggerEvent } from '#server/integrations/trigger-config'
 import { findQueuedTriggerRun, latestTriggerRunSessionId, updateRun, workflowRanOnProjectVersion } from '#server/stores/runs'
 import { listSessionObjectRows } from '#server/stores/session-objects'
@@ -43,13 +44,21 @@ export function fireSecurityTriggers(project: Project, plan: ProjectPlan, notice
       updateRun(waiting.id, { inputs: securityInputs(plan, allActions, 'published', checks.npmDir, folded), objectVersion: folded.join(',') })
       return [waiting.id]
     }
-    const session = securitySession(t.workflowId, project.id)
-    const inputs = securityInputs(plan, allActions, 'published', checks.npmDir, ids)
-    const fired = fireTrigger(t, { projectIds: [project.id], inputs, version, ...(session ? { session } : {}) })
-    if (session && fired.length) setObjectlessSessionStatus(session, 'open')
-    return fired
+    return startSecurityRun(t, project, securityInputs(plan, allActions, 'published', checks.npmDir, ids), version)
   })
   return [...new Set(runIds)]
+}
+
+export function runSecurityTrigger(t: Trigger, project: Project, inputs: TriggerInputs): number[] {
+  const waiting = findQueuedTriggerRun('security', t.workflowId, project.id)
+  return waiting ? [waiting.id] : startSecurityRun(t, project, inputs)
+}
+
+function startSecurityRun(t: Trigger, project: Project, inputs: TriggerInputs, version?: string): number[] {
+  const session = securitySession(t.workflowId, project.id)
+  const fired = fireTrigger(t, { projectIds: [project.id], inputs, ...(version ? { version } : {}), ...(session ? { session } : {}) })
+  if (session && fired.length) setObjectlessSessionStatus(session, 'open')
+  return fired
 }
 
 // Security issues build on each other, so a run continues the last one's branch and pull request until that closed.
