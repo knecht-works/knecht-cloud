@@ -9,6 +9,7 @@ import { linkCheckAction } from '#server/workflows/actions/link-check'
 import { createBranchAction } from '#server/workflows/actions/create-branch'
 import { createCommitAction } from '#server/workflows/actions/create-commit'
 import { createPrAction } from '#server/workflows/actions/create-pr'
+import { commentPrAction } from '#server/workflows/actions/comment-pr'
 
 export type { ActionDef, ActionRuntime, RegisteredAction } from '#server/workflows/actions/types'
 export { ActionError } from '#server/workflows/actions/types'
@@ -23,6 +24,7 @@ export const ACTIONS: RegisteredAction[] = [
   createBranchAction,
   createCommitAction,
   createPrAction,
+  commentPrAction,
 ]
 
 const BY_TYPE = new Map(ACTIONS.map(a => [a.type, a]))
