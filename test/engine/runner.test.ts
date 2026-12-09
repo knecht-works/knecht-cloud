@@ -383,11 +383,11 @@ describe('runner', () => {
     expect(getRun(run.id).status).toBe('cancelled')
   })
 
-  it('removes a new session whose running preview boot is cancelled, and keeps one that had a run', async () => {
+  it('stops a new session whose running preview boot is cancelled, and leaves one that was up as it was', async () => {
     const project = makeProject()
     const fresh = makeRun(project, [{ type: 'ddev-start', id: 'boot-preview' }])
-    const earlier = makeRun(project, [], { status: 'success' })
-    const again = makeRun(project, [{ type: 'ddev-start', id: 'boot-preview' }], { sessionId: earlier.sessionId })
+    const up = makeSession(project, { envState: 'up', tier: 'code' })
+    const again = makeRun(project, [{ type: 'ddev-start', id: 'boot-preview' }], { sessionId: up.id })
     for (const run of [fresh, again]) {
       startEnvStack.mockImplementationOnce((...args: unknown[]) => new Promise((_, reject) => {
         const signal = args[2] as AbortSignal
@@ -395,10 +395,10 @@ describe('runner', () => {
         cancelRun(run.id)
       }))
       await startRun(run.id, project)
+      expect(getRun(run.id).status).toBe('cancelled')
     }
-    expect(getSessionRow(fresh.sessionId)).toBeUndefined()
-    expect(getRun(again.id).status).toBe('cancelled')
-    expect(getSessionRow(earlier.sessionId)).toBeDefined()
+    await vi.waitFor(() => expect(getSessionRow(fresh.sessionId).envState).toBe('stopped'))
+    expect(getSessionRow(up.id).envState).toBe('up')
   })
 
   it('records each step row\'s byte offset into the run log', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { callRoute } from '../helpers/routes'
-import { getSessionRow, makeProject, makeRun } from '../helpers/db'
+import { getRun, getSessionRow, makeProject, makeRun } from '../helpers/db'
 
 vi.mock('#server/daemon/runner', () => ({ cancelRun: () => {} }))
 vi.mock('#server/integrations/assignee', () => ({ handBackObject: async () => {} }))
@@ -45,18 +45,13 @@ describe('POST /api/runs/:id/cancel', () => {
     await expect(reboot).resolves.toBe('done')
   })
 
-  it('removes a new session whose queued preview boot is cancelled', async () => {
+  it('keeps a new session whose queued run is cancelled and marks the run Cancelled', async () => {
     const project = makeProject()
-    const boot = makeRun(project, [{ type: 'ddev-start', id: 'boot-preview' }], { status: 'queued' })
-    await cancel(boot.id)
-    expect(getSessionRow(boot.sessionId)).toBeUndefined()
-  })
-
-  it('keeps a session that already had a run when its queued preview boot is cancelled', async () => {
-    const project = makeProject()
-    const first = makeRun(project, [], { status: 'success' })
-    const boot = makeRun(project, [{ type: 'ddev-start', id: 'boot-preview' }], { sessionId: first.sessionId, status: 'queued' })
-    await cancel(boot.id)
-    expect(getSessionRow(boot.sessionId)).toBeDefined()
+    for (const steps of [[{ type: 'ddev-start', id: 'boot-preview' }], null] as const) {
+      const queued = makeRun(project, [], { status: 'queued', steps: steps ? [...steps] : null })
+      expect((await cancel(queued.id)).status).toBe(200)
+      expect(getSessionRow(queued.sessionId)).toBeDefined()
+      expect(getRun(queued.id).status).toBe('cancelled')
+    }
   })
 })
