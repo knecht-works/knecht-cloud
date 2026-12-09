@@ -9,7 +9,7 @@ import KRunSparkline from '~/components/KRunSparkline.vue'
 import KRunStatsText from '~/components/KRunStatsText.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import KAutomationToggle from '~/components/KAutomationToggle.vue'
-import { NuxtLink } from '#components'
+import { NuxtLink, UTooltip } from '#components'
 
 defineProps<{
   id: number
@@ -67,10 +67,12 @@ const emit = defineEmits<{ toggle: [] }>()
       </div>
 
       <div class="flex flex-none justify-end sm:w-24">
-        <KStatusBadge
+        <UTooltip
           v-if="status"
-          :meta="status"
-        />
+          text="Last run"
+        >
+          <KStatusBadge :meta="status" />
+        </UTooltip>
       </div>
 
       <KAutomationToggle
