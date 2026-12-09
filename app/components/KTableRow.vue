@@ -13,31 +13,30 @@ defineEmits<{ toggle: [] }>()
 
 <template>
   <div class="border-b border-muted last:border-b-0">
-    <!-- With a link the row opens it and only the chevron toggles; cells that hold their own links sit above it on z-1. -->
+    <!-- With a link the row toggles and only the arrow opens it; cells that hold their own links sit above the toggle on z-1. -->
     <div
       v-if="to"
       class="relative px-4.5 py-3.5 transition-colors hover:bg-elevated"
       :class="grid"
     >
-      <NuxtLink
-        :to="to"
-        :aria-label="label"
-        class="absolute inset-0"
-      />
-      <slot />
       <button
         type="button"
         :aria-expanded="open"
         aria-label="Toggle details"
-        class="relative z-1 -m-2 flex cursor-pointer p-2 text-dimmed transition-colors hover:text-highlighted"
+        class="absolute inset-0 cursor-pointer"
         @click="$emit('toggle')"
+      />
+      <slot />
+      <NuxtLink
+        :to="to"
+        :aria-label="label"
+        class="relative z-1 -m-2 flex p-2 text-dimmed transition-colors hover:text-highlighted"
       >
         <UIcon
-          name="i-lucide-chevron-down"
-          class="size-4 transition-transform"
-          :class="open ? 'rotate-180' : ''"
+          name="i-lucide-arrow-right"
+          class="size-4"
         />
-      </button>
+      </NuxtLink>
     </div>
     <button
       v-else
