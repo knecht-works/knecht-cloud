@@ -237,10 +237,10 @@ export function listRunSessionIds(runIds: number[]): number[] {
 }
 
 // A mention run is executed by its follow-up, so only workflow runs are dispatched.
-export function listQueuedWorkflowRuns(): { run: Pick<Run, 'id' | 'sessionId'>, project: Project }[] {
+export function listQueuedWorkflowRuns(): { run: Pick<Run, 'id' | 'sessionId' | 'projectId' | 'workflowId' | 'trigger'>, project: Project }[] {
   return db
     .select({
-      run: { id: schema.runs.id, sessionId: schema.runs.sessionId },
+      run: { id: schema.runs.id, sessionId: schema.runs.sessionId, projectId: schema.runs.projectId, workflowId: schema.runs.workflowId, trigger: schema.runs.trigger },
       project: schema.projects,
     })
     .from(schema.runs)
@@ -248,6 +248,24 @@ export function listQueuedWorkflowRuns(): { run: Pick<Run, 'id' | 'sessionId'>, 
     .where(and(eq(schema.runs.status, 'queued'), eq(schema.runs.kind, 'workflow')))
     .orderBy(asc(schema.runs.id))
     .all()
+}
+
+export function listRunningTriggerRuns(trigger: string): Pick<Run, 'projectId' | 'workflowId'>[] {
+  return db.select({ projectId: schema.runs.projectId, workflowId: schema.runs.workflowId })
+    .from(schema.runs)
+    .where(and(eq(schema.runs.trigger, trigger), eq(schema.runs.status, 'running')))
+    .all()
+}
+
+export function findQueuedTriggerRun(trigger: string, workflowId: number, projectId: number): Run | undefined {
+  return db.select().from(schema.runs)
+    .where(and(
+      eq(schema.runs.trigger, trigger),
+      eq(schema.runs.workflowId, workflowId),
+      eq(schema.runs.projectId, projectId),
+      eq(schema.runs.status, 'queued'),
+    ))
+    .get()
 }
 
 export function listRunningWorkflowRunIds(projectId: number): number[] {

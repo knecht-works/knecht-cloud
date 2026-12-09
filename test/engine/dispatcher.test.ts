@@ -52,6 +52,29 @@ describe('dispatchRuns per-session serialization', () => {
     await finish(second.id)
   })
 
+  it('runs one security run of a workflow per project at a time', async () => {
+    const { db, schema } = await import('#server/db')
+    const project = makeProject()
+    const other = makeProject()
+    const workflow = db.insert(schema.workflows).values({ name: 'Security updates', steps: [] }).returning().get()
+    const security = { trigger: 'security', workflowId: workflow.id }
+    const first = makeRun(project, [], security)
+    const second = makeRun(project, [], security)
+    const elsewhere = makeRun(other, [], security)
+    const before = started.length
+
+    dispatchRuns()
+    expect(started.slice(before)).toEqual([first.id, elsewhere.id])
+
+    dispatchRuns()
+    expect(started.slice(before)).toEqual([first.id, elsewhere.id])
+
+    await finish(first.id)
+    expect(started.slice(before)).toEqual([first.id, elsewhere.id, second.id])
+    await finish(elsewhere.id)
+    await finish(second.id)
+  })
+
   it('a mention run goes to its follow-up, never the runner, and never blocks it', async () => {
     const { db, schema } = await import('#server/db')
     const project = makeProject()
