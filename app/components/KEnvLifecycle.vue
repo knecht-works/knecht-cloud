@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { EnvAction, EnvState } from '#shared/utils/run'
+import type { EnvState, SessionAction } from '#shared/utils/run'
 import KEmptyState from '~/components/KEmptyState.vue'
 import { NuxtTime } from '#components'
 
 const props = defineProps<{
-  actions: EnvAction[]
+  actions: SessionAction[]
   envState: EnvState
   workflowId: number | null
   previewLost: boolean
@@ -13,7 +13,7 @@ const props = defineProps<{
   restarting: boolean
 }>()
 
-const can = (action: EnvAction) => props.actions.includes(action)
+const can = (action: SessionAction) => props.actions.includes(action)
 
 defineEmits<{
   revive: []

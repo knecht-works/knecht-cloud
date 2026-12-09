@@ -30,6 +30,8 @@ export interface EnvActionInput {
   hasEnv: boolean
   previewReady: boolean
   previewLost: boolean
+  // Every run of the session was cancelled before it finished: a reboot would bring back only a code workspace nobody used.
+  neverBooted?: boolean
 }
 
 // A session becomes a preview only once its boot finishes, so a stopped half-boot is retried, not rebooted.
@@ -47,11 +49,32 @@ export function envActions(input: EnvActionInput): EnvAction[] {
   if (envState === 'up') actions.push('terminal', 'ide')
   if (envState === 'up' && !working) actions.push('stop')
   if (envState === 'stopped' && !working) actions.push('archive')
-  if (envState === 'stopped' && !working && !unfinished) actions.push('reboot')
+  if (envState === 'stopped' && !working && !unfinished && !input.neverBooted) actions.push('reboot')
   if (envState === 'archived' && !working) actions.push('restore')
   if (!hasEnv && !previewLost && !working) actions.push('startPreview')
   if (envState === 'up' && previewLost && !working) actions.push('bootPreview')
   return actions
+}
+
+export type SessionAction = EnvAction | 'cancelRun' | 'runAgain' | 'retry' | 'resume'
+
+export interface SessionActionInput extends EnvActionInput {
+  status: string
+  kind: 'workflow' | 'mention'
+  workflowId: number | null
+  rolledBack: boolean
+}
+
+export function sessionActions(input: SessionActionInput): { actions: SessionAction[], primaryAction: SessionAction | null } {
+  const env = envActions(input)
+  const run: SessionAction[] = []
+  if (input.status === 'queued' || input.status === 'running') run.push('cancelRun')
+  const retryable = !input.operation && input.kind !== 'mention' && (input.status === 'failed' || (input.status === 'cancelled' && !input.rolledBack))
+  // Run again would reset the checkout, and a session's own boot runs on top of its work.
+  if (retryable) run.push(...(input.workflowId === null ? ['retry' as const] : ['runAgain' as const, 'resume' as const]))
+  const primaryAction = run.find(a => a === 'runAgain' || a === 'retry')
+    ?? (input.rolledBack && env.includes('startPreview') && !env.includes('restore') ? 'startPreview' : null)
+  return { actions: [...run, ...env], primaryAction }
 }
 
 // A run that only boots the preview leaves nothing to finish once cancelled: the cancel put the session back as it was.

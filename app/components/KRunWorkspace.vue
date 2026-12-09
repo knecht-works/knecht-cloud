@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { cancellable, cancelledRunBlocksFollowups, type EnvAction, type EnvTransition } from '#shared/utils/run'
+import { cancellable, cancelledRunBlocksFollowups, type EnvTransition, type SessionAction } from '#shared/utils/run'
 import { liveTopics } from '#shared/utils/live-topics'
 import type { SessionRun } from '~/composables/useSessionLogs'
 import type { SessionGroup, SessionHeaderRun } from '~/utils/dashboard'
@@ -72,21 +72,18 @@ function refreshWorkspace() {
 }
 
 // A click awaiting its answer offers nothing more, like the operation it started.
-const actions = computed<EnvAction[]>(() => pending.value ? (cancellable(pending.value) ? ['cancel'] : []) : run.value?.envActions ?? [])
+const actions = computed<SessionAction[]>(() => pending.value ? (cancellable(pending.value) ? ['cancel'] : []) : run.value?.actions ?? [])
+const primaryAction = computed(() => pending.value ? null : run.value?.primaryAction ?? null)
 
 const header = computed(() => {
   const r = run.value!
   return {
     runId: r.id,
     sessionId: r.sessionId,
-    workflowId: r.workflowId,
-    status: r.status,
-    rolledBack: r.rolledBack,
-    kind: r.kind,
     actions: actions.value,
+    primaryAction: primaryAction.value,
     busy: busy.value,
     prs: prs.value,
-    isLive: isLive.value,
   }
 })
 const headerEvents = {

@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import type { EnvAction, EnvTransition } from '#shared/utils/run'
-import type { RunStatus } from '~/utils/dashboard'
+import type { EnvTransition, SessionAction } from '#shared/utils/run'
 import { useToastError } from '~/composables/useToastError'
 import { computed, ref } from 'vue'
 import { useRunServices } from '~/composables/useRuns'
@@ -13,14 +12,10 @@ import { UDropdownMenu } from '#components'
 const props = defineProps<{
   runId: number
   sessionId: number
-  workflowId: number | null
-  status: RunStatus
-  rolledBack: boolean
-  kind: 'workflow' | 'mention'
-  actions: EnvAction[]
+  actions: SessionAction[]
+  primaryAction: SessionAction | null
   busy: EnvTransition | null
   prs: { url: string, label: string }[]
-  isLive: boolean
 }>()
 
 const emit = defineEmits<{
@@ -33,7 +28,8 @@ const emit = defineEmits<{
 
 const toastError = useToastError()
 
-const can = (action: EnvAction) => props.actions.includes(action)
+const can = (action: SessionAction) => props.actions.includes(action)
+const tone = (action: SessionAction) => props.primaryAction === action ? 'primary' as const : undefined
 
 const { data: services } = useRunServices(props.runId)
 const KNOWN_SERVICES: Record<string, { label: string, icon: string }> = {
@@ -164,14 +160,12 @@ const tools = computed(() => can('terminal')
     }))
   : [])
 
-const retryable = computed(() => (props.status === 'failed' || (props.status === 'cancelled' && !props.rolledBack)) && props.kind !== 'mention')
-
 const menuItems = computed(() => {
   const lifecycle = [
     ...(can('stop') ? [{ label: 'Stop environment', icon: 'i-lucide-power-off', onSelect: () => envAction('stop') }] : []),
     ...(can('archive') ? [{ label: 'Archive environment', icon: 'i-lucide-archive', onSelect: () => envAction('archive') }] : []),
   ]
-  const preview = can('startPreview')
+  const preview = can('startPreview') && props.primaryAction !== 'startPreview'
     ? [{ label: 'Start preview', icon: 'i-lucide-monitor-play', disabled: startingPreview.value, onSelect: startPreview }]
     : []
   const remove = [{
@@ -180,7 +174,7 @@ const menuItems = computed(() => {
     color: 'error' as const,
     onSelect: () => { confirmDelete.value = true },
   }]
-  const run = retryable.value && props.workflowId !== null
+  const run = can('resume')
     ? [{ label: 'Resume from the failed step', icon: 'i-lucide-step-forward', disabled: retrying.value || !!props.busy, onSelect: retry }]
     : []
   return [run, [...preview, ...lifecycle, ...remove]].filter(group => group.length)
@@ -196,17 +190,20 @@ interface PinnedAction {
 }
 
 const pinned = computed<PinnedAction[]>(() => [
-  ...(props.isLive
+  ...(can('cancelRun')
     ? [{ label: 'Cancel run', icon: 'i-lucide-square', disabled: cancelling.value, onSelect: cancel, color: 'error' as const }]
     : can('cancel')
       ? [{ label: 'Cancel', icon: 'i-lucide-square', disabled: cancellingEnv.value, onSelect: cancelEnv, color: 'error' as const }]
       : []),
-  ...(!retryable.value || props.busy
-    ? []
-    : props.workflowId !== null
-      ? [{ label: 'Run workflow again', icon: 'i-lucide-rotate-ccw', disabled: restarting.value, onSelect: runAgain, color: 'primary' as const }]
-      // Run again would reset the checkout, and a session's boot runs on top of its work.
-      : [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', disabled: retrying.value, onSelect: retry, color: 'primary' as const }]),
+  ...(props.primaryAction === 'startPreview'
+    ? [{ label: 'Start preview', icon: 'i-lucide-monitor-play', disabled: startingPreview.value, onSelect: startPreview, color: 'primary' as const }]
+    : []),
+  ...(can('runAgain')
+    ? [{ label: 'Run workflow again', icon: 'i-lucide-rotate-ccw', disabled: restarting.value, onSelect: runAgain, color: tone('runAgain') }]
+    : []),
+  ...(can('retry')
+    ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', disabled: retrying.value, onSelect: retry, color: tone('retry') }]
+    : []),
   ...props.prs.map(pr => ({ label: `Open ${pr.label}`, icon: 'i-lucide-git-pull-request', to: pr.url, color: 'primary' as const })),
   ...(can('reboot') || can('restore')
     ? [{ label: 'Reboot environment', icon: 'i-lucide-power', onSelect: () => envAction(can('restore') ? 'restore' : 'reboot') }]

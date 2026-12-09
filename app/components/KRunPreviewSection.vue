@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { EnvAction, EnvState, EnvTransition } from '#shared/utils/run'
+import type { EnvState, EnvTransition, SessionAction } from '#shared/utils/run'
 import { useToastError } from '~/composables/useToastError'
 import { ref } from 'vue'
 import { $fetch } from '#imports'
@@ -13,7 +13,7 @@ const props = defineProps<{
   sessionId: number
   previewHosts: string[]
   hasPreviewTarget: boolean
-  actions: EnvAction[]
+  actions: SessionAction[]
   envState: EnvState
   hasEnv: boolean
   previewLost: boolean
