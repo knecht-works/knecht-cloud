@@ -3,7 +3,7 @@ import { requireProject } from '#server/stores/projects'
 import { getSecurityPlan } from '#server/stores/security-plans'
 import { requireIntParam } from '#server/utils/http'
 import { fixActions, projectChecks, securityInputs, securityTriggerOf } from '#server/utils/security'
-import { fireTrigger } from '#server/utils/triggers'
+import { runSecurityTrigger } from '#server/utils/security-trigger'
 
 export default defineEventHandler((event) => {
   const project = requireProject(requireIntParam(event))
@@ -13,7 +13,7 @@ export default defineEventHandler((event) => {
   const checks = projectChecks(project)
   const actions = plan ? fixActions(plan) : []
   if (!plan || !actions.length) throw createError({ statusCode: 409, statusMessage: 'No update closes a security issue' })
-  const [runId] = fireTrigger(trigger, { projectIds: [project.id], inputs: securityInputs(plan, actions, 'manual', checks.npmDir) })
+  const [runId] = runSecurityTrigger(trigger, project, securityInputs(plan, actions, 'manual', checks.npmDir))
   if (!runId) throw createError({ statusCode: 409, statusMessage: 'The security workflow must be published and enabled' })
   return { runId }
 })

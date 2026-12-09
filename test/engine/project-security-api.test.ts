@@ -2,9 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import type { ProjectPlan } from '@knecht-works/bote'
 import { callRoute } from '../helpers/routes'
-import { getRun, makeProject } from '../helpers/db'
+import { getRun, makeProject, makeRun, makeSession } from '../helpers/db'
 
 vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/utils/github-credentials', async importOriginal => ({
+  ...await importOriginal<typeof import('#server/utils/github-credentials')>(),
+  isGithubAppConfigured: () => true,
+}))
 
 const { db, schema } = await import('#server/db')
 const { saveSecurityPlan } = await import('#server/stores/security-plans')
@@ -66,6 +70,22 @@ describe('POST /api/projects/:id/security/run', () => {
     const fired = getRun((res.json as { runId: number }).runId)
     expect(fired).toMatchObject({ projectId: project.id, workflowId: workflow.id, triggerId: trigger.id, trigger: 'security' })
     expect(fired.inputs).toMatchObject({ event: 'manual', identifier: 'TWIG-1' })
+  })
+
+  it('continues in the security session of the project and joins its waiting run', async () => {
+    const project = plannedProject()
+    const { workflow, trigger } = securityTrigger(project.id)
+    const earlier = makeSession(project, { branch: 'knecht/security-1' })
+    const busy = makeRun(project, [], { sessionId: earlier.id, workflowId: workflow.id, triggerId: trigger.id, trigger: 'security', status: 'running' })
+
+    const first = await call(run, project.id)
+    const queued = getRun((first.json as { runId: number }).runId)
+    expect(queued).toMatchObject({ sessionId: earlier.id, status: 'queued' })
+    expect(queued.id).not.toBe(busy.id)
+
+    const second = await call(run, project.id)
+    expect((second.json as { runId: number }).runId).toBe(queued.id)
+    expect(runsOf(project.id)).toHaveLength(2)
   })
 
   it('answers 409 when no security trigger covers the project', async () => {
