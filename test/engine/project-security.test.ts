@@ -218,6 +218,20 @@ describe('project security', () => {
     expect(runsOf(projectMinimum.id)).toHaveLength(1)
   })
 
+  it('names only the advisories that pass the trigger filter in the run', async () => {
+    const project = craftProject()
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'))
+    notices.push(notice('PSR7-1', 'guzzlehttp/psr7', '2.7.1', 'Packagist', 'low'))
+    const plan = await planSecurity(project)
+    const workflow = securityTrigger([project.id], [{ field: 'severity', op: 'is', values: ['project-minimum'] }])
+
+    fireSecurityTriggers(project, plan, ['TWIG-1', 'PSR7-1'])
+
+    const [run] = runsOf(workflow.id)
+    expect(run!.objectVersion).toBe('TWIG-1')
+    expect(run!.inputs).toMatchObject({ identifier: 'TWIG-1', title: 'Issue in twig/twig', status: 'critical' })
+  })
+
   it('starts one run when two triggers of one workflow match the same advisory', async () => {
     const project = craftProject()
     notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'))
