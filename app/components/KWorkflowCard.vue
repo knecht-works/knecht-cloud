@@ -8,7 +8,7 @@ import KStepChain from '~/components/KStepChain.vue'
 import KRunStatsText from '~/components/KRunStatsText.vue'
 import KIntegrationIcons from '~/components/KIntegrationIcons.vue'
 import KAutomationToggle from '~/components/KAutomationToggle.vue'
-import { NuxtLink } from '#components'
+import { NuxtLink, UTooltip } from '#components'
 
 defineProps<{
   id: number
@@ -41,10 +41,12 @@ const emit = defineEmits<{ toggle: [] }>()
           class="mt-1"
         />
       </KWorkflowTitle>
-      <KStatusBadge
+      <UTooltip
         v-if="status"
-        :meta="status"
-      />
+        text="Last run"
+      >
+        <KStatusBadge :meta="status" />
+      </UTooltip>
     </div>
 
     <div class="my-auto flex flex-col gap-2.5 py-1">
