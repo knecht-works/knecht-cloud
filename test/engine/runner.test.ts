@@ -383,6 +383,24 @@ describe('runner', () => {
     expect(getRun(run.id).status).toBe('cancelled')
   })
 
+  it('removes a new session whose running preview boot is cancelled, and keeps one that had a run', async () => {
+    const project = makeProject()
+    const fresh = makeRun(project, [{ type: 'ddev-start', id: 'boot-preview' }])
+    const earlier = makeRun(project, [], { status: 'success' })
+    const again = makeRun(project, [{ type: 'ddev-start', id: 'boot-preview' }], { sessionId: earlier.sessionId })
+    for (const run of [fresh, again]) {
+      startEnvStack.mockImplementationOnce((...args: unknown[]) => new Promise((_, reject) => {
+        const signal = args[2] as AbortSignal
+        signal.addEventListener('abort', () => reject(signal.reason))
+        cancelRun(run.id)
+      }))
+      await startRun(run.id, project)
+    }
+    expect(getSessionRow(fresh.sessionId)).toBeUndefined()
+    expect(getRun(again.id).status).toBe('cancelled')
+    expect(getSessionRow(earlier.sessionId)).toBeDefined()
+  })
+
   it('records each step row\'s byte offset into the run log', async () => {
     // The umlauts force byte and character offsets apart, so counting in characters fails below.
     const { run, steps } = await execute([
