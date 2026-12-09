@@ -28,7 +28,8 @@ describe('the project badge', () => {
     expect(projectBadgeMeta([inSession(1, run('success', 'stopped')), inSession(2, run('running'))])?.label).toBe('Running')
   })
 
-  it('has no badge without an open session', () => {
+  it('has no badge without activity in an open session', () => {
     expect(projectBadgeMeta([inSession(1, run('failed', 'down'), 'closed')])).toBeNull()
+    expect(projectBadgeMeta([inSession(1, run('success', 'stopped')), inSession(2, run('success', 'archived'))])).toBeNull()
   })
 })

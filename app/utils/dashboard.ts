@@ -121,17 +121,15 @@ export function sessionStatusMeta(runs: Omit<ProjectRunSummary, 'workflow' | 'cr
   return SESSION_ENV_META[head.envState]
 }
 
-const PROJECT_BADGE_ORDER = ['Running', 'Queued', ...Object.values(TRANSITION_LABEL), 'Live', 'Up', 'Stopped', 'Archived']
+const PROJECT_BADGE_ORDER = ['Running', 'Queued', ...Object.values(TRANSITION_LABEL), 'Live']
 
-// A project has no state of its own, so it shows its most pressing open session.
+// A project has no state of its own: a calm "Stopped" would read as the project being stopped, so only activity earns a badge.
 export function projectBadgeMeta(runs: (SessionRunRow & Omit<ProjectRunSummary, 'workflow' | 'createdAt'>)[]): RunStatusMeta | null {
-  const rank = (m: RunStatusMeta) => {
-    const i = PROJECT_BADGE_ORDER.indexOf(m.label)
-    return i < 0 ? PROJECT_BADGE_ORDER.length : i
-  }
+  const rank = (m: RunStatusMeta) => PROJECT_BADGE_ORDER.indexOf(m.label)
   return groupRunsBySession(runs)
     .filter(g => g.runs[0]!.sessionStatus !== 'closed')
     .map(g => sessionStatusMeta(g.runs))
+    .filter(m => rank(m) >= 0)
     .sort((a, b) => rank(a) - rank(b))[0] ?? null
 }
 
