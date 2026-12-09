@@ -24,33 +24,31 @@ export function fireSecurityTriggers(project: Project, plan: ProjectPlan, notice
   })
   if (!matched.length) return []
   const checks = projectChecks(project)
-  const allActions = [...new Set([...matched.flatMap(m => m.actions), ...fixActions(plan)])]
-  const ids = [...new Set(matched.map(m => m.issue.id))]
-  const version = [...ids].sort().join(',')
-  const runIds = listActiveTriggers('security', null)
-    .filter((t) => {
-      const config = t.config as unknown as TriggerConfig
-      if (!t.projectIds.includes(project.id) || !triggerEvent(config, 'published')) return false
-      return matched.some(({ issue, actions }) => {
-        const severity = isAlert(issue.severity, checks.minSeverity) ? [issue.severity, PROJECT_MINIMUM] : [issue.severity]
-        const fields = { severity, fix: actions.map(a => a.kind), package: actions.map(a => a.package) }
-        return conditionsPass(config, fields, EXACT)
-      })
+  const runIds = listActiveTriggers('security', null).flatMap((t) => {
+    const config = t.config as unknown as TriggerConfig
+    if (!t.projectIds.includes(project.id) || !triggerEvent(config, 'published')) return []
+    const passing = matched.filter(({ issue, actions }) => {
+      const severity = isAlert(issue.severity, checks.minSeverity) ? [issue.severity, PROJECT_MINIMUM] : [issue.severity]
+      const fields = { severity, fix: actions.map(a => a.kind), package: actions.map(a => a.package) }
+      return conditionsPass(config, fields, EXACT)
     })
-    .flatMap((t) => {
-      if (workflowRanOnProjectVersion(t.workflowId, project.id, version)) return []
-      const waiting = findQueuedTriggerRun('security', t.workflowId, project.id)
-      if (waiting) {
-        const folded = [...new Set([...(waiting.objectVersion?.split(',') ?? []), ...ids])].sort()
-        updateRun(waiting.id, { inputs: securityInputs(plan, allActions, 'published', checks.npmDir, folded), objectVersion: folded.join(',') })
-        return [waiting.id]
-      }
-      const session = securitySession(t.workflowId, project.id)
-      const inputs = securityInputs(plan, allActions, 'published', checks.npmDir, ids)
-      const fired = fireTrigger(t, { projectIds: [project.id], inputs, version, ...(session ? { session } : {}) })
-      if (session && fired.length) setObjectlessSessionStatus(session, 'open')
-      return fired
-    })
+    if (!passing.length) return []
+    const ids = [...new Set(passing.map(m => m.issue.id))]
+    const allActions = [...new Set([...passing.flatMap(m => m.actions), ...fixActions(plan)])]
+    const version = [...ids].sort().join(',')
+    if (workflowRanOnProjectVersion(t.workflowId, project.id, version)) return []
+    const waiting = findQueuedTriggerRun('security', t.workflowId, project.id)
+    if (waiting) {
+      const folded = [...new Set([...(waiting.objectVersion?.split(',') ?? []), ...ids])].sort()
+      updateRun(waiting.id, { inputs: securityInputs(plan, allActions, 'published', checks.npmDir, folded), objectVersion: folded.join(',') })
+      return [waiting.id]
+    }
+    const session = securitySession(t.workflowId, project.id)
+    const inputs = securityInputs(plan, allActions, 'published', checks.npmDir, ids)
+    const fired = fireTrigger(t, { projectIds: [project.id], inputs, version, ...(session ? { session } : {}) })
+    if (session && fired.length) setObjectlessSessionStatus(session, 'open')
+    return fired
+  })
   return [...new Set(runIds)]
 }
 
