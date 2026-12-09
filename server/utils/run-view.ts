@@ -13,6 +13,7 @@ interface SessionEnvRow {
   previewPort: number | null
   steps: Step[] | null
   status: Run['status']
+  workflowId: number | null
   projectEnv: DdevEnv | null
   projectDevServer: string | null
   projectPreviewPort: number | null
