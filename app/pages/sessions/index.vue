@@ -4,7 +4,7 @@ import { computeRunStats } from '#shared/utils/run-stats'
 import { useNow } from '~/composables/useNow'
 import { useRuns, useRunStats } from '~/composables/useRuns'
 import { computed, onMounted, ref } from 'vue'
-import { formatDuration, groupRunsBySession, projectStatusMeta, runDuration, runStatusMeta, sessionObjectMeta, sessionTitle, timeAgo } from '~/utils/dashboard'
+import { formatDuration, groupRunsBySession, runDuration, runStatusMeta, sessionObjectMeta, sessionStatusMeta, sessionTitle, timeAgo } from '~/utils/dashboard'
 import { NuxtLink, UIcon } from '#components'
 import KTopBar from '~/components/KTopBar.vue'
 import KEmptyState from '~/components/KEmptyState.vue'
@@ -68,7 +68,7 @@ const rows = computed(() => {
         index,
         latest,
         title,
-        status: projectStatusMeta(latest),
+        status: sessionStatusMeta(group.runs),
         detail: [`${group.runs.length} ${group.runs.length === 1 ? 'run' : 'runs'}`, label === title ? '' : label].filter(Boolean).join(' · '),
         objects: group.objects.map(o => ({ ...o, meta: sessionObjectMeta(o.integration, o.kind) })),
       }
