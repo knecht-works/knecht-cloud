@@ -13,9 +13,9 @@ describe('the session badge', () => {
     expect(sessionStatusMeta([run('queued'), run('success')]).label).toBe('Queued')
   })
 
-  it('shows how the newest run ended once nothing is in flight', () => {
-    expect(sessionStatusMeta([run('failed'), run('success')]).label).toBe('Failed')
-    expect(sessionStatusMeta([run('success', 'stopped'), run('failed')]).label).toBe('Stopped')
+  it('shows the environment, not how the newest run ended, once nothing is in flight', () => {
+    expect(sessionStatusMeta([run('failed'), run('success')]).label).toBe('Live')
+    expect(sessionStatusMeta([run('success', 'stopped')]).label).toBe('Stopped')
   })
 })
 
@@ -25,7 +25,7 @@ describe('the project badge', () => {
 
   it('shows the most pressing open session, not the newest run', () => {
     expect(projectBadgeMeta([inSession(1, run('success', 'down'), 'closed'), inSession(2, run('success'))])?.label).toBe('Live')
-    expect(projectBadgeMeta([inSession(1, run('failed')), inSession(2, run('running'))])?.label).toBe('Running')
+    expect(projectBadgeMeta([inSession(1, run('success', 'stopped')), inSession(2, run('running'))])?.label).toBe('Running')
   })
 
   it('has no badge without an open session', () => {
