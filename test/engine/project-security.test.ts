@@ -12,6 +12,12 @@ const defaultFileShas = async (_: unknown, dir: string) => Object.fromEntries(Ob
   .map(([path, content]) => [path.slice(path.lastIndexOf('/') + 1), content]))
 const fileShas = vi.fn(defaultFileShas)
 vi.mock('#server/git', () => ({ gitProvider: () => ({ readFile, fileShas }) }))
+// Fired runs stay queued, as they would while the runner is busy.
+vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/utils/github-credentials', async importOriginal => ({
+  ...await importOriginal<typeof import('#server/utils/github-credentials')>(),
+  isGithubAppConfigured: () => true,
+}))
 
 let releases: Record<string, Release[]> = {}
 const notices: Notice[] = []
@@ -226,6 +232,26 @@ describe('project security', () => {
 
     expect(fireSecurityTriggers(project, plan, ['TWIG-1'])).toEqual([])
     expect(sessions()).toHaveLength(1)
+  })
+
+  it('folds advisories into one waiting run while a security run of the project is busy', async () => {
+    const project = craftProject()
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'))
+    const workflow = securityTrigger([project.id])
+    const [busy] = fireSecurityTriggers(project, await planSecurity(project), ['TWIG-1'])
+    db.update(schema.runs).set({ status: 'running' }).where(eq(schema.runs.id, busy!)).run()
+
+    notices.push(notice('PSR7-1', 'guzzlehttp/psr7', '2.7.1'))
+    const [waiting] = fireSecurityTriggers(project, await planSecurity(project, { force: true }), ['PSR7-1'])
+    notices.push(notice('TWIG-2', 'twig/twig', '3.31.1'))
+    expect(fireSecurityTriggers(project, await planSecurity(project, { force: true }), ['TWIG-2'])).toEqual([waiting])
+
+    const runs = runsOf(workflow.id)
+    expect(runs.map(r => r.id)).toEqual([busy, waiting])
+    const folded = runs.find(r => r.id === waiting)!
+    expect(folded.status).toBe('queued')
+    expect(folded.objectVersion).toBe('PSR7-1,TWIG-2')
+    expect(folded.inputs.identifier).toContain('TWIG-2')
   })
 
   it('checks npm in a PHP project when the project or the global setting asks, from the folder it names', async () => {
