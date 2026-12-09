@@ -14,6 +14,7 @@ export const createPrStep = defineStep({
   outputs: [
     { path: 'url', hint: 'The opened pull request' },
     { path: 'number', hint: 'Its number' },
+    { path: 'existing', hint: 'true when the branch already had this pull request' },
   ],
   make: () => ({ type: 'create-pr', title: '', body: '' }),
   meta: step => ({ detail: step.title }),
