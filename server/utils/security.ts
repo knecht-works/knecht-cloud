@@ -239,7 +239,8 @@ function actionLine(a: ProjectAction): string {
 }
 
 // The inputs a run gets for the actions that close `ids`: the same for a trigger and the fix button.
-export function securityInputs(plan: ProjectPlan, actions: ProjectAction[], event: string, npmDir = ''): TriggerInputs {
+// `fired` narrows identifier, title, url and status to the advisories a trigger fired for; the body keeps every action.
+export function securityInputs(plan: ProjectPlan, actions: ProjectAction[], event: string, npmDir = '', fired?: string[]): TriggerInputs {
   const ids = [...new Set(actions.flatMap(a => [...a.closes, ...a.open]))]
   const issues = plan.issues.filter(i => ids.includes(i.id))
   const commands = new Map(plan.lockfiles.map(l => [l.manager, l.command]))
@@ -262,13 +263,14 @@ export function securityInputs(plan: ProjectPlan, actions: ProjectAction[], even
       return `- ${i.id} (${i.severity}${pkgs ? `, ${pkgs}` : ''})${url ? `: ${url}` : ''}`
     }),
   ].join('\n')
-  const first = issues[0]
+  const named = fired ? plan.issues.filter(i => fired.includes(i.id)) : issues
+  const first = named[0]
   return {
     ...emptyInputs(event),
-    identifier: issues.map(i => i.id).join(', '),
-    title: issues.length === 1 ? first!.title : `${issues.length} security issues`,
+    identifier: named.map(i => i.id).join(', '),
+    title: named.length === 1 ? first!.title : `${named.length} security issues`,
     body,
-    url: issues.length === 1 ? httpsUrl(first!.url) : '',
+    url: named.length === 1 ? httpsUrl(first!.url) : '',
     status: first?.severity ?? '',
     labels: [...new Set(actions.map(a => a.package))],
   }

@@ -27,7 +27,6 @@ export function fireSecurityTriggers(project: Project, plan: ProjectPlan, notice
   const allActions = [...new Set([...matched.flatMap(m => m.actions), ...fixActions(plan)])]
   const ids = [...new Set(matched.map(m => m.issue.id))]
   const version = [...ids].sort().join(',')
-  const inputs = securityInputs(plan, allActions, 'published', checks.npmDir)
   const runIds = listActiveTriggers('security', null)
     .filter((t) => {
       const config = t.config as unknown as TriggerConfig
@@ -42,11 +41,12 @@ export function fireSecurityTriggers(project: Project, plan: ProjectPlan, notice
       if (workflowRanOnProjectVersion(t.workflowId, project.id, version)) return []
       const waiting = findQueuedTriggerRun('security', t.workflowId, project.id)
       if (waiting) {
-        const folded = [...new Set([...(waiting.objectVersion?.split(',') ?? []), ...ids])].sort().join(',')
-        updateRun(waiting.id, { inputs, objectVersion: folded })
+        const folded = [...new Set([...(waiting.objectVersion?.split(',') ?? []), ...ids])].sort()
+        updateRun(waiting.id, { inputs: securityInputs(plan, allActions, 'published', checks.npmDir, folded), objectVersion: folded.join(',') })
         return [waiting.id]
       }
       const session = securitySession(t.workflowId, project.id)
+      const inputs = securityInputs(plan, allActions, 'published', checks.npmDir, ids)
       const fired = fireTrigger(t, { projectIds: [project.id], inputs, version, ...(session ? { session } : {}) })
       if (session && fired.length) setObjectlessSessionStatus(session, 'open')
       return fired
@@ -70,8 +70,8 @@ export const SECURITY_WORKFLOW_STEPS: Step[] = [
     id: 'update',
     label: 'Make the updates',
     description: 'Update affected packages, read changelogs, check the site and commit',
-    prompt: 'Close the security issues below with dependency updates. Also close what `npx -y @knecht-works/bote check <dir> --fail-on low --signals all` and `composer audit` or `npm audit` report, but only for the package managers named below; leave the others untouched. Run these checks first; change nothing only when neither they nor the list below leave anything you can close.\n\n- Name the packages in every update command (`composer update <packages>`, `npm update <packages>`); never a bare update, `-W`, `--with-dependencies`, `npm audit fix` or a lockfile edited by hand. Add a package only when the package manager refuses without it.\n- Stay on the installed major unless only the next major has the fix.\n- No advisory ignores, overrides, resolutions, `--force` or platform changes. Leave what cannot be closed open.\n- Before committing, list every package whose locked minor or major version changed (`git diff` of the lockfiles; 0.x minors count), including ones pulled in, and print the changelog of each (vendor/, node_modules/, the GitHub releases, or else the GitHub compare view between the two tags). Revert every bump whose changes you have not printed or whose breaking change you cannot handle.\n- Apply the updates (migrations and project config, e.g. `ddev craft up`; rebuild the assets when npm packages changed), then check the site in the browser, not with curl: the home page, 3 pages linked from it (all of them if it links fewer; a 404 does not count), the control panel login if there is one and a page using each updated plugin, if any. Read the console and the application logs.\n- Run the checks again and commit everything the update changed, including generated config such as Craft\'s config/project or a Drupal config export, so `git status` is clean (`--no-verify` only when a hook fails for an unrelated reason). Do not push.\n- Write `summary` as concise GitHub-flavored Markdown for the pull request body (no top-level heading, no "committed/not pushed"). The branch can already hold earlier security updates of this session, and `summary` replaces the whole body, so cover every update on the branch since `origin/{{ project.defaultBranch }}`, not only yours: a one-line result sentence, a Markdown table of updated packages (`Package | From | To | Notes`), and short `###` sections for Changelogs, Verification (commands run, pages visited, console and log checks) and Still open (every remaining finding for these package managers with the reason it stays open; omit when none). Claim nothing you did not do.\n\n{{ inputs.body }}',
-    output: 'summary: string\ncommitted: boolean',
+    prompt: 'Close the security issues below with dependency updates. Also close what `npx -y @knecht-works/bote check <dir> --fail-on low --signals all` and `composer audit` or `npm audit` report, but only for the package managers named below; leave the others untouched. Run these checks first; change nothing only when neither they nor the list below leave anything you can close.\n\n- Name the packages in every update command (`composer update <packages>`, `npm update <packages>`); never a bare update, `-W`, `--with-dependencies`, `npm audit fix` or a lockfile edited by hand. Add a package only when the package manager refuses without it.\n- Stay on the installed major unless only the next major has the fix.\n- No advisory ignores, overrides, resolutions, `--force` or platform changes. Leave what cannot be closed open.\n- Before committing, list every package whose locked minor or major version changed (`git diff` of the lockfiles; 0.x minors count), including ones pulled in, and print the changelog of each (vendor/, node_modules/, the GitHub releases, or else the GitHub compare view between the two tags). Revert every bump whose changes you have not printed or whose breaking change you cannot handle.\n- Apply the updates (migrations and project config, e.g. `ddev craft up`; rebuild the assets when npm packages changed), then check the site in the browser, not with curl: the home page, 3 pages linked from it (all of them if it links fewer; a 404 does not count), the control panel login if there is one and a page using each updated plugin, if any. Read the console and the application logs.\n- Run the checks again and commit everything the update changed, including generated config such as Craft\'s config/project or a Drupal config export, so `git status` is clean (`--no-verify` only when a hook fails for an unrelated reason). Do not push.\n- Write `summary` as concise GitHub-flavored Markdown for the pull request body (no top-level heading, no "committed/not pushed"). The branch can already hold earlier security updates of this session, and `summary` replaces the whole body, so cover every update on the branch since `origin/{{ project.defaultBranch }}`, not only yours: a one-line result sentence, a Markdown table of updated packages (`Package | From | To | Notes`), and short `###` sections for Changelogs, Verification (commands run, pages visited, console and log checks) and Still open (every remaining finding for these package managers with the reason it stays open; omit when none). Claim nothing you did not do.\n- Write `changes` as a Markdown list of only the packages your own commits updated (`package from -> to`), for a comment on the pull request.\n\n{{ inputs.body }}',
+    output: 'summary: string\nchanges: string\ncommitted: boolean',
   },
   {
     type: 'if',
@@ -94,8 +94,8 @@ export const SECURITY_WORKFLOW_STEPS: Step[] = [
       then: [{
         type: 'comment-pr',
         id: 'comment',
-        description: 'Comment with the updates this run planned',
-        body: 'Run [#{{ run.id }}]({{ run.url }}) pushed more security updates and updated the description.\n\n<details>\n<summary>Planned updates and advisories</summary>\n\n{{ inputs.body }}\n\n</details>',
+        description: 'Comment with the updates this run added',
+        body: 'Run [#{{ run.id }}]({{ run.url }}) for {{ inputs.identifier }} pushed these updates and updated the description:\n\n{{ steps.update.json.changes }}',
       }],
       else: [],
     }],
