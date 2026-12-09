@@ -252,7 +252,8 @@ describe('project security', () => {
     const folded = runs.find(r => r.id === waiting)!
     expect(folded.status).toBe('queued')
     expect(folded.objectVersion).toBe('PSR7-1,TWIG-2')
-    expect(folded.inputs.identifier).toContain('TWIG-2')
+    expect(folded.inputs.identifier.split(', ').sort()).toEqual(['PSR7-1', 'TWIG-2'])
+    expect(folded.inputs.body).toContain('TWIG-1')
   })
 
   it('reopens a finished security session without a pull request, but starts a new one once its pull request closed', async () => {
