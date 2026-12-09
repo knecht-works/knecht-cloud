@@ -4,7 +4,7 @@ import { computeRunStats } from '#shared/utils/run-stats'
 import { useNow } from '~/composables/useNow'
 import { useRuns, useRunStats } from '~/composables/useRuns'
 import { computed, onMounted, ref } from 'vue'
-import { formatDuration, groupRunsBySession, runDuration, runStatusMeta, sessionObjectMeta, sessionStatusMeta, sessionTitle, timeAgo } from '~/utils/dashboard'
+import { formatDuration, groupRunsBySession, runDuration, RUN_STATUS_META, sessionObjectMeta, sessionStatusMeta, sessionTitle, timeAgo } from '~/utils/dashboard'
 import { NuxtLink, UIcon } from '#components'
 import KTopBar from '~/components/KTopBar.vue'
 import KEmptyState from '~/components/KEmptyState.vue'
@@ -221,7 +221,7 @@ function toggle(sessionId: number) {
               <span class="hidden @3xl:block" />
               <KStatusBadge
                 class="w-fit"
-                :meta="runStatusMeta(run)"
+                :meta="RUN_STATUS_META[run.status]"
               />
               <span class="hidden text-right text-xs tabular-nums text-dimmed @lg:block">{{ timeAgo(run.startedAt ?? run.createdAt) }}</span>
             </NuxtLink>

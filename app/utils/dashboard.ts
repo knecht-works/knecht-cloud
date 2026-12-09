@@ -109,20 +109,19 @@ export interface ProjectActivity {
   prs: number
 }
 
-export function projectStatusMeta(run: Omit<ProjectRunSummary, 'workflow' | 'createdAt'> | null | undefined): RunStatusMeta {
-  if (!run || run.envTransition || isLiveStatus(run.status) || run.status === 'failed' || run.status === 'cancelled') return runStatusMeta(run)
-  if (run.envState === 'up' && run.previewReady) return { ...SESSION_ENV_META.up, label: 'Live' }
-  if (run.envState === 'down' && run.sessionStatus === 'closed') return { ...SESSION_ENV_META.down, label: 'Closed' }
-  return SESSION_ENV_META[run.envState]
-}
-
-// A queued follow-up must not hide the run still working, so any run in flight wins over how the newest one ended.
+// The session's own state: what it is doing, else its environment. How its runs ended shows on the runs.
 export function sessionStatusMeta(runs: Omit<ProjectRunSummary, 'workflow' | 'createdAt'>[]): RunStatusMeta {
   const live = runs.find(r => r.status === 'running') ?? runs.find(r => r.status === 'queued')
-  return live ? RUN_STATUS_META[live.status] : projectStatusMeta(runs[0])
+  if (live) return RUN_STATUS_META[live.status]
+  const head = runs[0]
+  if (!head) return IDLE_STATUS_META
+  if (head.envTransition) return { dot: 'orange', text: 'var(--status-orange)', label: TRANSITION_LABEL[head.envTransition] }
+  if (head.envState === 'up' && head.previewReady) return { ...SESSION_ENV_META.up, label: 'Live' }
+  if (head.envState === 'down' && head.sessionStatus === 'closed') return { ...SESSION_ENV_META.down, label: 'Closed' }
+  return SESSION_ENV_META[head.envState]
 }
 
-const PROJECT_BADGE_ORDER = ['Running', 'Queued', ...Object.values(TRANSITION_LABEL), 'Failed', 'Cancelled', 'Live', 'Up', 'Stopped', 'Archived']
+const PROJECT_BADGE_ORDER = ['Running', 'Queued', ...Object.values(TRANSITION_LABEL), 'Live', 'Up', 'Stopped', 'Archived']
 
 // A project has no state of its own, so it shows its most pressing open session.
 export function projectBadgeMeta(runs: (SessionRunRow & Omit<ProjectRunSummary, 'workflow' | 'createdAt'>)[]): RunStatusMeta | null {
