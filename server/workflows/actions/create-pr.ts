@@ -27,14 +27,17 @@ export const createPrAction = defineAction({
     const credentials = await git.credentials(rt.project)
     await rt.sandbox.ensureUp()
     await pushBranch(rt.sandbox, branch, credentials)
+    const block = `${BLOCK_START}\n${withPreviewFooter(step.body, rt.sessionId)}\n${BLOCK_END}`
     let pr: PullRequest | null
     try {
       pr = await git.createPullRequest(rt.project, {
         title: step.title,
-        body: withPreviewFooter(step.body, rt.sessionId),
+        body: block,
         head: branch,
         base: sessionBase(requireSession(rt.sessionId), rt.project),
       })
+      const body = pr?.existing ? replaceBlock(pr.body, block) : null
+      if (pr && body !== null) await git.updatePullRequest(rt.project, pr.number, { body })
     }
     catch (e) {
       throw new Error(`create-pr failed: ${(e as Error).message}`, { cause: e })
@@ -46,6 +49,17 @@ export const createPrAction = defineAction({
     updateRun(rt.runId, { prUrl: pr.url })
     attachPullRequest(requireSession(rt.sessionId), rt.project, pr, step.title)
     rt.log(`${pr.existing ? 'Pushed to existing' : 'Opened'} PR #${pr.number}: ${pr.url}\n`)
-    return { url: pr.url, number: pr.number }
+    return { url: pr.url, number: pr.number, existing: pr.existing }
   },
 })
+
+const BLOCK_START = '<!-- knecht:start -->'
+const BLOCK_END = '<!-- knecht:end -->'
+
+// Only the marked block is Knecht's: what people write around it stays, and a pull request without it is not Knecht's.
+function replaceBlock(body: string, block: string): string | null {
+  const start = body.indexOf(BLOCK_START)
+  const end = start < 0 ? -1 : body.indexOf(BLOCK_END, start)
+  if (end < 0) return null
+  return body.slice(0, start) + block + body.slice(end + BLOCK_END.length)
+}
