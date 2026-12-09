@@ -1,8 +1,7 @@
 import { startRun } from '#server/daemon/runner'
 import { startFollowup } from '#server/daemon/followups'
 import { getSettings } from '#server/utils/settings'
-import type { Run } from '#server/db/schema'
-import { listRunningRunSessionIds, listRunningTriggerRuns, listQueuedWorkflowRuns } from '#server/stores/runs'
+import { listRunningRunSessionIds, listQueuedWorkflowRuns } from '#server/stores/runs'
 import { listRunningFollowupSessionIds, listQueuedFollowups } from '#server/stores/followups'
 
 // Started but maybe not yet 'running': guards against double-starting across ticks.
@@ -20,26 +19,14 @@ export function hasRunningWork(): boolean {
   return busySessions().size > 0
 }
 
-// Each security run opens its own session and env, so one at a time per project; later advisories wait folded into one run.
-const SERIAL_TRIGGER = 'security'
-const serialKey = (run: Pick<Run, 'projectId' | 'workflowId'>) => `${run.projectId}:${run.workflowId}`
-
 export function dispatchRuns(): void {
-  const all = listQueuedWorkflowRuns()
-  const queued = all.filter(({ run }) => !active.has(run.id))
+  const queued = listQueuedWorkflowRuns().filter(({ run }) => !active.has(run.id))
 
   const busy = busySessions()
-  const serialBusy = new Set([
-    ...listRunningTriggerRuns(SERIAL_TRIGGER),
-    ...all.filter(({ run }) => active.has(run.id) && run.trigger === SERIAL_TRIGGER).map(({ run }) => run),
-  ].map(serialKey))
   let capacity = Math.max(1, getSettings().maxConcurrentRuns) - active.size - activeFollowups.size
   for (const { run, project } of queued) {
     if (capacity <= 0) break
     if (busy.has(run.sessionId)) continue
-    const serial = run.trigger === SERIAL_TRIGGER ? serialKey(run) : null
-    if (serial && serialBusy.has(serial)) continue
-    if (serial) serialBusy.add(serial)
     busy.add(run.sessionId)
     active.set(run.id, run.sessionId)
     startRun(run.id, project).finally(() => {

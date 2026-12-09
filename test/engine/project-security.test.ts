@@ -234,7 +234,7 @@ describe('project security', () => {
     expect(sessions()).toHaveLength(1)
   })
 
-  it('folds advisories into one waiting run while a security run of the project is busy', async () => {
+  it('continues in the security session of the project, folding advisories into its one waiting run', async () => {
     const project = craftProject()
     notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'))
     const workflow = securityTrigger([project.id])
@@ -248,10 +248,36 @@ describe('project security', () => {
 
     const runs = runsOf(workflow.id)
     expect(runs.map(r => r.id)).toEqual([busy, waiting])
+    expect(new Set(runs.map(r => r.sessionId)).size).toBe(1)
     const folded = runs.find(r => r.id === waiting)!
     expect(folded.status).toBe('queued')
     expect(folded.objectVersion).toBe('PSR7-1,TWIG-2')
     expect(folded.inputs.identifier).toContain('TWIG-2')
+  })
+
+  it('reopens a finished security session without a pull request, but starts a new one once its pull request closed', async () => {
+    const project = craftProject()
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'))
+    const workflow = securityTrigger([project.id])
+    const [first] = fireSecurityTriggers(project, await planSecurity(project), ['TWIG-1'])
+    const session = runsOf(workflow.id)[0]!.sessionId
+    db.update(schema.runs).set({ status: 'success' }).where(eq(schema.runs.id, first!)).run()
+    db.update(schema.sessions).set({ status: 'closed', closedAt: new Date() }).where(eq(schema.sessions.id, session)).run()
+
+    notices.push(notice('PSR7-1', 'guzzlehttp/psr7', '2.7.1'))
+    const [second] = fireSecurityTriggers(project, await planSecurity(project, { force: true }), ['PSR7-1'])
+    const reused = runsOf(workflow.id).find(r => r.id === second)!
+    expect(reused.sessionId).toBe(session)
+    expect(db.select().from(schema.sessions).where(eq(schema.sessions.id, session)).get()!.status).toBe('open')
+
+    db.update(schema.runs).set({ status: 'success' }).where(eq(schema.runs.id, second!)).run()
+    const { attachPullRequest, syncObjectStatus } = await import('#server/utils/sessions')
+    attachPullRequest(db.select().from(schema.sessions).where(eq(schema.sessions.id, session)).get()!, project, { number: 7, url: 'https://x/pull/7' }, 'Security updates')
+    syncObjectStatus(project.id, { integration: project.repoProvider, kind: 'pull_request', key: '7' }, 'closed')
+
+    notices.push(notice('TWIG-2', 'twig/twig', '3.31.1'))
+    const [third] = fireSecurityTriggers(project, await planSecurity(project, { force: true }), ['TWIG-2'])
+    expect(runsOf(workflow.id).find(r => r.id === third)!.sessionId).not.toBe(session)
   })
 
   it('checks npm in a PHP project when the project or the global setting asks, from the folder it names', async () => {
