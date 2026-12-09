@@ -10,6 +10,7 @@ const git = vi.hoisted(() => ({
   credentials: async () => ({ cloneUrl: 'https://x', username: 'x', token: 't' }),
   createPullRequest: vi.fn(),
   updatePullRequest: vi.fn(async () => {}),
+  commentOnPullRequest: vi.fn(async () => ({ url: 'https://x/pull/7#issuecomment-1' })),
 }))
 vi.mock('#server/git', () => ({ gitProvider: () => git }))
 vi.mock('#server/utils/origin', async importOriginal => ({
@@ -18,6 +19,7 @@ vi.mock('#server/utils/origin', async importOriginal => ({
 }))
 
 const { createPrAction } = await import('#server/workflows/actions/create-pr')
+const { commentPrAction } = await import('#server/workflows/actions/comment-pr')
 
 function runtime() {
   const project = makeProject()
@@ -62,5 +64,19 @@ describe('create-pr', () => {
     const { outputs } = await createPr('Opened by hand')
     expect(outputs).toMatchObject({ existing: true })
     expect(git.updatePullRequest).not.toHaveBeenCalled()
+  })
+})
+
+describe('comment-pr', () => {
+  it('comments on the pull request of the session', async () => {
+    const { project, rt } = await createPr(null)
+    const outputs = await commentPrAction.run({ type: 'comment-pr', id: 'c', body: 'More updates' }, rt)
+    expect(git.commentOnPullRequest).toHaveBeenCalledWith(project, 7, 'More updates')
+    expect(outputs).toEqual({ url: 'https://x/pull/7#issuecomment-1' })
+  })
+
+  it('fails without a pull request in the session', async () => {
+    const { rt } = runtime()
+    await expect(commentPrAction.run({ type: 'comment-pr', id: 'c', body: 'x' }, rt)).rejects.toThrow(/needs an open pull request/)
   })
 })

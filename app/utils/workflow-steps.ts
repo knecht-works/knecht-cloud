@@ -12,6 +12,7 @@ import { loopStep } from '~/utils/steps/loop'
 import { createBranchStep } from '~/utils/steps/create-branch'
 import { createCommitStep } from '~/utils/steps/create-commit'
 import { createPrStep } from '~/utils/steps/create-pr'
+import { commentPrStep } from '~/utils/steps/comment-pr'
 import type { WorkflowStep } from '~/utils/dashboard'
 import { STEP_KIND_COLOR } from '~/utils/dashboard'
 
@@ -30,6 +31,7 @@ export const STEP_DEFS: RegisteredStepDef[] = [
   createBranchStep,
   createCommitStep,
   createPrStep,
+  commentPrStep,
 ]
 
 const BY_TYPE = new Map(STEP_DEFS.map(d => [d.type, d]))
