@@ -449,6 +449,22 @@ describe('follow-ups over ACP', () => {
     expect(tool.output).toContain('more characters not kept')
   })
 
+  it('shows a tool call whose result is only metadata without output, and takes the text from its content', async () => {
+    const { run } = await runAi({})
+    const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SILENT_COMMAND' }).returning().get()
+    await startFollowup(followup.id)
+    expect(itemsOf(followup.id).find(i => i.text === 'git add -A')).toMatchObject({ status: 'completed', output: null })
+    expect(itemsOf(followup.id).find(i => i.text === 'echo hi')).toMatchObject({ output: 'hi\n' })
+  })
+
+  it('names the MCP tools an execute call runs instead of "execute"', async () => {
+    const { run } = await runAi({})
+    const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'MCP_CODE' }).returning().get()
+    await startFollowup(followup.id)
+    const tools = itemsOf(followup.id).filter(i => i.kind === 'other').map(i => i.text)
+    expect(tools).toEqual(['knecht-browser: browser_navigate, browser_take_screenshot; context7: resolve-library-id', 'execute'])
+  })
+
   it('starts a new chat session when the agent no longer knows the stored one', async () => {
     const { run } = await runAi({})
     db.update(schema.sessions).set({ agentSessionId: 'ses_gone' }).where(eq(schema.sessions.id, run.sessionId)).run()
