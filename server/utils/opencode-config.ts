@@ -77,8 +77,9 @@ export function buildOpencodeConfig(input: OpencodeConfigInput): OpencodeConfig 
   if (input.subtaskModel) config.small_model = agentModelRef(input.provider, models[1]!)
   if (input.mcp && Object.keys(input.mcp).length) config.mcp = input.mcp
   // Without an explicit apiKey opencode looks the key up under a per-provider env name.
+  // A model missing from the catalog bundled into the binary is "not found", and the session falls back to a free OpenCode model.
   if (input.provider !== 'langdock') {
-    config.provider = { [input.provider]: { options: { apiKey: AGENT_KEY_REF } } }
+    config.provider = { [input.provider]: { options: { apiKey: AGENT_KEY_REF }, models: Object.fromEntries(models.map(m => [m, {}])) } }
   }
   // @ai-sdk/openai, not openai-compatible: Langdock's chat/completions route rejects
   // function tools combined with reasoning_effort (GPT-5.x); the Responses API accepts both.

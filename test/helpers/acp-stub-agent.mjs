@@ -80,6 +80,15 @@ agent({ name: 'stub' })
     if (text.includes('READ_PATH')) {
       await update({ sessionUpdate: 'tool_call', toolCallId: 't8', title: 'README.md', kind: 'read', status: 'completed', locations: [{ path: '/var/www/html/README.md' }] })
     }
+    if (text.includes('SILENT_COMMAND')) {
+      await update({ sessionUpdate: 'tool_call', toolCallId: 't10', title: 'shell', kind: 'execute', status: 'pending', rawInput: {} })
+      await update({ sessionUpdate: 'tool_call_update', toolCallId: 't10', title: 'git add -A', status: 'completed', rawInput: { command: 'git add -A' }, rawOutput: { metadata: { status: 'completed', truncated: false, exit: 0 } } })
+      await update({ sessionUpdate: 'tool_call', toolCallId: 't11', title: 'echo hi', kind: 'execute', status: 'completed', rawInput: { command: 'echo hi' }, content: [{ type: 'content', content: { type: 'text', text: 'hi\n' } }], rawOutput: { metadata: { exit: 0 } } })
+    }
+    if (text.includes('MCP_CODE')) {
+      await update({ sessionUpdate: 'tool_call', toolCallId: 't12', title: 'execute', kind: 'other', status: 'completed', rawInput: { code: 'await tools["knecht-browser"].browser_navigate({url}); const s = await tools["knecht-browser"].browser_take_screenshot({}); return tools.context7[\'resolve-library-id\']({query: "bun"})' } })
+      await update({ sessionUpdate: 'tool_call', toolCallId: 't13', title: 'execute', kind: 'other', status: 'completed', rawInput: { code: 'return (await search({query: "browser"})).items' } })
+    }
     if (text.includes('BIG_OUTPUT')) {
       await update({ sessionUpdate: 'tool_call', toolCallId: 't9', title: 'cat big.log', kind: 'execute', status: 'completed', rawOutput: 'x'.repeat(10_000) })
     }
