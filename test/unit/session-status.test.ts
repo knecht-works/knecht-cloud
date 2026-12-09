@@ -17,6 +17,11 @@ describe('the session badge', () => {
     expect(sessionStatusMeta([run('failed'), run('success')]).label).toBe('Live')
     expect(sessionStatusMeta([run('success', 'stopped')]).label).toBe('Stopped')
   })
+
+  it('shows Cancelled when the newest run was cancelled and the environment is not up', () => {
+    expect(sessionStatusMeta([run('cancelled', 'stopped'), run('success')]).label).toBe('Cancelled')
+    expect(sessionStatusMeta([run('cancelled', 'up')]).label).toBe('Live')
+  })
 })
 
 describe('the project badge', () => {

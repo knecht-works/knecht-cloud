@@ -117,6 +117,7 @@ export function sessionStatusMeta(runs: Omit<ProjectRunSummary, 'workflow' | 'cr
   const head = runs[0]
   if (!head) return IDLE_STATUS_META
   if (head.envTransition) return { dot: 'orange', text: 'var(--status-orange)', label: TRANSITION_LABEL[head.envTransition] }
+  if (head.status === 'cancelled' && head.envState !== 'up') return RUN_STATUS_META.cancelled
   if (head.envState === 'up' && head.previewReady) return { ...SESSION_ENV_META.up, label: 'Live' }
   if (head.envState === 'down' && head.sessionStatus === 'closed') return { ...SESSION_ENV_META.down, label: 'Closed' }
   return SESSION_ENV_META[head.envState]

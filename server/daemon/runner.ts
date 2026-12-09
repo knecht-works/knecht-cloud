@@ -9,19 +9,18 @@ import { runWorkspacePath } from '#shared/utils/routes'
 import { sessionSandboxName } from '#server/utils/storage'
 import { gitProvider } from '#server/git'
 import { dashboardOrigin } from '#server/utils/origin'
-import { agentRepliedSince, describeObject, markSessionDone, stopUnattendedEnv, workObject } from '#server/utils/sessions'
+import { agentRepliedSince, describeObject, markSessionDone, stopCancelledEnv, stopUnattendedEnv, workObject } from '#server/utils/sessions'
 import { getIntegration, type CommentAuthor } from '#server/integrations'
 import { handBackObject, takeObject } from '#server/integrations/assignee'
 import { addressee } from '#server/integrations/capabilities'
 import { checkoutHead, discardAttempt, prepareSessionCheckout } from '#server/daemon/git'
 import { refreshFramework } from '#server/utils/framework'
 import { configureSessionEnv } from '#server/daemon/ddev'
-import { applyEnvDefinition, deleteEnv, markCheckedOut, reviveEnv } from '#server/daemon/envs'
+import { applyEnvDefinition, markCheckedOut, reviveEnv } from '#server/daemon/envs'
 import { sessionSandbox, stopRunProcesses } from '#server/daemon/session-sandbox'
 import { getWorkflowRow } from '#server/stores/workflows'
 import { getSessionRow, updateSession, sessionBase } from '#server/stores/sessions'
 import { appendRunLog, claimQueuedRun, finishRun, getRun, runLogBytes, updateRun } from '#server/stores/runs'
-import { deleteSessionRows, onlyCancelledBoot } from '#server/utils/session-delete'
 import { diagnoseRunFailure } from '#server/daemon/failure-diagnosis'
 import { stepTimeout } from '#server/daemon/step-timeout'
 import { listTopLevelWorkflowSteps, listWorkflowStepOutputs, createRunStep, updateRunStep, deleteWorkflowStepsFrom, type NewRunStep } from '#server/stores/run-steps'
@@ -170,10 +169,7 @@ async function execRun(runId: number, project: Project): Promise<void> {
     if (!cancelled) void diagnoseRunFailure(runId)
     const holder = await handBackObject(session, runId, project, log)
     if (!cancelled) await notifyRunFinished(runId, project, session, 'failed', log, holder)
-    if (cancelled && session.envState === 'down' && onlyCancelledBoot(session.id, runId, steps)) {
-      deleteSessionRows(session.id)
-      await deleteEnv(session.id).catch(() => {})
-    }
+    if (cancelled) stopCancelledEnv(session)
   }
   finally {
     controllers.delete(runId)

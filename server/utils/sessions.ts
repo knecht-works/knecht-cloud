@@ -141,6 +141,11 @@ export function stopUnattendedEnv(session: Session): void {
   if (!listSessionObjectRows(session.id).length) stopUnusedEnv(session.id)
 }
 
+// A cancel puts the env back where it was, so a session that had none before the run stops again.
+export function stopCancelledEnv(before: Session): void {
+  if (before.envState === 'down') stopUnusedEnv(before.id)
+}
+
 function stopUnusedEnv(sessionId: number): void {
   if (requireSession(sessionId).envState === 'up' && !sessionHasActiveWork(sessionId)) {
     void stopEnv(sessionId).catch(e => console.error(`[envs] stopping the env of session ${sessionId} failed:`, e))
