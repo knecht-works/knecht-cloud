@@ -81,7 +81,7 @@ const sort = useQueryPreference('sort', {
 })
 
 function lastActivity(id: number) {
-  const at = runsByProject.value.latest.get(id)?.createdAt
+  const at = activityByProject.value.get(id)?.lastActivityAt
   return at ? new Date(at).getTime() : 0
 }
 
