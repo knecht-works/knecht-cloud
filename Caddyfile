@@ -11,6 +11,9 @@
 #      the Let's Encrypt quota through the wildcard DNS record.
 #
 # Certificates and the ACME account persist in the caddy-data volume.
+#
+# Site blocks of this install go in caddy.d/ (outside git, so updates keep
+# them), e.g. a wildcard certificate for the previews: see caddy.d/README.md.
 
 {
 	on_demand_tls {
@@ -30,3 +33,5 @@ https:// {
 	}
 	reverse_proxy knecht:3000
 }
+
+import /etc/caddy/local/*.caddy
