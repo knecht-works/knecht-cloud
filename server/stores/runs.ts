@@ -188,6 +188,13 @@ export function sessionHasRuns(sessionId: number): boolean {
   return !!db.select({ id: schema.runs.id }).from(schema.runs).where(eq(schema.runs.sessionId, sessionId)).get()
 }
 
+export function sessionFinishedARun(sessionId: number): boolean {
+  return !!db.select({ id: schema.runs.id })
+    .from(schema.runs)
+    .where(and(eq(schema.runs.sessionId, sessionId), inArray(schema.runs.status, ['success', 'failed'])))
+    .get()
+}
+
 export function sessionHasActiveRun(sessionId: number): boolean {
   return !!db.select({ id: schema.runs.id })
     .from(schema.runs)
