@@ -8,6 +8,7 @@ import { getSessionRow } from '#server/stores/sessions'
 import { requireRun, appendRunLog, finishActiveRun } from '#server/stores/runs'
 import { defineEventHandler, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
+import { deleteSessionRows, onlyCancelledBoot } from '#server/utils/session-delete'
 
 export default defineEventHandler((event) => {
   const id = requireIntParam(event)
@@ -24,6 +25,10 @@ export default defineEventHandler((event) => {
     cancelRun(id)
     // The restore or reboot the run waits for. A queued run waits for none: the operation belongs to whatever runs.
     if (run.status === 'running') cancelOperation(run.sessionId)
+  }
+  if (run.status === 'queued' && getSessionRow(run.sessionId)?.envState === 'down' && onlyCancelledBoot(run.sessionId, id, run.steps)) {
+    deleteSessionRows(run.sessionId)
+    return { ...run, status: 'cancelled' as const }
   }
   // A run that never started hands nothing back on its own, but it may have kept the session busy.
   if (run.status === 'queued') {
