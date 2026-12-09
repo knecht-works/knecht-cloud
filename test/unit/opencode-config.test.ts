@@ -19,8 +19,13 @@ describe('buildOpencodeConfig', () => {
       instructions: [RULES_PATH, MEMORY_INDEX_PATH],
       model: 'anthropic/claude-sonnet-4-5',
       permission: 'allow',
-      provider: { anthropic: { options: { apiKey: '{env:KNECHT_AI_KEY}' } } },
+      provider: { anthropic: { options: { apiKey: '{env:KNECHT_AI_KEY}' }, models: { 'claude-sonnet-4-5': {} } } },
     })
+  })
+
+  it('declares the main and subtask model at a registry provider, so one newer than the binary is still found', () => {
+    const config = buildOpencodeConfig({ provider: 'opencode', region: 'eu', model: 'claude-sonnet-9', subtaskModel: 'opencode/claude-haiku-9' })
+    expect(config.provider!.opencode!.models).toEqual({ 'claude-sonnet-9': {}, 'claude-haiku-9': {} })
   })
 
   it('adds the MCP servers only when there are any', () => {

@@ -252,9 +252,25 @@ function killAfterCancel(signal: AbortSignal, proc: SandboxProcess): Promise<nev
 
 // A shell call's location is its working directory, which says nothing about the call.
 function toolLabel(tool: ToolCallUpdate): string {
+  const mcp = mcpCallsLabel(tool)
+  if (mcp) return mcp
   const title = tool.title?.trim() || tool.name || 'tool'
   const path = tool.kind === 'execute' ? undefined : tool.locations?.[0]?.path
   return path && !title.includes(path) && !path.endsWith(`/${title}`) ? `${title} ${path}` : title
+}
+
+const MCP_CALL_RE = /tools(?:\.([\w$]+)|\[(["'])(.+?)\2\])(?:\.([\w$]+)|\[(["'])(.+?)\5\])\s*\(/g
+
+// opencode calls MCP tools from JavaScript in one `execute` tool, titled only "execute".
+function mcpCallsLabel(tool: ToolCallUpdate): string | null {
+  const code = (tool.rawInput as { code?: unknown } | undefined)?.code
+  if (tool.kind !== 'other' || typeof code !== 'string') return null
+  const byServer = new Map<string, Set<string>>()
+  for (const m of code.matchAll(MCP_CALL_RE)) {
+    const server = m[1] ?? m[3]!
+    byServer.set(server, (byServer.get(server) ?? new Set()).add(m[4] ?? m[6]!))
+  }
+  return byServer.size ? [...byServer].map(([server, names]) => `${server}: ${[...names].join(', ')}`).join('; ') : null
 }
 
 // The boot itself runs as its own item in the next turn; this call only queues it.
@@ -263,15 +279,15 @@ function isPreviewRequest(tool: ToolCallUpdate): boolean {
   return tool.kind === 'execute' && [command, tool.title].some(c => typeof c === 'string' && /^\s*knecht-preview\b/.test(c))
 }
 
-// opencode reports a shell call's stdout as rawOutput.output, wrapped in metadata nobody wants to read.
+// opencode reports a shell call's stdout as rawOutput.output or only as content, next to metadata nobody wants to read.
 function toolOutput(tool: ToolCallUpdate): string | null {
-  const raw = tool.rawOutput as { output?: unknown } | string | null | undefined
+  const raw = tool.rawOutput as { output?: unknown, metadata?: unknown } | string | null | undefined
   const content = (tool.content ?? [])
     .map(c => c.type === 'content' && c.content.type === 'text' ? c.content.text : '')
     .filter(Boolean)
     .join('\n')
   const text = content
-    || (typeof raw === 'string' ? raw : typeof raw?.output === 'string' ? raw.output : raw != null ? JSON.stringify(raw, null, 2) : '')
+    || (typeof raw === 'string' ? raw : typeof raw?.output === 'string' ? raw.output : raw != null && !('metadata' in raw) ? JSON.stringify(raw, null, 2) : '')
   if (!text) return null
   return text.length > OUTPUT_CAP ? `${text.slice(0, OUTPUT_CAP)}\n… [${text.length - OUTPUT_CAP} more characters not kept]` : text
 }

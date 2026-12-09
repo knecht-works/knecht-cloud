@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { copyFile, mkdir, rename } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { execa } from 'execa'
@@ -29,8 +30,13 @@ export default defineNitroPlugin(() => {
     console.error('openvscode-server staging failed:', (e as Error).message))
 })
 
-// v2 changes the config format and the ACP behaviour; bump only after testing against it.
-const OPENCODE_VERSION = '1.18.32'
+// Bump only after a turn against it: the ACP updates and the config keys change between releases.
+// The hashes come from the release's SHA256SUMS; pinned, a replaced release asset is refused.
+const OPENCODE_VERSION = '2.5.0'
+const OPENCODE_SHA256: Record<'arm64' | 'x64', string> = {
+  arm64: '23ca0076a63c187405eb16a659cb4de319200b16d022915baa84fda5f759836c',
+  x64: '2f98ccdfaeb230b02cefc2088cf550bd35bc4e25118d1e4def4da953acd3e128',
+}
 
 const SANDBOX_BIN_DIR = '/usr/local/lib/knecht'
 const SANDBOX_BINARIES = ['knecht-forward', 'knecht-run']
@@ -70,18 +76,35 @@ async function stageAgentTools(): Promise<void> {
     chmodSync(dest, 0o755)
   }
 
+  await stageOpencode(tools, process.arch)
+}
+
+export async function stageOpencode(tools: string, arch: string): Promise<void> {
   const opencode = join(tools, 'opencode')
   const versionFile = `${opencode}.version`
   const staged = existsSync(opencode) && existsSync(versionFile) ? readFileSync(versionFile, 'utf8') : null
-  if (staged !== OPENCODE_VERSION) {
-    await execa('bash', ['-c', `curl -fsSL https://opencode.ai/install | bash -s -- --version ${OPENCODE_VERSION}`])
-    // A new inode instead of overwriting: running sandboxes keep their bind-mounted binary until restart.
-    await copyFile(join(homedir(), '.opencode', 'bin', 'opencode'), `${opencode}.tmp`)
-    chmodSync(`${opencode}.tmp`, 0o755)
-    await rename(`${opencode}.tmp`, opencode)
-    writeFileSync(versionFile, OPENCODE_VERSION)
-    console.log(`opencode ${OPENCODE_VERSION} staged into`, opencode)
+  if (staged === OPENCODE_VERSION) return
+  const target = arch === 'arm64' ? 'arm64' : 'x64'
+  const url = `https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-${target}.tar.gz`
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`opencode ${OPENCODE_VERSION} download failed: HTTP ${res.status}`)
+  const archive = Buffer.from(await res.arrayBuffer())
+  const sha256 = createHash('sha256').update(archive).digest('hex')
+  if (sha256 !== OPENCODE_SHA256[target]) {
+    throw new Error(`opencode ${OPENCODE_VERSION} archive for linux-${target} has checksum ${sha256}, expected ${OPENCODE_SHA256[target]}`)
   }
+  const dir = await mkdtemp(join(tools, '.opencode-'))
+  try {
+    await execa('tar', ['-xzf', '-', '-C', dir, 'opencode'], { input: archive })
+    chmodSync(join(dir, 'opencode'), 0o755)
+    // A new inode instead of overwriting: running sandboxes keep their bind-mounted binary until restart.
+    await rename(join(dir, 'opencode'), opencode)
+  }
+  finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+  writeFileSync(versionFile, OPENCODE_VERSION)
+  console.log(`opencode ${OPENCODE_VERSION} staged into`, opencode)
 }
 
 async function stageSandboxBinaries(): Promise<void> {
