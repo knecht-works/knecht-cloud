@@ -23,7 +23,7 @@ describe('webContainerFailure', () => {
     docker.state = 'true true 0'
     docker.logs = 'nginx: ready\n'
     const report = await webContainerFailure(7, since, { startFailed: false })
-    expect(report).toContain('ran out of memory (limit 2g)')
+    expect(report).toContain('ran out of memory (limit 4g)')
     expect(report).not.toContain('nginx: ready')
   })
 
