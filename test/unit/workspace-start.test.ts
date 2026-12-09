@@ -52,7 +52,7 @@ describe('startWorkspace', () => {
     expect(dockerRuns).toHaveLength(1)
     const argv = dockerRuns[0]!.join(' ')
     expect(argv).not.toContain('/data/knecht/data')
-    expect(argv).toContain('--memory 2g')
+    expect(argv).toContain('--memory 4g')
     expect(argv).toContain('--pids-limit 2048')
     expect(argv).toContain('-v knecht-package-cache:/mnt/knecht-package-cache')
     expect(argv).toContain('--no-healthcheck')

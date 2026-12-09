@@ -38,7 +38,7 @@ web_environment:
 #ddev-silent-no-warn
 services:
   web:
-    mem_limit: 2g
+    mem_limit: 4g
     pids_limit: 2048
     logging:
       driver: json-file
@@ -117,7 +117,7 @@ web_environment:
 #ddev-silent-no-warn
 services:
   web:
-    mem_limit: 2g
+    mem_limit: 4g
     pids_limit: 2048
     logging:
       driver: json-file
@@ -168,7 +168,7 @@ web_environment:
 #ddev-silent-no-warn
 services:
   web:
-    mem_limit: 2g
+    mem_limit: 4g
     pids_limit: 2048
     logging:
       driver: json-file
@@ -242,7 +242,7 @@ web_environment:
 #ddev-silent-no-warn
 services:
   web:
-    mem_limit: 2g
+    mem_limit: 4g
     pids_limit: 2048
     logging:
       driver: json-file
@@ -304,7 +304,7 @@ web_environment:
 #ddev-silent-no-warn
 services:
   web:
-    mem_limit: 2g
+    mem_limit: 4g
     pids_limit: 2048
     logging:
       driver: json-file

@@ -15,7 +15,7 @@ import { AGENT_BROWSER_DOCKERFILE, AGENT_BROWSER_IMAGE_FILE } from '#server/util
 
 export type UrlMode = 'env' | 'rewrite'
 
-export const WEB_MEM_LIMIT = '2g'
+export const WEB_MEM_LIMIT = '4g'
 const DB_MEM_LIMIT = '1g'
 export const WEB_PIDS_LIMIT = 2048
 // The daemon's default json-file log never rotates. Named explicitly, since these options fail under another driver.
