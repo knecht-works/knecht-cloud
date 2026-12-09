@@ -13,8 +13,8 @@ describe('the session badge', () => {
     expect(sessionStatusMeta([run('queued'), run('success')]).label).toBe('Queued')
   })
 
-  it('shows the environment, not the last run, once nothing is in flight', () => {
-    expect(sessionStatusMeta([run('failed'), run('success')]).label).toBe('Live')
-    expect(sessionStatusMeta([run('cancelled', 'stopped')]).label).toBe('Stopped')
+  it('shows how the newest run ended once nothing is in flight', () => {
+    expect(sessionStatusMeta([run('failed'), run('success')]).label).toBe('Failed')
+    expect(sessionStatusMeta([run('success', 'stopped'), run('failed')]).label).toBe('Stopped')
   })
 })
