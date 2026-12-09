@@ -81,6 +81,11 @@ export function listProjectSessionCounts() {
     open: sql<number>`coalesce(sum(${s.status} = 'open'), 0)`,
     live: sql<number>`coalesce(sum(${s.envState} = 'up' and ${s.tier} = 'preview' and (json_array_length(${s.previewHosts}) > 0 or ${s.previewPort} is not null or coalesce(json_extract(${p.ddevEnv}, '$.detected.source'), 'ddev') = 'ddev')), 0)`,
     prs: sql<number>`coalesce(sum(${s.status} = 'open' and exists (select 1 from ${schema.runs} where ${schema.runs.sessionId} = ${s.id} and ${schema.runs.prUrl} is not null)), 0)`,
+    lastActivityAt: sql<Date | null>`(select max(t) from (
+      select max(coalesce(r.finished_at, r.started_at, r.created_at)) as t from runs r where r.project_id = ${s.projectId}
+      union all
+      select max(coalesce(f.finished_at, f.started_at, f.created_at)) from followups f join sessions fs on fs.id = f.session_id where fs.project_id = ${s.projectId}
+    ))`.mapWith(schema.runs.createdAt),
   }).from(s).innerJoin(p, eq(p.id, s.projectId)).groupBy(s.projectId).all()
 }
 
