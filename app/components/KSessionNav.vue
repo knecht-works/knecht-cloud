@@ -3,7 +3,7 @@ import type { RouteLocationRaw } from 'vue-router'
 import type { RunStatus, SessionGroup } from '~/utils/dashboard'
 import type { EnvState, EnvTransition } from '#shared/utils/run'
 import { computed, ref } from 'vue'
-import { sessionObjectMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, projectStatusMeta, timeAgo, DOT_COLOR_VAR } from '~/utils/dashboard'
+import { sessionObjectMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, sessionStatusMeta, timeAgo, DOT_COLOR_VAR } from '~/utils/dashboard'
 import { integrationUi } from '~/utils/integrations'
 import KEmptyState from '~/components/KEmptyState.vue'
 import KIconButton from '~/components/KIconButton.vue'
@@ -47,7 +47,7 @@ function sessionLabel(g: SessionGroup<Run>) {
 const rows = computed(() => props.groups.map((g) => {
   const head = g.runs[0]!
   const ticket = sessionTicket(g)
-  const status = projectStatusMeta(head)
+  const status = sessionStatusMeta(g.runs)
   const at = head.lastActivityAt ?? head.createdAt
   return {
     group: g,
