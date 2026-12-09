@@ -132,10 +132,19 @@ export function setObjectlessSessionStatus(session: Session, status: 'open' | 'c
 
 export function markSessionDone(session: Session): boolean {
   if (!setObjectlessSessionStatus(session, 'closed')) return false
-  if (requireSession(session.id).envState === 'up' && !sessionHasActiveWork(session.id)) {
-    void stopEnv(session.id).catch(e => console.error(`[envs] stopping the env of done session ${session.id} failed:`, e))
-  }
+  stopUnusedEnv(session.id)
   return true
+}
+
+// Nobody waits on an unattended run's env; a visit to its preview wakes it again.
+export function stopUnattendedEnv(session: Session): void {
+  if (!listSessionObjectRows(session.id).length) stopUnusedEnv(session.id)
+}
+
+function stopUnusedEnv(sessionId: number): void {
+  if (requireSession(sessionId).envState === 'up' && !sessionHasActiveWork(sessionId)) {
+    void stopEnv(sessionId).catch(e => console.error(`[envs] stopping the env of session ${sessionId} failed:`, e))
+  }
 }
 
 export function sessionHasActiveWork(sessionId: number): boolean {
