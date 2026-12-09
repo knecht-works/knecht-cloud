@@ -224,7 +224,7 @@ describe('runner', () => {
     expect(steps[0]!.outputs?.stdout).toBe(`title=${title}\n${title}`)
   })
 
-  it('marks the session of a successful schedule run done and stops its environment', async () => {
+  it('stops the environment of a schedule run, marking the session done only when it succeeded', async () => {
     const workflow = db.insert(schema.workflows).values({ name: 'nightly', steps: [] }).returning().get()
     const schedule = db.insert(schema.triggers).values({ source: 'schedule', cron: '*/15 * * * *', workflowId: workflow.id, projectIds: [] }).returning().get()
     const fired = { trigger: 'schedule', triggerId: schedule.id }
@@ -236,6 +236,11 @@ describe('runner', () => {
     const { run: failed } = await execute([{ type: 'bash', id: 'boom', command: 'exit 1' }], fired)
     expect(failed.status).toBe('failed')
     expect(getSessionRow(failed.sessionId).status).toBe('open')
+    await vi.waitFor(() => expect(getSessionRow(failed.sessionId).envState).toBe('stopped'))
+
+    const { run: byHand } = await execute([{ type: 'bash', id: 'boom', command: 'exit 1' }])
+    expect(byHand.status).toBe('failed')
+    expect(getSessionRow(byHand.sessionId).envState).toBe('up')
   })
 
   it('leaves a session without a boot step up as a code session', async () => {

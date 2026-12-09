@@ -9,7 +9,7 @@ import { runWorkspacePath } from '#shared/utils/routes'
 import { sessionSandboxName } from '#server/utils/storage'
 import { gitProvider } from '#server/git'
 import { dashboardOrigin } from '#server/utils/origin'
-import { agentRepliedSince, describeObject, markSessionDone, workObject } from '#server/utils/sessions'
+import { agentRepliedSince, describeObject, markSessionDone, stopUnattendedEnv, workObject } from '#server/utils/sessions'
 import { getIntegration, type CommentAuthor } from '#server/integrations'
 import { handBackObject, takeObject } from '#server/integrations/assignee'
 import { addressee } from '#server/integrations/capabilities'
@@ -83,6 +83,7 @@ async function execRun(runId: number, project: Project): Promise<void> {
   controllers.set(runId, controller)
 
   const log = (text: string) => appendRunLog(runId, text)
+  const unattended = !!run.triggerId && run.trigger !== 'manual'
   await takeObject(session, runId, project, log)
 
   let dir: string | undefined
@@ -154,7 +155,7 @@ async function execRun(runId: number, project: Project): Promise<void> {
     log(`\n✓ Done\n`)
     finishRun(runId, 'success')
     // Nobody asked for an unattended run's session, so nobody would mark it done. A failure stays open to be seen.
-    if (run.triggerId && run.trigger !== 'manual') markSessionDone(session)
+    if (unattended) markSessionDone(session)
     await notifyRunFinished(runId, project, session, 'success', log, await handBackObject(session, runId, project, log))
   }
   catch (e) {
@@ -164,6 +165,7 @@ async function execRun(runId: number, project: Project): Promise<void> {
     if (dir) updateRun(runId, { endSha: await checkoutHead(dir) })
     log(cancelled ? `\n✗ Cancelled\n` : `\n✗ ${(e as Error).message}\n`)
     finishRun(runId, cancelled ? 'cancelled' : 'failed')
+    if (!cancelled && unattended) stopUnattendedEnv(session)
     if (!cancelled) void diagnoseRunFailure(runId)
     const holder = await handBackObject(session, runId, project, log)
     if (!cancelled) await notifyRunFinished(runId, project, session, 'failed', log, holder)
