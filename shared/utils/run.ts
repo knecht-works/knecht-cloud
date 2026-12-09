@@ -55,12 +55,13 @@ export function envActions(input: EnvActionInput): EnvAction[] {
 }
 
 // A run that only boots the preview leaves nothing to finish once cancelled: the cancel put the session back as it was.
-export function runRolledBack(run: { status: string, steps: Step[] | null }): boolean {
-  return run.status === 'cancelled' && (run.steps ?? []).every(s => s.type === 'ddev-start')
+// A workflow's run is retried even when it only boots: its boot step carries the workflow's own commands.
+export function runRolledBack(run: { status: string, workflowId: number | null, steps: Step[] | null }): boolean {
+  return run.status === 'cancelled' && run.workflowId === null && (run.steps ?? []).every(s => s.type === 'ddev-start')
 }
 
 // A cancelled workflow run is retried to finish its steps first. A cancelled mention is just a turn that ended.
-export function cancelledRunBlocksFollowups(run: { status: string, kind: 'workflow' | 'mention', steps: Step[] | null }): boolean {
+export function cancelledRunBlocksFollowups(run: { status: string, kind: 'workflow' | 'mention', workflowId: number | null, steps: Step[] | null }): boolean {
   return run.status === 'cancelled' && run.kind !== 'mention' && !runRolledBack(run)
 }
 
