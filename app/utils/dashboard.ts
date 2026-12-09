@@ -122,6 +122,20 @@ export function sessionStatusMeta(runs: Omit<ProjectRunSummary, 'workflow' | 'cr
   return live ? RUN_STATUS_META[live.status] : projectStatusMeta(runs[0])
 }
 
+const PROJECT_BADGE_ORDER = ['Running', 'Queued', ...Object.values(TRANSITION_LABEL), 'Failed', 'Cancelled', 'Live', 'Up', 'Stopped', 'Archived']
+
+// A project has no state of its own, so it shows its most pressing open session.
+export function projectBadgeMeta(runs: (SessionRunRow & Omit<ProjectRunSummary, 'workflow' | 'createdAt'>)[]): RunStatusMeta | null {
+  const rank = (m: RunStatusMeta) => {
+    const i = PROJECT_BADGE_ORDER.indexOf(m.label)
+    return i < 0 ? PROJECT_BADGE_ORDER.length : i
+  }
+  return groupRunsBySession(runs)
+    .filter(g => g.runs[0]!.sessionStatus !== 'closed')
+    .map(g => sessionStatusMeta(g.runs))
+    .sort((a, b) => rank(a) - rank(b))[0] ?? null
+}
+
 interface TriggerSourceMeta {
   icon: string
   label: string
