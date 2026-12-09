@@ -1,4 +1,4 @@
-import type { Trigger } from '#server/db/schema'
+import type { Session, Trigger } from '#server/db/schema'
 import { dispatchRuns } from '#server/daemon/dispatcher'
 import { isGithubAppConfigured } from '#server/utils/github-credentials'
 import { emptyInputs, type TriggerInputs } from '#server/utils/inputs'
@@ -69,6 +69,7 @@ export interface FireOverrides {
   base?: string | null
   inputs?: TriggerInputs
   object?: SessionObject | null
+  session?: Session
   version?: string | null
   actor?: { id: string, name: string } | null
 }
@@ -89,7 +90,9 @@ export function fireTrigger(t: Trigger, opts: FireOverrides = {}): number[] {
   for (const project of projects) {
     // Without an object every fire opens a new session, so the version is looked up per project, before one exists.
     if (opts.version && !opts.object && workflowRanOnProjectVersion(workflow.id, project.id, opts.version)) continue
-    const { session, objectId } = resolveObjectSession(project, opts.object ?? null, opts.branch ?? null, opts.base ?? t.branch)
+    const { session, objectId } = opts.session
+      ? { session: opts.session, objectId: null }
+      : resolveObjectSession(project, opts.object ?? null, opts.branch ?? null, opts.base ?? t.branch)
     // One action reaches us as several deliveries of the same object version (see `objectVersion`),
     // and several triggers of one workflow can match the same version.
     if (opts.version && workflowRanOnVersion(workflow.id, session.id, objectId, opts.version)) continue
