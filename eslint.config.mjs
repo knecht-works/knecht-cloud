@@ -110,6 +110,10 @@ export default withNuxt(
     rules: { 'knecht-forms/icon-button': 'off' },
   },
   {
+    files: ['app/components/KSpinner.vue'],
+    rules: { 'knecht-design/spinner': 'off' },
+  },
+  {
     files: ['app/components/KLink.vue'],
     rules: { 'knecht-design/inline-link': 'off' },
   },
