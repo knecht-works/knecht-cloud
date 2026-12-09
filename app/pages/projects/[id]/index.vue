@@ -85,7 +85,7 @@ const latestFacts = computed(() => {
   const ticket = latestTicket.value
   const facts: { label: string, text?: string | null, to?: RouteLocationRaw, href?: string, tip?: string }[] = [
     { label: ticket ? `${integrationUi(ticket.integration).label} ${ticket.meta.label}` : '', text: ticket && `${ticket.meta.prefix}${ticket.key}`, href: ticket?.url ?? undefined },
-    { label: 'Last run', text: timeAgo(run.createdAt), to: sessionTo(g), tip: fullTime(run.createdAt) },
+    { label: 'Last run in session', text: timeAgo(run.createdAt), to: sessionTo(g), tip: fullTime(run.createdAt) },
     { label: 'Branch', text: sessionBranch(g), to: sessionTo(g) },
     { label: 'Pull request', text: pr?.label, href: pr?.url },
   ]
