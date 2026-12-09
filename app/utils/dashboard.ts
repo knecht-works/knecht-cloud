@@ -107,6 +107,7 @@ export interface ProjectActivity {
   open: number
   live: number
   prs: number
+  lastActivityAt?: string | Date | null
 }
 
 // The session's own state: what it is doing, else its environment. How its runs ended shows on the runs.
