@@ -8,7 +8,7 @@ import { useRuns, useRunStats, useRunStatsBy } from '~/composables/useRuns'
 import { useProjectSecurity } from '~/composables/useProjectSecurity'
 import { computed } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { groupRunsBySession, projectStatusMeta, sessionObjectMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, sessionStatusLine, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
+import { groupRunsBySession, sessionObjectMeta, sessionStatusMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, sessionStatusLine, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
 import { integrationUi } from '~/utils/integrations'
 import { useWorkflows, useTriggers } from '~/composables/useWorkflows'
 import { workflowRunnable } from '~/utils/workflow-steps'
@@ -214,7 +214,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
               <span class="flex-none text-dimmed">Latest session</span>
               <KStatusBadge
                 class="ml-auto"
-                :meta="projectStatusMeta(latest)"
+                :meta="sessionStatusMeta(latestGroup.runs)"
               />
             </div>
             <h2 class="truncate text-xl font-semibold tracking-tight text-highlighted">
@@ -306,7 +306,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
               <span class="block truncate text-sm font-medium text-highlighted">{{ sessionTitle(o.group) }}</span>
               <span class="block truncate text-xs text-dimmed">{{ o.detail }}</span>
             </span>
-            <KStatusBadge :meta="projectStatusMeta(o.group.runs[0])" />
+            <KStatusBadge :meta="sessionStatusMeta(o.group.runs)" />
             <UTooltip
               :text="fullTime(o.group.runs[0]!.createdAt)"
               :disabled="!o.group.runs[0]!.createdAt"

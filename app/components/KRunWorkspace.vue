@@ -5,7 +5,7 @@ import type { SessionRun } from '~/composables/useSessionLogs'
 import type { SessionGroup, SessionHeaderRun } from '~/utils/dashboard'
 import { useRun } from '~/composables/useRuns'
 import { computed, ref } from 'vue'
-import { isLiveStatus, projectStatusMeta, runStatusMeta, sessionObjectMeta } from '~/utils/dashboard'
+import { isLiveStatus, runStatusMeta, sessionObjectMeta, sessionStatusMeta } from '~/utils/dashboard'
 import { useSessionLogs } from '~/composables/useSessionLogs'
 import { invalidate } from '~/composables/useLiveTopics'
 import KRunHeader from '~/components/KRunHeader.vue'
@@ -63,7 +63,8 @@ const busy = computed(() => run.value?.envTransition ?? pending.value)
 // The run status is the session's latest, the environment this view's, which also knows a Stop just clicked.
 const sessionStatus = computed(() => {
   const r = run.value!
-  return projectStatusMeta({ ...props.group.runs[0]!, envState: r.envState, previewReady: r.previewReady, envTransition: busy.value })
+  const [head, ...rest] = props.group.runs
+  return sessionStatusMeta([{ ...head!, envState: r.envState, previewReady: r.previewReady, envTransition: busy.value }, ...rest])
 })
 
 function refreshWorkspace() {

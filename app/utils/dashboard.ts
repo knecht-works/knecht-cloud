@@ -111,22 +111,15 @@ export interface ProjectActivity {
 
 export function projectStatusMeta(run: Omit<ProjectRunSummary, 'workflow' | 'createdAt'> | null | undefined): RunStatusMeta {
   if (!run || run.envTransition || isLiveStatus(run.status) || run.status === 'failed' || run.status === 'cancelled') return runStatusMeta(run)
-  return sessionEnvMeta(run)
-}
-
-function sessionEnvMeta(run: Pick<ProjectRunSummary, 'envState' | 'previewReady' | 'sessionStatus'>): RunStatusMeta {
   if (run.envState === 'up' && run.previewReady) return { ...SESSION_ENV_META.up, label: 'Live' }
   if (run.envState === 'down' && run.sessionStatus === 'closed') return { ...SESSION_ENV_META.down, label: 'Closed' }
   return SESSION_ENV_META[run.envState]
 }
 
-// A queued follow-up must not hide the run still working, so any run in flight wins over the environment.
+// A queued follow-up must not hide the run still working, so any run in flight wins over how the newest one ended.
 export function sessionStatusMeta(runs: Omit<ProjectRunSummary, 'workflow' | 'createdAt'>[]): RunStatusMeta {
   const live = runs.find(r => r.status === 'running') ?? runs.find(r => r.status === 'queued')
-  if (live) return RUN_STATUS_META[live.status]
-  const head = runs[0]
-  if (!head || head.envTransition) return runStatusMeta(head)
-  return sessionEnvMeta(head)
+  return live ? RUN_STATUS_META[live.status] : projectStatusMeta(runs[0])
 }
 
 interface TriggerSourceMeta {
