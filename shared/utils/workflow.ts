@@ -47,6 +47,7 @@ export type Step = StepMeta & (
   | { type: 'create-branch', name: string }
   | { type: 'create-commit', message: string }
   | { type: 'create-pr', title: string, body: string }
+  | { type: 'comment-pr', body: string }
 )
 
 export const COMPOSITE_CHILD_KEYS = {

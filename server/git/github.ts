@@ -1,6 +1,6 @@
 import { resolveProjectMeta } from '#server/utils/framework'
 import { readRepoDir } from '#server/utils/github'
-import { createPullRequest, updatePullRequest, getInstallationClient, getInstallationToken, listAppRepositories, listRepoAssignees, listRepoBranches, listRepoLabels } from '#server/utils/github-app'
+import { createIssueComment, createPullRequest, updatePullRequest, getInstallationClient, getInstallationToken, listAppRepositories, listRepoAssignees, listRepoBranches, listRepoLabels } from '#server/utils/github-app'
 import type { GitProvider } from '#server/git/types'
 
 export const githubProvider: GitProvider = {
@@ -35,6 +35,7 @@ export const githubProvider: GitProvider = {
   listAssignees: repo => listRepoAssignees(repo.owner, repo.name),
   createPullRequest: (repo, params) => createPullRequest(repo.owner, repo.name, params),
   updatePullRequest: (repo, number, params) => updatePullRequest(repo.owner, repo.name, number, params),
+  commentOnPullRequest: (repo, number, body) => createIssueComment(repo.owner, repo.name, number, body),
 
   async projectMeta(repo, ref) {
     return resolveProjectMeta(await getInstallationClient(repo.owner, repo.name), repo.owner, repo.name, ref)
