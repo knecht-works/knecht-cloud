@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import type { ProjectActivity, ProjectRunSummary } from '~/utils/dashboard'
+import type { ProjectActivity, RunStatusMeta } from '~/utils/dashboard'
 import type { RunStats } from '#shared/utils/run-stats'
 import type { IntegrationId } from '#shared/utils/integrations'
 import type { SecuritySummary } from '#shared/utils/security'
-import { computed } from 'vue'
-import { projectStatusMeta, projectIntegrations } from '~/utils/dashboard'
+import { projectIntegrations } from '~/utils/dashboard'
 import KProjectTitle from '~/components/KProjectTitle.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import KRunSparkline from '~/components/KRunSparkline.vue'
@@ -13,22 +12,20 @@ import KIntegrationIcons from '~/components/KIntegrationIcons.vue'
 import KSecurityCount from '~/components/KSecurityCount.vue'
 import { UIcon, UTooltip, NuxtLink } from '#components'
 
-const props = defineProps<{
+defineProps<{
   id: number
   fullName: string
   private: boolean
   framework?: string | null
   frameworkVersion?: string | null
   favicon?: string | null
-  latest?: ProjectRunSummary | null
+  status?: RunStatusMeta | null
   stats?: RunStats | null
   activity?: ProjectActivity | null
   links?: Partial<Record<IntegrationId, string>>
   repoProvider: IntegrationId
   security?: SecuritySummary | null
 }>()
-
-const status = computed(() => projectStatusMeta(props.latest))
 </script>
 
 <template>
@@ -45,7 +42,10 @@ const status = computed(() => projectStatusMeta(props.latest))
         :favicon="favicon"
         class="flex-1"
       />
-      <KStatusBadge :meta="status" />
+      <KStatusBadge
+        v-if="status"
+        :meta="status"
+      />
     </div>
 
     <div class="mt-auto flex items-end gap-3 pt-4">

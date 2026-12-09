@@ -5,7 +5,7 @@ import { TRACKER_IDS } from '#shared/utils/integrations'
 import { useProjects, useProjectActivity } from '~/composables/useProjects'
 import { useRuns, useRunStatsBy } from '~/composables/useRuns'
 import { computed, ref } from 'vue'
-import { frameworkMeta, projectStatusMeta, isLiveStatus } from '~/utils/dashboard'
+import { frameworkMeta, projectBadgeMeta, isLiveStatus } from '~/utils/dashboard'
 import { integrationUi } from '~/utils/integrations'
 import { useFilterPreference, useQueryPreference, oneOf } from '~/composables/useQueryPreference'
 import { invalidate } from '~/composables/useLiveTopics'
@@ -21,10 +21,13 @@ const { data: runs } = useRuns()
 
 const runsByProject = computed(() => {
   const latest = new Map<number, (typeof runs.value)[number]>()
+  const all = new Map<number, (typeof runs.value)>()
   for (const r of runs.value ?? []) {
     if (!latest.has(r.projectId)) latest.set(r.projectId, r)
+    all.set(r.projectId, [...all.get(r.projectId) ?? [], r])
   }
-  return { latest }
+  const status = new Map([...all].map(([id, projectRuns]) => [id, projectBadgeMeta(projectRuns)]))
+  return { latest, status }
 })
 
 const { data: activity } = useProjectActivity()
@@ -44,7 +47,7 @@ function facts(p: NonNullable<typeof projects.value>[number]) {
   return {
     stack: frameworkMeta(p.framework).label,
     version: p.frameworkVersion,
-    state: projectStatusMeta(runsByProject.value.latest.get(p.id)).label,
+    state: runsByProject.value.status.get(p.id)?.label ?? null,
     tracker: Object.keys(p.links ?? {}),
   }
 }
@@ -53,7 +56,7 @@ const filterOptions = computed(() => {
   const all = (projects.value ?? []).map(facts)
   return {
     stack: uniqueOptions(all.map(f => f.stack)),
-    state: uniqueOptions(all.map(f => f.state)),
+    state: uniqueOptions(all.flatMap(f => f.state ?? [])),
     tracker: TRACKER_IDS.map(id => ({ value: id, label: integrationUi(id).label })),
   }
 })
@@ -151,7 +154,7 @@ const open = ref(false)
         :framework="p.framework"
         :framework-version="p.frameworkVersion"
         :favicon="p.favicon"
-        :latest="runsByProject.latest.get(p.id) ?? null"
+        :status="runsByProject.status.get(p.id)"
         :stats="statsByProject.get(p.id) ?? null"
         :activity="activityByProject.get(p.id) ?? null"
         :links="p.links"
@@ -194,7 +197,7 @@ const open = ref(false)
         :framework="p.framework"
         :framework-version="p.frameworkVersion"
         :favicon="p.favicon"
-        :latest="runsByProject.latest.get(p.id) ?? null"
+        :status="runsByProject.status.get(p.id)"
         :stats="statsByProject.get(p.id) ?? null"
         :activity="activityByProject.get(p.id) ?? null"
         :links="p.links"

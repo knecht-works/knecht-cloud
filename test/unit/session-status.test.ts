@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sessionStatusMeta } from '~/utils/dashboard'
+import { projectBadgeMeta, sessionStatusMeta } from '~/utils/dashboard'
 
 const run = (status: 'queued' | 'running' | 'success' | 'failed' | 'cancelled', envState: 'up' | 'down' | 'stopped' | 'archived' = 'up') =>
   ({ status, envState, previewReady: true, sessionStatus: 'open' as const })
@@ -16,5 +16,19 @@ describe('the session badge', () => {
   it('shows how the newest run ended once nothing is in flight', () => {
     expect(sessionStatusMeta([run('failed'), run('success')]).label).toBe('Failed')
     expect(sessionStatusMeta([run('success', 'stopped'), run('failed')]).label).toBe('Stopped')
+  })
+})
+
+describe('the project badge', () => {
+  const inSession = (sessionId: number, r: ReturnType<typeof run>, sessionStatus: 'open' | 'closed' = 'open') =>
+    ({ ...r, sessionId, objects: [], sessionStatus })
+
+  it('shows the most pressing open session, not the newest run', () => {
+    expect(projectBadgeMeta([inSession(1, run('success', 'down'), 'closed'), inSession(2, run('success'))])?.label).toBe('Live')
+    expect(projectBadgeMeta([inSession(1, run('failed')), inSession(2, run('running'))])?.label).toBe('Running')
+  })
+
+  it('has no badge without an open session', () => {
+    expect(projectBadgeMeta([inSession(1, run('failed', 'down'), 'closed')])).toBeNull()
   })
 })
