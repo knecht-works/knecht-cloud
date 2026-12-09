@@ -74,22 +74,28 @@ sets `XDG_CONFIG_HOME=/var/www/html/.knecht` and
 - Config the run used: `/data/knecht/projects/run-<id>/.knecht/opencode/`
   (AGENTS.md, opencode.json, workflow.md = the step's system prompt).
 - Session state: `/data/knecht/projects/run-<id>/.knecht/data/opencode/`:
-  - `log/opencode.log`: one line per lifecycle event. "created id=ses_..."
-    means a NEW session (so `--continue` had nothing to continue). A
-    `stream ...` line with nothing after it means the LLM turn ended without
-    activity.
-  - `opencode.db` (sqlite): the conversation, readable directly on the VM:
+  - `log/opencode.log`: logfmt, one line per event (`message="mcp connected"`,
+    `message="mcp connect failed"`, `level=ERROR ... cause=...`). Provider
+    errors such as a bad key show up here as `level=ERROR`.
+  - `shell/`: the full output of shell calls whose output was cut off in the
+    transcript.
+  - `opencode.db` (sqlite, opencode 2.x schema; the files are owned by the
+    container user, so read them with `sudo` on the VM):
 
 ```bash
-limactl shell knecht-dev -- sqlite3 -json /data/knecht/projects/run-<id>/.knecht/data/opencode/opencode.db 'SELECT id, data FROM message ORDER BY id;'
+limactl shell knecht-dev -- sudo sqlite3 -json /data/knecht/projects/run-<id>/.knecht/data/opencode/opencode.db \
+  "SELECT seq, type, data FROM session_message WHERE session_id='<ses_...>' ORDER BY seq;"
 ```
 
-`message.data` (JSON) has `role`, `tokens`, `finish`; `part.data` has the
-actual text/tool calls per message. Diagnostic pattern:
-- Assistant message with `tokens all 0` and `finish: "unknown"` plus a lone
-  empty `step-finish` part: the provider returned an EMPTY stream. opencode
-  still exits 0 and prints only its `> build · <model>` banner, so Knecht marks
-  the step success. Check the provider (credits, model availability) first.
+`session_v2` holds the sessions (compare its `id` with `sessions.agent_session_id`
+in Knecht's DB: a different id means the resume failed and a new session
+started). `session_message.type` is `user`, `assistant`, `system` or `idle`;
+an assistant row's `data` has `model`, `tokens`, `cost`, `finish` and `error`.
+`session_part` has the tool calls and text per message (`data.state` holds a
+tool's `input` and `content`). An MCP call shows as one `execute` tool whose
+input is JavaScript calling `tools["<server>"].<tool>(...)`.
+A 1.x store (tables `message`/`part`) is migrated on the first 2.x start;
+`SELECT value FROM kv WHERE key='migration.v1-v2'` says how far it got.
 
 ## Reading step logs
 
