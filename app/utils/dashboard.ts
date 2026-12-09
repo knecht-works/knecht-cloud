@@ -70,7 +70,7 @@ export function runStatusMeta(run: { status: RunStatus, envState: EnvState, envT
 const WORKFLOW_STATUS_META: Partial<Record<RunStatus, RunStatusMeta>> = {
   success: RUN_STATUS_META.success,
   failed: RUN_STATUS_META.failed,
-  cancelled: { ...RUN_STATUS_META.cancelled, text: 'var(--text-muted)', label: 'Stopped' },
+  cancelled: { ...RUN_STATUS_META.cancelled, text: 'var(--text-muted)' },
 }
 
 // Only finished runs count, so a workflow shows how it ended last, not what is in flight.
