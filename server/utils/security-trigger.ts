@@ -4,6 +4,7 @@ import type { TriggerConfig } from '#shared/utils/trigger-form'
 import { isAlert, PROJECT_MINIMUM } from '#shared/utils/security'
 import type { Step } from '#shared/utils/workflow'
 import { conditionsPass, listedOnlyKeys, triggerEvent } from '#server/integrations/trigger-config'
+import { findQueuedTriggerRun, updateRun, workflowRanOnProjectVersion } from '#server/stores/runs'
 import { listActiveTriggers } from '#server/stores/triggers'
 import { createWorkflow, uniqueWorkflowName } from '#server/stores/workflows'
 import { fixActions, projectChecks, SECURITY_WORKFLOW_NAME, securityInputs } from '#server/utils/security'
@@ -21,8 +22,10 @@ export function fireSecurityTriggers(project: Project, plan: ProjectPlan, notice
   if (!matched.length) return []
   const checks = projectChecks(project)
   const allActions = [...new Set([...matched.flatMap(m => m.actions), ...fixActions(plan)])]
-  const version = [...new Set(matched.map(m => m.issue.id))].sort().join(',')
-  return listActiveTriggers('security', null)
+  const ids = [...new Set(matched.map(m => m.issue.id))]
+  const version = [...ids].sort().join(',')
+  const inputs = securityInputs(plan, allActions, 'published', checks.npmDir)
+  const runIds = listActiveTriggers('security', null)
     .filter((t) => {
       const config = t.config as unknown as TriggerConfig
       if (!t.projectIds.includes(project.id) || !triggerEvent(config, 'published')) return false
@@ -32,7 +35,15 @@ export function fireSecurityTriggers(project: Project, plan: ProjectPlan, notice
         return conditionsPass(config, fields, EXACT)
       })
     })
-    .flatMap(t => fireTrigger(t, { projectIds: [project.id], inputs: securityInputs(plan, allActions, 'published', checks.npmDir), version }))
+    .flatMap((t) => {
+      if (workflowRanOnProjectVersion(t.workflowId, project.id, version)) return []
+      const waiting = findQueuedTriggerRun('security', t.workflowId, project.id)
+      if (!waiting) return fireTrigger(t, { projectIds: [project.id], inputs, version })
+      const folded = [...new Set([...(waiting.objectVersion?.split(',') ?? []), ...ids])].sort().join(',')
+      updateRun(waiting.id, { inputs, objectVersion: folded })
+      return [waiting.id]
+    })
+  return [...new Set(runIds)]
 }
 
 export const SECURITY_WORKFLOW_STEPS: Step[] = [
