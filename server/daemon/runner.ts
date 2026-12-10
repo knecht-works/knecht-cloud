@@ -19,7 +19,7 @@ import { configureSessionEnv } from '#server/daemon/ddev'
 import { applyEnvDefinition, markCheckedOut, reviveEnv } from '#server/daemon/envs'
 import { sessionSandbox, stopRunProcesses } from '#server/daemon/session-sandbox'
 import { getWorkflowRow } from '#server/stores/workflows'
-import { getSessionRow, updateSession, sessionBase } from '#server/stores/sessions'
+import { getSessionRow, updateSession, sessionBase, touchSessionPreview } from '#server/stores/sessions'
 import { appendRunLog, claimQueuedRun, finishRun, getRun, runLogBytes, updateRun } from '#server/stores/runs'
 import { diagnoseRunFailure } from '#server/daemon/failure-diagnosis'
 import { stepTimeout } from '#server/daemon/step-timeout'
@@ -78,6 +78,7 @@ async function execRun(runId: number, project: Project): Promise<void> {
   }
 
   if (!claimQueuedRun(runId)) return
+  touchSessionPreview(session.id)
 
   const controller = new AbortController()
   controllers.set(runId, controller)
@@ -173,6 +174,7 @@ async function execRun(runId: number, project: Project): Promise<void> {
   }
   finally {
     controllers.delete(runId)
+    touchSessionPreview(session.id)
   }
 }
 

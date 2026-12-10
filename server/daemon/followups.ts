@@ -17,7 +17,7 @@ import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { COMPACT_COMMAND } from '#shared/utils/followup'
 import { followupAttachmentsDir, SANDBOX_ATTACHMENTS_DIR, sandboxAttachmentPath } from '#server/utils/attachments'
 import { getProject } from '#server/stores/projects'
-import { getSessionRow, isBaseBranch, requireSession, updateSession } from '#server/stores/sessions'
+import { getSessionRow, isBaseBranch, requireSession, touchSessionPreview, updateSession } from '#server/stores/sessions'
 import { appendRunLog, getRun, latestWorkflowRun, runLogBytes, updateRun, startQueuedRun, finishActiveRun, cancelActiveMentionRuns } from '#server/stores/runs'
 import { createRunStep, updateRunStep } from '#server/stores/run-steps'
 import { getFollowup, claimQueuedFollowup, cancelActiveFollowups, queuedAgentFollowup } from '#server/stores/followups'
@@ -53,6 +53,7 @@ export async function startFollowup(followupId: number): Promise<void> {
 
     const controller = new AbortController()
     controllers.set(session.id, controller)
+    touchSessionPreview(session.id)
     const log = (text: string) => transcriptSink(session.id, followupId).item(notice(text.trim()))
     await takeObject(session, run.id, project, log)
     try {
@@ -71,6 +72,7 @@ export async function startFollowup(followupId: number): Promise<void> {
     }
     finally {
       controllers.delete(session.id)
+      touchSessionPreview(session.id)
     }
     await handBackObject(session, run.id, project, log)
   }

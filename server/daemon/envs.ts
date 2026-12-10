@@ -4,7 +4,7 @@ import { execa } from 'execa'
 import ignore from 'ignore'
 import type { NewSession, Project } from '#server/db/schema'
 import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
-import { getSettings } from '#server/utils/settings'
+import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
 import { partialArchive, projectDumpDir, removePartialArchives, sessionArchiveDir, sessionCheckoutDir } from '#server/utils/storage'
 import { configureSessionEnv } from '#server/daemon/ddev'
@@ -22,7 +22,8 @@ import { lastSuccessfulSessionStep, listRunIdsWithRunningSteps } from '#server/s
 import { listRunningFollowupSessionIds, sessionHasActiveFollowup } from '#server/stores/followups'
 import { bootSlot, withBootSlot } from '#server/daemon/boot-gate'
 import { webContainerFailure } from '#server/daemon/web-container'
-import { abortOperation, asOperation, envOperation, inMailbox, mailboxDrained, operationSignal, relabelOperation } from '#server/daemon/session-env'
+import { abortOperation, asOperation, envOperation, inMailbox, mailboxDrained, operationSignal, relabelOperation, showWaiting } from '#server/daemon/session-env'
+import { untimed } from '#server/daemon/step-timeout'
 
 export { envOperation as envTransition } from '#server/daemon/session-env'
 
@@ -63,6 +64,81 @@ export async function markCheckedOut(sessionId: number): Promise<void> {
   await inMailbox(sessionId, null, async () => tryEnvEvent(sessionId, 'checkOut'))
 }
 
+const PREVIEW_CAP_RECHECK_MS = 5000
+
+// Admitted, but not yet up as a preview: the count has to include them or two boots share the last place.
+const startingPreviews = new Set<number>()
+
+function runningPreviews(): Map<number, Date | null> {
+  const running = new Map<number, Date | null>()
+  for (const s of listSessionsInEnvState('up')) {
+    if (s.tier === 'preview') running.set(s.id, s.previewLastSeen)
+  }
+  for (const id of startingPreviews) running.set(id, null)
+  return running
+}
+
+function inUse(sessionId: number): boolean {
+  return startingPreviews.has(sessionId) || !!envOperation(sessionId) || sessionHasActiveRun(sessionId) || sessionHasActiveFollowup(sessionId)
+}
+
+// A session that already counts as a running preview keeps its place.
+async function previewSlot(sessionId: number, log: (text: string) => void, signal?: AbortSignal): Promise<() => void> {
+  if (runningPreviews().has(sessionId)) return () => {}
+  await untimed(() => admitPreview(sessionId, log, signal))
+  return () => {
+    startingPreviews.delete(sessionId)
+  }
+}
+
+async function admitPreview(sessionId: number, log: (text: string) => void, signal: AbortSignal | undefined): Promise<void> {
+  // Tried and still up: it came back into use while its stop was queued.
+  const spared = new Set<number>()
+  let stopShowing: (() => void) | undefined
+  try {
+    while (true) {
+      signal?.throwIfAborted()
+      const limit = capacityLimits().maxRunningPreviews
+      const running = runningPreviews()
+      if (running.size < limit) {
+        startingPreviews.add(sessionId)
+        return
+      }
+      const [oldest] = [...running]
+        .filter(([id]) => !spared.has(id) && !inUse(id))
+        .sort(([, a], [, b]) => (a?.getTime() ?? 0) - (b?.getTime() ?? 0))
+      if (oldest) {
+        const [id, lastActivity] = oldest
+        log(`\n▶ ${running.size} of ${limit} previews are running: stopping the one unused the longest (session ${id})\n`)
+        await stopEnv(id, { idleBefore: new Date((lastActivity?.getTime() ?? 0) + 1) }).catch(() => {})
+        if (stillIn(id, 'up')) spared.add(id)
+        continue
+      }
+      if (!stopShowing) {
+        stopShowing = showWaiting(sessionId)
+        log(`\n▶ Waiting for a free preview: ${running.size} of ${limit} are running and all of them are in use\n`)
+      }
+      spared.clear()
+      await pause(PREVIEW_CAP_RECHECK_MS, signal)
+    }
+  }
+  finally {
+    stopShowing?.()
+  }
+}
+
+function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal?.addEventListener('abort', done, { once: true })
+  })
+}
+
 export interface BootPlan {
   dbFile: string | null
   dbBase?: ReadyDbBase | null
@@ -90,7 +166,11 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
   const silentExec = async (command: string[]) => (await streamInSandbox(sessionId, command, () => {}, undefined, plan.signal)).code
   // The dev server stays untagged: it outlives the run that started it.
   const runExec = (command: string[]) => exec(command, plan.runId === undefined ? undefined : runTag(plan.runId))
-  const releaseBootSlot = await bootSlot(sessionId, log, plan.signal)
+  const releasePreviewSlot = await previewSlot(sessionId, log, plan.signal)
+  const releaseBootSlot = await bootSlot(sessionId, log, plan.signal).catch((e) => {
+    releasePreviewSlot()
+    throw e
+  })
   warmPreviewCertificates(sessionId)
   const showStopping = () => relabelOperation(sessionId, 'booting', 'stopping')
   plan.signal?.addEventListener('abort', showStopping, { once: true })
@@ -153,6 +233,7 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
   finally {
     plan.signal?.removeEventListener('abort', showStopping)
     releaseBootSlot()
+    releasePreviewSlot()
   }
 }
 
@@ -185,6 +266,7 @@ async function reboot(sessionId: number): Promise<void> {
   // Callers check the state before queueing: an archive may have come in between.
   if (session.envState === 'archived' || session.envState === 'down') throw new Error(`Session ${sessionId} is ${session.envState}, so it cannot reboot`)
   const signal = operationSignal(sessionId)
+  const releasePreviewSlot = session.tier === 'preview' ? await previewSlot(sessionId, () => {}, signal) : () => {}
   try {
     if (project && existsSync(dir)) {
       pinDevServerPort(sessionId, await configureEnv(dir, project, sessionId, session.urlMode ?? 'rewrite'))
@@ -192,6 +274,7 @@ async function reboot(sessionId: number): Promise<void> {
     signal?.throwIfAborted()
     await startSandbox(sessionId, session.tier, true, undefined, signal)
     signal?.throwIfAborted()
+    if (!tryEnvEvent(sessionId, 'start')) touchSessionPreview(sessionId)
   }
   catch (e) {
     // Cancelled: whatever started goes again, and the session ends stopped.
@@ -201,7 +284,9 @@ async function reboot(sessionId: number): Promise<void> {
     }
     throw e
   }
-  if (!tryEnvEvent(sessionId, 'start')) touchSessionPreview(sessionId)
+  finally {
+    releasePreviewSlot()
+  }
 }
 
 async function startSandbox(sessionId: number, tier: SessionTier, fresh: boolean, log?: (text: string) => void, signal?: AbortSignal): Promise<void> {

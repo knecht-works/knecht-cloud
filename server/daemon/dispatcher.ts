@@ -1,6 +1,6 @@
 import { startRun } from '#server/daemon/runner'
 import { startFollowup } from '#server/daemon/followups'
-import { getSettings } from '#server/utils/settings'
+import { capacityLimits } from '#server/utils/settings'
 import { listRunningRunSessionIds, listQueuedWorkflowRuns } from '#server/stores/runs'
 import { listRunningFollowupSessionIds, listQueuedFollowups } from '#server/stores/followups'
 
@@ -23,7 +23,7 @@ export function dispatchRuns(): void {
   const queued = listQueuedWorkflowRuns().filter(({ run }) => !active.has(run.id))
 
   const busy = busySessions()
-  let capacity = Math.max(1, getSettings().maxConcurrentRuns) - active.size - activeFollowups.size
+  let capacity = capacityLimits().maxConcurrentRuns - active.size - activeFollowups.size
   for (const { run, project } of queued) {
     if (capacity <= 0) break
     if (busy.has(run.sessionId)) continue

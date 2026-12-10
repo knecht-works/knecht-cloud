@@ -69,3 +69,20 @@ describe('0067_mention-preview', () => {
     ])
   })
 })
+
+describe('0089_preview-cap', () => {
+  const upgraded = (runs: number) => {
+    const { sqlite, upgrade } = databaseAt('0088_auto-update-timezone')
+    sqlite.exec(`INSERT INTO settings (id, max_concurrent_runs, ai_key_enc, idle_stop_minutes) VALUES (1, ${runs}, 'secret', 45)`)
+    upgrade()
+    return sqlite.prepare('SELECT max_concurrent_runs, max_running_previews, ai_key_enc, idle_stop_minutes FROM settings').all()
+  }
+
+  it('makes an install on the old default of two parallel runs automatic', () => {
+    expect(upgraded(2)).toEqual([{ max_concurrent_runs: null, max_running_previews: null, ai_key_enc: 'secret', idle_stop_minutes: 45 }])
+  })
+
+  it('keeps a number of parallel runs someone picked', () => {
+    expect(upgraded(5)).toEqual([{ max_concurrent_runs: 5, max_running_previews: null, ai_key_enc: 'secret', idle_stop_minutes: 45 }])
+  })
+})
