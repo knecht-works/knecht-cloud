@@ -171,6 +171,15 @@ async function runTurnInner(session, text, command) {
     return
   }
 
+  if (text.includes('DROP_SSE_NO_REPLY')) {
+    // Drop SSE and end without creating any new assistant message; only messages from earlier turns exist in history.
+    for (const client of [...sseClients]) {
+      client.end()
+      sseClients.delete(client)
+    }
+    return
+  }
+
   if (text.includes('DROP_SSE')) {
     // Drop active SSE connections mid-turn, finish execution, and let the client recover via message history.
     for (const client of [...sseClients]) {
