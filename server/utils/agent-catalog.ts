@@ -1,0 +1,104 @@
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { join, sep } from 'node:path'
+import { AGENT_CONFIG_JSON, expandAgentCommand, extractAgentCatalog, mergeAgentCatalogs, type AgentCatalog } from '#shared/utils/agent-config'
+import { CHAT_COMMANDS } from '#shared/utils/followup'
+import { listAgentConfigFiles } from '#server/stores/agent-config'
+import { sessionCheckoutDir } from '#server/utils/storage'
+
+const MAX_FILE_BYTES = 64 * 1024
+const MAX_PROJECT_FILES = 200
+const RESERVED_COMMANDS = CHAT_COMMANDS.map(c => c.name.slice(1))
+
+function insideRoot(target: string, root: string): boolean {
+  const real = realpathSync(target)
+  return real === root || real.startsWith(`${root}${sep}`)
+}
+
+function readSafeText(filePath: string, root: string): string | null {
+  try {
+    const stat = lstatSync(filePath)
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_FILE_BYTES) return null
+    if (!insideRoot(filePath, root)) return null
+    return readFileSync(filePath, 'utf8')
+  }
+  catch {
+    return null
+  }
+}
+
+// Reads only regular files inside the checkout without following symlinks: the checkout is sandbox-writable.
+export function readProjectOpencodeFiles(checkoutDir: string): [string, string][] {
+  if (!existsSync(checkoutDir)) return []
+  let root: string
+  try {
+    root = realpathSync(checkoutDir)
+  }
+  catch {
+    return []
+  }
+
+  const out: [string, string][] = []
+  const opencodeDir = join(root, '.opencode')
+
+  const rootJson = readSafeText(join(root, AGENT_CONFIG_JSON), root)
+  if (rootJson !== null) out.push([AGENT_CONFIG_JSON, rootJson])
+  const dirJson = readSafeText(join(opencodeDir, AGENT_CONFIG_JSON), root)
+  if (dirJson !== null) out.push([AGENT_CONFIG_JSON, dirJson])
+
+  const walk = (dir: string, prefix: string) => {
+    if (out.length >= MAX_PROJECT_FILES) return
+    let stat
+    try {
+      stat = lstatSync(dir)
+    }
+    catch {
+      return
+    }
+    if (!stat.isDirectory() || stat.isSymbolicLink() || !insideRoot(dir, root)) return
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (out.length >= MAX_PROJECT_FILES) return
+      if (entry.isSymbolicLink()) continue
+      const full = join(dir, entry.name)
+      const rel = `${prefix}/${entry.name}`
+      if (entry.isDirectory()) {
+        walk(full, rel)
+      }
+      else if (entry.isFile() && entry.name.endsWith('.md')) {
+        const text = readSafeText(full, root)
+        if (text !== null) out.push([rel, text])
+      }
+    }
+  }
+
+  // opencode reads both singular and plural folder names; walk plural second so it wins on duplicate names.
+  walk(join(opencodeDir, 'command'), 'commands')
+  walk(join(opencodeDir, 'commands'), 'commands')
+  walk(join(opencodeDir, 'agent'), 'agents')
+  walk(join(opencodeDir, 'agents'), 'agents')
+  return out
+}
+
+function readGlobalCatalogFiles(): [string, string][] {
+  const files: [string, string][] = []
+  for (const [path, content] of listAgentConfigFiles()) {
+    if (path === AGENT_CONFIG_JSON || path.startsWith('commands/') || path.startsWith('agents/')) {
+      files.push([path, content.toString('utf8')])
+    }
+  }
+  return files
+}
+
+export function sessionAgentCatalog(sessionId: number): AgentCatalog {
+  const globalCatalog = extractAgentCatalog(readGlobalCatalogFiles(), 'global')
+  const projectCatalog = extractAgentCatalog(readProjectOpencodeFiles(sessionCheckoutDir(sessionId)), 'project')
+  return mergeAgentCatalogs(globalCatalog, projectCatalog, RESERVED_COMMANDS)
+}
+
+// opencode's ACP bridge returns end_turn without streaming output on native /command calls,
+// so Knecht expands custom command templates into normal prompts.
+export function expandSessionCommand(sessionId: number, input: string): string | null {
+  if (!input.trimStart().startsWith('/')) return null
+  const globalFiles = readGlobalCatalogFiles()
+  const projectFiles = readProjectOpencodeFiles(sessionCheckoutDir(sessionId))
+  return expandAgentCommand(input, globalFiles, projectFiles)
+}

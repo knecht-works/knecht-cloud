@@ -15,6 +15,7 @@ import { currentBranch } from '#server/daemon/git'
 import { reviveEnv } from '#server/daemon/envs'
 import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { COMPACT_COMMAND } from '#shared/utils/followup'
+import { expandSessionCommand } from '#server/utils/agent-catalog'
 import { followupAttachmentsDir, SANDBOX_ATTACHMENTS_DIR, sandboxAttachmentPath } from '#server/utils/attachments'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow, isBaseBranch, requireSession, updateSession } from '#server/stores/sessions'
@@ -184,7 +185,8 @@ function followupMessage(followup: Followup, session: Session): string {
   const handover = session.agentHandover ? handoverPreamble(session.agentHandover) : ''
   const notes = session.agentNotes ? notesPreamble(session.agentNotes) : ''
   const codeOnly = session.tier === 'code' ? 'This is a code session (no database, no running site).\n\n' : ''
-  return `${handover}${notes}${thread}${codeOnly}A user sent this follow-up request. It is a new instruction, not a schema correction: act on it now. Any earlier output contract does not apply to this message.\n\n${followup.prompt}${attached}\n\n${publish}`
+  const body = expandSessionCommand(session.id, followup.prompt) ?? followup.prompt
+  return `${handover}${notes}${thread}${codeOnly}A user sent this follow-up request. It is a new instruction, not a schema correction: act on it now. Any earlier output contract does not apply to this message.\n\n${body}${attached}\n\n${publish}`
 }
 
 async function syncSessionBranch(sessionId: number, runId: number, rt: ActionRuntime): Promise<void> {
