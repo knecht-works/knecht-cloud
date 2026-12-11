@@ -243,11 +243,6 @@ export function matchCommand(catalog: AgentCatalog, input: string): { name: stri
   return parsed && catalog.commands.some(c => c.name === parsed.name) ? parsed : null
 }
 
-// A comment opens with the mention that addresses Knecht ("@Knecht /review"), which hides a command behind it.
-export function stripLeadingMentions(input: string): string {
-  return input.replace(/^\s*(?:@[^\s@]+\s+)+/, '')
-}
-
 export function referencedSkills(input: string, skillNames: Iterable<string>): string[] {
   const segments = splitPromptTokens(input, { commands: [], skills: skillNames, agents: [] })
   return [...new Set(segments.flatMap(s => s.kind === 'skill' ? [s.name] : []))]
