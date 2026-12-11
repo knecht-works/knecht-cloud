@@ -21,11 +21,12 @@ vi.mock('#server/daemon/session-sandbox', () => ({
     copyIn: async () => {},
   }),
 }))
-const agent = vi.hoisted(() => ({ reply: async (): Promise<string> => 'agent reply', messages: [] as string[] }))
+const agent = vi.hoisted(() => ({ reply: async (): Promise<string> => 'agent reply', messages: [] as string[], opts: [] as unknown[] }))
 vi.mock('#server/workflows/actions/ai', async importOriginal => ({
   ...await importOriginal<typeof import('#server/workflows/actions/ai')>(),
-  runFollowupPrompt: (_rt: unknown, message: string) => {
+  runFollowupPrompt: (_rt: unknown, message: string, _sink: unknown, _model: unknown, promptOpts?: unknown) => {
     agent.messages.push(message)
+    agent.opts.push(promptOpts)
     return agent.reply()
   },
 }))
@@ -98,7 +99,7 @@ describe('follow-up message', () => {
     expect(agent.messages.at(-1)).not.toContain('This is a code session')
   })
 
-  it('expands a custom /command template with clean arguments inside the follow-up message', async () => {
+  it('routes a registered custom /command natively with synthetic context instead of wrapping $ARGUMENTS', async () => {
     const { replaceAgentConfig } = await import('#server/utils/agent-config')
     replaceAgentConfig([
       ['commands/review.md', Buffer.from('---\ndescription: Review\n---\nInspect $1 carefully ($ARGUMENTS).\n')],
@@ -111,10 +112,10 @@ describe('follow-up message', () => {
         prompt: '/review src/auth.ts',
       }).returning().get()
       await startFollowup(followup.id)
-      const sent = agent.messages.at(-1) ?? ''
-      expect(sent).toContain('Inspect src/auth.ts carefully (src/auth.ts).')
-      expect(sent).not.toContain('/review src/auth.ts')
-      expect(sent).toContain('Publishing:')
+      expect(agent.opts.at(-1)).toMatchObject({
+        command: { name: 'review', args: 'src/auth.ts' },
+        syntheticContext: expect.stringContaining('Publishing:'),
+      })
     }
     finally {
       replaceAgentConfig([])

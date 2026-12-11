@@ -19,6 +19,7 @@ describe('buildOpencodeConfig', () => {
       instructions: [RULES_PATH, MEMORY_INDEX_PATH],
       model: 'anthropic/claude-sonnet-4-5',
       permission: 'allow',
+      websearch: { provider: 'random' },
       provider: { anthropic: { options: { apiKey: '{env:KNECHT_AI_KEY}' }, models: { 'claude-sonnet-4-5': {} } } },
     })
   })
