@@ -117,11 +117,17 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
     idleTtlMs: 0,
   })
   let activeTurn: RunningTurn | null = null
+  let serverUnhealthy = false
 
   const close = async () => {
     server.setEventListener(null)
-    if (ownedServer) await server.destroy()
-    else server.release()
+    if (ownedServer || serverUnhealthy) {
+      await server.destroy()
+      server.release()
+    }
+    else {
+      server.release()
+    }
   }
 
   let sessionId: string
@@ -144,7 +150,8 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
         if (activeTurn) void recoverAfterReconnect(server, sessionId, activeTurn)
       },
       onDisconnect: (err) => {
-        activeTurn?.fail(err)
+        serverUnhealthy = true
+        activeTurn?.fail(err, true)
       },
     })
 
@@ -181,6 +188,7 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
     }
   }
   catch (e) {
+    serverUnhealthy = true
     await close()
     throw e
   }
@@ -248,6 +256,8 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
         const limit = server.modelLimits.get(formatModelRef(activeModel) ?? '') ?? 0
         if (!limit) void server.loadModelLimits()
         return limit
+      }, () => {
+        serverUnhealthy = true
       })
       activeTurn = runner
       const onAbort = () => {
@@ -326,6 +336,7 @@ class RunningTurn {
     private readonly sink: TranscriptSink,
     private readonly server: OpencodeServerHandle,
     private readonly contextLimit: () => number,
+    private readonly onUnhealthy: () => void,
   ) {
     this.state = createTurnState(sessionId, initialCost)
     this.done = new Promise<TurnOutcome>((resolve, reject) => {
@@ -343,7 +354,8 @@ class RunningTurn {
     if (this.state.settled) return
     if (this.silenceTimer) clearTimeout(this.silenceTimer)
     this.silenceTimer = setTimeout(() => {
-      this.fail(new Error('The opencode server stopped sending events'))
+      void this.server.request('POST', `/api/session/${encodeURIComponent(this.state.sessionId)}/interrupt`).catch(() => {})
+      this.fail(new Error('The opencode server stopped sending events'), true)
     }, SILENT_STREAM_MS)
   }
 
@@ -359,7 +371,8 @@ class RunningTurn {
     this.runEffects(settleRecoveredTurn(this.state))
   }
 
-  fail(err: Error): void {
+  fail(err: Error, unhealthy = false): void {
+    if (unhealthy) this.onUnhealthy()
     if (this.state.settled) return
     this.state.settled = true
     this.dispose()
@@ -459,7 +472,7 @@ async function recoverAfterReconnect(server: OpencodeServerHandle, sessionId: st
   }
   if (active === null) {
     void server.request('POST', `/api/session/${encodeURIComponent(sessionId)}/interrupt`).catch(() => {})
-    turn.fail(new Error('Lost track of the agent after its event stream reconnected'))
+    turn.fail(new Error('Lost track of the agent after its event stream reconnected'), true)
     return
   }
   if (active) return
@@ -482,7 +495,7 @@ async function recoverAfterReconnect(server: OpencodeServerHandle, sessionId: st
   catch {
     // The session is already idle, so no further execution events will arrive; settle with what we have or fail.
     if (turnReply(turn.state)) turn.settleRecovered()
-    else turn.fail(new Error('Lost track of the agent after its event stream reconnected'))
+    else turn.fail(new Error('Lost track of the agent after its event stream reconnected'), true)
   }
 }
 

@@ -608,12 +608,28 @@ describe('follow-ups over opencode serve', () => {
     const pid2 = itemsOf(f2.id).find(i => i.type === 'message')?.text
     expect(pid2).toBe(pid1)
 
+    // Adding a project skill (or command/plugin/opencode.jsonc) in the checkout rotates the warm server so opencode loads it.
+    const { sessionCheckoutDir } = await import('#server/utils/storage')
+    mkdirSync(join(sessionCheckoutDir(run.sessionId), '.opencode/skills/deploy'), { recursive: true })
+    writeFileSync(join(sessionCheckoutDir(run.sessionId), '.opencode/skills/deploy/SKILL.md'), '---\ndescription: Deploy\n---\nDeploy steps\n')
+    const fProj = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
+    await startFollowup(fProj.id)
+    const pidProj = itemsOf(fProj.id).find(i => i.type === 'message')?.text
+    expect(pidProj).not.toBe(pid1)
+
     replaceAgentConfig([['AGENTS.md', Buffer.from('# Changed rules\n')]])
+    let pid3: string | undefined
     try {
       const f3 = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
       await startFollowup(f3.id)
-      const pid3 = itemsOf(f3.id).find(i => i.type === 'message')?.text
-      expect(pid3).not.toBe(pid1)
+      pid3 = itemsOf(f3.id).find(i => i.type === 'message')?.text
+      expect(pid3).not.toBe(pidProj)
+
+      // A workflow run carries a KNECHT_RUN process tag, so it rotates instead of borrowing an untagged follow-up server.
+      const nextRun = await runAi({ projectId: run.projectId, sessionId: run.sessionId, prompt: 'SERVER_PID' })
+      const wfTurn = db.select().from(schema.followups).where(eq(schema.followups.runId, nextRun.run.id)).get()!
+      const wfPid = itemsOf(wfTurn.id).find(i => i.type === 'message')?.text
+      expect(wfPid).not.toBe(pid3)
     }
     finally {
       replaceAgentConfig([])
@@ -649,14 +665,24 @@ describe('follow-ups over opencode serve', () => {
     expect(itemsOf(turn.id).find(i => i.type === 'message')?.text).toBe('Recovered after SSE drop.')
   })
 
-  it('fails the turn instead of guessing its reply when the active-session check keeps failing', async () => {
+  it('fails the turn and destroys the pooled server when the active-session check keeps failing', async () => {
     const { run } = await runAi({})
+    const before = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
+    await startFollowup(before.id)
+    const pidBefore = itemsOf(before.id).find(i => i.type === 'message')?.text
+
     const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'DROP_SSE NO_ACTIVE_EVER' }).returning().get()
     await startFollowup(turn.id)
     const row = db.select().from(schema.followups).where(eq(schema.followups.id, turn.id)).get()!
     expect(row.status).toBe('failed')
     expect(row.error).toContain('Lost track of the agent')
     expect(itemsOf(turn.id).some(i => i.type === 'message')).toBe(false)
+
+    // The unhealthy server must not be returned to the pool for the next turn.
+    const after = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
+    await startFollowup(after.id)
+    const pidAfter = itemsOf(after.id).find(i => i.type === 'message')?.text
+    expect(pidAfter).not.toBe(pidBefore)
   })
 
   it('never misattributes an older turn\'s reply when recovering after an SSE drop', async () => {
