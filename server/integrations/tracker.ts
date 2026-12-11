@@ -140,12 +140,14 @@ interface TrackerCommentInput {
   object: SessionObject
   // The account the connection uses; unknown on connections made before it was stored.
   selfId: string | null | undefined
+  selfName: string | null | undefined
   mentionedIds: string[]
 }
 
-export function trackerComment({ selfId, mentionedIds, ...comment }: TrackerCommentInput): WebhookComment {
+export function trackerComment({ selfId, selfName, mentionedIds, ...comment }: TrackerCommentInput): WebhookComment {
   return {
     ...comment,
+    body: withoutLeadingMention(comment.body, [selfName, 'knecht']),
     fromSelf: !!selfId && comment.author.id === selfId,
     // The plain handle covers trackers where the connection account is not mentionable.
     mentionsKnecht: (!!selfId && mentionedIds.includes(selfId)) || /@knecht\b/i.test(comment.body),
@@ -158,6 +160,12 @@ export interface Person {
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// The mention that opens a comment only addresses Knecht ("@Knecht Bot /review"): the prompt starts after it.
+export function withoutLeadingMention(body: string, names: (string | null | undefined)[]): string {
+  const alternatives = names.filter(n => !!n).map(n => RegExp.escape(n!)).join('|')
+  return body.replace(new RegExp(`^\\s*(?:@(?:${alternatives})(?![\\p{L}\\p{N}_-])[\\s,:]*)+`, 'iu'), '') || body
+}
 
 // The agent writes "@Display Name" as it saw it in the thread; a tracker turns each match into its own mention node.
 export function splitMentions<P extends Person>(text: string, people: P[]): (string | P)[] {

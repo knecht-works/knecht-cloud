@@ -97,6 +97,7 @@ async function parseComment(located: Located, object: SessionObject, record: Pla
       body: htmlToMarkdown(comment.comment_html, members),
       object,
       selfId: planeCredentials()?.accountId,
+      selfName: planeCredentials()?.accountName,
       mentionedIds: htmlMentionIds(comment.comment_html),
     }),
     thread: comment.parent ?? comment.id,

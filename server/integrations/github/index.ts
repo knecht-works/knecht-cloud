@@ -8,6 +8,7 @@ import { hasVerifiedIdentity } from '#server/stores/members'
 import { verifySha256Signature } from '#server/utils/signature'
 import type { Integration, WebhookComment, WebhookDelivery } from '#server/integrations/types'
 import type { TriggerConfig } from '#shared/utils/trigger-form'
+import { withoutLeadingMention } from '#server/integrations/tracker'
 import { githubObject, matchGithubEvent, type GithubPayload } from '#server/integrations/github/webhook'
 import { githubSnapshot } from '#server/integrations/github/snapshot'
 
@@ -20,9 +21,12 @@ function appSlug(): string | null {
   return cachedSlug
 }
 
+function handles(): string[] {
+  return [MENTION_HANDLE, appSlug()].filter((h): h is string => !!h)
+}
+
 function mentionsKnecht(body: string): boolean {
-  const handles = [MENTION_HANDLE, appSlug()].filter((h): h is string => !!h)
-  return handles.some(h => new RegExp(`@${RegExp.escape(h)}\\b`, 'i').test(body))
+  return handles().some(h => new RegExp(`@${RegExp.escape(h)}\\b`, 'i').test(body))
 }
 
 function parseComment(payload: GithubPayload): WebhookComment | undefined {
@@ -35,7 +39,7 @@ function parseComment(payload: GithubPayload): WebhookComment | undefined {
   return {
     id: String(payload.comment?.id ?? ''),
     author: { id: login, name: login },
-    body,
+    body: withoutLeadingMention(body, handles()),
     // Includes Knecht's own replies: the guaranteed reply would otherwise loop.
     fromSelf: payload.comment?.user?.type === 'Bot',
     mentionsKnecht: mentionsKnecht(body),

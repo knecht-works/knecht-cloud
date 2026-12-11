@@ -106,6 +106,7 @@ async function parseComment(object: SessionObject, payload: JiraPayload): Promis
     body: adfToMarkdown(comment.body),
     object,
     selfId: jiraCredentials()?.accountId,
+    selfName: jiraCredentials()?.accountName,
     mentionedIds: adfMentionIds(comment.body),
   })
   // A mention inside a thread is answered under the thread's top comment, never nested under the mention.
