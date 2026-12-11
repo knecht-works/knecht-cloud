@@ -1,4 +1,4 @@
-import { parseSlashCommand } from './agent-config'
+import { parseSlashCommand, referencedSkills } from './agent-config'
 
 export const PUBLISH_FOLLOWUP_PROMPT = [
   'Publish your work from this run:',
@@ -31,13 +31,15 @@ export interface SteerPromptCheck {
   prompt: string
   hasAttachments?: boolean
   customCommandNames?: Iterable<string>
+  skillNames?: Iterable<string>
   requestedModel?: string | null
   runningModel?: string | null
   defaultModel?: string | null
 }
 
 // Steering injects text into the active turn, so commands that need a fresh turn,
-// custom /commands (executed via POST /command), attachments, and model switches queue instead.
+// custom /commands (executed via POST /command), named skills (they need the load hint),
+// attachments, and model switches queue instead.
 export function canSteerPrompt(opts: SteerPromptCheck): boolean {
   const value = opts.prompt.trim()
   if (!value || opts.hasAttachments) return false
@@ -48,6 +50,7 @@ export function canSteerPrompt(opts: SteerPromptCheck): boolean {
       if (name === command.name) return false
     }
   }
+  if (opts.skillNames && referencedSkills(value, opts.skillNames).length) return false
   const effectiveRequested = opts.requestedModel ?? opts.defaultModel ?? null
   const effectiveRunning = opts.runningModel ?? opts.defaultModel ?? null
   if (effectiveRequested && effectiveRunning && effectiveRequested !== effectiveRunning) return false

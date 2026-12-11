@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agentConfigIssues, extractAgentCatalog, mergeAgentCatalogs, parseSlashCommand } from '#shared/utils/agent-config'
+import { agentConfigIssues, extractAgentCatalog, matchCommand, mergeAgentCatalogs, parseSlashCommand, referencedSkills, skillHint } from '#shared/utils/agent-config'
 
 const levels = (path: string, content: string, paths = [path]) => agentConfigIssues(path, content, paths).map(i => i.level)
 
@@ -87,6 +87,24 @@ describe('extractAgentCatalog & mergeAgentCatalogs', () => {
     expect(merged.commands).toEqual([{ name: 'review', description: 'Project review', source: 'project' }])
     expect(merged.agents).toEqual([{ name: 'reviewer', description: 'Project reviewer', source: 'project' }])
   })
+
+  it('lists skills by their frontmatter name, ignoring files next to SKILL.md', () => {
+    const global = extractAgentCatalog([
+      ['skills/changelog/SKILL.md', '---\nname: changelog\ndescription: Writes a changelog\n---\n'],
+      ['skills/changelog/references/template.md', '# template'],
+      ['skills/folder-name/SKILL.md', '---\ndescription: No name field\n---\n'],
+      ['skills/codename/SKILL.md', '---\ndescription: Global codename\n---\n'],
+    ], 'global')
+    const project = extractAgentCatalog([
+      ['skills/codename/SKILL.md', '---\ndescription: Project codename\n---\n'],
+    ], 'project')
+
+    expect(mergeAgentCatalogs(global, project).skills).toEqual([
+      { name: 'changelog', description: 'Writes a changelog', source: 'global' },
+      { name: 'codename', description: 'Project codename', source: 'project' },
+      { name: 'folder-name', description: 'No name field', source: 'global' },
+    ])
+  })
 })
 
 describe('parseSlashCommand', () => {
@@ -94,5 +112,36 @@ describe('parseSlashCommand', () => {
     expect(parseSlashCommand('/review src/auth.ts "edge cases"')).toEqual({ name: 'review', args: 'src/auth.ts "edge cases"' })
     expect(parseSlashCommand('/git/commit')).toEqual({ name: 'git/commit', args: '' })
     expect(parseSlashCommand('not a command')).toBeNull()
+  })
+})
+
+describe('matchCommand', () => {
+  const catalog = { commands: [{ name: 'todo', description: '', source: 'global' as const }], agents: [], skills: [] }
+
+  it('runs only known commands', () => {
+    expect(matchCommand(catalog, '/todo in src')).toEqual({ name: 'todo', args: 'in src' })
+    expect(matchCommand(catalog, '/unknown')).toBeNull()
+    expect(matchCommand(catalog, 'please /todo')).toBeNull()
+  })
+})
+
+describe('referencedSkills & skillHint', () => {
+  const skills = ['changelog', 'codename']
+
+  it('finds known /skills anywhere in the text, once each', () => {
+    expect(referencedSkills('/changelog for this branch', skills)).toEqual(['changelog'])
+    expect(referencedSkills('write it with /changelog, then /codename. Again /changelog', skills)).toEqual(['changelog', 'codename'])
+    expect(referencedSkills('line one\n/codename', skills)).toEqual(['codename'])
+  })
+
+  it('leaves paths, unknown names and glued slashes as text', () => {
+    expect(referencedSkills('look in /changelog/old and /var/www', skills)).toEqual([])
+    expect(referencedSkills('and/changelog or /unknown', skills)).toEqual([])
+  })
+
+  it('tells the agent to load each named skill', () => {
+    expect(skillHint([])).toBe('')
+    expect(skillHint(['changelog'])).toContain('`changelog`')
+    expect(skillHint(['changelog', 'codename'])).toContain('`changelog`, `codename`')
   })
 })

@@ -79,12 +79,15 @@ export default defineEventHandler(async (event) => {
   }
 
   const steerTarget = result.data.mode === 'steer' && busy ? activeSteerTarget(session.id) : null
+  const catalog = steerTarget ? sessionAgentCatalog(session.id) : null
   if (
     steerTarget
+    && catalog
     && canSteerPrompt({
       prompt: result.data.prompt,
       hasAttachments: files.length > 0,
-      customCommandNames: sessionAgentCatalog(session.id).commands.map(c => c.name),
+      customCommandNames: catalog.commands.map(c => c.name),
+      skillNames: catalog.skills.map(s => s.name),
       requestedModel: result.data.model ?? null,
       runningModel: steerTarget.model,
       defaultModel: steerTarget.defaultModel,

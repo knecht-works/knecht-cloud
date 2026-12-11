@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, sep } from 'node:path'
-import { AGENT_CONFIG_JSON, extractAgentCatalog, mergeAgentCatalogs, parseSlashCommand, type AgentCatalog } from '#shared/utils/agent-config'
+import { AGENT_CONFIG_JSON, extractAgentCatalog, mergeAgentCatalogs, type AgentCatalog } from '#shared/utils/agent-config'
 import { CHAT_COMMANDS } from '#shared/utils/followup'
 import { listAgentConfigFiles } from '#server/stores/agent-config'
 import { sessionCheckoutDir } from '#server/utils/storage'
@@ -76,6 +76,10 @@ export function readProjectOpencodeFiles(checkoutDir: string): [string, string][
   walk(join(opencodeDir, 'commands'), 'commands')
   walk(join(opencodeDir, 'agent'), 'agents')
   walk(join(opencodeDir, 'agents'), 'agents')
+  // The Claude Code and agents.md folders too: opencode loads their skills as well.
+  for (const dir of [join(root, '.claude/skills'), join(root, '.agents/skills'), join(opencodeDir, 'skill'), join(opencodeDir, 'skills')]) {
+    walk(dir, 'skills')
+  }
   return out
 }
 
@@ -140,7 +144,7 @@ export function hashProjectOpencodeFiles(checkoutDir: string): string {
 function readGlobalCatalogFiles(): [string, string][] {
   const files: [string, string][] = []
   for (const [path, content] of listAgentConfigFiles()) {
-    if (path === AGENT_CONFIG_JSON || path.startsWith('commands/') || path.startsWith('agents/')) {
+    if (path === AGENT_CONFIG_JSON || path.startsWith('commands/') || path.startsWith('agents/') || /^skills\/[^/]+\/SKILL\.md$/.test(path)) {
       files.push([path, content.toString('utf8')])
     }
   }
@@ -151,11 +155,4 @@ export function sessionAgentCatalog(sessionId: number): AgentCatalog {
   const globalCatalog = extractAgentCatalog(readGlobalCatalogFiles(), 'global')
   const projectCatalog = extractAgentCatalog(readProjectOpencodeFiles(sessionCheckoutDir(sessionId)), 'project')
   return mergeAgentCatalogs(globalCatalog, projectCatalog, RESERVED_COMMANDS)
-}
-
-// Matches a leading /<name> [args] only when <name> is a known custom command for this session.
-export function matchSessionCommand(sessionId: number, input: string): { name: string, args: string } | null {
-  const parsed = parseSlashCommand(input)
-  if (!parsed) return null
-  return sessionAgentCatalog(sessionId).commands.some(c => c.name === parsed.name) ? parsed : null
 }
