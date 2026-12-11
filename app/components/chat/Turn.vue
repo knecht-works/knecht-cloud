@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
 import { isTurnActive, type ChatItem, type ChatTurn } from '~/composables/useSessionTranscript'
-import { chatTimestamp, displayPrompt } from '~/utils/chat'
-import { computed, ref } from 'vue'
+import { chatTimestamp, displayPrompt, PROMPT_TOKEN_NAMES } from '~/utils/chat'
+import { splitPromptTokens } from '#shared/utils/prompt-tokens'
+import { computed, inject, ref } from 'vue'
 import ChatComark from '~/components/chat/Comark'
 import KChatTranscript from '~/components/KChatTranscript.vue'
 import KIconButton from '~/components/KIconButton.vue'
+import ChatToken from '~/components/chat/Token.vue'
 import { UChatAttachment, UChatMessage, UIcon } from '#components'
 
 const props = defineProps<{
@@ -28,6 +30,12 @@ const isWorkflow = computed(() => props.turn.origin === 'workflow')
 const isLongWorkflowPrompt = computed(() => isWorkflow.value
   && (props.turn.prompt.length > 280 || props.turn.prompt.split('\n').length > 5))
 const expanded = ref(false)
+
+const tokenNames = inject(PROMPT_TOKEN_NAMES, null)
+const promptSegments = computed(() => {
+  const text = displayPrompt(props.turn.prompt)
+  return tokenNames ? splitPromptTokens(text, tokenNames.value) : [{ kind: 'text' as const, text }]
+})
 
 const showsReply = computed(() => !props.waiting && !(props.turn.optimistic && props.turn.status === 'failed'))
 const activeReply = computed(() => props.continued.at(-1) ?? props.turn)
@@ -273,7 +281,20 @@ const userActions = computed(() => {
           v-else
           class="whitespace-pre-wrap"
         >
-          {{ displayPrompt(turn.prompt) }}
+          <template
+            v-for="(segment, i) in promptSegments"
+            :key="i"
+          >
+            <span
+              v-if="segment.kind === 'text'"
+              v-text="segment.text"
+            />
+            <ChatToken
+              v-else
+              :kind="segment.kind"
+              :name="segment.name"
+            />
+          </template>
         </p>
       </template>
       <template
