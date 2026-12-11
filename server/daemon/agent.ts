@@ -674,7 +674,7 @@ class Turn {
   private activeCompactionKey: string | null = null
   private retryCount = 0
   private tools = new Map<string, ToolState>()
-  private children = new Map<string, { id: string, title?: string, parentToolKey?: string }>()
+  private children = new Map<string, { id: string, title?: string, parentToolKey?: string, lastText?: string }>()
   private subagentToolByChild = new Map<string, string>()
   private unattachedSubagentTools: string[] = []
   private openChildren = new Set<string>()
@@ -744,7 +744,7 @@ class Turn {
     }
   }
 
-  private trackChild(childId: string, title?: string, parentToolKey?: string): void {
+  private trackChild(childId: string, title?: string, parentToolKey?: string, direct = false): void {
     const existing = this.children.get(childId)
     if (existing) {
       if (!existing.title && title) existing.title = title
@@ -756,8 +756,23 @@ class Turn {
     this.children.set(childId, { id: childId, title })
     this.openChildren.add(childId)
     this.clearSettleTimer()
-    const targetToolKey = parentToolKey ?? this.unattachedSubagentTools.shift()
+    const targetToolKey = parentToolKey ?? this.unattachedSubagentTools.shift() ?? (direct ? this.commandSubagentTool(childId, title) : undefined)
     if (targetToolKey) this.attachChildToTool(childId, targetToolKey)
+  }
+
+  // A command that runs as a subtask starts its subagent without a subagent tool call, so the card has no call to hang on.
+  private commandSubagentTool(childId: string, title?: string): string {
+    const key = `${this.sessionId}:${childId}`
+    this.tools.set(key, { id: childId, sessionId: this.sessionId, name: 'subagent', kind: toolKindFor('subagent'), status: 'in_progress', title, input: {} })
+    return key
+  }
+
+  private nameSubagent(childId: string, agent: string): void {
+    const toolKey = this.subagentToolByChild.get(childId)
+    const tool = toolKey ? this.tools.get(toolKey) : undefined
+    if (!tool || typeof tool.input?.agent === 'string') return
+    tool.input = { ...tool.input, agent }
+    this.emitTool(tool)
   }
 
   private attachChildToTool(childId: string, toolKey: string): void {
@@ -780,10 +795,11 @@ class Turn {
     if (!toolKey) return
     const tool = this.tools.get(toolKey)
     if (!tool) return
+    const result = this.children.get(childId)?.lastText
     const next: ToolState = {
       ...tool,
       status,
-      output: error ? capOutput(error) : tool.output,
+      output: error ? capOutput(error) : result ? capOutput(result) : tool.output,
     }
     this.tools.set(toolKey, next)
     this.emitTool(next)
@@ -821,7 +837,15 @@ class Turn {
       const parentId = typeof data.parentID === 'string' ? data.parentID : null
       if (sid && parentId && this.isTrackedSession(parentId)) {
         const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : undefined
-        this.trackChild(sid, title)
+        this.trackChild(sid, title, undefined, parentId === this.sessionId)
+      }
+      return
+    }
+
+    if (event.type === 'experimental.job.updated') {
+      const info = isRecord(data.info) ? data.info : null
+      if (info?.kind === 'subagent' && typeof info.childSessionID === 'string' && typeof info.agent === 'string') {
+        this.nameSubagent(info.childSessionID, info.agent)
       }
       return
     }
@@ -995,7 +1019,12 @@ class Turn {
         return
       }
       case 'session.text.ended': {
-        if (!isRoot || typeof data.text !== 'string' || !data.text) return
+        if (typeof data.text !== 'string' || !data.text) return
+        if (!isRoot) {
+          const child = this.children.get(sid)
+          if (child) child.lastText = data.text.trim()
+          return
+        }
         const msgId = typeof data.assistantMessageID === 'string' ? data.assistantMessageID : null
         if (msgId === this.messageId && this.messages.length) return
         this.messageId = msgId
@@ -1076,7 +1105,8 @@ class Turn {
           ...prev,
           status: stillRunningSubagent ? 'in_progress' : 'completed',
           title,
-          output: extractToolText(data.content, metadata, undefined, prev.name),
+          // A background subagent answers only with opencode's instructions to the model; its result comes when it settles.
+          output: stillRunningSubagent ? prev.output : extractToolText(data.content, metadata, undefined, prev.name),
         }
         next.locations = extractLocations(next, metadata)
         next.diff = extractToolDiff(next, metadata)
