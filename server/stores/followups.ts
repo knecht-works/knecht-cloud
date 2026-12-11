@@ -1,6 +1,7 @@
-import { and, asc, eq, inArray, ne } from 'drizzle-orm'
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm'
 import { db, schema, type Executor } from '#server/db'
 import type { Followup, NewFollowup } from '#server/db/schema'
+import type { IntegrationId } from '#shared/utils/integrations'
 
 type Scope = { runId: number } | { sessionId: number } | { sessionIds: number[] }
 
@@ -16,6 +17,7 @@ export const followupColumns = {
   attachments: schema.followups.attachments,
   requestedBy: schema.followups.requestedBy,
   origin: schema.followups.origin,
+  via: sql<IntegrationId | null>`(select ${schema.sessionObjects.integration} from ${schema.sessionObjects} where ${schema.sessionObjects.id} = ${schema.followups.objectId})`,
   freshContext: schema.followups.freshContext,
   status: schema.followups.status,
   error: schema.followups.error,

@@ -2,6 +2,7 @@
 import { CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
 import { isTurnActive, type ChatItem, type ChatTurn } from '~/composables/useSessionTranscript'
 import { chatTimestamp, displayPrompt, PROMPT_TOKEN_NAMES } from '~/utils/chat'
+import { integrationUi } from '~/utils/integrations'
 import { splitPromptTokens } from '#shared/utils/prompt-tokens'
 import { computed, inject, ref } from 'vue'
 import ChatComark from '~/components/chat/Comark'
@@ -178,7 +179,7 @@ const userActions = computed(() => {
                 name="i-lucide-at-sign"
                 class="size-3"
               />
-              Mention
+              {{ turn.via ? `${integrationUi(turn.via).label} mention` : 'Mention' }}
             </span>
             <span
               v-if="isWorkflow"
