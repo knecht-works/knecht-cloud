@@ -31,6 +31,15 @@ vi.mock('#server/workflows/actions/ai', async importOriginal => ({
   },
 }))
 
+const holds = vi.hoisted(() => ({ taken: [] as number[], handedBack: [] as number[] }))
+vi.mock('#server/integrations/assignee', () => ({
+  takeObject: async (_s: unknown, runId: number) => { holds.taken.push(runId) },
+  handBackObject: async (_s: unknown, runId: number) => {
+    holds.handedBack.push(runId)
+    return null
+  },
+}))
+
 const boot = vi.hoisted(() => ({ calls: 0, error: null as string | null }))
 vi.mock('#server/workflows/actions/ddev-start', () => ({
   ddevStartAction: {
@@ -136,6 +145,16 @@ describe('follow-up replies on the thread', () => {
     comments.length = 0
     await startFollowup(followup.id)
     expect(comments).toHaveLength(0)
+  })
+
+  it('takes the ticket only for a mention, and hands back after either', async () => {
+    const mention = objectFollowup('mention')
+    const dashboard = objectFollowup('dashboard')
+    await startFollowup(mention.followup.id)
+    await startFollowup(dashboard.followup.id)
+    expect(holds.taken).toContain(mention.run.id)
+    expect(holds.taken).not.toContain(dashboard.run.id)
+    expect(holds.handedBack).toEqual(expect.arrayContaining([mention.run.id, dashboard.run.id]))
   })
 
   it('tells the agent where a mention came from and who asked', async () => {
