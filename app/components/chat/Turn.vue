@@ -42,7 +42,7 @@ const showsReply = computed(() => !props.waiting && !(props.turn.optimistic && p
 const activeReply = computed(() => props.continued.at(-1) ?? props.turn)
 
 // sm:pe-11 and sm:end-11: on sm+ the header and actions line up with the bubble instead of the avatar beside it.
-const userBubbleUi = { leading: 'hidden sm:inline-flex', header: 'sm:pe-11', actions: 'end-0 sm:end-11 bottom-1', content: 'space-y-0 [&_code]:border-accented [&_pre]:border-accented', container: 'flex-row-reverse justify-start pb-8' }
+const userBubbleUi = { leading: 'hidden sm:inline-flex', leadingAvatar: 'text-xs', header: 'sm:pe-11', actions: 'end-0 sm:end-11 bottom-1', content: 'space-y-0 [&_code]:border-accented [&_pre]:border-accented', container: 'flex-row-reverse justify-start pb-8' }
 const assistantBubbleUi = { leading: 'hidden sm:inline-flex', actions: 'bottom-1' }
 
 const promptParts = computed(() => [
