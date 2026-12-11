@@ -48,7 +48,7 @@ const { runs, turns, active, ready, refresh, send, steer, unqueue, retry, stop }
 
 const { data: agentCatalog, refresh: refreshCatalog } = useFetch<AgentCatalog>(
   () => `/api/sessions/${props.sessionId}/agent-catalog`,
-  { lazy: true, server: false, default: () => ({ commands: [], agents: [] }) },
+  { lazy: true, server: false, default: () => ({ commands: [], agents: [], skills: [] }) },
 )
 
 const activeModel = defineModel<boolean>('active', { default: false })
@@ -204,6 +204,7 @@ const canSteer = computed(() =>
     prompt: prompt.value,
     hasAttachments: files.value.length > 0,
     customCommandNames: agentCatalog.value.commands.map(c => c.name),
+    skillNames: agentCatalog.value.skills.map(s => s.name),
     requestedModel: model.value,
     runningModel: runningTurn.value?.model ?? null,
     defaultModel: projectAi.value?.effective.aiModel ?? null,
@@ -330,7 +331,16 @@ const paletteMatches = computed<PaletteItem[]>(() => {
     const filtered = items.filter(i => i.label.slice(1).toLowerCase().includes(lower))
     return filtered.sort((a, b) => Number(b.label.slice(1).toLowerCase().startsWith(lower)) - Number(a.label.slice(1).toLowerCase().startsWith(lower)))
   }
+  const skillItem = (s: AgentCatalog['skills'][number], start: number, end: number): PaletteItem => ({
+    label: `/${s.name}`,
+    description: s.description,
+    insert: `/${s.name} `,
+    start,
+    end,
+    badge: s.source === 'project' ? 'project skill' : 'skill',
+  })
   if (/^\/\S*$/.test(text)) {
+    const commandNames = new Set([...CHAT_COMMANDS.map(c => c.name.slice(1)), ...agentCatalog.value.commands.map(c => c.name)])
     const items: PaletteItem[] = [
       ...CHAT_COMMANDS.map(c => ({ label: c.name, description: c.description, insert: c.name, start: 0, end: text.length })),
       ...agentCatalog.value.commands.map(c => ({
@@ -341,12 +351,18 @@ const paletteMatches = computed<PaletteItem[]>(() => {
         end: text.length,
         badge: c.source === 'project' ? 'project' : undefined,
       })),
+      ...agentCatalog.value.skills.filter(s => !commandNames.has(s.name)).map(s => skillItem(s, 0, text.length)),
     ]
     return rank(items, text.slice(1))
   }
+  const pos = Math.min(cursor.value, text.length)
+  const slash = /(?:^|\s)\/([\w-]*)$/.exec(text.slice(0, pos))
+  if (slash) {
+    const q = slash[1] ?? ''
+    return rank(agentCatalog.value.skills.map(s => skillItem(s, pos - q.length - 1, pos)), q)
+  }
   const agents = agentCatalog.value.agents
   if (!agents.length) return []
-  const pos = Math.min(cursor.value, text.length)
   const match = /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, pos))
   if (!match) return []
   const q = match[1] ?? ''
@@ -556,7 +572,7 @@ await Promise.all([ready, projectAiRequest])
           >
             <li
               v-for="(item, i) in paletteMatches"
-              :key="item.label"
+              :key="`${item.badge}${item.label}`"
             >
               <button
                 type="button"
@@ -583,7 +599,7 @@ await Promise.all([ready, projectAiRequest])
             class="w-full"
             :ui="{ root: 'gap-0 sm:gap-1', base: 'sm:min-h-18' }"
             :autofocus="false"
-            :placeholder="agentCatalog.agents.length ? 'Message the agent, / for commands, @ for agents' : 'Message the agent, or type / for commands'"
+            :placeholder="agentCatalog.agents.length ? 'Message the agent, / for commands and skills, @ for agents' : 'Message the agent, or type / for commands and skills'"
             :rows="2"
             :maxrows="8"
             :disabled="promptDisabled"

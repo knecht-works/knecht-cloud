@@ -15,7 +15,8 @@ import { currentBranch } from '#server/daemon/git'
 import { reviveEnv } from '#server/daemon/envs'
 import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { COMPACT_COMMAND } from '#shared/utils/followup'
-import { matchSessionCommand } from '#server/utils/agent-catalog'
+import { sessionAgentCatalog } from '#server/utils/agent-catalog'
+import { matchCommand, referencedSkills, skillHint } from '#shared/utils/agent-config'
 import { followupAttachmentsDir, SANDBOX_ATTACHMENTS_DIR, sandboxAttachmentPath } from '#server/utils/attachments'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow, isBaseBranch, requireSession, updateSession } from '#server/stores/sessions'
@@ -103,10 +104,12 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
   if (followup.prompt === COMPACT_COMMAND) return compactAgentSession(rt, sink, followup.model)
   if (followup.attachments.length) await stageAttachments(rt, followup)
   const boot = followup.origin === 'agent' ? await bootPreview(rt, sink, followup) : null
-  const command = boot === null ? matchSessionCommand(session.id, followup.prompt) : null
+  const catalog = sessionAgentCatalog(session.id)
+  const hint = skillHint(referencedSkills(followup.prompt, catalog.skills.map(s => s.name)))
+  const command = boot === null ? matchCommand(catalog, followup.prompt) : null
   const reply = command
-    ? await runFollowupPrompt(rt, followup.prompt, sink, followup.model, { command, syntheticContext: followupContext(followup, session) })
-    : await runFollowupPrompt(rt, boot === null ? followupMessage(followup, session) : continueMessage(followup, session, boot), sink, followup.model)
+    ? await runFollowupPrompt(rt, followup.prompt, sink, followup.model, { command, syntheticContext: followupContext(followup, session, hint) })
+    : await runFollowupPrompt(rt, boot === null ? followupMessage(followup, session, hint) : continueMessage(followup, session, boot), sink, followup.model)
   if (session.agentHandover || session.agentNotes) {
     updateSession(session.id, { agentHandover: null, agentNotes: null })
   }
@@ -195,13 +198,13 @@ function followupPreamble(followup: Followup, session: Session): string {
 }
 
 // Sent as synthetic context before a native /command so Knecht's guidance does not pollute $ARGUMENTS.
-function followupContext(followup: Followup, session: Session): string {
-  return `${followupPreamble(followup, session)}${FOLLOWUP_PUBLISH}${followupAttachmentsText(followup)}`.trim()
+function followupContext(followup: Followup, session: Session, hint: string): string {
+  return `${followupPreamble(followup, session)}${FOLLOWUP_PUBLISH}${followupAttachmentsText(followup)}${hint ? `\n\n${hint}` : ''}`.trim()
 }
 
 // Without the header the agent reads a follow-up as an output-contract correction and does nothing.
-function followupMessage(followup: Followup, session: Session): string {
-  return `${followupPreamble(followup, session)}A user sent this follow-up request. It is a new instruction, not a schema correction: act on it now. Any earlier output contract does not apply to this message.\n\n${followup.prompt}${followupAttachmentsText(followup)}\n\n${FOLLOWUP_PUBLISH}`
+function followupMessage(followup: Followup, session: Session, hint: string): string {
+  return `${followupPreamble(followup, session)}A user sent this follow-up request. It is a new instruction, not a schema correction: act on it now. Any earlier output contract does not apply to this message.\n\n${followup.prompt}${followupAttachmentsText(followup)}${hint ? `\n\n${hint}` : ''}\n\n${FOLLOWUP_PUBLISH}`
 }
 
 async function syncSessionBranch(sessionId: number, runId: number, rt: ActionRuntime): Promise<void> {

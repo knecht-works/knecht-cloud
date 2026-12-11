@@ -1,4 +1,5 @@
 import { parseDocument } from 'yaml'
+import { splitPromptTokens } from './prompt-tokens'
 
 export const AGENT_CONFIG_SOURCES = ['knecht', 'github'] as const
 export type AgentConfigSource = typeof AGENT_CONFIG_SOURCES[number]
@@ -123,7 +124,10 @@ export interface AgentCatalogEntry {
 export interface AgentCatalog {
   commands: AgentCatalogEntry[]
   agents: AgentCatalogEntry[]
+  skills: AgentCatalogEntry[]
 }
+
+const SKILL_FILE_RE = /^skills\/([^/]+)\/SKILL\.md$/
 
 function parseFrontmatter(content: string): Record<string, unknown> {
   const match = FRONTMATTER_RE.exec(content)
@@ -141,6 +145,7 @@ function isHiddenAgent(fields: Record<string, unknown>): boolean {
 export function extractAgentCatalog(files: Iterable<[string, string]>, source: 'global' | 'project'): AgentCatalog {
   const commands = new Map<string, AgentCatalogEntry>()
   const agents = new Map<string, AgentCatalogEntry>()
+  const skills = new Map<string, AgentCatalogEntry>()
   const list = [...files]
 
   // Parse opencode.json first so markdown files take precedence on the same name.
@@ -190,12 +195,20 @@ export function extractAgentCatalog(files: Iterable<[string, string]>, source: '
       const description = typeof fields.description === 'string' ? fields.description.trim() : ''
       agents.set(name, { name, description, source })
     }
+    else if (SKILL_FILE_RE.test(path)) {
+      const fields = parseFrontmatter(content)
+      // opencode names a skill by its frontmatter, falling back to the folder.
+      const name = typeof fields.name === 'string' && fields.name.trim() ? fields.name.trim() : SKILL_FILE_RE.exec(path)![1]!
+      const description = typeof fields.description === 'string' ? fields.description.trim() : ''
+      skills.set(name, { name, description, source })
+    }
   }
 
   const byName = (a: AgentCatalogEntry, b: AgentCatalogEntry) => a.name.localeCompare(b.name)
   return {
     commands: [...commands.values()].sort(byName),
     agents: [...agents.values()].sort(byName),
+    skills: [...skills.values()].sort(byName),
   }
 }
 
@@ -212,6 +225,7 @@ export function mergeAgentCatalogs(global: AgentCatalog, project: AgentCatalog, 
   return {
     commands: merge(global.commands, project.commands, reserved),
     agents: merge(global.agents, project.agents),
+    skills: merge(global.skills, project.skills),
   }
 }
 
@@ -221,4 +235,22 @@ export function parseSlashCommand(input: string): { name: string, args: string }
   const match = SLASH_INPUT_RE.exec(input.trim())
   if (!match) return null
   return { name: match[1]!, args: (match[2] ?? '').trim() }
+}
+
+// Only a known custom command runs natively; any other leading slash is plain text.
+export function matchCommand(catalog: AgentCatalog, input: string): { name: string, args: string } | null {
+  const parsed = parseSlashCommand(input)
+  return parsed && catalog.commands.some(c => c.name === parsed.name) ? parsed : null
+}
+
+export function referencedSkills(input: string, skillNames: Iterable<string>): string[] {
+  const segments = splitPromptTokens(input, { commands: [], skills: skillNames, agents: [] })
+  return [...new Set(segments.flatMap(s => s.kind === 'skill' ? [s.name] : []))]
+}
+
+// opencode has no call that loads a skill, so the agent is told to load each one the message names.
+export function skillHint(skills: string[]): string {
+  if (!skills.length) return ''
+  const list = skills.map(s => `\`${s}\``).join(', ')
+  return `The message names ${skills.length === 1 ? 'the skill' : 'the skills'} ${list} as /${skills.length === 1 ? 'name' : 'names'}: load ${skills.length === 1 ? 'it' : 'each'} with the skill tool before you act on the message.`
 }
