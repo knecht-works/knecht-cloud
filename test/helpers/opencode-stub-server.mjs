@@ -211,7 +211,7 @@ async function runTurnInner(session, text, command) {
     const childId = `ses_child_${++counter}`
     broadcast('session.tool.called', { sessionID: sid, id: 't_sub', name: 'subagent', input: { description: 'Review diff' } })
     broadcast('session.created', { sessionID: childId, parentID: sid, title: 'Reviewer' })
-    broadcast('session.tool.success', { sessionID: sid, id: 't_sub', content: [{ type: 'text', text: 'The subagent is working in the background. DO NOT poll.' }], metadata: { status: 'running' } })
+    broadcast('session.tool.success', { sessionID: sid, id: 't_sub', content: [{ type: 'text', text: 'The subagent is working in the background. DO NOT poll.' }], metadata: { sessionID: childId, status: 'running' } })
     broadcast('session.step.ended', { sessionID: sid, finish: 'stop' })
     // Parent finishes Turn 1 while the child subagent is still running in the background.
     broadcast('session.execution.succeeded', { sessionID: sid })

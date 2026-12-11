@@ -8,7 +8,7 @@ export function transcriptSink(sessionId: number, followupId: number): Transcrip
   let seq = nextAgentItemSeq(followupId)
   return {
     item(item: TranscriptItem) {
-      const { key, ...fields } = item
+      const { key, subagentTitle: _subagentTitle, ...fields } = item
       const id = rows.get(key)
       const row = id !== undefined
         ? updateAgentItem(id, fields)

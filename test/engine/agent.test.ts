@@ -521,16 +521,15 @@ describe('follow-ups over opencode serve', () => {
     await startFollowup(followup.id)
     const items = itemsOf(followup.id)
     const subagent = items.find(i => i.type === 'tool' && i.kind === 'subagent')
-    const child = items.find(i => i.type === 'tool' && i.text === 'Reviewer: git diff')
+    const child = items.find(i => i.type === 'tool' && i.text === 'git diff')
     expect(subagent).toMatchObject({ status: 'completed', output: 'No issues found.' })
     expect(child).toMatchObject({
       kind: 'execute',
       status: 'completed',
       output: 'diff --git a/x b/x',
     })
-    const subagentId = (subagent?.input as Record<string, unknown>)?._subagentId
-    expect(typeof subagentId).toBe('string')
-    expect((child?.input as Record<string, unknown>)?._parentSubagentId).toBe(subagentId)
+    expect(typeof subagent?.subagentId).toBe('string')
+    expect(child?.parentSubagentId).toBe(subagent?.subagentId)
     expect(items.filter(i => i.type === 'message').at(-1)?.text).toBe('Review complete: looks good.')
   })
 
@@ -563,9 +562,9 @@ describe('follow-ups over opencode serve', () => {
       const subagent = items.find(i => i.type === 'tool' && i.kind === 'subagent')
       const child = items.find(i => i.type === 'tool' && i.kind === 'execute')
       expect(subagent).toMatchObject({ text: 'Audit the changes', status: 'completed', output: 'Audit: no findings.' })
-      const input = subagent?.input as Record<string, unknown>
-      expect(input.agent).toBe('reviewer')
-      expect((child?.input as Record<string, unknown>)?._parentSubagentId).toBe(input._subagentId)
+      expect((subagent?.input as Record<string, unknown>).agent).toBe('reviewer')
+      expect(typeof subagent?.subagentId).toBe('string')
+      expect(child?.parentSubagentId).toBe(subagent?.subagentId)
     }
     finally {
       replaceAgentConfig([])
@@ -627,10 +626,12 @@ describe('follow-ups over opencode serve', () => {
     const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'STEERABLE' }).returning().get()
     const done = startFollowup(turn.id)
     await vi.waitFor(() => expect(itemsOf(turn.id).some(i => i.type === 'tool' && i.text === 'sleep 1')).toBe(true))
-    expect(await steerActiveSession(run.sessionId, 'focus on tests')).toBe(true)
+    expect(await steerActiveSession(run.sessionId, 'focus on tests', 'bob')).toBe(true)
     await done
     const items = itemsOf(turn.id)
-    expect(items.find(i => i.type === 'steer' && i.text === 'focus on tests')).toBeDefined()
+    expect(items.find(i => i.type === 'steer' && i.text === 'focus on tests')).toMatchObject({
+      input: { requestedBy: 'bob' },
+    })
     expect(items.find(i => i.type === 'message')?.text).toBe('steered: focus on tests')
   })
 

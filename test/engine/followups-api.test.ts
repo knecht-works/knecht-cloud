@@ -248,14 +248,16 @@ describe('chat commands and options', () => {
   it('queues a steered custom /command instead of sending it as plain text, while plain messages steer live', async () => {
     const { replaceAgentConfig } = await import('#server/utils/agent-config')
     const { registerSteerTarget } = await import('#server/daemon/opencode-server')
-    const steered: string[] = []
+    const steered: { text: string, by: string | null | undefined }[] = []
     replaceAgentConfig([
       ['commands/review.md', Buffer.from('---\ndescription: Review\n---\nReview $ARGUMENTS\n')],
     ])
     const run = liveRun('running')
     const unregister = registerSteerTarget(run.sessionId, {
-      steer: async (text) => {
-        steered.push(text)
+      model: 'claude-sonnet-4-5',
+      defaultModel: 'claude-sonnet-4-5',
+      steer: async (text, by) => {
+        steered.push({ text, by })
       },
     })
     try {
@@ -264,10 +266,16 @@ describe('chat commands and options', () => {
       expect(cmd.json).toMatchObject({ status: 'queued', prompt: '/review src/auth.ts', model: 'claude-opus-4-6' })
       expect(steered).toEqual([])
 
+      // Switching the model queues the message so the new model actually runs instead of being ignored.
+      const switched = await post(run.id, { prompt: 'try with opus', mode: 'steer', model: 'claude-opus-4-6' })
+      expect(switched.status).toBe(200)
+      expect(switched.json).toMatchObject({ status: 'queued', prompt: 'try with opus', model: 'claude-opus-4-6' })
+      expect(steered).toEqual([])
+
       const plain = await post(run.id, { prompt: 'focus on tests', mode: 'steer' })
       expect(plain.status).toBe(200)
       expect(plain.json).toEqual({ steered: true })
-      expect(steered).toEqual(['focus on tests'])
+      expect(steered).toEqual([{ text: 'focus on tests', by: 'samuelreichor' }])
     }
     finally {
       unregister()

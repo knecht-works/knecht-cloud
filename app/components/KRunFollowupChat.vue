@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { CHAT_COMMANDS, CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
-import { parseSlashCommand, type AgentCatalog } from '#shared/utils/agent-config'
+import { canSteerPrompt, CHAT_COMMANDS, CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
+import type { AgentCatalog } from '#shared/utils/agent-config'
 import type { EnvState } from '#shared/utils/run'
 import type { RunStatus } from '~/utils/dashboard'
 import type { ChatRun, ChatTurn } from '~/composables/useSessionTranscript'
@@ -8,7 +8,7 @@ import { CHAT_IMAGES, chatImages, copyToClipboard, recallPrompt } from '~/utils/
 import { AGENT_IMAGE_FILE } from '#shared/utils/agent-images'
 import { replyItems } from '~/utils/chat-activity'
 import { useToastError } from '~/composables/useToastError'
-import { useFetch, useRoute, useRouter, useToast } from '#imports'
+import { useFetch, useRoute, useRouter, useToast, useUserSession } from '#imports'
 import { useSessionTranscript, isTurnActive } from '~/composables/useSessionTranscript'
 import { watch, computed, ref, nextTick, onMounted, onUnmounted, provide } from 'vue'
 import { isLiveStatus, RUN_STATUS_META, timeAgo } from '~/utils/dashboard'
@@ -26,7 +26,7 @@ import KPanel from '~/components/KPanel.vue'
 import KIconButton from '~/components/KIconButton.vue'
 import KLink from '~/components/KLink.vue'
 import KAlertBanner from '~/components/KAlertBanner.vue'
-import { UButton, UChatAttachment, UChatMessages, UChatPromptSubmit, UChatPrompt } from '#components'
+import { UChatAttachment, UChatMessages, UChatPromptSubmit, UChatPrompt } from '#components'
 
 const props = defineProps<{
   runId: number
@@ -82,11 +82,15 @@ const aiConfigured = computed(() => !!projectAi.value?.effective.aiKeyConfigured
 const promptDisabled = computed(() => !aiConfigured.value || !canFollowup.value)
 
 const { data: members } = useMembers()
+const { user: currentUser } = useUserSession()
 // Mentions carry a display name, not a login: those fall back to initials.
+function avatarFor(login: string | null | undefined) {
+  const key = login ?? ''
+  const member = members.value.find(m => m.login === key.toLowerCase())
+  return { src: member?.avatarUrl ?? undefined, alt: member?.name || key || 'You' }
+}
 function authorAvatar(turn: ChatTurn) {
-  const login = turn.requestedBy ?? ''
-  const member = members.value.find(m => m.login === login.toLowerCase())
-  return { src: member?.avatarUrl ?? undefined, alt: member?.name || login || 'You' }
+  return avatarFor(turn.requestedBy)
 }
 
 type Entry = { key: string, at: number, order: number } & ({ kind: 'run', run: ChatRun } | { kind: 'turn', turn: ChatTurn, continued: ChatTurn[] })
@@ -192,23 +196,21 @@ function onPaste(e: ClipboardEvent) {
   e.preventDefault()
   addFiles(pasted)
 }
-const hasRunningTurn = computed(() => turns.value.some(t => t.status === 'running'))
-const canSteer = computed(() => {
-  const value = prompt.value.trim()
-  const command = parseSlashCommand(value)
-  const isCustomCommand = Boolean(command && agentCatalog.value.commands.some(c => c.name === command.name))
-  return !promptDisabled.value
-    && hasRunningTurn.value
-    && !files.value.length
-    && Boolean(value)
-    && value !== CLEAR_COMMAND
-    && value !== COMPACT_COMMAND
-    && !isCustomCommand
-})
+const runningTurn = computed(() => turns.value.find(t => t.status === 'running' && !t.freshContext) ?? null)
+const canSteer = computed(() =>
+  !promptDisabled.value
+  && Boolean(runningTurn.value)
+  && canSteerPrompt({
+    prompt: prompt.value,
+    hasAttachments: files.value.length > 0,
+    customCommandNames: agentCatalog.value.commands.map(c => c.name),
+    requestedModel: model.value,
+    runningModel: runningTurn.value?.model ?? null,
+    defaultModel: projectAi.value?.effective.aiModel ?? null,
+  }))
 
 const steering = ref(false)
-async function steerPrompt() {
-  const value = prompt.value.trim()
+async function steerPrompt(value: string) {
   if (!value || !canSteer.value || steering.value) return
   steering.value = true
   prompt.value = ''
@@ -228,12 +230,16 @@ async function steerPrompt() {
 async function submit(text: string) {
   const value = text.trim()
   if (!value || promptDisabled.value) return
+  if (text === prompt.value && canSteer.value) {
+    await steerPrompt(value)
+    return
+  }
   const attached = value === CLEAR_COMMAND || value === COMPACT_COMMAND ? [] : files.value
   prompt.value = ''
   files.value = []
   scrollToBottom()
   try {
-    await send(value, model.value ? { model: model.value } : {}, attached)
+    await send(value, model.value ? { model: model.value } : {}, attached, currentUser.value?.login ?? null)
   }
   catch (e) {
     toastError('Send failed', e)
@@ -289,9 +295,14 @@ async function editTurn(turn: ChatTurn, queued: boolean) {
   focusPrompt()
 }
 
-// A turn only "waits" behind another active one; a fresh send looks like it started right away.
+// A turn waits whenever an earlier turn is still active, including while its own POST is still in flight.
 function isWaiting(turn: ChatTurn): boolean {
-  return turn.status === 'queued' && !turn.optimistic && turns.value.some(t => t.id !== turn.id && t.id < turn.id && isTurnActive(t))
+  if (turn.status !== 'queued') return false
+  return turns.value.some((t) => {
+    if (t.id === turn.id || !isTurnActive(t)) return false
+    if (turn.optimistic) return !t.optimistic || t.id > turn.id
+    return !t.optimistic && t.id < turn.id
+  })
 }
 
 interface PaletteItem {
@@ -411,10 +422,10 @@ function onPromptKeydown(e: KeyboardEvent) {
       }
     }
   }
-  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && canSteer.value) {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
     e.preventDefault()
     e.stopPropagation()
-    void steerPrompt()
+    void submit(prompt.value)
     return
   }
   if (e.key === 'ArrowUp' && !prompt.value) {
@@ -466,7 +477,7 @@ await Promise.all([ready, projectAiRequest])
       >
         <div
           ref="listEl"
-          class="h-full overflow-y-auto px-5 pt-3.5 pb-4"
+          class="k-scrollbar-slim mx-auto h-full w-full max-w-6xl overflow-x-hidden overflow-y-auto px-5 pt-3.5 pb-4"
         >
           <UChatMessages
             :messages="chatMessages"
@@ -480,7 +491,9 @@ await Promise.all([ready, projectAiRequest])
             >
               <ChatDivider v-if="entry.kind === 'run'">
                 <span class="truncate tabular-nums">{{ entry.run.workflow }} #{{ entry.run.id }}</span>
-                <span>· <span :style="{ color: RUN_STATUS_META[entry.run.status].text }">{{ RUN_STATUS_META[entry.run.status].label.toLowerCase() }}</span><template v-if="entry.run.freshContext && !turns.some(t => t.runId === entry.run.id && t.origin === 'workflow')"> · fresh context</template> · {{ timeAgo(entry.run.createdAt) }}</span>
+                <span :style="{ color: RUN_STATUS_META[entry.run.status].text }">{{ RUN_STATUS_META[entry.run.status].label.toLowerCase() }}</span>
+                <span v-if="entry.run.freshContext && !turns.some(t => t.runId === entry.run.id && t.origin === 'workflow')">fresh context</span>
+                <span>{{ timeAgo(entry.run.createdAt) }}</span>
               </ChatDivider>
               <ChatTurnItem
                 v-else
@@ -488,6 +501,7 @@ await Promise.all([ready, projectAiRequest])
                 :continued="entry.continued"
                 :waiting="isWaiting(entry.turn)"
                 :avatar="authorAvatar(entry.turn)"
+                :avatar-for="avatarFor"
                 @copy="copyText"
                 @edit="editTurn"
                 @resend="submit(recallPrompt($event.prompt))"
@@ -506,7 +520,7 @@ await Promise.all([ready, projectAiRequest])
           Nothing here yet. Ask the agent to tweak the result, or type / for commands.
         </KEmptyState>
       </div>
-      <div class="px-5 pb-3.5">
+      <div class="mx-auto w-full max-w-6xl px-5 pb-3.5">
         <KAlertBanner
           v-if="!canFollowup || !aiConfigured || followupHint"
           icon="i-lucide-triangle-alert"
@@ -567,7 +581,7 @@ await Promise.all([ready, projectAiRequest])
             ref="promptRef"
             v-model="prompt"
             class="w-full"
-            :ui="{ root: 'gap-0' }"
+            :ui="{ root: 'gap-0 sm:gap-1', base: 'sm:min-h-18' }"
             :autofocus="false"
             :placeholder="agentCatalog.agents.length ? 'Message the agent, / for commands, @ for agents' : 'Message the agent, or type / for commands'"
             :rows="2"
@@ -592,7 +606,7 @@ await Promise.all([ready, projectAiRequest])
               </div>
             </template>
             <template #footer>
-              <div class="flex items-center gap-0.5">
+              <div class="flex w-full items-center gap-1">
                 <KIconButton
                   icon="i-lucide-plus"
                   label="Attach files (or paste them)"
@@ -607,33 +621,23 @@ await Promise.all([ready, projectAiRequest])
                   @change="onFilesPicked"
                 >
                 <ChatContextRing
+                  class="hidden sm:block"
                   :usage="contextUsage"
                   @compact="submit(COMPACT_COMMAND)"
                 />
-              </div>
-              <div class="flex items-center gap-1.5">
                 <ChatModelPicker
                   v-model="model"
+                  class="ml-auto"
                   :project-id="projectId"
                   :disabled="promptDisabled"
                 />
-                <UButton
-                  v-if="canSteer"
-                  size="xs"
-                  color="neutral"
-                  variant="subtle"
-                  :loading="steering"
-                  title="Send into the running turn now (⌘/Ctrl+Enter)"
-                  @click="steerPrompt"
-                >
-                  Steer
-                </UButton>
                 <UChatPromptSubmit
-                  :color="chatStatus === 'streaming' || (!promptDisabled && prompt.trim()) ? 'primary' : 'neutral'"
-                  :variant="chatStatus === 'streaming' || (!promptDisabled && prompt.trim()) ? 'solid' : 'ghost'"
+                  class="flex-none"
+                  color="primary"
+                  variant="solid"
                   size="sm"
                   :status="chatStatus"
-                  :disabled="promptDisabled || !prompt.trim()"
+                  :disabled="promptDisabled || (chatStatus !== 'streaming' && !prompt.trim())"
                   @stop="stopTurn"
                 />
               </div>
