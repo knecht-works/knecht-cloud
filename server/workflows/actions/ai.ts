@@ -85,7 +85,10 @@ async function runAiStep(
   const agent = fresh
     ? await startAgent(rt, { ...env, ...mcpEnv }, null, sink, configHash, model)
     : await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, configHash, model)
-  const unregisterSteer = fresh ? () => {} : registerSteerTarget(rt.sessionId, { steer: text => agent.steer(text) })
+  const defaultModel = connection.aiModel ? stripLegacyModelPrefix(connection.aiModel) : null
+  const unregisterSteer = fresh
+    ? () => {}
+    : registerSteerTarget(rt.sessionId, { model: bareModel, defaultModel, steer: (text, by) => agent.steer(text, by) })
   try {
     const result = step.output ? await runWithOutput(rt, agent, prompt, step.output, sink) : await promptText(agent, prompt)
     if (fresh) addAgentNote(rt.sessionId, `The workflow "${run?.workflow}" (run #${rt.runId}) worked in this session in a conversation of its own. Its final message:\n\n${result.text}`)
@@ -224,7 +227,8 @@ export async function runFollowupPrompt(
   const { env: mcpEnv, configHash } = await writeAgentConfig(rt, bareModel, connection, sink)
   const ticket = await refreshTicket(rt)
   const agent = await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, configHash, modelRef)
-  const unregisterSteer = registerSteerTarget(rt.sessionId, { steer: text => agent.steer(text) })
+  const defaultModel = connection.aiModel ? stripLegacyModelPrefix(connection.aiModel) : null
+  const unregisterSteer = registerSteerTarget(rt.sessionId, { model: bareModel, defaultModel, steer: (text, by) => agent.steer(text, by) })
   try {
     const result = promptOpts?.command
       ? await agent.prompt(prompt, {

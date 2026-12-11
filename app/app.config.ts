@@ -34,7 +34,10 @@ const pointer = {
       md: { ...controlSizes.md, base: 'px-3 py-2 text-sm/5 gap-2' },
       lg: { base: 'px-3 py-2.5 text-sm/5 gap-2' },
     },
-    variant: { outline: `hover:bg-accented ${fieldOutline.outline}` },
+    variant: {
+      outline: `hover:bg-accented ${fieldOutline.outline}`,
+      subtle: 'hover:bg-accented disabled:bg-default disabled:ring-muted disabled:text-dimmed',
+    },
   },
   compoundVariants: smFieldText,
 }

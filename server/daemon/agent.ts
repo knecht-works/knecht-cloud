@@ -52,7 +52,7 @@ export interface AgentSession {
   readonly reusedServer: boolean
   prompt: (text: string, opts?: AgentPromptOptions) => Promise<AgentTurn>
   /** Inject a message into an actively running turn via opencode's steer delivery. */
-  steer: (text: string) => Promise<void>
+  steer: (text: string, requestedBy?: string | null) => Promise<void>
   close: () => Promise<void>
 }
 
@@ -226,7 +226,7 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
     sessionId: sessionId!,
     loaded,
     reusedServer: server.reused,
-    async steer(text) {
+    async steer(text, requestedBy) {
       const trimmed = text.trim()
       if (!trimmed) return
       if (!activeTurn?.running) throw new Error('No turn is running')
@@ -234,7 +234,12 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
         text: trimmed,
         delivery: 'steer',
       })
-      sink.item({ key: `steer:${++steerCounter}`, type: 'steer', text: trimmed })
+      sink.item({
+        key: `steer:${++steerCounter}`,
+        type: 'steer',
+        text: trimmed,
+        ...(requestedBy ? { input: { requestedBy } } : {}),
+      })
     },
     async prompt(text, promptOpts) {
       const encoded = encodeURIComponent(sessionId)
@@ -395,7 +400,8 @@ class RunningTurn {
         case 'armBackgroundGrace':
           if (this.settleTimer) clearTimeout(this.settleTimer)
           this.settleTimer = setTimeout(() => {
-            this.runEffects(settleBackgroundGrace(this.state))
+            this.settleTimer = undefined
+            void this.checkAndSettleBackgroundGrace()
           }, BACKGROUND_RESUME_GRACE_MS)
           break
         case 'finish':
@@ -405,6 +411,29 @@ class RunningTurn {
       }
     }
   }
+
+  private async checkAndSettleBackgroundGrace(): Promise<void> {
+    if (this.state.settled || this.state.rootRunning || this.state.openChildren.size > 0) return
+    try {
+      if (await isSessionActive(this.server, this.state.sessionId)) {
+        // Parent execution is already active under load; keep waiting rather than cutting off its reply.
+        if (!this.state.settled && !this.state.rootRunning && this.state.openChildren.size === 0) {
+          this.runEffects([{ type: 'armBackgroundGrace' }])
+        }
+        return
+      }
+    }
+    catch {
+      // Fall through to settle rather than hanging forever if the status check fails.
+    }
+    this.runEffects(settleBackgroundGrace(this.state))
+  }
+}
+
+async function isSessionActive(server: OpencodeServerHandle, sessionId: string): Promise<boolean> {
+  const res = await server.request<Record<string, unknown>>('GET', '/api/session/active')
+  const activeMap = isRecord(res?.data) ? res.data : res
+  return isRecord(activeMap) && sessionId in activeMap
 }
 
 async function latestMessageId(server: OpencodeServerHandle, encodedSessionId: string): Promise<string | null> {
@@ -422,9 +451,7 @@ async function recoverAfterReconnect(server: OpencodeServerHandle, sessionId: st
   for (let attempt = 0; attempt < ACTIVE_CHECK_ATTEMPTS && active === null; attempt++) {
     if (attempt) await new Promise(resolve => setTimeout(resolve, ACTIVE_CHECK_RETRY_MS))
     try {
-      const res = await server.request<Record<string, unknown>>('GET', '/api/session/active')
-      const activeMap = isRecord(res?.data) ? res.data : res
-      active = isRecord(activeMap) && sessionId in activeMap
+      active = await isSessionActive(server, sessionId)
     }
     catch {
       // Retried below.
@@ -489,7 +516,8 @@ export function logSink(log: (text: string) => void): TranscriptSink {
         case 'tool': {
           if (written.has(item.key) || (item.status !== 'completed' && item.status !== 'failed')) return
           written.set(item.key, 1)
-          line(`${item.status === 'failed' ? 'failed ' : ''}${KIND_LABEL[item.kind ?? 'other']}: ${item.text}`)
+          const prefix = item.subagentTitle ? `${item.subagentTitle}: ` : ''
+          line(`${item.status === 'failed' ? 'failed ' : ''}${KIND_LABEL[item.kind ?? 'other']}: ${prefix}${item.text}`)
           return
         }
         case 'notice':

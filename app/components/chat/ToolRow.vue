@@ -36,7 +36,7 @@ const diffCounts = computed(() => ({
   <div class="min-w-0">
     <button
       type="button"
-      class="group flex h-6 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-xs"
+      class="group flex h-6 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-sm"
       :class="hasDetails ? 'cursor-pointer hover:bg-hover' : 'cursor-default'"
       @click="hasDetails && (open = !open)"
     >
@@ -63,7 +63,7 @@ const diffCounts = computed(() => ({
       >{{ item.text }}</span>
       <span
         v-if="item.diff"
-        class="flex-none text-xs tabular-nums"
+        class="flex-none tabular-nums"
       >
         <span style="color: var(--text-primary)">+{{ diffCounts.added }}</span>
         <span

@@ -2,7 +2,7 @@
 import type { ChatItem, ChatTurn } from '~/composables/useSessionTranscript'
 import { replyActivity, replyItems } from '~/utils/chat-activity'
 import { computed, ref } from 'vue'
-import { inputString, toolImages } from '~/utils/chat'
+import { toolImages } from '~/utils/chat'
 import ChatComark from '~/components/chat/Comark'
 import ChatDivider from '~/components/chat/Divider.vue'
 import ChatSubagentCard from '~/components/chat/SubagentCard.vue'
@@ -25,14 +25,13 @@ const blocks = computed<Block[]>(() => {
   const all = replyItems(props.turns)
   const subagentIds = new Set<string>()
   for (const item of all) {
-    if (item.type === 'tool' && item.kind === 'subagent') {
-      const id = inputString(item, '_subagentId')
-      if (id) subagentIds.add(id)
+    if (item.type === 'tool' && item.kind === 'subagent' && item.subagentId) {
+      subagentIds.add(item.subagentId)
     }
   }
   const childrenBySubagent = new Map<string, ChatItem[]>()
   for (const item of all) {
-    const parentId = item.type === 'tool' ? inputString(item, '_parentSubagentId') : null
+    const parentId = item.type === 'tool' ? item.parentSubagentId : null
     if (parentId && subagentIds.has(parentId)) {
       const list = childrenBySubagent.get(parentId) ?? []
       list.push(item)
@@ -43,10 +42,10 @@ const blocks = computed<Block[]>(() => {
   const out: Block[] = []
   for (const item of all) {
     if (item.type === 'usage') continue
-    const parentId = item.type === 'tool' ? inputString(item, '_parentSubagentId') : null
+    const parentId = item.type === 'tool' ? item.parentSubagentId : null
     if (parentId && subagentIds.has(parentId)) continue
     if (item.type === 'tool' && item.kind === 'subagent') {
-      const id = inputString(item, '_subagentId')
+      const id = item.subagentId
       const children = id ? (childrenBySubagent.get(id) ?? []) : []
       out.push({ kind: 'subagent', item, children, images: [...new Set([item, ...children].flatMap(toolImages))] })
       continue
@@ -118,7 +117,7 @@ const activity = computed(() => props.partial ? null : replyActivity(props.turns
         </ChatDivider>
         <p
           v-else
-          class="text-xs text-dimmed"
+          class="text-sm text-dimmed"
         >
           {{ block.item.text }}
         </p>
@@ -138,7 +137,7 @@ const activity = computed(() => props.partial ? null : replyActivity(props.turns
       >
         <button
           type="button"
-          class="flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 text-left text-xs hover:bg-hover"
+          class="flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 text-left text-sm hover:bg-hover"
           @click="toggleGroup(block.items[0]!.id)"
         >
           <span class="flex size-4 flex-none items-center justify-center">

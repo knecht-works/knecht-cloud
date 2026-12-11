@@ -15,12 +15,15 @@ export interface ChatItem {
   text: string
   kind: string | null
   status: ChatItemStatus | null
+  subagentId?: string | null
+  parentSubagentId?: string | null
   input?: unknown
   output: string | null
   diff: { path: string, oldText: string | null, newText: string } | null
   locations: string[] | null
   cost: number | null
   tokens: { used: number, size: number } | null
+  createdAt?: string
 }
 
 export interface ChatAttachment {
@@ -152,14 +155,14 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
   const active = computed(() => turns.value.some(isTurnActive))
 
   let nextTempId = -1
-  async function send(prompt: string, extra: Record<string, string> = {}, files: File[] = []): Promise<void> {
+  async function send(prompt: string, extra: Record<string, string> = {}, files: File[] = [], requestedBy: string | null = null): Promise<void> {
     const temp: ChatTurn = {
       id: nextTempId--,
       runId: runId(),
       prompt,
       model: extra.model ?? null,
       attachments: files.map(f => ({ name: f.name, size: f.size, type: f.type })),
-      requestedBy: null,
+      requestedBy,
       origin: 'dashboard',
       freshContext: false,
       status: 'queued',

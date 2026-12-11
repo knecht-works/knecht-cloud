@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import { startFollowup } from '#server/daemon/followups'
-import { steerActiveSession } from '#server/daemon/opencode-server'
-import { matchSessionCommand } from '#server/utils/agent-catalog'
+import { activeSteerTarget, steerActiveSession } from '#server/daemon/opencode-server'
+import { sessionAgentCatalog } from '#server/utils/agent-catalog'
 import { dispatchRuns } from '#server/daemon/dispatcher'
 import { titleRun } from '#server/daemon/run-title'
 import { sessionHasActiveWork } from '#server/utils/sessions'
 import { emitFollowup, emitItem } from '#server/utils/transcript'
-import { CLEAR_COMMAND, COMPACT_COMMAND, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
+import { canSteerPrompt, CLEAR_COMMAND, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
 import { MODEL_NAME_RE } from '#shared/utils/ai'
 import { cancelledRunBlocksFollowups } from '#shared/utils/run'
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, saveAttachments, type UploadedFile } from '#server/utils/attachments'
@@ -78,16 +78,20 @@ export default defineEventHandler(async (event) => {
     return followup
   }
 
+  const steerTarget = result.data.mode === 'steer' && busy ? activeSteerTarget(session.id) : null
   if (
-    result.data.mode === 'steer'
-    && busy
-    && !files.length
-    && result.data.prompt !== CLEAR_COMMAND
-    && result.data.prompt !== COMPACT_COMMAND
-    && !matchSessionCommand(session.id, result.data.prompt)
+    steerTarget
+    && canSteerPrompt({
+      prompt: result.data.prompt,
+      hasAttachments: files.length > 0,
+      customCommandNames: sessionAgentCatalog(session.id).commands.map(c => c.name),
+      requestedModel: result.data.model ?? null,
+      runningModel: steerTarget.model,
+      defaultModel: steerTarget.defaultModel,
+    })
   ) {
     const prompt = result.data.prompt === PR_COMMAND ? PUBLISH_FOLLOWUP_PROMPT : result.data.prompt
-    if (await steerActiveSession(session.id, prompt)) {
+    if (await steerActiveSession(session.id, prompt, user.login)) {
       return { steered: true }
     }
   }

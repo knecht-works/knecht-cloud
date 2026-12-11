@@ -30,20 +30,9 @@ const running = computed(() =>
   || props.children.some(c => c.status === 'pending' || c.status === 'in_progress'),
 )
 
-const failed = computed(() =>
-  !running.value && (props.item.status === 'failed' || props.children.some(c => c.status === 'failed')),
-)
+const failed = computed(() => !running.value && props.item.status === 'failed')
 
-function stripChildPrefix(child: ChatItem): ChatItem {
-  const input = inputRecord(child)
-  const prefix = typeof input?._parentSubagentTitle === 'string' && input._parentSubagentTitle
-    ? `${input._parentSubagentTitle}: `
-    : null
-  if (!prefix || !child.text.startsWith(prefix)) return child
-  return { ...child, text: child.text.slice(prefix.length) }
-}
-
-const childRows = computed(() => props.children.map(stripChildPrefix))
+const childRows = computed(() => props.children)
 const currentChild = computed(() => childRows.value.find(c => c.status === 'pending' || c.status === 'in_progress')?.text ?? null)
 const hasDetails = computed(() => childRows.value.length > 0 || Boolean(props.item.output))
 
@@ -59,7 +48,7 @@ const metaSummary = computed(() => {
   <div class="min-w-0">
     <button
       type="button"
-      class="group flex h-6 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-xs"
+      class="group flex h-6 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-sm"
       :class="hasDetails ? 'cursor-pointer hover:bg-hover' : 'cursor-default'"
       @click="hasDetails && (open = !open)"
     >
