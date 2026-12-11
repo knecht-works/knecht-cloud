@@ -103,8 +103,8 @@ export async function coreDependencies(project: Project): Promise<CoreDependency
   const env = resolveEnv(projectDetectedEnv(e), project)
   const ddev = env.source === 'ddev'
   const [dbType, dbVersion] = ddev ? [e?.dbType, e?.dbVersion] : (env.database.value?.split(':') ?? [])
-  const php = ddev ? e?.phpVersion : env.phpVersion.value
-  const node = ddev ? e?.nodeVersion : env.nodeVersion.value
+  const php = (ddev ? e?.phpVersion : null) ?? env.phpVersion.value
+  const node = (ddev ? e?.nodeVersion : null) ?? env.nodeVersion.value
   const framework = FRAMEWORKS.find(f => f.id === project.framework)
   return Promise.all([
     ...(framework && project.frameworkVersion ? [dependency('framework', framework.label, project.frameworkVersion, FRAMEWORK_PRODUCTS[framework.id])] : []),
