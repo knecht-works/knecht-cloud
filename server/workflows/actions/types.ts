@@ -24,6 +24,8 @@ export interface ActionRuntime {
     exec: (command: string[], opts?: { env?: Record<string, string>, input?: string | Uint8Array }) => Promise<string>
     spawn: (command: string[], opts?: { env?: Record<string, string> }) => SandboxProcess
     copyIn: (hostPath: string, sandboxPath: string) => Promise<void>
+    /** Hostname or IP to reach a server spawned inside the sandbox; defaults to 127.0.0.1. */
+    host?: () => Promise<string | null>
   }
 }
 

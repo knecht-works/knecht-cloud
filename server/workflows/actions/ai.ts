@@ -1,5 +1,6 @@
+import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import { AgentTurnBlocked, logSink, notice, openAgent, teeSink, type AgentSession, type TranscriptSink } from '#server/daemon/agent'
+import { AgentTurnBlocked, logSink, notice, openAgent, teeSink, type AgentPromptOptions, type AgentSession, type TranscriptSink } from '#server/daemon/agent'
 import { type AiOutputField, type AiOutputType, parseAiOutputSpec } from '#shared/utils/workflow'
 import { AI_PROVIDERS, type AiProviderId, MODEL_NAME_RE, aiProviderSpec, stripLegacyModelPrefix } from '#shared/utils/ai'
 import { type AiConnection, resolveAiConnection } from '#server/utils/ai-connection'
@@ -131,14 +132,25 @@ export function notesPreamble(notes: string): string {
   return `Since your last turn, other work happened in this session:\n\n${notes}\n\n---\n\n`
 }
 
-// `opencode acp` migrates a 1.x session store in the background, so a resume right after its start finds no session.
+// `opencode serve` migrates a 1.x session store in the background, so a resume right after its start finds no session.
 // This command returns only once that migration is done.
 const MIGRATE_SESSIONS = 'opencode session list --standalone >/dev/null 2>&1 || true'
 
 async function startAgent(rt: ActionRuntime, env: Record<string, string>, sessionId: string | null, sink: TranscriptSink, model?: string): Promise<AgentSession> {
   await rt.sandbox.exec(['sh', '-c', MIGRATE_SESSIONS])
+  let host = '127.0.0.1'
+  if (rt.sandbox.host) {
+    const resolved = await rt.sandbox.host()
+    if (!resolved) throw new Error('Could not resolve sandbox container address for opencode')
+    host = resolved
+  }
+  const password = randomBytes(24).toString('hex')
   return openAgent({
-    process: rt.sandbox.spawn(['opencode', 'acp'], { env }),
+    process: rt.sandbox.spawn(['opencode', 'serve', '--stdio', '--hostname', '0.0.0.0', '--port', '0'], {
+      env: { ...env, OPENCODE_PASSWORD: password, OPENCODE_SERVER_PASSWORD: password },
+    }),
+    password,
+    host,
     cwd: rt.sandbox.projectDir,
     sink,
     signal: rt.signal,
@@ -176,16 +188,27 @@ async function resolveAgentEnv(
   }
 }
 
-export async function runFollowupPrompt(rt: ActionRuntime, prompt: string, sink: TranscriptSink, model?: string | null): Promise<string> {
+export async function runFollowupPrompt(
+  rt: ActionRuntime,
+  prompt: string,
+  sink: TranscriptSink,
+  model?: string | null,
+  promptOpts?: AgentPromptOptions,
+): Promise<string> {
   const { model: modelRef, bareModel, env, connection } = await resolveAgentEnv(rt, model)
   await rt.sandbox.ensureUp()
   const mcpEnv = await writeAgentConfig(rt, bareModel, connection, sink)
   const ticket = await refreshTicket(rt)
   const agent = await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, modelRef)
   try {
-    const { text } = await agent.prompt(`${ticket}${prompt}`)
-    if (!text) throw new Error('the agent produced no output')
-    return text
+    const result = promptOpts?.command
+      ? await agent.prompt(prompt, {
+          command: promptOpts.command,
+          syntheticContext: [ticket.trim(), promptOpts.syntheticContext?.trim()].filter(Boolean).join('\n\n') || undefined,
+        })
+      : await agent.prompt(`${ticket}${prompt}`)
+    if (!result.text) throw new Error('the agent produced no output')
+    return result.text
   }
   finally {
     await agent.close()

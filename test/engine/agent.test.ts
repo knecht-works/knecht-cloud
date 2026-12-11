@@ -54,7 +54,7 @@ async function runAi(step: Partial<Extract<Step, { type: 'ai' }>>, project = mak
   return { run: getRun(run.id), step: getSteps(run.id)[0]!, project }
 }
 
-describe('ai step over ACP', () => {
+describe('ai step over opencode serve', () => {
   it('returns the agent\'s last message and logs one line per tool call, never the tool output', async () => {
     const { run, step } = await runAi({})
     expect(run.status).toBe('success')
@@ -340,7 +340,7 @@ describe('a workflow with its own conversation', () => {
   })
 })
 
-describe('follow-ups over ACP', () => {
+describe('follow-ups over opencode serve', () => {
   it('resumes the workflow\'s agent session in the chat', async () => {
     const { run } = await runAi({})
     const sessionId = run.sessionId
@@ -496,5 +496,34 @@ describe('follow-ups over ACP', () => {
     const session = db.select().from(schema.sessions).where(eq(schema.sessions.id, run.sessionId)).get()!
     expect(session.agentSessionId).toMatch(/^ses_stub_/)
     expect(itemsOf(followup.id)[0]).toMatchObject({ type: 'notice', text: expect.stringContaining('Could not resume the agent session') })
+  })
+
+  it('waits for background subagents and the parent\'s resumed reply before closing the turn', async () => {
+    const { run } = await runAi({})
+    const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SLOW_SUBAGENT' }).returning().get()
+    await startFollowup(followup.id)
+    const items = itemsOf(followup.id)
+    expect(items.find(i => i.type === 'tool' && i.text === 'Reviewer: git diff')).toMatchObject({
+      kind: 'execute',
+      status: 'completed',
+      output: 'diff --git a/x b/x',
+    })
+    expect(items.filter(i => i.type === 'message').at(-1)?.text).toBe('Review complete: looks good.')
+  })
+
+  it('runs a registered custom /command natively via opencode serve with synthetic context', async () => {
+    const { replaceAgentConfig } = await import('#server/utils/agent-config')
+    replaceAgentConfig([
+      ['commands/review.md', Buffer.from('---\ndescription: Review\n---\nReview $ARGUMENTS\n')],
+    ])
+    try {
+      const { run } = await runAi({})
+      const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: '/review src/auth.ts' }).returning().get()
+      await startFollowup(followup.id)
+      expect(itemsOf(followup.id).find(i => i.type === 'message')?.text).toBe('command: /review args=src/auth.ts context=yes')
+    }
+    finally {
+      replaceAgentConfig([])
+    }
   })
 })

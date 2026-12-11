@@ -216,74 +216,9 @@ export function mergeAgentCatalogs(global: AgentCatalog, project: AgentCatalog, 
 }
 
 const SLASH_INPUT_RE = /^\/([\w@+-][\w.@+/:-]*)(?:\s+([\s\S]*))?$/
-const PLACEHOLDER_RE = /\$(?:ARGUMENTS|[1-9]\d*)\b/
 
-function parseCommandArgs(raw: string): string[] {
-  const args: string[] = []
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g
-  for (let m = re.exec(raw); m; m = re.exec(raw)) {
-    args.push(m[1] ?? m[2] ?? m[3] ?? '')
-  }
-  return args
-}
-
-// Expands a custom /command template with opencode's $ARGUMENTS and $1..$N placeholders.
-// Later scopes win (pass global before project); within a scope, markdown beats opencode.json.
-export function expandAgentCommand(input: string, ...scopes: Iterable<[string, string]>[]): string | null {
+export function parseSlashCommand(input: string): { name: string, args: string } | null {
   const match = SLASH_INPUT_RE.exec(input.trim())
   if (!match) return null
-  const name = match[1]!
-  const rawArgs = (match[2] ?? '').trim()
-
-  let template: string | null = null
-  let agent: string | undefined
-
-  const readJson = (content: string) => {
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(content)
-    }
-    catch {
-      return
-    }
-    if (!isRecord(parsed)) return
-    for (const bucket of [parsed.command, parsed.commands]) {
-      if (!isRecord(bucket)) continue
-      const def = bucket[name]
-      if (isRecord(def) && typeof def.template === 'string') {
-        template = def.template
-        agent = typeof def.agent === 'string' && def.agent.trim() ? def.agent.trim() : undefined
-      }
-    }
-  }
-
-  const targetMd = `commands/${name}.md`
-  for (const scope of scopes) {
-    const list = [...scope]
-    for (const [path, content] of list) {
-      if (path === AGENT_CONFIG_JSON) readJson(content)
-    }
-    for (const [path, content] of list) {
-      if (path !== targetMd) continue
-      const fm = FRONTMATTER_RE.exec(content)
-      const fields = fm ? parseFrontmatter(content) : {}
-      template = fm ? content.slice(fm[0].length) : content
-      agent = typeof fields.agent === 'string' && fields.agent.trim() ? fields.agent.trim() : undefined
-    }
-  }
-
-  if (template === null) return null
-  const positional = parseCommandArgs(rawArgs)
-  const hasPlaceholder = PLACEHOLDER_RE.test(template)
-  let expanded = template
-    .replace(/\$ARGUMENTS\b/g, () => rawArgs)
-    .replace(/\$([1-9]\d*)\b/g, (_, idx: string) => positional[Number(idx) - 1] ?? '')
-    .trim()
-  if (!hasPlaceholder && rawArgs) {
-    expanded = expanded ? `${expanded}\n\n${rawArgs}` : rawArgs
-  }
-  if (agent && !new RegExp(`@${agent.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(expanded)) {
-    expanded = `Use @${agent} for this task.\n\n${expanded}`
-  }
-  return expanded || null
+  return { name: match[1]!, args: (match[2] ?? '').trim() }
 }
