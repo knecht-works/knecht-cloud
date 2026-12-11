@@ -89,6 +89,10 @@
   --chart-blue: #60a5fa;
   --chart-purple: #a78bfa;
   --chart-neutral: #71717a;
+  /* chart colors as surfaces: the fill behind a chip in that color */
+  --chart-orange-bg: #352119;
+  --chart-purple-bg: #282336;
+  --chart-blue-bg: #1d2736;
 
   /* primary / brand */
   --primary: #b7f8a2;
