@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { coreDependencies } from '#server/utils/health'
+import { DDEV_DEFAULT_NODE, DDEV_DEFAULT_PHP } from '#shared/utils/env-spec'
 import { makeProject } from '../helpers/db'
 
 const releases: Record<string, unknown[]> = {
@@ -37,5 +38,15 @@ describe('core dependencies', () => {
     ])
     expect(deps[0]!.newestCycle).toBe('5')
     expect(deps.map(d => d.source)).toEqual(['https://endoflife.date/craft-cms', 'https://endoflife.date/php', 'https://endoflife.date/nodejs', null])
+  })
+
+  it('rates the Node and PHP versions ddev falls back to when its config names none', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })))
+    const project = makeProject({
+      ddevEnv: { webserver: 'nginx-fpm', phpVersion: null, dbType: null, dbVersion: null, nodeVersion: null, packageManager: null },
+    })
+
+    const deps = await coreDependencies(project)
+    expect(deps.map(d => [d.key, d.version])).toEqual([['php', DDEV_DEFAULT_PHP], ['node', DDEV_DEFAULT_NODE]])
   })
 })
