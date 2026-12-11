@@ -508,6 +508,13 @@ describe('follow-ups over opencode serve', () => {
     expect(itemsOf(followup.id)[0]).toMatchObject({ type: 'notice', text: expect.stringContaining('Could not resume the agent session') })
   })
 
+  it('does not hang when a background shell outlives the turn', async () => {
+    const { run } = await runAi({})
+    const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'BACKGROUND_SHELL' }).returning().get()
+    await startFollowup(followup.id)
+    expect(itemsOf(followup.id).find(i => i.type === 'message')?.text).toBe('Dev server started in background.')
+  })
+
   it('waits for background subagents and links child tools to the parent subagent card', async () => {
     const { run } = await runAi({})
     const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SLOW_SUBAGENT' }).returning().get()
@@ -541,6 +548,27 @@ describe('follow-ups over opencode serve', () => {
     finally {
       replaceAgentConfig([])
     }
+  })
+
+  it('shows auto-compaction, retry notices, and readable provider errors from response bodies', async () => {
+    const { run } = await runAi({})
+    const compactTurn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'AUTO_COMPACT' }).returning().get()
+    await startFollowup(compactTurn.id)
+    expect(itemsOf(compactTurn.id).find(i => i.type === 'tool' && i.text === 'Compacted conversation')).toMatchObject({
+      kind: 'think',
+      status: 'completed',
+      output: 'Summarized earlier messages.',
+    })
+
+    const retryTurn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'RATE_LIMIT_RETRY' }).returning().get()
+    await startFollowup(retryTurn.id)
+    expect(itemsOf(retryTurn.id).find(i => i.type === 'notice')?.text).toBe('Retrying in 5s (attempt 2): Rate limit exceeded (HTTP 429)')
+
+    const errorTurn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'PROVIDER_ERROR_BODY' }).returning().get()
+    await startFollowup(errorTurn.id)
+    const failed = db.select().from(schema.followups).where(eq(schema.followups.id, errorTurn.id)).get()!
+    expect(failed.status).toBe('failed')
+    expect(failed.error).toBe('Quota exhausted (HTTP 429)')
   })
 
   it('reuses a warm opencode serve across consecutive turns and rotates it when config changes', async () => {
