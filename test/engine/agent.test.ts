@@ -657,4 +657,19 @@ describe('follow-ups over opencode serve', () => {
     expect(row.error).toContain('Lost track of the agent')
     expect(itemsOf(turn.id).some(i => i.type === 'message')).toBe(false)
   })
+
+  it('never misattributes an older turn\'s reply when recovering after an SSE drop', async () => {
+    const { run } = await runAi({})
+    // Seed a previous assistant message on the warm server so latestMessageId captures it before the second turn.
+    const first = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'DROP_SSE' }).returning().get()
+    await startFollowup(first.id)
+    expect(itemsOf(first.id).find(i => i.type === 'message')?.text).toBe('Recovered after SSE drop.')
+
+    // Second turn drops SSE and ends without producing any new assistant message; only m_recovered exists before it.
+    const second = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'DROP_SSE_NO_REPLY' }).returning().get()
+    await startFollowup(second.id)
+    const row = db.select().from(schema.followups).where(eq(schema.followups.id, second.id)).get()!
+    expect(row.status).toBe('failed')
+    expect(row.error).toContain('the agent produced no output')
+  })
 })
