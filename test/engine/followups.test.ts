@@ -276,7 +276,7 @@ describe('follow-up transcript', () => {
     const ticket = attachTestObject(run.sessionId, { integration: 'jira', kind: 'issue', key: 'CC-1' })
     db.insert(schema.followups).values([
       { sessionId: run.sessionId, runId: run.id, prompt: '@Knecht /review', origin: 'mention', objectId: ticket.id },
-      { sessionId: run.sessionId, runId: run.id, prompt: 'more', origin: 'dashboard' },
+      { sessionId: run.sessionId, runId: run.id, prompt: 'more', origin: 'dashboard', objectId: ticket.id },
     ]).run()
     expect(sessionTranscript(run.sessionId).followups.map(f => f.via)).toEqual(['jira', null])
   })

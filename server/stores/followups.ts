@@ -17,7 +17,7 @@ export const followupColumns = {
   attachments: schema.followups.attachments,
   requestedBy: schema.followups.requestedBy,
   origin: schema.followups.origin,
-  via: sql<IntegrationId | null>`(select ${schema.sessionObjects.integration} from ${schema.sessionObjects} where ${schema.sessionObjects.id} = ${schema.followups.objectId})`,
+  via: sql<IntegrationId | null>`(select ${schema.sessionObjects.integration} from ${schema.sessionObjects} where ${schema.sessionObjects.id} = ${schema.followups.objectId} and ${schema.followups.origin} = 'mention')`,
   freshContext: schema.followups.freshContext,
   status: schema.followups.status,
   error: schema.followups.error,
