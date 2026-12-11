@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, sep } from 'node:path'
-import { AGENT_CONFIG_JSON, expandAgentCommand, extractAgentCatalog, mergeAgentCatalogs, type AgentCatalog } from '#shared/utils/agent-config'
+import { AGENT_CONFIG_JSON, extractAgentCatalog, mergeAgentCatalogs, parseSlashCommand, type AgentCatalog } from '#shared/utils/agent-config'
 import { CHAT_COMMANDS } from '#shared/utils/followup'
 import { listAgentConfigFiles } from '#server/stores/agent-config'
 import { sessionCheckoutDir } from '#server/utils/storage'
@@ -94,11 +94,9 @@ export function sessionAgentCatalog(sessionId: number): AgentCatalog {
   return mergeAgentCatalogs(globalCatalog, projectCatalog, RESERVED_COMMANDS)
 }
 
-// opencode's ACP bridge returns end_turn without streaming output on native /command calls,
-// so Knecht expands custom command templates into normal prompts.
-export function expandSessionCommand(sessionId: number, input: string): string | null {
-  if (!input.trimStart().startsWith('/')) return null
-  const globalFiles = readGlobalCatalogFiles()
-  const projectFiles = readProjectOpencodeFiles(sessionCheckoutDir(sessionId))
-  return expandAgentCommand(input, globalFiles, projectFiles)
+// Matches a leading /<name> [args] only when <name> is a known custom command for this session.
+export function matchSessionCommand(sessionId: number, input: string): { name: string, args: string } | null {
+  const parsed = parseSlashCommand(input)
+  if (!parsed) return null
+  return sessionAgentCatalog(sessionId).commands.some(c => c.name === parsed.name) ? parsed : null
 }

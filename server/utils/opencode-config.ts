@@ -38,6 +38,7 @@ export interface OpencodeConfig {
   instructions: string[]
   model: string
   permission: unknown
+  websearch: { provider: 'random' }
   small_model?: string
   provider?: Record<string, {
     npm?: string
@@ -76,6 +77,8 @@ export function buildOpencodeConfig(input: OpencodeConfigInput): OpencodeConfig 
     instructions: [RULES_PATH, MEMORY_INDEX_PATH],
     model: agentModelRef(input.provider, models[0]!),
     permission,
+    // Pre-selects a provider so opencode's built-in websearch does not stall on an interactive consent form.
+    websearch: { provider: 'random' },
   }
   if (input.subtaskModel) config.small_model = agentModelRef(input.provider, models[1]!)
   if (input.mcp && Object.keys(input.mcp).length) config.mcp = input.mcp

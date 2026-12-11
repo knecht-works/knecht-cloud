@@ -60,11 +60,11 @@ export function streamInSandbox(runId: number, command: string[], log: (text: st
   return sub.then(r => ({ code: r.exitCode ?? 1, tail: chunks.join('').slice(-STREAM_TAIL_CHARS) }))
 }
 
-const STUB_AGENT = join(import.meta.dirname, 'acp-stub-agent.mjs')
+const STUB_AGENT = join(import.meta.dirname, 'opencode-stub-server.mjs')
 
-// The one binary the checkout does not have: `opencode acp` becomes the stub agent.
+// The one binary the checkout does not have: `opencode serve` becomes the stub server.
 export function spawnInSandbox(runId: number, command: string[], env?: Record<string, string>): SandboxProcess {
-  const [cmd, ...args] = command[0] === 'opencode' && command[1] === 'acp' ? ['node', STUB_AGENT] : command
+  const [cmd, ...args] = command[0] === 'opencode' && command[1] === 'serve' ? ['node', STUB_AGENT] : command
   return toSandboxProcess(execa(cmd!, args, {
     cwd: checkoutDirOf(runId),
     env: { ...env },

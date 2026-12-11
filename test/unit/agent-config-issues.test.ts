@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agentConfigIssues, expandAgentCommand, extractAgentCatalog, mergeAgentCatalogs } from '#shared/utils/agent-config'
+import { agentConfigIssues, extractAgentCatalog, mergeAgentCatalogs, parseSlashCommand } from '#shared/utils/agent-config'
 
 const levels = (path: string, content: string, paths = [path]) => agentConfigIssues(path, content, paths).map(i => i.level)
 
@@ -89,20 +89,10 @@ describe('extractAgentCatalog & mergeAgentCatalogs', () => {
   })
 })
 
-describe('expandAgentCommand', () => {
-  it('expands $ARGUMENTS, positional $1/$2 and agent frontmatter, with project winning over global', () => {
-    const global: [string, string][] = [
-      ['commands/review.md', '---\ndescription: Global\nagent: reviewer\n---\nReview $1 for $2 ($ARGUMENTS)\n'],
-      ['commands/commit.md', '---\ndescription: Commit\n---\nCommit with message: $ARGUMENTS\n'],
-      ['commands/plain.md', 'Check everything.\n'],
-    ]
-    const project: [string, string][] = [
-      ['commands/review.md', '---\ndescription: Project\n---\nProject review of $1 ($ARGUMENTS)\n'],
-    ]
-    expect(expandAgentCommand('/review src/auth.ts "edge cases"', global)).toBe('Use @reviewer for this task.\n\nReview src/auth.ts for edge cases (src/auth.ts "edge cases")')
-    expect(expandAgentCommand('/review src/auth.ts', global, project)).toBe('Project review of src/auth.ts (src/auth.ts)')
-    expect(expandAgentCommand('/commit', global)).toBe('Commit with message:')
-    expect(expandAgentCommand('/plain extra note', global)).toBe('Check everything.\n\nextra note')
-    expect(expandAgentCommand('/unknown foo', global)).toBeNull()
+describe('parseSlashCommand', () => {
+  it('parses a leading /name and trimmed arguments', () => {
+    expect(parseSlashCommand('/review src/auth.ts "edge cases"')).toEqual({ name: 'review', args: 'src/auth.ts "edge cases"' })
+    expect(parseSlashCommand('/git/commit')).toEqual({ name: 'git/commit', args: '' })
+    expect(parseSlashCommand('not a command')).toBeNull()
   })
 })
