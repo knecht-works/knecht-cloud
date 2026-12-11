@@ -113,7 +113,7 @@ describe('prepareAgentConfig', () => {
 })
 
 describe('readProjectOpencodeFiles', () => {
-  it('reads .opencode commands, agents and opencode.json while ignoring symlinks', () => {
+  it('reads .opencode commands, agents, skills and opencode.json while ignoring symlinks', () => {
     const dir = mkdtempSync(join(tmpdir(), 'knecht-proj-oc-'))
     const outside = mkdtempSync(join(tmpdir(), 'knecht-outside-'))
     try {
@@ -122,6 +122,10 @@ describe('readProjectOpencodeFiles', () => {
       writeFileSync(join(dir, '.opencode/commands/git/commit.md'), '---\ndescription: Commit\n---\n')
       writeFileSync(join(dir, '.opencode/agents/reviewer.md'), '---\ndescription: Review\n---\n')
       writeFileSync(join(dir, '.opencode/opencode.json'), '{"command":{"lint":{"description":"Lint"}}}')
+      mkdirSync(join(dir, '.opencode/skills/deploy'), { recursive: true })
+      mkdirSync(join(dir, '.claude/skills/review-pr'), { recursive: true })
+      writeFileSync(join(dir, '.opencode/skills/deploy/SKILL.md'), '---\ndescription: Deploy\n---\n')
+      writeFileSync(join(dir, '.claude/skills/review-pr/SKILL.md'), '---\ndescription: Review a PR\n---\n')
       writeFileSync(join(outside, 'secret.md'), 'secret')
       symlinkSync(join(outside, 'secret.md'), join(dir, '.opencode/commands/leak.md'))
       symlinkSync(outside, join(dir, '.opencode/agents/linked'))
@@ -131,6 +135,8 @@ describe('readProjectOpencodeFiles', () => {
         'agents/reviewer.md',
         'commands/git/commit.md',
         'opencode.json',
+        'skills/deploy/SKILL.md',
+        'skills/review-pr/SKILL.md',
       ])
     }
     finally {

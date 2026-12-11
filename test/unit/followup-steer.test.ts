@@ -14,6 +14,8 @@ describe('canSteerPrompt', () => {
     expect(canSteerPrompt({ prompt: '/compact' })).toBe(false)
     expect(canSteerPrompt({ prompt: '/review src/a.ts', customCommandNames: ['review'] })).toBe(false)
     expect(canSteerPrompt({ prompt: '/unknown arg', customCommandNames: ['review'] })).toBe(true)
+    expect(canSteerPrompt({ prompt: 'redo it with /changelog', skillNames: ['changelog'] })).toBe(false)
+    expect(canSteerPrompt({ prompt: 'look in /var/www', skillNames: ['changelog'] })).toBe(true)
   })
 
   it('rejects steering when the selected model differs from the running turn model', () => {
