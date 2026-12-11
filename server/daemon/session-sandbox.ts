@@ -3,6 +3,7 @@ import { getSessionRow } from '#server/stores/sessions'
 import { copyIntoContainer, execInContainer, resolveContainerIp, runTag, spawnInContainer, stopTaggedProcesses, streamInContainer, webContainerName, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
 import { workspaceContainerName } from '#server/daemon/workspace'
 import { releaseWorkspace, reviveEnv, reviveWithoutPreview } from '#server/daemon/envs'
+import { closeSessionOpencodeServer } from '#server/daemon/opencode-server'
 
 // Read per call: a ddev-start step promotes the session mid-run.
 export function sessionContainer(sessionId: number): string {
@@ -39,6 +40,7 @@ export function sessionSandbox(sessionId: number, log: (text: string) => void, s
 
 // Both containers: a boot step moves the run from the workspace to the web container mid-run.
 export async function stopRunProcesses(sessionId: number, runId: number): Promise<boolean> {
+  await closeSessionOpencodeServer(sessionId).catch(() => {})
   const stopped = await Promise.all([webContainerName(sessionId), workspaceContainerName(sessionId)].map(c => stopTaggedProcesses(c, runId)))
   return stopped.every(Boolean)
 }

@@ -23,6 +23,7 @@ import { listRunningFollowupSessionIds, sessionHasActiveFollowup } from '#server
 import { bootSlot, withBootSlot } from '#server/daemon/boot-gate'
 import { webContainerFailure } from '#server/daemon/web-container'
 import { abortOperation, asOperation, envOperation, inMailbox, mailboxDrained, operationSignal, relabelOperation } from '#server/daemon/session-env'
+import { closeSessionOpencodeServer } from '#server/daemon/opencode-server'
 
 export { envOperation as envTransition } from '#server/daemon/session-env'
 
@@ -134,6 +135,7 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
       await noteDevServerUse(sessionId, log)
     }
     plan.signal?.throwIfAborted()
+    await closeSessionOpencodeServer(sessionId).catch(() => {})
     await removeWorkspace(sessionId)
     envEvent(sessionId, 'boot')
   }
@@ -185,6 +187,7 @@ async function reboot(sessionId: number): Promise<void> {
   // Callers check the state before queueing: an archive may have come in between.
   if (session.envState === 'archived' || session.envState === 'down') throw new Error(`Session ${sessionId} is ${session.envState}, so it cannot reboot`)
   const signal = operationSignal(sessionId)
+  await closeSessionOpencodeServer(sessionId).catch(() => {})
   try {
     if (project && existsSync(dir)) {
       pinDevServerPort(sessionId, await configureEnv(dir, project, sessionId, session.urlMode ?? 'rewrite'))
@@ -229,6 +232,7 @@ export async function rehydrateEnv(sessionId: number, log: (text: string) => voi
 
 async function restoreFromArchive(sessionId: number, log: (text: string) => void): Promise<void> {
   const signal = operationSignal(sessionId)
+  await closeSessionOpencodeServer(sessionId).catch(() => {})
   try {
     await restore(sessionId, log, signal)
   }
@@ -455,6 +459,7 @@ export function stopEnv(sessionId: number, { byHand = false, idleBefore }: { byH
     // Whatever ran ahead of it in the mailbox may have put the session back to use.
     if (idleBefore && !(session.envState === 'up' && session.previewLastSeen && session.previewLastSeen < idleBefore)) return
     // Any state: containers a state no longer accounts for must stay stoppable.
+    await closeSessionOpencodeServer(sessionId).catch(() => {})
     if (session.tier === 'preview') {
       // `ddev stop` on an unregistered project fails and would wedge the env in 'up'.
       if (await envStackRunning(sessionId)) await stopEnvStack(sessionId)
@@ -660,6 +665,7 @@ export async function deleteEnv(sessionId: number): Promise<void> {
 }
 
 export async function teardownSession(sessionId: number): Promise<void> {
+  await closeSessionOpencodeServer(sessionId).catch(() => {})
   await removeEnvStack(sessionId)
   await removeWorkspace(sessionId)
   rmSync(sessionCheckoutDir(sessionId), { recursive: true, force: true })

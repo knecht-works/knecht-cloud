@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
 import { readRunLog } from '#server/stores/runs'
@@ -41,6 +41,9 @@ const { updateSettings } = await import('#server/utils/settings')
 const { encrypt } = await import('#server/utils/crypto')
 const { setProjectAiSettings } = await import('#server/stores/project-ai-settings')
 const { cancelActiveFollowups, getRunningFollowup, sessionHasActiveFollowup } = await import('#server/stores/followups')
+const { closeAllOpencodeServers } = await import('#server/daemon/opencode-server')
+
+afterAll(() => closeAllOpencodeServers())
 
 updateSettings({ aiProvider: 'anthropic', aiModel: 'claude-sonnet-4-5', aiKeyEnc: encrypt('sk-test') })
 
@@ -387,8 +390,15 @@ describe('follow-ups over opencode serve', () => {
     ])
     expect(items[0]).toMatchObject({ kind: 'read', status: 'completed', output: 'secret file contents', sessionId: run.sessionId })
     expect(items[2]).toMatchObject({ kind: 'execute', status: 'completed', diff: { path: 'package.json', oldText: 'a', newText: 'b' } })
-    expect(items[4]).toMatchObject({ tokens: { used: 1200, size: 200000 }, cost: 0.05 })
+    expect(items[4]).toMatchObject({ tokens: { used: 1300, size: 200000 }, cost: 0.05 })
     expect(items.map(i => i.seq)).toEqual([0, 1, 2, 3, 4])
+  })
+
+  it('falls back to the last step\'s tokens, not the session total, when context usage is unavailable', async () => {
+    const { run } = await runAi({})
+    const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'NO_CONTEXT_USAGE' }).returning().get()
+    await startFollowup(followup.id)
+    expect(itemsOf(followup.id).find(i => i.type === 'usage')).toMatchObject({ tokens: { used: 1200, size: 200000 } })
   })
 
   it('pushes every item to the session stream as it is written', async () => {
@@ -498,16 +508,22 @@ describe('follow-ups over opencode serve', () => {
     expect(itemsOf(followup.id)[0]).toMatchObject({ type: 'notice', text: expect.stringContaining('Could not resume the agent session') })
   })
 
-  it('waits for background subagents and the parent\'s resumed reply before closing the turn', async () => {
+  it('waits for background subagents and links child tools to the parent subagent card', async () => {
     const { run } = await runAi({})
     const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SLOW_SUBAGENT' }).returning().get()
     await startFollowup(followup.id)
     const items = itemsOf(followup.id)
-    expect(items.find(i => i.type === 'tool' && i.text === 'Reviewer: git diff')).toMatchObject({
+    const subagent = items.find(i => i.type === 'tool' && i.kind === 'subagent')
+    const child = items.find(i => i.type === 'tool' && i.text === 'Reviewer: git diff')
+    expect(subagent).toMatchObject({ status: 'completed' })
+    expect(child).toMatchObject({
       kind: 'execute',
       status: 'completed',
       output: 'diff --git a/x b/x',
     })
+    const subagentId = (subagent?.input as Record<string, unknown>)?._subagentId
+    expect(typeof subagentId).toBe('string')
+    expect((child?.input as Record<string, unknown>)?._parentSubagentId).toBe(subagentId)
     expect(items.filter(i => i.type === 'message').at(-1)?.text).toBe('Review complete: looks good.')
   })
 
@@ -525,5 +541,57 @@ describe('follow-ups over opencode serve', () => {
     finally {
       replaceAgentConfig([])
     }
+  })
+
+  it('reuses a warm opencode serve across consecutive turns and rotates it when config changes', async () => {
+    const { replaceAgentConfig } = await import('#server/utils/agent-config')
+    const { projectMemoryDir } = await import('#server/utils/agent-memory')
+    const { run } = await runAi({})
+    const f1 = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
+    await startFollowup(f1.id)
+    const pid1 = itemsOf(f1.id).find(i => i.type === 'message')?.text
+
+    mkdirSync(projectMemoryDir(run.projectId), { recursive: true })
+    writeFileSync(join(projectMemoryDir(run.projectId), 'MEMORY.md'), '- learned between turns\n')
+
+    const f2 = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
+    await startFollowup(f2.id)
+    const pid2 = itemsOf(f2.id).find(i => i.type === 'message')?.text
+    expect(pid2).toBe(pid1)
+
+    replaceAgentConfig([['AGENTS.md', Buffer.from('# Changed rules\n')]])
+    try {
+      const f3 = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
+      await startFollowup(f3.id)
+      const pid3 = itemsOf(f3.id).find(i => i.type === 'message')?.text
+      expect(pid3).not.toBe(pid1)
+    }
+    finally {
+      replaceAgentConfig([])
+    }
+  })
+
+  it('recovers the reply if the SSE stream drops mid-turn and reconnects', async () => {
+    const { run } = await runAi({})
+    const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'DROP_SSE' }).returning().get()
+    await startFollowup(turn.id)
+    expect(itemsOf(turn.id).find(i => i.type === 'message')?.text).toBe('Recovered after SSE drop.')
+  })
+
+  it('retries the active-session check after a reconnect before recovering the reply', async () => {
+    const { run } = await runAi({})
+    const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'DROP_SSE NO_ACTIVE' }).returning().get()
+    await startFollowup(turn.id)
+    expect(itemsOf(turn.id).find(i => i.type === 'message')?.text).toBe('Recovered after SSE drop.')
+  })
+
+  it('fails the turn instead of guessing its reply when the active-session check keeps failing', async () => {
+    const { run } = await runAi({})
+    const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'DROP_SSE NO_ACTIVE_EVER' }).returning().get()
+    await startFollowup(turn.id)
+    const row = db.select().from(schema.followups).where(eq(schema.followups.id, turn.id)).get()!
+    expect(row.status).toBe('failed')
+    expect(row.error).toContain('Lost track of the agent')
+    expect(itemsOf(turn.id).some(i => i.type === 'message')).toBe(false)
   })
 })
