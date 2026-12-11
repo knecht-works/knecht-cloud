@@ -97,6 +97,29 @@ describe('follow-up message', () => {
     await startFollowup(preview.followup.id)
     expect(agent.messages.at(-1)).not.toContain('This is a code session')
   })
+
+  it('expands a custom /command template with clean arguments inside the follow-up message', async () => {
+    const { replaceAgentConfig } = await import('#server/utils/agent-config')
+    replaceAgentConfig([
+      ['commands/review.md', Buffer.from('---\ndescription: Review\n---\nInspect $1 carefully ($ARGUMENTS).\n')],
+    ])
+    try {
+      const { run } = objectFollowup('dashboard')
+      const followup = db.insert(schema.followups).values({
+        sessionId: run.sessionId,
+        runId: run.id,
+        prompt: '/review src/auth.ts',
+      }).returning().get()
+      await startFollowup(followup.id)
+      const sent = agent.messages.at(-1) ?? ''
+      expect(sent).toContain('Inspect src/auth.ts carefully (src/auth.ts).')
+      expect(sent).not.toContain('/review src/auth.ts')
+      expect(sent).toContain('Publishing:')
+    }
+    finally {
+      replaceAgentConfig([])
+    }
+  })
 })
 
 describe('follow-up replies on the thread', () => {

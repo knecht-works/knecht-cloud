@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { callRoute } from '../helpers/routes'
 import type { AgentConfigView } from '#shared/utils/agent-config'
@@ -38,6 +41,7 @@ vi.mock('#server/utils/github-app', () => ({
 }))
 
 const { getAgentConfigRow, prepareAgentConfig, prependAgentConfigRules, replaceAgentConfig, sandboxAgentConfig, switchToKnechtConfig, onAgentConfigRepoPush } = await import('#server/utils/agent-config')
+const { readProjectOpencodeFiles } = await import('#server/utils/agent-catalog')
 const get = (await import('#server/api/agent-config/index.get')).default
 const putSource = (await import('#server/api/agent-config/source.put')).default
 const sync = (await import('#server/api/agent-config/sync.post')).default
@@ -98,6 +102,68 @@ describe('prepareAgentConfig', () => {
       agent: { reviewer: { description: 'Reviews' } },
     })
   })
+
+  it('rejects paths where a file and a folder share the same path', () => {
+    expect(() => prepared({
+      'commands/x.md': 'a',
+      'commands/x.md-extra.md': 'b',
+      'commands/x.md/y.md': 'c',
+    })).toThrow('cannot be both a file and a folder')
+  })
+})
+
+describe('readProjectOpencodeFiles', () => {
+  it('reads .opencode commands, agents and opencode.json while ignoring symlinks', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'knecht-proj-oc-'))
+    const outside = mkdtempSync(join(tmpdir(), 'knecht-outside-'))
+    try {
+      mkdirSync(join(dir, '.opencode/commands/git'), { recursive: true })
+      mkdirSync(join(dir, '.opencode/agents'), { recursive: true })
+      writeFileSync(join(dir, '.opencode/commands/git/commit.md'), '---\ndescription: Commit\n---\n')
+      writeFileSync(join(dir, '.opencode/agents/reviewer.md'), '---\ndescription: Review\n---\n')
+      writeFileSync(join(dir, '.opencode/opencode.json'), '{"command":{"lint":{"description":"Lint"}}}')
+      writeFileSync(join(outside, 'secret.md'), 'secret')
+      symlinkSync(join(outside, 'secret.md'), join(dir, '.opencode/commands/leak.md'))
+      symlinkSync(outside, join(dir, '.opencode/agents/linked'))
+
+      const files = readProjectOpencodeFiles(dir)
+      expect(files.map(([p]) => p).sort()).toEqual([
+        'agents/reviewer.md',
+        'commands/git/commit.md',
+        'opencode.json',
+      ])
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  it('also reads legacy singular .opencode/command and .opencode/agent folders with plural taking precedence', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'knecht-proj-oc-singular-'))
+    try {
+      mkdirSync(join(dir, '.opencode/command'), { recursive: true })
+      mkdirSync(join(dir, '.opencode/commands'), { recursive: true })
+      mkdirSync(join(dir, '.opencode/agent'), { recursive: true })
+      writeFileSync(join(dir, '.opencode/command/test.md'), '---\ndescription: Old test\n---\n')
+      writeFileSync(join(dir, '.opencode/command/shared.md'), '---\ndescription: Singular\n---\n')
+      writeFileSync(join(dir, '.opencode/commands/shared.md'), '---\ndescription: Plural\n---\n')
+      writeFileSync(join(dir, '.opencode/agent/planner.md'), '---\ndescription: Plan\n---\n')
+
+      const { extractAgentCatalog } = await import('#shared/utils/agent-config')
+      const catalog = extractAgentCatalog(readProjectOpencodeFiles(dir), 'project')
+      expect(catalog.commands).toEqual([
+        { name: 'shared', description: 'Plural', source: 'project' },
+        { name: 'test', description: 'Old test', source: 'project' },
+      ])
+      expect(catalog.agents).toEqual([
+        { name: 'planner', description: 'Plan', source: 'project' },
+      ])
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('agent config managed in Knecht', () => {
@@ -119,8 +185,11 @@ describe('agent config managed in Knecht', () => {
     expect((await put({ path: 'plugins/x.ts', content: '' })).status).toBe(400)
     expect((await put({ path: '../escape.md', content: '' })).status).toBe(400)
     await put({ path: 'agents/a.md', content: 'A' })
+    expect((await put({ path: 'agents/a.md/b.md', content: 'B' })).status).toBe(400)
     const removed = await callRoute(deleteFile, { method: 'DELETE', body: { path: 'agents/a.md' } })
     expect((removed.json as AgentConfigView).files).toEqual([])
+    await put({ path: 'commands/x.md/y.md', content: 'Y' })
+    expect((await put({ path: 'commands/x.md', content: 'X' })).status).toBe(400)
   })
 
   it('keeps opencode.json verbatim on save and filters to supported keys for the sandbox', async () => {
