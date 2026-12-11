@@ -522,7 +522,7 @@ describe('follow-ups over opencode serve', () => {
     const items = itemsOf(followup.id)
     const subagent = items.find(i => i.type === 'tool' && i.kind === 'subagent')
     const child = items.find(i => i.type === 'tool' && i.text === 'Reviewer: git diff')
-    expect(subagent).toMatchObject({ status: 'completed' })
+    expect(subagent).toMatchObject({ status: 'completed', output: 'No issues found.' })
     expect(child).toMatchObject({
       kind: 'execute',
       status: 'completed',
@@ -544,6 +544,28 @@ describe('follow-ups over opencode serve', () => {
       const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: '/review src/auth.ts' }).returning().get()
       await startFollowup(followup.id)
       expect(itemsOf(followup.id).find(i => i.type === 'message')?.text).toBe('command: /review args=src/auth.ts context=yes')
+    }
+    finally {
+      replaceAgentConfig([])
+    }
+  })
+
+  it('shows a command that runs as a subtask as a subagent card with its tools nested', async () => {
+    const { replaceAgentConfig } = await import('#server/utils/agent-config')
+    replaceAgentConfig([
+      ['commands/audit.md', Buffer.from('---\ndescription: Audit\nagent: reviewer\n---\nAudit the changes\n')],
+    ])
+    try {
+      const { run } = await runAi({})
+      const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: '/audit' }).returning().get()
+      await startFollowup(followup.id)
+      const items = itemsOf(followup.id)
+      const subagent = items.find(i => i.type === 'tool' && i.kind === 'subagent')
+      const child = items.find(i => i.type === 'tool' && i.kind === 'execute')
+      expect(subagent).toMatchObject({ text: 'Audit the changes', status: 'completed', output: 'Audit: no findings.' })
+      const input = subagent?.input as Record<string, unknown>
+      expect(input.agent).toBe('reviewer')
+      expect((child?.input as Record<string, unknown>)?._parentSubagentId).toBe(input._subagentId)
     }
     finally {
       replaceAgentConfig([])

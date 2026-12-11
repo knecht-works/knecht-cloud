@@ -74,6 +74,21 @@ async function runTurnInner(session, text, command) {
     return
   }
 
+  if (command?.name === 'audit') {
+    const childId = `ses_child_${++counter}`
+    broadcast('session.created', { sessionID: childId, parentID: sid, title: 'Audit the changes' })
+    broadcast('experimental.job.updated', { info: { kind: 'subagent', sessionID: sid, childSessionID: childId, agent: 'reviewer', status: 'running' } })
+    broadcast('session.execution.started', { sessionID: childId })
+    broadcast('session.tool.called', { sessionID: childId, id: 'ct1', name: 'shell', input: { command: 'git diff' } })
+    broadcast('session.tool.success', { sessionID: childId, id: 'ct1', content: [{ type: 'text', text: 'diff --git a/x b/x' }] })
+    broadcast('session.text.ended', { sessionID: childId, assistantMessageID: 'cm1', text: 'Audit: no findings.' })
+    broadcast('session.execution.succeeded', { sessionID: childId })
+    broadcast('session.text.delta', { sessionID: sid, assistantMessageID: 'm0', delta: 'The audit found nothing.' })
+    broadcast('session.step.ended', { sessionID: sid, finish: 'stop' })
+    broadcast('session.execution.succeeded', { sessionID: sid })
+    return
+  }
+
   if (command) {
     broadcast('session.text.delta', {
       sessionID: sid,
@@ -187,7 +202,7 @@ async function runTurnInner(session, text, command) {
     const childId = `ses_child_${++counter}`
     broadcast('session.tool.called', { sessionID: sid, id: 't_sub', name: 'subagent', input: { description: 'Review diff' } })
     broadcast('session.created', { sessionID: childId, parentID: sid, title: 'Reviewer' })
-    broadcast('session.tool.success', { sessionID: sid, id: 't_sub', content: [{ type: 'text', text: 'Started reviewer' }], metadata: { status: 'running' } })
+    broadcast('session.tool.success', { sessionID: sid, id: 't_sub', content: [{ type: 'text', text: 'The subagent is working in the background. DO NOT poll.' }], metadata: { status: 'running' } })
     broadcast('session.step.ended', { sessionID: sid, finish: 'stop' })
     // Parent finishes Turn 1 while the child subagent is still running in the background.
     broadcast('session.execution.succeeded', { sessionID: sid })
@@ -197,6 +212,7 @@ async function runTurnInner(session, text, command) {
     broadcast('session.tool.called', { sessionID: childId, id: 'ct1', name: 'shell', input: { command: 'git diff' } })
     await delay(50)
     broadcast('session.tool.success', { sessionID: childId, id: 'ct1', content: [{ type: 'text', text: 'diff --git a/x b/x' }] })
+    broadcast('session.text.ended', { sessionID: childId, assistantMessageID: 'cm1', text: 'No issues found.' })
     broadcast('session.execution.succeeded', { sessionID: childId })
 
     await delay(30)

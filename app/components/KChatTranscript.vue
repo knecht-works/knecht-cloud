@@ -2,24 +2,55 @@
 import type { ChatItem, ChatTurn } from '~/composables/useSessionTranscript'
 import { replyActivity, replyItems } from '~/utils/chat-activity'
 import { computed, ref } from 'vue'
-import { toolImages } from '~/utils/chat'
+import { inputString, toolImages } from '~/utils/chat'
 import ChatComark from '~/components/chat/Comark'
 import ChatDivider from '~/components/chat/Divider.vue'
+import ChatSubagentCard from '~/components/chat/SubagentCard.vue'
 import ChatToolRow from '~/components/chat/ToolRow.vue'
 import ChatIndicator from '~/components/chat/Indicator.vue'
 import ChatAgentImages from '~/components/chat/AgentImages.vue'
 import KSpinner from '~/components/KSpinner.vue'
 import { UIcon } from '#components'
 
-const props = defineProps<{ turns: ChatTurn[] }>()
+// partial: more of the reply follows (after a steered message), so the end-of-reply line belongs below it.
+const props = defineProps<{ turns: ChatTurn[], partial?: boolean }>()
 
-type Block = { kind: 'item', item: ChatItem } | { kind: 'tools', items: ChatItem[], images: string[] }
+type Block
+  = | { kind: 'item', item: ChatItem }
+    | { kind: 'tools', items: ChatItem[], images: string[] }
+    | { kind: 'subagent', item: ChatItem, children: ChatItem[], images: string[] }
 
-// Consecutive tool calls fold into one line; a message or divider between them starts a new group.
+// Consecutive tool calls fold into one line; subagents keep their own collapsible card with child tools nested inside.
 const blocks = computed<Block[]>(() => {
+  const all = replyItems(props.turns)
+  const subagentIds = new Set<string>()
+  for (const item of all) {
+    if (item.type === 'tool' && item.kind === 'subagent') {
+      const id = inputString(item, '_subagentId')
+      if (id) subagentIds.add(id)
+    }
+  }
+  const childrenBySubagent = new Map<string, ChatItem[]>()
+  for (const item of all) {
+    const parentId = item.type === 'tool' ? inputString(item, '_parentSubagentId') : null
+    if (parentId && subagentIds.has(parentId)) {
+      const list = childrenBySubagent.get(parentId) ?? []
+      list.push(item)
+      childrenBySubagent.set(parentId, list)
+    }
+  }
+
   const out: Block[] = []
-  for (const item of replyItems(props.turns)) {
+  for (const item of all) {
     if (item.type === 'usage') continue
+    const parentId = item.type === 'tool' ? inputString(item, '_parentSubagentId') : null
+    if (parentId && subagentIds.has(parentId)) continue
+    if (item.type === 'tool' && item.kind === 'subagent') {
+      const id = inputString(item, '_subagentId')
+      const children = id ? (childrenBySubagent.get(id) ?? []) : []
+      out.push({ kind: 'subagent', item, children, images: [...new Set([item, ...children].flatMap(toolImages))] })
+      continue
+    }
     const last = out.at(-1)
     const groups = item.type === 'tool' && item.kind !== 'preview'
     if (groups && last?.kind === 'tools' && last.items[0]!.kind !== 'preview') last.items.push(item)
@@ -56,13 +87,14 @@ function groupCurrent(items: ChatItem[]): string | null {
 }
 
 const failure = computed(() => {
+  if (props.partial) return null
   const turn = props.turns.at(-1)
   if (turn?.status !== 'failed') return null
   if (turn.error === 'Cancelled') return { text: 'Cancelled', color: 'var(--text-dimmed)' }
   const text = turn.error?.trim() || 'Follow-up failed'
   return { text: text.charAt(0).toUpperCase() + text.slice(1), color: 'var(--status-error)' }
 })
-const activity = computed(() => replyActivity(props.turns))
+const activity = computed(() => props.partial ? null : replyActivity(props.turns))
 </script>
 
 <template>
@@ -70,7 +102,7 @@ const activity = computed(() => replyActivity(props.turns))
   <div class="flex flex-col gap-2 pt-1">
     <template
       v-for="block in blocks"
-      :key="block.kind === 'item' ? block.item.id : block.items[0]!.id"
+      :key="block.kind === 'tools' ? block.items[0]!.id : block.item.id"
     >
       <template v-if="block.kind === 'item'">
         <ChatComark
@@ -91,6 +123,11 @@ const activity = computed(() => replyActivity(props.turns))
           {{ block.item.text }}
         </p>
       </template>
+      <ChatSubagentCard
+        v-else-if="block.kind === 'subagent'"
+        :item="block.item"
+        :children="block.children"
+      />
       <ChatToolRow
         v-else-if="block.items.length === 1"
         :item="block.items[0]!"
@@ -140,7 +177,7 @@ const activity = computed(() => replyActivity(props.turns))
         </div>
       </div>
       <ChatAgentImages
-        v-if="block.kind === 'tools' && block.images.length"
+        v-if="(block.kind === 'tools' || block.kind === 'subagent') && block.images.length"
         :files="block.images"
       />
     </template>
