@@ -16,3 +16,11 @@ export const CHAT_COMMANDS = [
   { name: COMPACT_COMMAND, description: 'Summarize the conversation into a fresh session and clear the window.' },
   { name: PR_COMMAND, description: 'Commit the work and open a pull request.' },
 ] as const
+
+const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'])
+
+// Uploaders pick the type: only raster images are ever rendered by the browser, anything else is a download.
+export function inlineAttachmentType(type: string): string | null {
+  const base = type.split(/[;,]/)[0]!.trim().toLowerCase()
+  return INLINE_IMAGE_TYPES.has(base) ? base : null
+}
