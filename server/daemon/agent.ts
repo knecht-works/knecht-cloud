@@ -144,6 +144,7 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
   let sessionId: string
   let loaded = false
   let activeModel: ModelRef | null = null
+  let initialCost: number | null = null
 
   const request = server.request
   const untilExit = server.untilExit
@@ -170,6 +171,7 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
         sessionId = opts.sessionId
         loaded = true
         activeModel = resumed.data.model ?? null
+        if (typeof resumed.data.cost === 'number') initialCost = resumed.data.cost
       }
       catch (e) {
         sink.item(notice(`Could not resume the agent session, starting a new one: ${(e as Error).message}`))
@@ -258,7 +260,7 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
           if (!limit) void server.loadModelLimits()
           return limit
         },
-      })
+      }, initialCost)
       turn = currentTurn
       const encoded = encodeURIComponent(sessionId)
       const onAbort = () => {
@@ -299,7 +301,7 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
         })
         const outcome = await untilExit(Promise.race([currentTurn.done, cancelWatch.promise]))
         if (outcome.stopReason !== 'cancelled' && !opts.signal.aborted && !outcome.error) {
-          await fetchUsage(sessionId, currentTurn.lastStepTokens, currentTurn.lastCost)
+          await fetchUsage(sessionId, currentTurn.lastStepTokens, currentTurn.reportedCost())
         }
         sink.end()
         if (outcome.stopReason === 'cancelled' || opts.signal.aborted) throw new Error('Cancelled')
@@ -350,7 +352,9 @@ async function recoverAfterReconnect(server: OpencodeServerHandle, sessionId: st
     turn.settleRecovered()
   }
   catch {
-    // Keep waiting for SSE or silence watchdog.
+    // The session is already idle, so no further execution events will arrive; settle with what we have or fail.
+    if (turn.reply()) turn.settleRecovered()
+    else turn.failStream(new Error('Lost track of the agent after its event stream reconnected'))
   }
 }
 
@@ -593,9 +597,38 @@ function extractLocations(tool: ToolState, metadata: unknown): string[] | null {
   return path ? [path] : tool.locations ?? null
 }
 
+function extractBodyMessage(body: unknown): string | null {
+  let parsed: unknown = body
+  if (typeof body === 'string') {
+    const trimmed = body.trim()
+    if (!trimmed) return null
+    try {
+      parsed = JSON.parse(trimmed)
+    }
+    catch {
+      return trimmed.length <= 240 ? trimmed : null
+    }
+  }
+  if (!isRecord(parsed)) return null
+  if (isRecord(parsed.error) && typeof parsed.error.message === 'string' && parsed.error.message.trim()) {
+    return parsed.error.message.trim()
+  }
+  if (typeof parsed.error === 'string' && parsed.error.trim()) return parsed.error.trim()
+  if (typeof parsed.message === 'string' && parsed.message.trim()) return parsed.message.trim()
+  return null
+}
+
 function formatError(err: unknown): string {
-  if (typeof err === 'string' && err) return err
-  if (isRecord(err) && typeof err.message === 'string' && err.message) return err.message
+  if (typeof err === 'string' && err.trim()) return err.trim()
+  if (isRecord(err)) {
+    const status = typeof err.status === 'number' ? err.status : null
+    const bodyMessage = isRecord(err.response) ? extractBodyMessage(err.response.body) : null
+    const rawMessage = typeof err.message === 'string' ? err.message.trim() : ''
+    const base = bodyMessage && (!rawMessage || /^provider\b|^api\s*error$|^http \d+/i.test(rawMessage))
+      ? bodyMessage
+      : rawMessage || bodyMessage || 'opencode execution failed'
+    return status && !base.includes(String(status)) ? `${base} (HTTP ${status})` : base
+  }
   return 'opencode execution failed'
 }
 
@@ -620,13 +653,14 @@ class Turn {
   private messages: { key: string, text: string }[] = []
   private messageId: string | null = null
   private messageCount = 0
+  private compactionCount = 0
+  private activeCompactionKey: string | null = null
+  private retryCount = 0
   private tools = new Map<string, ToolState>()
   private children = new Map<string, { id: string, title?: string, parentToolKey?: string }>()
   private subagentToolByChild = new Map<string, string>()
   private unattachedSubagentTools: string[] = []
   private openChildren = new Set<string>()
-  private pendingShells = new Set<string>()
-  private shellInbox = new Map<string, string>()
   private rootRunning = false
   private lastFinish: StopReason = 'end_turn'
   private settleTimer: ReturnType<typeof setTimeout> | undefined
@@ -638,17 +672,24 @@ class Turn {
   readonly done: Promise<TurnOutcome>
   started = false
   lastStepTokens: TokenCounts | null = null
-  lastCost: number | null = null
+  private sessionCost: number | null
+  private stepCost: number | null = null
 
   constructor(
     readonly sessionId: string,
     private readonly sink: TranscriptSink,
     private readonly handlers: TurnHandlers,
+    initialCost: number | null = null,
   ) {
+    this.sessionCost = initialCost
     this.done = new Promise<TurnOutcome>((resolve, reject) => {
       this.resolveDone = resolve
       this.rejectDone = reject
     })
+  }
+
+  reportedCost(): number | null {
+    return this.sessionCost ?? this.stepCost
   }
 
   // Heartbeats arrive every 10-15s; longer silence means the SSE connection or server wedged.
@@ -739,12 +780,12 @@ class Turn {
   }
 
   private maybeSettleAfterBackground(): void {
-    if (this.settled || this.rootRunning || this.openChildren.size > 0 || this.pendingShells.size > 0) return
-    // A background subagent or shell typically wakes the parent session within milliseconds to deliver its result.
+    if (this.settled || this.rootRunning || this.openChildren.size > 0) return
+    // A background subagent typically wakes the parent session within milliseconds to deliver its result.
     // Give the parent a brief grace window to start its resumed turn; resolve cleanly if it does not.
     this.clearSettleTimer()
     this.settleTimer = setTimeout(() => {
-      if (!this.rootRunning && this.openChildren.size === 0 && this.pendingShells.size === 0) {
+      if (!this.rootRunning && this.openChildren.size === 0) {
         this.finish({ stopReason: this.lastFinish })
       }
     }, BACKGROUND_RESUME_GRACE_MS)
@@ -799,7 +840,7 @@ class Turn {
       case 'session.execution.succeeded': {
         if (isRoot) {
           this.rootRunning = false
-          if (this.openChildren.size === 0 && this.pendingShells.size === 0) {
+          if (this.openChildren.size === 0) {
             this.finish({ stopReason: this.lastFinish })
           }
         }
@@ -842,7 +883,7 @@ class Turn {
         if (isRoot) {
           this.lastFinish = finishToStopReason(data.finish)
           if (isRecord(data.tokens)) this.lastStepTokens = data.tokens as TokenCounts
-          if (typeof data.cost === 'number') this.lastCost = (this.lastCost ?? 0) + data.cost
+          if (typeof data.cost === 'number') this.stepCost = (this.stepCost ?? 0) + data.cost
           const used = this.lastStepTokens ? totalTokens(this.lastStepTokens) : 0
           const size = this.handlers.contextLimit()
           if (used > 0 && size > 0) {
@@ -851,15 +892,73 @@ class Turn {
               type: 'usage',
               text: '',
               tokens: { used, size },
-              cost: this.lastCost,
+              cost: this.reportedCost(),
             })
           }
         }
         return
       }
+      case 'session.compaction.started': {
+        if (!isRoot) return
+        this.activeCompactionKey = `compaction:${++this.compactionCount}`
+        this.sink.item({
+          key: this.activeCompactionKey,
+          type: 'tool',
+          kind: 'think',
+          text: 'Compacting conversation',
+          status: 'in_progress',
+        })
+        return
+      }
+      case 'session.compaction.ended': {
+        if (!isRoot) return
+        const key = this.activeCompactionKey ?? `compaction:${++this.compactionCount}`
+        this.activeCompactionKey = null
+        this.sink.item({
+          key,
+          type: 'tool',
+          kind: 'think',
+          text: 'Compacted conversation',
+          status: 'completed',
+          output: typeof data.text === 'string' && data.text.trim() ? capOutput(data.text.trim()) : null,
+        })
+        return
+      }
+      case 'session.compaction.failed': {
+        if (!isRoot) return
+        const key = this.activeCompactionKey ?? `compaction:${++this.compactionCount}`
+        this.activeCompactionKey = null
+        this.sink.item({
+          key,
+          type: 'tool',
+          kind: 'think',
+          text: 'Compacting conversation',
+          status: 'failed',
+          output: data.error != null ? capOutput(formatError(data.error)) : null,
+        })
+        return
+      }
+      case 'session.retry.scheduled': {
+        if (!isRoot) return
+        const attempt = typeof data.attempt === 'number' ? data.attempt : null
+        const at = typeof data.at === 'number' ? data.at : null
+        const now = typeof event.created === 'number' ? event.created : Date.now()
+        const waitSec = at !== null ? Math.max(1, Math.round((at - now) / 1000)) : null
+        const reason = data.error != null ? formatError(data.error) : null
+        const parts = ['Retrying']
+        if (waitSec !== null) parts.push(`in ${waitSec}s`)
+        if (attempt !== null) parts.push(`(attempt ${attempt})`)
+        const summary = reason ? `${parts.join(' ')}: ${reason}` : parts.join(' ')
+        this.sink.item({
+          key: `retry:${++this.retryCount}`,
+          type: 'notice',
+          text: summary,
+        })
+        return
+      }
       // Its tokens are the whole session's, summed over every step: no measure of the context window.
       case 'session.usage.updated': {
-        if (isRoot && typeof data.cost === 'number') this.lastCost = data.cost
+        if (isRoot && typeof data.cost === 'number') this.sessionCost = data.cost
         return
       }
       case 'session.text.delta': {
@@ -951,14 +1050,6 @@ class Turn {
             stillRunningSubagent = true
           }
         }
-        if (
-          isRecord(metadata)
-          && typeof metadata.shellID === 'string'
-          && (metadata.status === 'running' || (prev.kind === 'execute' && metadata.exit === undefined && metadata.signal === undefined && metadata.timeout !== true))
-        ) {
-          this.pendingShells.add(metadata.shellID)
-          this.clearSettleTimer()
-        }
         const title = isRecord(metadata) && typeof metadata.title === 'string' ? metadata.title : prev.title
         const next: ToolState = {
           ...prev,
@@ -989,29 +1080,6 @@ class Turn {
         next.diff = extractToolDiff(next, metadata)
         this.tools.set(key, next)
         this.emitTool(next)
-        return
-      }
-      case 'session.inbox.enqueued': {
-        if (!isRoot || !isRecord(data.item)) return
-        const item = data.item
-        const inboxId = typeof item.id === 'string' ? item.id : null
-        const payload = isRecord(item.payload) ? item.payload : null
-        const meta = payload && isRecord(payload.metadata) ? payload.metadata : null
-        if (item.type === 'synthetic' && inboxId && typeof meta?.shellID === 'string' && typeof meta?.jobID === 'string') {
-          this.shellInbox.set(inboxId, meta.shellID)
-          this.pendingShells.add(meta.shellID)
-          this.clearSettleTimer()
-        }
-        return
-      }
-      case 'session.inbox.delivered':
-      case 'session.inbox.cancelled': {
-        if (!isRoot || typeof data.inboxID !== 'string') return
-        const shellId = this.shellInbox.get(data.inboxID)
-        if (!shellId) return
-        this.shellInbox.delete(data.inboxID)
-        this.pendingShells.delete(shellId)
-        this.maybeSettleAfterBackground()
         return
       }
       default:
@@ -1064,7 +1132,7 @@ class Turn {
 
   settleRecovered(): void {
     this.rootRunning = false
-    if (this.openChildren.size === 0 && this.pendingShells.size === 0) {
+    if (this.openChildren.size === 0) {
       this.finish({ stopReason: this.lastFinish })
     }
   }

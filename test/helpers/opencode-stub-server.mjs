@@ -91,6 +91,51 @@ async function runTurnInner(session, text, command) {
     return
   }
 
+  if (text.includes('BACKGROUND_SHELL')) {
+    broadcast('session.tool.called', { sessionID: sid, id: 't_bg', name: 'shell', input: { command: 'npm run dev' } })
+    broadcast('session.tool.success', { sessionID: sid, id: 't_bg', content: [{ type: 'text', text: 'listening' }], metadata: { shellID: 'sh_dev', status: 'running' } })
+    broadcast('session.text.delta', { sessionID: sid, assistantMessageID: 'm0', delta: 'Dev server started in background.' })
+    broadcast('session.step.ended', { sessionID: sid, finish: 'stop' })
+    broadcast('session.execution.succeeded', { sessionID: sid })
+    return
+  }
+
+  if (text.includes('AUTO_COMPACT')) {
+    broadcast('session.compaction.started', { sessionID: sid })
+    broadcast('session.compaction.ended', { sessionID: sid, text: 'Summarized earlier messages.' })
+    broadcast('session.text.delta', { sessionID: sid, assistantMessageID: 'm0', delta: 'Continued after compaction.' })
+    broadcast('session.step.ended', { sessionID: sid, finish: 'stop' })
+    broadcast('session.execution.succeeded', { sessionID: sid })
+    return
+  }
+
+  if (text.includes('RATE_LIMIT_RETRY')) {
+    const now = Date.now()
+    const frame = `data: ${JSON.stringify({
+      type: 'session.retry.scheduled',
+      created: now,
+      data: {
+        sessionID: sid,
+        attempt: 2,
+        at: now + 5000,
+        error: { type: 'api_error', status: 429, message: 'Provider returned error', response: { body: '{"error":{"message":"Rate limit exceeded"}}' } },
+      },
+    })}\n\n`
+    for (const res of sseClients) res.write(frame)
+    broadcast('session.text.delta', { sessionID: sid, assistantMessageID: 'm0', delta: 'Recovered after retry.' })
+    broadcast('session.step.ended', { sessionID: sid, finish: 'stop' })
+    broadcast('session.execution.succeeded', { sessionID: sid })
+    return
+  }
+
+  if (text.includes('PROVIDER_ERROR_BODY')) {
+    broadcast('session.execution.failed', {
+      sessionID: sid,
+      error: { type: 'api_error', status: 429, message: 'Provider returned error', response: { body: '{"error":{"message":"Quota exhausted"}}' } },
+    })
+    return
+  }
+
   if (text.includes('DROP_SSE')) {
     // Drop active SSE connections mid-turn, finish execution, and let the client recover via message history.
     for (const client of [...sseClients]) {
