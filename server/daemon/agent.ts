@@ -25,12 +25,14 @@ export interface AgentSession {
   readonly loaded: boolean
   readonly reusedServer: boolean
   prompt: (text: string, opts?: AgentPromptOptions) => Promise<AgentTurn>
+  /** Inject a message into an actively running turn via opencode's steer delivery. */
+  steer: (text: string) => Promise<void>
   close: () => Promise<void>
 }
 
 export interface TranscriptItem {
   key: string
-  type: 'message' | 'tool' | 'usage' | 'notice' | 'divider'
+  type: 'message' | 'tool' | 'usage' | 'notice' | 'divider' | 'steer'
   text: string
   kind?: ToolKind | 'preview' | 'subagent' | null
   status?: ToolCallStatus | null
@@ -245,6 +247,17 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
     sessionId: sessionId!,
     loaded,
     reusedServer: server.reused,
+    async steer(text) {
+      const trimmed = text.trim()
+      if (!trimmed) return
+      if (!turn?.running) throw new Error('No turn is running')
+      const encoded = encodeURIComponent(sessionId)
+      await request('POST', `/api/session/${encoded}/prompt`, {
+        text: trimmed,
+        delivery: 'steer',
+      })
+      sink.item({ key: `steer:${++steerCounter}`, type: 'steer', text: trimmed })
+    },
     async prompt(text, promptOpts) {
       const currentTurn = new Turn(sessionId, sink, {
         onPermission: (sid, requestId) => {
@@ -362,6 +375,7 @@ const ACTIVE_CHECK_ATTEMPTS = 3
 const ACTIVE_CHECK_RETRY_MS = 1000
 
 let noticeCounter = 0
+let steerCounter = 0
 
 export function notice(text: string): TranscriptItem {
   return { key: `notice:${++noticeCounter}`, type: 'notice', text }
@@ -395,6 +409,9 @@ export function logSink(log: (text: string) => void): TranscriptSink {
         }
         case 'notice':
           line(item.text)
+          return
+        case 'steer':
+          line(`Steered: ${item.text}`)
           return
         default:
       }
@@ -666,6 +683,10 @@ class Turn {
   private settleTimer: ReturnType<typeof setTimeout> | undefined
   private silenceTimer: ReturnType<typeof setTimeout> | undefined
   private settled = false
+  get running(): boolean {
+    return !this.settled
+  }
+
   private resolveDone!: (outcome: TurnOutcome) => void
   private rejectDone!: (err: Error) => void
 

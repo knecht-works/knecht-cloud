@@ -333,7 +333,7 @@ export const followups = sqliteTable('followups', {
 export type Followup = typeof followups.$inferSelect
 export type NewFollowup = typeof followups.$inferInsert
 
-export const AGENT_ITEM_TYPES = ['message', 'tool', 'usage', 'notice', 'divider'] as const
+export const AGENT_ITEM_TYPES = ['message', 'tool', 'usage', 'notice', 'divider', 'steer'] as const
 export type AgentItemType = (typeof AGENT_ITEM_TYPES)[number]
 
 // One row per transcript item of a chat turn; the user's message is the follow-up row itself.
