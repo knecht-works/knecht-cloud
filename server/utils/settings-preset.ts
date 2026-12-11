@@ -5,7 +5,7 @@ import type { Settings } from '#server/db/schema'
 
 // The AI key is encrypted once and memoized: encrypt() uses a fresh nonce per
 // call and the model-catalog cache keys on the ciphertext.
-const NEVER_PRESET = new Set(['id', 'workflowsSeeded', 'aiKeyEnc'])
+const NEVER_PRESET = new Set(['id', 'workflowsSeeded', 'aiKeyEnc', 'agentInstructions'])
 
 export function presetEnvName(columnKey: string): string {
   return `KNECHT_${columnKey.replace(/([A-Z])/g, '_$1').toUpperCase()}`

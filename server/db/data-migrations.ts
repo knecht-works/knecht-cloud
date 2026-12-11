@@ -1,5 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { db, schema } from '#server/db/index'
+import { prependAgentConfigRules } from '#server/utils/agent-config'
 import { writeRunLogFile } from '#server/utils/run-logs'
 import { SECURITY_WORKFLOW_NAME } from '#server/utils/security'
 import { createSecurityWorkflow } from '#server/utils/security-trigger'
@@ -23,6 +24,7 @@ const MIGRATIONS: { name: string, run: () => void }[] = [
   { name: '0011_fold_step_prompts', run: foldStepPrompts },
   { name: '0012_run_log_files', run: runLogFiles },
   { name: '0013_security_workflow', run: securityWorkflow },
+  { name: '0014_instructions_to_agents_md', run: instructionsToAgentsMd },
 ]
 
 export function runDataMigrations(): void {
@@ -34,6 +36,14 @@ export function runDataMigrations(): void {
     migration.run()
     db.insert(schema.dataMigrations).values({ name: migration.name }).run()
   }
+}
+
+// The instance's Instructions field became the global opencode config's AGENTS.md.
+function instructionsToAgentsMd(): void {
+  const text = db.select({ text: schema.settings.agentInstructions }).from(schema.settings).get()?.text.trim()
+  if (!text) return
+  prependAgentConfigRules(text)
+  db.update(schema.settings).set({ agentInstructions: '' }).run()
 }
 
 // Installs that already automate security updates, or created the workflow by hand, keep theirs.

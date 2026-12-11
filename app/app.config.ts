@@ -90,6 +90,11 @@ export default defineAppConfig({
     textarea: { slots: { base: fieldOutline.base }, variants: { size: controlSizes, variant: { outline: fieldOutline.outline } } },
     inputNumber: { slots: { base: fieldOutline.base }, variants: { size: { sm: controlSizes.sm.base, md: controlSizes.md.base, lg: controlSizes.lg.base }, variant: { outline: fieldOutline.outline } } },
     select: pointer,
+    inputMenu: {
+      slots: { base: fieldOutline.base, content: pointer.slots.content, item: pointer.slots.item, itemTrailing: pointer.slots.itemTrailing },
+      variants: { size: controlSizes, variant: { outline: fieldOutline.outline } },
+      compoundVariants: smFieldText,
+    },
     selectMenu: {
       ...pointer,
       // Selected items wrap onto more lines instead of being cut off.

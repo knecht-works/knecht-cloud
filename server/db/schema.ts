@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { blob, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { ENV_STATES, ENV_TRANSITIONS, SESSION_TIERS, type RunDiagnosis } from '../../shared/utils/run'
 import type { EnvVar } from '../../shared/utils/env'
 import { DDEV_DATABASES, PACKAGE_MANAGERS, type DetectedEnv } from '../../shared/utils/env-spec'
@@ -9,6 +9,7 @@ import { PREVIEW_ACCESS } from '../../shared/utils/preview-access'
 import { MCP_AUTH_MODES } from '../../shared/utils/mcp'
 import type { ProjectPlan } from '@knecht-works/bote'
 import { ALERT_SEVERITIES } from '../../shared/utils/security'
+import { AGENT_CONFIG_SOURCES } from '../../shared/utils/agent-config'
 
 export interface DdevEnv {
   webserver: string | null
@@ -412,6 +413,8 @@ export const settings = sqliteTable('settings', {
   aiModel: text('ai_model').default('claude-opus-5-5'),
   aiSubtaskModel: text('ai_subtask_model').default('claude-sonnet-5'),
 
+  // Only read by data migration 0014, which moves it into the global AGENTS.md. A SQL migration
+  // would drop it before that runs, so the column goes in a later release.
   agentInstructions: text('agent_instructions').notNull().default(''),
 
   workflowsSeeded: integer('workflows_seeded', { mode: 'boolean' }).notNull().default(false),
@@ -424,6 +427,23 @@ export const settings = sqliteTable('settings', {
 })
 
 export type Settings = typeof settings.$inferSelect
+
+export const agentConfig = sqliteTable('agent_config', {
+  id: integer('id').primaryKey(),
+  source: text('source', { enum: AGENT_CONFIG_SOURCES }).notNull().default('knecht'),
+  repo: text('repo'),
+  branch: text('branch'),
+  dir: text('dir').notNull().default(''),
+  revision: text('revision'),
+  error: text('error'),
+})
+
+export type AgentConfigRow = typeof agentConfig.$inferSelect
+
+export const agentConfigFiles = sqliteTable('agent_config_files', {
+  path: text('path').primaryKey(),
+  content: blob('content', { mode: 'buffer' }).notNull(),
+})
 
 // Null fields inherit Settings → Agent, except under an own provider, which inherits nothing.
 // Kept off the projects table so the key cannot leak through a route that returns a project row.
