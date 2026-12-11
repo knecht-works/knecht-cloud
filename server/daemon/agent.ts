@@ -1,4 +1,5 @@
 import type { SandboxProcess } from '#server/daemon/sandbox-process'
+import { acquireOpencodeServer, type OpencodeServerHandle, type ServerEvent } from '#server/daemon/opencode-server'
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'switch_mode' | 'other'
 export type ToolCallStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
@@ -22,6 +23,7 @@ export interface AgentPromptOptions {
 export interface AgentSession {
   readonly sessionId: string
   readonly loaded: boolean
+  readonly reusedServer: boolean
   prompt: (text: string, opts?: AgentPromptOptions) => Promise<AgentTurn>
   close: () => Promise<void>
 }
@@ -30,7 +32,7 @@ export interface TranscriptItem {
   key: string
   type: 'message' | 'tool' | 'usage' | 'notice' | 'divider'
   text: string
-  kind?: ToolKind | 'preview' | null
+  kind?: ToolKind | 'preview' | 'subagent' | null
   status?: ToolCallStatus | null
   input?: unknown
   output?: string | null
@@ -46,10 +48,7 @@ export interface TranscriptSink {
   end: () => void
 }
 
-export interface OpenAgentOptions {
-  process: SandboxProcess
-  password: string
-  host?: string
+export type OpenAgentOptions = {
   cwd: string
   sink: TranscriptSink
   signal: AbortSignal
@@ -57,12 +56,21 @@ export interface OpenAgentOptions {
   sessionId?: string | null
   /** Provider-qualified model the turn must run on; a resumed session otherwise keeps its last one. */
   model?: string | null
-}
+} & ({
+  server: OpencodeServerHandle
+  process?: undefined
+  password?: undefined
+  host?: undefined
+} | {
+  server?: undefined
+  process: SandboxProcess
+  password: string
+  host?: string
+})
 
 const CANCEL_GRACE_MS = 10_000
 const BACKGROUND_RESUME_GRACE_MS = 3_000
 const SILENT_STREAM_MS = 60_000
-const STDERR_TAIL = 4 * 1024
 const OUTPUT_CAP = 4 * 1024
 const UNATTENDED_FORM_MESSAGE = 'Knecht runs unattended; make a reasonable choice or ask in your final reply.'
 
@@ -78,6 +86,7 @@ const KIND_LABEL: Record<NonNullable<TranscriptItem['kind']>, string> = {
   switch_mode: 'mode',
   other: 'tool',
   preview: 'preview',
+  subagent: 'agent',
 }
 
 interface ModelRef {
@@ -99,99 +108,60 @@ interface TokenCounts {
   cache?: { read?: number, write?: number }
 }
 
-interface ServerEvent {
-  type: string
-  data?: Record<string, unknown>
-}
-
 interface ContextUsageResponse {
-  window?: { measured?: number, limit?: number }
+  data?: { window?: { measured?: number, limit?: number } }
 }
 
-interface ModelListResponse {
-  data?: Array<{ id?: string, providerID?: string, limit?: { context?: number } }>
+interface MessageListResponse {
+  data?: Array<{
+    id?: string
+    type?: string
+    text?: string
+    content?: Array<{ type?: string, text?: string }>
+  }>
 }
 
-// One opencode serve process, one session; HTTP commands drive turns and SSE streams the transcript.
+// One opencode serve session; HTTP commands drive turns and SSE streams the transcript.
 export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
-  const { process: proc, sink } = opts
-  let stderr = ''
-  proc.stderr.on('data', (chunk: Buffer) => {
-    stderr = (stderr + chunk.toString()).slice(-STDERR_TAIL)
+  const { sink } = opts
+  const ownedServer = !opts.server
+  const server = opts.server ?? await acquireOpencodeServer({
+    fingerprint: 'unpooled',
+    spawn: () => opts.process,
+    password: opts.password,
+    host: opts.host ?? '127.0.0.1',
+    cwd: opts.cwd,
+    idleTtlMs: 0,
   })
-  let exitCode: number | null = null
-  const exitError = () => new Error(`agent exited with code ${exitCode}${stderr.trim() ? `: ${stderr.trim()}` : ''}`)
-  const exited = proc.exited.then((code) => {
-    exitCode = code
-    throw exitError()
-  })
-  // The HTTP/SSE socket notices the closed process before the exit code arrives; the exit is the better message.
-  const untilExit = async <T>(p: Promise<T>): Promise<T> => {
-    try {
-      return await Promise.race([p, exited])
-    }
-    catch (e) {
-      await Promise.race([proc.exited, new Promise(resolve => setTimeout(resolve, 200))])
-      throw exitCode === null ? e : exitError()
-    }
-  }
-
-  const authHeader = `Basic ${Buffer.from(`opencode:${opts.password}`, 'utf8').toString('base64')}`
-  const sseAbort = new AbortController()
-  let closing = false
   let turn: Turn | null = null
 
   const close = async () => {
-    closing = true
-    sseAbort.abort()
-    try {
-      proc.stdin.end()
-    }
-    catch {
-      // Stdin may already be closed.
-    }
-    proc.kill()
-    await proc.exited
+    server.setEventListener(null)
+    if (ownedServer) await server.destroy()
+    else server.release()
   }
 
-  let baseUrl: string
   let sessionId: string
   let loaded = false
   let activeModel: ModelRef | null = null
 
-  const request = async <T = unknown>(method: string, path: string, body?: unknown): Promise<T> => {
-    const res = await fetch(`${baseUrl}${path}`, {
-      method,
-      headers: {
-        Authorization: authHeader,
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    })
-    if (res.status === 204) return undefined as T
-    const text = await res.text()
-    if (!res.ok) {
-      let message = `HTTP ${res.status}`
-      try {
-        const parsed = JSON.parse(text) as { message?: unknown }
-        if (typeof parsed.message === 'string' && parsed.message) message = parsed.message
-      }
-      catch {
-        if (text.trim()) message = text.trim()
-      }
-      throw new Error(message)
-    }
-    return text ? JSON.parse(text) as T : undefined as T
-  }
+  const request = server.request
+  const untilExit = server.untilExit
 
   try {
-    baseUrl = await untilExit(readServerUrl(proc.stdout, opts.host ?? '127.0.0.1'))
-    await untilExit(openEventStream(baseUrl, authHeader, sseAbort.signal, (event) => {
-      turn?.touch()
-      if (event.type !== 'server.heartbeat') turn?.apply(event)
-    }, (err) => {
-      if (!closing) turn?.failStream(err)
-    }))
+    await untilExit(server.ensureEvents())
+    server.setEventListener({
+      onEvent: (event) => {
+        turn?.touch()
+        if (event.type !== 'server.heartbeat') turn?.apply(event)
+      },
+      onReconnect: () => {
+        if (turn) void recoverAfterReconnect(server, sessionId, turn)
+      },
+      onDisconnect: (err) => {
+        turn?.failStream(err)
+      },
+    })
 
     const requestedModel = opts.model ? parseModelRef(opts.model) : null
     if (opts.sessionId) {
@@ -236,8 +206,9 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
     let cost: number | null = stepCost
     try {
       const usage = await request<ContextUsageResponse>('GET', `/api/experimental/session/${encoded}/context/usage`)
-      if (typeof usage?.window?.measured === 'number') used = usage.window.measured
-      if (typeof usage?.window?.limit === 'number') size = usage.window.limit
+      const window = usage?.data?.window
+      if (typeof window?.measured === 'number') used = window.measured
+      if (typeof window?.limit === 'number') size = window.limit
     }
     catch {
       // Older opencode builds lack the experimental context/usage endpoint; fall back to step tokens below.
@@ -254,14 +225,8 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
       used = totalTokens(stepTokens)
     }
     if (used && !size && activeModel) {
-      try {
-        const models = await request<ModelListResponse>('GET', `/api/model?directory=${encodeURIComponent(opts.cwd)}`)
-        const match = models?.data?.find(m => m.providerID === activeModel?.providerID && m.id === activeModel?.id)
-        if (typeof match?.limit?.context === 'number') size = match.limit.context
-      }
-      catch {
-        // Model catalog unavailable; keep size = 0.
-      }
+      await server.loadModelLimits()
+      size = server.modelLimits.get(formatModelRef(activeModel) ?? '') ?? 0
     }
     if (used > 0 || (cost !== null && cost > 0)) {
       sink.item({
@@ -277,6 +242,7 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
   return {
     sessionId: sessionId!,
     loaded,
+    reusedServer: server.reused,
     async prompt(text, promptOpts) {
       const currentTurn = new Turn(sessionId, sink, {
         onPermission: (sid, requestId) => {
@@ -287,6 +253,11 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
         onForm: (sid, formId) => {
           void request('DELETE', `/api/session/${encodeURIComponent(sid)}/form/${encodeURIComponent(formId)}?message=${encodeURIComponent(UNATTENDED_FORM_MESSAGE)}`).catch(() => {})
         },
+        contextLimit: () => {
+          const limit = server.modelLimits.get(formatModelRef(activeModel) ?? '') ?? 0
+          if (!limit) void server.loadModelLimits()
+          return limit
+        },
       })
       turn = currentTurn
       const encoded = encodeURIComponent(sessionId)
@@ -294,7 +265,7 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
         void request('POST', `/api/session/${encoded}/interrupt`).catch(() => {})
       }
       opts.signal.addEventListener('abort', onAbort, { once: true })
-      const cancelWatch = killAfterCancel(opts.signal, proc)
+      const cancelWatch = killAfterCancel(opts.signal, server)
       try {
         if (opts.signal.aborted) throw new Error('Cancelled')
         currentTurn.touch()
@@ -349,6 +320,42 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
     close,
   }
 }
+
+async function recoverAfterReconnect(server: OpencodeServerHandle, sessionId: string, turn: Turn): Promise<void> {
+  let active: boolean | null = null
+  for (let attempt = 0; attempt < ACTIVE_CHECK_ATTEMPTS && active === null; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, ACTIVE_CHECK_RETRY_MS))
+    try {
+      const res = await server.request<Record<string, unknown>>('GET', '/api/session/active')
+      const activeMap = isRecord(res?.data) ? res.data : res
+      active = isRecord(activeMap) && sessionId in activeMap
+    }
+    catch {
+      // Retried below.
+    }
+  }
+  // The messages alone cannot tell a finished turn from one still working: the newest reply may be the previous turn's.
+  if (active === null) {
+    void server.request('POST', `/api/session/${encodeURIComponent(sessionId)}/interrupt`).catch(() => {})
+    turn.failStream(new Error('Lost track of the agent after its event stream reconnected'))
+    return
+  }
+  if (active) return
+  try {
+    const messages = await server.request<MessageListResponse>('GET', `/api/session/${encodeURIComponent(sessionId)}/message?order=desc&limit=5`)
+    const assistant = messages?.data?.find(m => m.type === 'assistant')
+    const text = assistant?.text?.trim()
+      || assistant?.content?.map(c => c.type === 'text' && typeof c.text === 'string' ? c.text : '').filter(Boolean).join('\n').trim()
+    if (text) turn.recoverReply(assistant?.id ?? null, text)
+    turn.settleRecovered()
+  }
+  catch {
+    // Keep waiting for SSE or silence watchdog.
+  }
+}
+
+const ACTIVE_CHECK_ATTEMPTS = 3
+const ACTIVE_CHECK_RETRY_MS = 1000
 
 let noticeCounter = 0
 
@@ -406,133 +413,14 @@ export function teeSink(...sinks: TranscriptSink[]): TranscriptSink {
   }
 }
 
-function readServerUrl(stdout: NodeJS.ReadableStream, host: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let buffer = ''
-    const cleanup = () => {
-      stdout.off('data', onData)
-      stdout.off('end', onEnd)
-      stdout.off('error', onError)
-    }
-    const onData = (chunk: Buffer) => {
-      buffer += chunk.toString('utf8')
-      let nl: number
-      while ((nl = buffer.indexOf('\n')) !== -1) {
-        const line = buffer.slice(0, nl).trim()
-        buffer = buffer.slice(nl + 1)
-        if (!line) continue
-        try {
-          const parsed = JSON.parse(line) as { url?: unknown }
-          if (typeof parsed.url === 'string' && parsed.url) {
-            const url = new URL(parsed.url)
-            url.hostname = host
-            cleanup()
-            resolve(url.origin)
-            return
-          }
-        }
-        catch {
-          // Ignore non-JSON startup output before the handshake line.
-        }
-      }
-    }
-    const onEnd = () => {
-      cleanup()
-      reject(new Error('opencode server closed stdout before announcing its URL'))
-    }
-    const onError = (err: Error) => {
-      cleanup()
-      reject(err)
-    }
-    stdout.on('data', onData)
-    stdout.on('end', onEnd)
-    stdout.on('error', onError)
-  })
-}
-
-async function openEventStream(
-  baseUrl: string,
-  authHeader: string,
-  signal: AbortSignal,
-  onEvent: (event: ServerEvent) => void,
-  onDisconnect: (err: Error) => void,
-): Promise<void> {
-  const res = await fetch(`${baseUrl}/api/event`, {
-    headers: { Authorization: authHeader, Accept: 'text/event-stream' },
-    signal,
-  })
-  if (!res.ok || !res.body) {
-    throw new Error(`Could not subscribe to opencode event stream (HTTP ${res.status})`)
-  }
-  const reader = res.body.getReader()
-  const decoder = new TextDecoder()
-
-  let connected = false
-  let resolveConnected!: () => void
-  let rejectConnected!: (err: Error) => void
-  const ready = new Promise<void>((resolve, reject) => {
-    resolveConnected = resolve
-    rejectConnected = reject
-  })
-
-  const pump = async () => {
-    let buffer = ''
-    try {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        let match: RegExpExecArray | null
-        while ((match = /\r?\n\r?\n/.exec(buffer)) !== null) {
-          const frame = buffer.slice(0, match.index)
-          buffer = buffer.slice(match.index + match[0].length)
-          const dataLines = frame
-            .split(/\r?\n/)
-            .filter(line => line.startsWith('data:'))
-            .map(line => line.slice(5).replace(/^ /, ''))
-          if (!dataLines.length) continue
-          let event: ServerEvent
-          try {
-            event = JSON.parse(dataLines.join('\n')) as ServerEvent
-          }
-          catch {
-            continue
-          }
-          if (!event || typeof event.type !== 'string') continue
-          if (event.type === 'server.connected') {
-            if (!connected) {
-              connected = true
-              resolveConnected()
-            }
-            continue
-          }
-          onEvent(event)
-        }
-      }
-      const err = new Error('opencode event stream closed unexpectedly')
-      if (!connected) rejectConnected(err)
-      else onDisconnect(err)
-    }
-    catch (e) {
-      if (signal.aborted) return
-      const err = e instanceof Error ? e : new Error(String(e))
-      if (!connected) rejectConnected(err)
-      else onDisconnect(err)
-    }
-  }
-
-  void pump()
-  return ready
-}
-
 // A cancel the agent never answers must not hang the run forever.
-function killAfterCancel(signal: AbortSignal, proc: SandboxProcess): { promise: Promise<never>, cleanup: () => void } {
+function killAfterCancel(signal: AbortSignal, target: { kill: () => void }): { promise: Promise<never>, cleanup: () => void } {
   let timer: ReturnType<typeof setTimeout> | undefined
   let onAbort: (() => void) | undefined
   const promise = new Promise<never>((_, reject) => {
     const arm = () => {
       timer = setTimeout(() => {
-        proc.kill()
+        target.kill()
         reject(new Error('Cancelled'))
       }, CANCEL_GRACE_MS)
     }
@@ -725,6 +613,7 @@ interface TurnOutcome {
 interface TurnHandlers {
   onPermission: (sessionId: string, requestId: string) => void
   onForm: (sessionId: string, formId: string) => void
+  contextLimit: () => number
 }
 
 class Turn {
@@ -732,7 +621,9 @@ class Turn {
   private messageId: string | null = null
   private messageCount = 0
   private tools = new Map<string, ToolState>()
-  private children = new Map<string, { id: string, title?: string }>()
+  private children = new Map<string, { id: string, title?: string, parentToolKey?: string }>()
+  private subagentToolByChild = new Map<string, string>()
+  private unattachedSubagentTools: string[] = []
   private openChildren = new Set<string>()
   private pendingShells = new Set<string>()
   private shellInbox = new Map<string, string>()
@@ -791,15 +682,49 @@ class Turn {
     }
   }
 
-  private trackChild(childId: string, title?: string): void {
+  private trackChild(childId: string, title?: string, parentToolKey?: string): void {
     const existing = this.children.get(childId)
     if (existing) {
       if (!existing.title && title) existing.title = title
+      if (parentToolKey && !existing.parentToolKey) {
+        this.attachChildToTool(childId, parentToolKey)
+      }
       return
     }
     this.children.set(childId, { id: childId, title })
     this.openChildren.add(childId)
     this.clearSettleTimer()
+    const targetToolKey = parentToolKey ?? this.unattachedSubagentTools.shift()
+    if (targetToolKey) this.attachChildToTool(childId, targetToolKey)
+  }
+
+  private attachChildToTool(childId: string, toolKey: string): void {
+    const child = this.children.get(childId)
+    if (!child) return
+    child.parentToolKey = toolKey
+    this.subagentToolByChild.set(childId, toolKey)
+    const idx = this.unattachedSubagentTools.indexOf(toolKey)
+    if (idx !== -1) this.unattachedSubagentTools.splice(idx, 1)
+    const tool = this.tools.get(toolKey)
+    if (tool) {
+      tool.input = { ...tool.input, _subagentId: childId }
+      if (!tool.title && child.title) tool.title = child.title
+      this.emitTool(tool)
+    }
+  }
+
+  private settleSubagentTool(childId: string, status: 'completed' | 'failed', error?: string): void {
+    const toolKey = this.subagentToolByChild.get(childId)
+    if (!toolKey) return
+    const tool = this.tools.get(toolKey)
+    if (!tool) return
+    const next: ToolState = {
+      ...tool,
+      status,
+      output: error ? capOutput(error) : tool.output,
+    }
+    this.tools.set(toolKey, next)
+    this.emitTool(next)
   }
 
   private clearSettleTimer(): void {
@@ -880,6 +805,7 @@ class Turn {
         }
         else {
           this.openChildren.delete(sid)
+          this.settleSubagentTool(sid, 'completed')
           this.maybeSettleAfterBackground()
         }
         return
@@ -891,6 +817,7 @@ class Turn {
         }
         else {
           this.openChildren.delete(sid)
+          this.settleSubagentTool(sid, 'failed', 'Interrupted')
           this.maybeSettleAfterBackground()
         }
         return
@@ -902,6 +829,7 @@ class Turn {
         }
         else {
           this.openChildren.delete(sid)
+          this.settleSubagentTool(sid, 'failed', formatError(data.error))
           this.maybeSettleAfterBackground()
         }
         return
@@ -914,15 +842,24 @@ class Turn {
         if (isRoot) {
           this.lastFinish = finishToStopReason(data.finish)
           if (isRecord(data.tokens)) this.lastStepTokens = data.tokens as TokenCounts
-          if (typeof data.cost === 'number') this.lastCost = data.cost
+          if (typeof data.cost === 'number') this.lastCost = (this.lastCost ?? 0) + data.cost
+          const used = this.lastStepTokens ? totalTokens(this.lastStepTokens) : 0
+          const size = this.handlers.contextLimit()
+          if (used > 0 && size > 0) {
+            this.sink.item({
+              key: 'usage',
+              type: 'usage',
+              text: '',
+              tokens: { used, size },
+              cost: this.lastCost,
+            })
+          }
         }
         return
       }
+      // Its tokens are the whole session's, summed over every step: no measure of the context window.
       case 'session.usage.updated': {
-        if (isRoot) {
-          if (typeof data.cost === 'number') this.lastCost = data.cost
-          if (isRecord(data.tokens)) this.lastStepTokens = data.tokens as TokenCounts
-        }
+        if (isRoot && typeof data.cost === 'number') this.lastCost = data.cost
         return
       }
       case 'session.text.delta': {
@@ -964,12 +901,15 @@ class Turn {
         const key = `${sid}:${id}`
         const name = typeof data.name === 'string' ? data.name : this.tools.get(key)?.name ?? 'tool'
         const prev = this.tools.get(key) ?? { id, sessionId: sid, name, kind: toolKindFor(name), status: 'in_progress' as const }
-        const input = isRecord(data.input) ? data.input : prev.input
+        const input = isRecord(data.input) ? { ...prev.input, ...data.input } : prev.input
         const title = isRecord(data.metadata) && typeof data.metadata.title === 'string' ? data.metadata.title : prev.title
         const next: ToolState = { ...prev, name, kind: toolKindFor(name), status: 'in_progress', input, title }
         next.locations = extractLocations(next, data.metadata)
         next.diff = extractToolDiff(next, data.metadata)
         this.tools.set(key, next)
+        if (isRoot && name === 'subagent' && !this.unattachedSubagentTools.includes(key) && ![...this.subagentToolByChild.values()].includes(key)) {
+          this.unattachedSubagentTools.push(key)
+        }
         this.emitTool(next)
         return
       }
@@ -981,7 +921,7 @@ class Turn {
         if (!prev) return
         const metadata = data.metadata
         if (prev.name === 'subagent' && isRecord(metadata) && typeof metadata.sessionID === 'string') {
-          this.trackChild(metadata.sessionID, prev.title)
+          this.trackChild(metadata.sessionID, prev.title, isRoot ? key : undefined)
         }
         const title = isRecord(metadata) && typeof metadata.title === 'string' ? metadata.title : prev.title
         const next: ToolState = {
@@ -1002,8 +942,14 @@ class Turn {
         const key = `${sid}:${id}`
         const prev = this.tools.get(key) ?? { id, sessionId: sid, name: 'tool', kind: 'other' as const, status: 'completed' as const }
         const metadata = data.metadata
-        if (prev.name === 'subagent' && isRecord(metadata) && typeof metadata.sessionID === 'string' && metadata.status === 'running') {
-          this.trackChild(metadata.sessionID, prev.title)
+        let stillRunningSubagent = false
+        if (prev.name === 'subagent' && isRecord(metadata)) {
+          if (typeof metadata.sessionID === 'string') {
+            this.trackChild(metadata.sessionID, prev.title, isRoot ? key : undefined)
+          }
+          if (metadata.status === 'running') {
+            stillRunningSubagent = true
+          }
         }
         if (
           isRecord(metadata)
@@ -1016,7 +962,7 @@ class Turn {
         const title = isRecord(metadata) && typeof metadata.title === 'string' ? metadata.title : prev.title
         const next: ToolState = {
           ...prev,
-          status: 'completed',
+          status: stillRunningSubagent ? 'in_progress' : 'completed',
           title,
           output: extractToolText(data.content, metadata, undefined, prev.name),
         }
@@ -1074,16 +1020,20 @@ class Turn {
 
   private emitTool(tool: ToolState): void {
     const preview = isPreviewRequest(tool)
+    const isSubagent = tool.sessionId === this.sessionId && tool.name === 'subagent'
     const child = tool.sessionId !== this.sessionId ? this.children.get(tool.sessionId) : undefined
     const baseLabel = preview ? 'Asked for the preview' : toolLabel(tool)
     const text = !preview && child?.title ? `${child.title}: ${baseLabel}` : baseLabel
+    const input = child
+      ? { ...tool.input, _parentSubagentId: child.id, ...(child.title ? { _parentSubagentTitle: child.title } : {}) }
+      : tool.input
     this.sink.item({
       key: child ? `tool:${child.id}:${tool.id}` : `tool:${tool.id}`,
       type: 'tool',
       text,
-      kind: preview ? 'preview' : tool.kind,
+      kind: preview ? 'preview' : isSubagent ? 'subagent' : tool.kind,
       status: tool.status,
-      input: tool.input,
+      input,
       output: tool.output ?? null,
       diff: tool.diff ?? null,
       locations: tool.locations ?? null,
@@ -1093,5 +1043,29 @@ class Turn {
   reply(): string {
     const last = [...this.messages].reverse().find(m => m.text.trim())
     return (last?.text ?? '').trim()
+  }
+
+  recoverReply(msgId: string | null, text: string): void {
+    if (this.settled || !text) return
+    if (msgId && msgId === this.messageId && this.messages.length) {
+      const current = this.messages.at(-1)!
+      if (text.length > current.text.length) {
+        current.text = text
+        this.sink.item({ key: current.key, type: 'message', text })
+      }
+      return
+    }
+    if (this.messages.some(m => m.text.trim() === text)) return
+    this.messageId = msgId
+    const message = { key: `message:${++this.messageCount}`, text }
+    this.messages.push(message)
+    this.sink.item({ key: message.key, type: 'message', text })
+  }
+
+  settleRecovered(): void {
+    this.rootRunning = false
+    if (this.openChildren.size === 0 && this.pendingShells.size === 0) {
+      this.finish({ stopReason: this.lastFinish })
+    }
   }
 }

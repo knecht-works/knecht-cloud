@@ -1,6 +1,7 @@
-import { randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { AgentTurnBlocked, logSink, notice, openAgent, teeSink, type AgentPromptOptions, type AgentSession, type TranscriptSink } from '#server/daemon/agent'
+import { acquireOpencodeServer, hasWarmOpencodeServer } from '#server/daemon/opencode-server'
 import { type AiOutputField, type AiOutputType, parseAiOutputSpec } from '#shared/utils/workflow'
 import { AI_PROVIDERS, type AiProviderId, MODEL_NAME_RE, aiProviderSpec, stripLegacyModelPrefix } from '#shared/utils/ai'
 import { type AiConnection, resolveAiConnection } from '#server/utils/ai-connection'
@@ -73,7 +74,7 @@ async function runAiStep(
   fresh: boolean,
 ): Promise<{ text: string, json?: unknown }> {
   await rt.sandbox.ensureUp()
-  const mcpEnv = await writeAgentConfig(rt, bareModel, connection, sink)
+  const { env: mcpEnv, configHash } = await writeAgentConfig(rt, bareModel, connection, sink)
 
   const session = getSessionRow(rt.sessionId)
   const handover = fresh ? null : session?.agentHandover
@@ -82,8 +83,8 @@ async function runAiStep(
   const briefing = taskBriefing(rt.sessionId, run?.objectId, run?.actor?.name)
   const prompt = `${handover ? handoverPreamble(handover) : ''}${notes ? notesPreamble(notes) : ''}${briefing}${await refreshTicket(rt)}${step.prompt}`
   const agent = fresh
-    ? await startAgent(rt, { ...env, ...mcpEnv }, null, sink, model)
-    : await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, model)
+    ? await startAgent(rt, { ...env, ...mcpEnv }, null, sink, configHash, model)
+    : await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, configHash, model)
   try {
     const result = step.output ? await runWithOutput(rt, agent, prompt, step.output, sink) : await promptText(agent, prompt)
     if (fresh) addAgentNote(rt.sessionId, `The workflow "${run?.workflow}" (run #${rt.runId}) worked in this session in a conversation of its own. Its final message:\n\n${result.text}`)
@@ -136,21 +137,42 @@ export function notesPreamble(notes: string): string {
 // This command returns only once that migration is done.
 const MIGRATE_SESSIONS = 'opencode session list --standalone >/dev/null 2>&1 || true'
 
-async function startAgent(rt: ActionRuntime, env: Record<string, string>, sessionId: string | null, sink: TranscriptSink, model?: string): Promise<AgentSession> {
-  await rt.sandbox.exec(['sh', '-c', MIGRATE_SESSIONS])
+function serverFingerprint(host: string, cwd: string, configHash: string, env: Record<string, string>): string {
+  return createHash('sha256')
+    .update(JSON.stringify({ host, cwd, configHash, env: Object.entries(env).sort(([a], [b]) => a.localeCompare(b)) }))
+    .digest('hex')
+}
+
+async function startAgent(
+  rt: ActionRuntime,
+  env: Record<string, string>,
+  sessionId: string | null,
+  sink: TranscriptSink,
+  configHash: string,
+  model?: string,
+  poolSessionId?: number,
+): Promise<AgentSession> {
   let host = '127.0.0.1'
   if (rt.sandbox.host) {
     const resolved = await rt.sandbox.host()
     if (!resolved) throw new Error('Could not resolve sandbox container address for opencode')
     host = resolved
   }
-  const password = randomBytes(24).toString('hex')
-  return openAgent({
-    process: rt.sandbox.spawn(['opencode', 'serve', '--stdio', '--hostname', '0.0.0.0', '--port', '0'], {
+  const fingerprint = serverFingerprint(host, rt.sandbox.projectDir, configHash, env)
+  if (poolSessionId === undefined || !hasWarmOpencodeServer(poolSessionId, fingerprint)) {
+    await rt.sandbox.exec(['sh', '-c', MIGRATE_SESSIONS])
+  }
+  const server = await acquireOpencodeServer({
+    poolKey: poolSessionId,
+    fingerprint,
+    host,
+    cwd: rt.sandbox.projectDir,
+    spawn: password => rt.sandbox.spawn(['opencode', 'serve', '--stdio', '--hostname', '0.0.0.0', '--port', '0'], {
       env: { ...env, OPENCODE_PASSWORD: password, OPENCODE_SERVER_PASSWORD: password },
     }),
-    password,
-    host,
+  })
+  return openAgent({
+    server,
     cwd: rt.sandbox.projectDir,
     sink,
     signal: rt.signal,
@@ -197,9 +219,9 @@ export async function runFollowupPrompt(
 ): Promise<string> {
   const { model: modelRef, bareModel, env, connection } = await resolveAgentEnv(rt, model)
   await rt.sandbox.ensureUp()
-  const mcpEnv = await writeAgentConfig(rt, bareModel, connection, sink)
+  const { env: mcpEnv, configHash } = await writeAgentConfig(rt, bareModel, connection, sink)
   const ticket = await refreshTicket(rt)
-  const agent = await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, modelRef)
+  const agent = await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, configHash, modelRef)
   try {
     const result = promptOpts?.command
       ? await agent.prompt(prompt, {
@@ -231,11 +253,11 @@ const SILENT_SINK: TranscriptSink = { item() {}, end() {} }
 export async function compactAgentSession(rt: ActionRuntime, sink: TranscriptSink, model?: string | null): Promise<string> {
   const { bareModel, env, connection } = await resolveAgentEnv(rt, model)
   await rt.sandbox.ensureUp()
-  const mcpEnv = await writeAgentConfig(rt, bareModel, connection, SILENT_SINK)
+  const { env: mcpEnv, configHash } = await writeAgentConfig(rt, bareModel, connection, SILENT_SINK)
   const current = getSessionRow(rt.sessionId)?.agentSessionId ?? null
   let summary = ''
   if (current) {
-    const agent = await startAgent(rt, { ...env, ...mcpEnv }, current, SILENT_SINK)
+    const agent = await startAgent(rt, { ...env, ...mcpEnv }, current, SILENT_SINK, configHash, undefined, rt.sessionId)
     try {
       if (agent.loaded) summary = (await agent.prompt(HANDOVER_PROMPT)).text.trim()
     }
@@ -284,8 +306,8 @@ async function refreshTicket(rt: ActionRuntime): Promise<string> {
 
 // Workflow steps and the chat share one agent session per Knecht session, resumed when the agent still has it.
 // The config only seeds new sessions; a resumed one is switched to the model explicitly.
-async function startSessionAgent(rt: ActionRuntime, env: Record<string, string>, sink: TranscriptSink, model: string): Promise<AgentSession> {
-  const agent = await startAgent(rt, env, getSessionRow(rt.sessionId)?.agentSessionId ?? null, sink, model)
+async function startSessionAgent(rt: ActionRuntime, env: Record<string, string>, sink: TranscriptSink, configHash: string, model: string): Promise<AgentSession> {
+  const agent = await startAgent(rt, env, getSessionRow(rt.sessionId)?.agentSessionId ?? null, sink, configHash, model, rt.sessionId)
   if (!agent.loaded) updateSession(rt.sessionId, { agentSessionId: agent.sessionId })
   return agent
 }
@@ -332,7 +354,7 @@ async function readOutputFile(
   return { ok: true, value }
 }
 
-async function writeAgentConfig(rt: ActionRuntime, bareModel: string, connection: AiConnection, sink: TranscriptSink): Promise<Record<string, string>> {
+async function writeAgentConfig(rt: ActionRuntime, bareModel: string, connection: AiConnection, sink: TranscriptSink): Promise<{ env: Record<string, string>, configHash: string }> {
   const mcp = await prepareMcp(rt.project.id)
   for (const text of mcp.notices) sink.item(notice(text))
   const files: Record<string, string | Uint8Array> = {}
@@ -361,7 +383,13 @@ async function writeAgentConfig(rt: ActionRuntime, bareModel: string, connection
   }, null, 2)
   for (const [name, text] of Object.entries(await agentMemoryFiles(rt.project.id))) files[`memory/${name}`] = text
   await installAgentFiles(rt.sandbox, files)
-  return mcp.env
+  const hash = createHash('sha256')
+  for (const [path, content] of Object.entries(files).sort(([a], [b]) => a.localeCompare(b))) {
+    // Rewritten every turn and read on use: the preview token's expiry and memory notes must not rotate a warm server.
+    if (path === AGENT_BROWSER_CONFIG_FILE || path.startsWith('memory/')) continue
+    hash.update(path).update('\0').update(content).update('\0')
+  }
+  return { env: mcp.env, configHash: hash.digest('hex') }
 }
 
 function isValidOutputSpec(text: string): boolean {

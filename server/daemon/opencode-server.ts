@@ -1,0 +1,493 @@
+import { randomBytes } from 'node:crypto'
+import type { SandboxProcess } from '#server/daemon/sandbox-process'
+
+const STDERR_TAIL = 4 * 1024
+const DEFAULT_IDLE_TTL_MS = process.env.VITEST ? 2_000 : 30_000
+const RECONNECT_DELAYS_MS = [200, 500, 1_000]
+
+export interface ServerEvent {
+  type: string
+  created?: number
+  data?: Record<string, unknown>
+}
+
+export interface ServerEventListener {
+  onEvent: (event: ServerEvent) => void
+  onReconnect: () => void
+  onDisconnect: (err: Error) => void
+}
+
+interface ModelListResponse {
+  data?: Array<{ id?: string, providerID?: string, limit?: { context?: number } }>
+}
+
+export interface OpencodeServerHandle {
+  readonly baseUrl: string
+  readonly password: string
+  readonly authHeader: string
+  readonly fingerprint: string
+  readonly modelLimits: Map<string, number>
+  loadModelLimits: () => Promise<void>
+  readonly exited: Promise<number>
+  readonly exitCode: number | null
+  readonly stderr: string
+  readonly alive: boolean
+  readonly reused: boolean
+  exitError: () => Error
+  untilExit: <T>(p: Promise<T>) => Promise<T>
+  request: <T = unknown>(method: string, path: string, body?: unknown) => Promise<T>
+  ensureEvents: () => Promise<void>
+  setEventListener: (listener: ServerEventListener | null) => void
+  kill: () => void
+  release: () => void
+  destroy: () => Promise<void>
+}
+
+export interface AcquireOpencodeServerOptions {
+  /** Pool key (Knecht session ID). Omit for a one-shot unpooled server. */
+  poolKey?: number
+  /** Any change in container, host, config files, or env produces a new fingerprint and rotates the server. */
+  fingerprint: string
+  spawn: (password: string) => SandboxProcess
+  host: string
+  cwd: string
+  /** Optional pre-generated password when adopting an already-spawned process. */
+  password?: string
+  idleTtlMs?: number
+}
+
+interface PooledEntry {
+  handle: ManagedServer
+  borrowers: number
+  idleTimer?: ReturnType<typeof setTimeout>
+}
+
+const pool = new Map<number, PooledEntry>()
+
+export function hasWarmOpencodeServer(poolKey: number, fingerprint: string): boolean {
+  const entry = pool.get(poolKey)
+  return Boolean(entry && entry.handle.alive && entry.handle.fingerprint === fingerprint)
+}
+
+export async function closeSessionOpencodeServer(sessionId: number): Promise<void> {
+  const entry = pool.get(sessionId)
+  if (!entry) return
+  pool.delete(sessionId)
+  if (entry.idleTimer) clearTimeout(entry.idleTimer)
+  await entry.handle.destroy()
+}
+
+export async function closeAllOpencodeServers(): Promise<void> {
+  const entries = [...pool.values()]
+  pool.clear()
+  await Promise.all(entries.map((entry) => {
+    if (entry.idleTimer) clearTimeout(entry.idleTimer)
+    return entry.handle.destroy()
+  }))
+}
+
+export async function acquireOpencodeServer(opts: AcquireOpencodeServerOptions): Promise<OpencodeServerHandle> {
+  const idleTtlMs = opts.idleTtlMs ?? DEFAULT_IDLE_TTL_MS
+
+  if (opts.poolKey !== undefined) {
+    const existing = pool.get(opts.poolKey)
+    if (existing) {
+      if (existing.handle.alive && existing.handle.fingerprint === opts.fingerprint) {
+        if (existing.idleTimer) {
+          clearTimeout(existing.idleTimer)
+          existing.idleTimer = undefined
+        }
+        existing.borrowers++
+        try {
+          await existing.handle.ensureEvents()
+          return existing.handle.borrow(true, () => releaseEntry(opts.poolKey!, existing, idleTtlMs))
+        }
+        catch {
+          existing.borrowers--
+          if (pool.get(opts.poolKey) === existing) pool.delete(opts.poolKey)
+          if (existing.borrowers === 0) await existing.handle.destroy()
+        }
+      }
+      else {
+        pool.delete(opts.poolKey)
+        if (existing.idleTimer) clearTimeout(existing.idleTimer)
+        if (existing.borrowers === 0) await existing.handle.destroy()
+      }
+    }
+  }
+
+  const password = opts.password ?? randomBytes(24).toString('hex')
+  const proc = opts.spawn(password)
+  const server = new ManagedServer(proc, password, opts.host, opts.cwd, opts.fingerprint)
+
+  try {
+    await server.start()
+  }
+  catch (e) {
+    await server.destroy()
+    throw e
+  }
+
+  if (opts.poolKey === undefined) {
+    return server.borrow(false, () => {
+      void server.destroy()
+    })
+  }
+
+  const entry: PooledEntry = { handle: server, borrowers: 1 }
+  pool.set(opts.poolKey, entry)
+  void server.exited.then(() => {
+    if (pool.get(opts.poolKey!) === entry) {
+      pool.delete(opts.poolKey!)
+      if (entry.idleTimer) clearTimeout(entry.idleTimer)
+    }
+  })
+
+  return server.borrow(false, () => releaseEntry(opts.poolKey!, entry, idleTtlMs))
+}
+
+function releaseEntry(poolKey: number, entry: PooledEntry, idleTtlMs: number): void {
+  entry.borrowers = Math.max(0, entry.borrowers - 1)
+  if (!entry.handle.alive || pool.get(poolKey) !== entry) {
+    if (entry.borrowers === 0) void entry.handle.destroy()
+    return
+  }
+  if (entry.borrowers > 0) return
+  if (idleTtlMs <= 0) {
+    pool.delete(poolKey)
+    void entry.handle.destroy()
+    return
+  }
+  entry.idleTimer = setTimeout(() => {
+    entry.idleTimer = undefined
+    if (entry.borrowers === 0 && pool.get(poolKey) === entry) {
+      pool.delete(poolKey)
+      void entry.handle.destroy()
+    }
+  }, idleTtlMs)
+  entry.idleTimer.unref()
+}
+
+class ManagedServer {
+  baseUrl = ''
+  readonly authHeader: string
+  readonly modelLimits = new Map<string, number>()
+  private modelLimitsLoading: Promise<void> | null = null
+  stderr = ''
+  exitCode: number | null = null
+  readonly exited: Promise<number>
+  private readonly exitRejection: Promise<never>
+  private closing = false
+  private sseAbort: AbortController | null = null
+  private sseConnected = false
+  private sseConnecting: Promise<void> | null = null
+  private listener: ServerEventListener | null = null
+
+  constructor(
+    private readonly proc: SandboxProcess,
+    readonly password: string,
+    private readonly host: string,
+    private readonly cwd: string,
+    readonly fingerprint: string,
+  ) {
+    this.authHeader = `Basic ${Buffer.from(`opencode:${password}`, 'utf8').toString('base64')}`
+    proc.stderr.on('data', (chunk: Buffer) => {
+      this.stderr = (this.stderr + chunk.toString()).slice(-STDERR_TAIL)
+    })
+    this.exited = proc.exited.then((code) => {
+      this.exitCode = code
+      return code
+    })
+    this.exitRejection = this.exited.then(() => {
+      throw this.exitError()
+    })
+    // Prevent unhandled rejection when no turn is actively racing against exitRejection.
+    this.exitRejection.catch(() => {})
+  }
+
+  get alive(): boolean {
+    return !this.closing && this.exitCode === null
+  }
+
+  exitError = (): Error => {
+    return new Error(`agent exited with code ${this.exitCode}${this.stderr.trim() ? `: ${this.stderr.trim()}` : ''}`)
+  }
+
+  // The HTTP/SSE socket notices the closed process before the exit code arrives; the exit is the better message.
+  untilExit = async <T>(p: Promise<T>): Promise<T> => {
+    try {
+      return await Promise.race([p, this.exitRejection])
+    }
+    catch (e) {
+      await Promise.race([this.exited, new Promise(resolve => setTimeout(resolve, 200))])
+      throw this.exitCode === null ? e : this.exitError()
+    }
+  }
+
+  async start(): Promise<void> {
+    this.baseUrl = await this.untilExit(readServerUrl(this.proc.stdout, this.host))
+    await this.untilExit(this.ensureEvents())
+    void this.loadModelLimits()
+  }
+
+  // opencode loads its providers lazily: right after start the model list is empty, so retry until it is not.
+  loadModelLimits = (): Promise<void> => {
+    if (this.modelLimits.size) return Promise.resolve()
+    this.modelLimitsLoading ??= this.fetchModelLimits().finally(() => {
+      this.modelLimitsLoading = null
+    })
+    return this.modelLimitsLoading
+  }
+
+  private async fetchModelLimits(): Promise<void> {
+    try {
+      const models = await this.request<ModelListResponse>('GET', `/api/model?directory=${encodeURIComponent(this.cwd)}`)
+      for (const m of models?.data ?? []) {
+        if (m.providerID && m.id && typeof m.limit?.context === 'number' && m.limit.context > 0) {
+          this.modelLimits.set(`${m.providerID}/${m.id}`, m.limit.context)
+        }
+      }
+    }
+    catch {
+      // Non-fatal: usage still reports measured tokens or falls back to context/usage endpoint.
+    }
+  }
+
+  request = async <T = unknown>(method: string, path: string, body?: unknown): Promise<T> => {
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      method,
+      headers: {
+        Authorization: this.authHeader,
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+    if (res.status === 204) return undefined as T
+    const text = await res.text()
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`
+      try {
+        const parsed = JSON.parse(text) as { message?: unknown }
+        if (typeof parsed.message === 'string' && parsed.message) message = parsed.message
+      }
+      catch {
+        if (text.trim()) message = text.trim()
+      }
+      throw new Error(message)
+    }
+    return text ? JSON.parse(text) as T : undefined as T
+  }
+
+  setEventListener = (listener: ServerEventListener | null): void => {
+    this.listener = listener
+  }
+
+  ensureEvents = async (): Promise<void> => {
+    if (this.sseConnected) return
+    if (this.sseConnecting) return this.sseConnecting
+    const connecting = this.openEventStream()
+    this.sseConnecting = connecting
+    try {
+      await connecting
+    }
+    finally {
+      if (this.sseConnecting === connecting) this.sseConnecting = null
+    }
+  }
+
+  private async openEventStream(): Promise<void> {
+    this.sseAbort?.abort()
+    const abort = new AbortController()
+    this.sseAbort = abort
+    const res = await fetch(`${this.baseUrl}/api/event`, {
+      headers: { Authorization: this.authHeader, Accept: 'text/event-stream' },
+      signal: abort.signal,
+    })
+    if (!res.ok || !res.body) {
+      throw new Error(`Could not subscribe to opencode event stream (HTTP ${res.status})`)
+    }
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+
+    let connected = false
+    let resolveConnected!: () => void
+    let rejectConnected!: (err: Error) => void
+    const ready = new Promise<void>((resolve, reject) => {
+      resolveConnected = resolve
+      rejectConnected = reject
+    })
+
+    const pump = async () => {
+      let buffer = ''
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          let match: RegExpExecArray | null
+          while ((match = /\r?\n\r?\n/.exec(buffer)) !== null) {
+            const frame = buffer.slice(0, match.index)
+            buffer = buffer.slice(match.index + match[0].length)
+            const dataLines = frame
+              .split(/\r?\n/)
+              .filter(line => line.startsWith('data:'))
+              .map(line => line.slice(5).replace(/^ /, ''))
+            if (!dataLines.length) continue
+            let event: ServerEvent
+            try {
+              event = JSON.parse(dataLines.join('\n')) as ServerEvent
+            }
+            catch {
+              continue
+            }
+            if (!event || typeof event.type !== 'string') continue
+            if (event.type === 'server.connected') {
+              if (!connected) {
+                connected = true
+                this.sseConnected = true
+                resolveConnected()
+              }
+              continue
+            }
+            this.listener?.onEvent(event)
+          }
+        }
+        const err = new Error('opencode event stream closed unexpectedly')
+        this.sseConnected = false
+        if (!connected) rejectConnected(err)
+        else void this.handleStreamDrop(err)
+      }
+      catch (e) {
+        this.sseConnected = false
+        if (abort.signal.aborted || this.closing) return
+        const err = e instanceof Error ? e : new Error(String(e))
+        if (!connected) rejectConnected(err)
+        else void this.handleStreamDrop(err)
+      }
+    }
+
+    void pump()
+    return ready
+  }
+
+  private async handleStreamDrop(err: Error): Promise<void> {
+    if (this.closing || this.exitCode !== null) {
+      this.listener?.onDisconnect(err)
+      return
+    }
+    // Idle between turns: leave disconnected until the next borrow calls ensureEvents().
+    if (!this.listener) return
+
+    for (const delayMs of RECONNECT_DELAYS_MS) {
+      await new Promise(resolve => setTimeout(resolve, delayMs))
+      if (this.closing || this.exitCode !== null) {
+        this.listener?.onDisconnect(err)
+        return
+      }
+      if (!this.listener) return
+      try {
+        await this.ensureEvents()
+        this.listener?.onReconnect()
+        return
+      }
+      catch {
+        // Try next backoff step.
+      }
+    }
+    this.listener?.onDisconnect(err)
+  }
+
+  kill = (): void => {
+    this.proc.kill()
+  }
+
+  destroy = async (): Promise<void> => {
+    this.closing = true
+    this.sseConnected = false
+    this.listener = null
+    this.sseAbort?.abort()
+    try {
+      this.proc.stdin.end()
+    }
+    catch {
+      // Stdin may already be closed.
+    }
+    this.proc.kill()
+    await this.exited
+  }
+
+  borrow(reused: boolean, onRelease: () => void): OpencodeServerHandle {
+    let released = false
+    const getSelf = () => this
+    return {
+      baseUrl: this.baseUrl,
+      password: this.password,
+      authHeader: this.authHeader,
+      fingerprint: this.fingerprint,
+      modelLimits: this.modelLimits,
+      loadModelLimits: this.loadModelLimits,
+      exited: this.exited,
+      get exitCode() { return getSelf().exitCode },
+      get stderr() { return getSelf().stderr },
+      get alive() { return getSelf().alive },
+      reused,
+      exitError: this.exitError,
+      untilExit: this.untilExit,
+      request: this.request,
+      ensureEvents: this.ensureEvents,
+      setEventListener: this.setEventListener,
+      kill: this.kill,
+      release: () => {
+        if (released) return
+        released = true
+        this.listener = null
+        onRelease()
+      },
+      destroy: this.destroy,
+    }
+  }
+}
+
+function readServerUrl(stdout: NodeJS.ReadableStream, host: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let buffer = ''
+    const cleanup = () => {
+      stdout.off('data', onData)
+      stdout.off('end', onEnd)
+      stdout.off('error', onError)
+    }
+    const onData = (chunk: Buffer) => {
+      buffer += chunk.toString('utf8')
+      let nl: number
+      while ((nl = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, nl).trim()
+        buffer = buffer.slice(nl + 1)
+        if (!line) continue
+        try {
+          const parsed = JSON.parse(line) as { url?: unknown }
+          if (typeof parsed.url === 'string' && parsed.url) {
+            const url = new URL(parsed.url)
+            url.hostname = host
+            cleanup()
+            resolve(url.origin)
+            return
+          }
+        }
+        catch {
+          // Ignore non-JSON startup output before the handshake line.
+        }
+      }
+    }
+    const onEnd = () => {
+      cleanup()
+      reject(new Error('opencode server closed stdout before announcing its URL'))
+    }
+    const onError = (err: Error) => {
+      cleanup()
+      reject(err)
+    }
+    stdout.on('data', onData)
+    stdout.on('end', onEnd)
+    stdout.on('error', onError)
+  })
+}
