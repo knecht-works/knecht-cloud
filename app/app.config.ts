@@ -104,7 +104,14 @@ export default defineAppConfig({
       ],
     },
     modal: {
-      slots: { header: 'p-5 sm:pt-6 pe-16 sm:pe-16', title: 'text-sm', body: 'pt-3 sm:pt-5' },
+      slots: {
+        header: 'p-5 sm:px-6 pe-16 sm:pe-16',
+        title: 'text-base',
+        description: 'mt-0.5',
+        close: 'top-3.5 end-4',
+        body: 'pt-3 sm:pt-5',
+        footer: 'sm:pb-6',
+      },
       variants: { overlay: { true: { overlay: 'backdrop-blur-sm' } } },
     },
     formField: {
