@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { SandboxProcess } from '#server/daemon/sandbox-process'
+import { ModelListResponseSchema } from '#server/daemon/opencode-protocol'
 
 const STDERR_TAIL = 4 * 1024
 const DEFAULT_IDLE_TTL_MS = process.env.VITEST ? 2_000 : 30_000
@@ -15,10 +16,6 @@ export interface ServerEventListener {
   onEvent: (event: ServerEvent) => void
   onReconnect: () => void
   onDisconnect: (err: Error) => void
-}
-
-interface ModelListResponse {
-  data?: Array<{ id?: string, providerID?: string, limit?: { context?: number } }>
 }
 
 export interface OpencodeServerHandle {
@@ -265,8 +262,10 @@ class ManagedServer {
 
   private async fetchModelLimits(): Promise<void> {
     try {
-      const models = await this.request<ModelListResponse>('GET', `/api/model?directory=${encodeURIComponent(this.cwd)}`)
-      for (const m of models?.data ?? []) {
+      const raw = await this.request('GET', `/api/model?directory=${encodeURIComponent(this.cwd)}`)
+      const parsed = ModelListResponseSchema.safeParse(raw)
+      if (!parsed.success) return
+      for (const m of parsed.data.data ?? []) {
         if (m.providerID && m.id && typeof m.limit?.context === 'number' && m.limit.context > 0) {
           this.modelLimits.set(`${m.providerID}/${m.id}`, m.limit.context)
         }
