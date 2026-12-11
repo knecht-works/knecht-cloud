@@ -12,7 +12,10 @@ const EXPECTED_AUTH = `Basic ${Buffer.from(`opencode:${PASSWORD}`, 'utf8').toStr
 let counter = 0
 const sessions = new Map()
 const sseClients = new Set()
+let failActiveCount = 0
 const pendingPermissions = new Map()
+const activeTurns = new Set()
+const sessionMessages = new Map()
 let cancelHanging = null
 
 function knownSession(id) {
@@ -49,6 +52,18 @@ function delay(ms) {
 
 async function runTurn(session, text, command) {
   const sid = session.id
+  activeTurns.add(sid)
+  try {
+    await runTurnInner(session, text, command)
+  }
+  finally {
+    activeTurns.delete(sid)
+  }
+}
+
+async function runTurnInner(session, text, command) {
+  const sid = session.id
+  session.noContextUsage = text.includes('NO_CONTEXT_USAGE')
   broadcast('session.execution.started', { sessionID: sid })
   broadcast('session.step.started', { sessionID: sid })
 
@@ -66,6 +81,24 @@ async function runTurn(session, text, command) {
     })
     broadcast('session.step.ended', { sessionID: sid, finish: 'stop' })
     broadcast('session.execution.succeeded', { sessionID: sid })
+    return
+  }
+
+  if (text.includes('SERVER_PID')) {
+    broadcast('session.text.delta', { sessionID: sid, assistantMessageID: 'm0', delta: `pid: ${process.pid}` })
+    broadcast('session.step.ended', { sessionID: sid, finish: 'stop' })
+    broadcast('session.execution.succeeded', { sessionID: sid })
+    return
+  }
+
+  if (text.includes('DROP_SSE')) {
+    // Drop active SSE connections mid-turn, finish execution, and let the client recover via message history.
+    for (const client of [...sseClients]) {
+      client.end()
+      sseClients.delete(client)
+    }
+    sessionMessages.set(sid, [{ id: 'm_recovered', type: 'assistant', text: 'Recovered after SSE drop.' }])
+    if (text.includes('NO_ACTIVE')) failActiveCount = text.includes('NO_ACTIVE_EVER') ? 3 : 1
     return
   }
 
@@ -188,6 +221,8 @@ async function runTurn(session, text, command) {
   broadcast('session.text.delta', { sessionID: sid, assistantMessageID: 'm2', delta: `stub (${text.includes('LOADED') ? 'loaded' : 'fresh'})` })
   session.cost = 0.05
   broadcast('session.step.ended', { sessionID: sid, finish: 'stop', cost: 0.05, tokens: { input: 1000, output: 200 } })
+  // opencode reports the whole session's tokens here, summed over every step.
+  broadcast('session.usage.updated', { sessionID: sid, cost: 0.05, tokens: { input: 90000, output: 9000, reasoning: 0, cache: { read: 500000, write: 1000 } } })
   broadcast('session.execution.succeeded', { sessionID: sid })
 }
 
@@ -209,6 +244,27 @@ const server = createServer(async (req, res) => {
     sseClients.add(res)
     res.write(`data: ${JSON.stringify({ type: 'server.connected', data: {} })}\n\n`)
     req.on('close', () => sseClients.delete(res))
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/model') {
+    sendJson(res, 200, {
+      data: [
+        { id: 'claude-sonnet-4-5', providerID: 'anthropic', limit: { context: 200000 } },
+        { id: 'claude-opus-4-6', providerID: 'anthropic', limit: { context: 200000 } },
+      ],
+    })
+    return
+  }
+
+  if (req.method === 'GET' && path === '/api/session/active') {
+    if (failActiveCount > 0) {
+      failActiveCount--
+      sendJson(res, 500, { error: 'unavailable' })
+      return
+    }
+    const active = Object.fromEntries([...activeTurns].map(id => [id, true]))
+    sendJson(res, 200, { data: active })
     return
   }
 
@@ -259,6 +315,13 @@ const server = createServer(async (req, res) => {
     return
   }
 
+  match = /^\/api\/session\/([^/]+)\/message$/.exec(path)
+  if (req.method === 'GET' && match) {
+    const sid = decodeURIComponent(match[1])
+    sendJson(res, 200, { data: sessionMessages.get(sid) ?? [] })
+    return
+  }
+
   match = /^\/api\/session\/([^/]+)\/prompt$/.exec(path)
   if (req.method === 'POST' && match) {
     const session = knownSession(decodeURIComponent(match[1]))
@@ -306,7 +369,12 @@ const server = createServer(async (req, res) => {
 
   match = /^\/api\/experimental\/session\/([^/]+)\/context\/usage$/.exec(path)
   if (req.method === 'GET' && match) {
-    sendJson(res, 200, { window: { measured: 1200, limit: 200000 } })
+    const session = knownSession(decodeURIComponent(match[1]))
+    if (session?.noContextUsage) {
+      sendJson(res, 404, { message: 'Not found' })
+      return
+    }
+    sendJson(res, 200, { data: { window: { measured: 1300, limit: 200000, model: session?.model } } })
     return
   }
 

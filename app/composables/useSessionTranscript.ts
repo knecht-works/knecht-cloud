@@ -15,6 +15,7 @@ export interface ChatItem {
   text: string
   kind: string | null
   status: ChatItemStatus | null
+  input?: unknown
   output: string | null
   diff: { path: string, oldText: string | null, newText: string } | null
   locations: string[] | null
