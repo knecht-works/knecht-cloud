@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { CLEAR_COMMAND, COMPACT_COMMAND } from '#shared/utils/followup'
-import type { ChatTurn } from '~/composables/useSessionTranscript'
-import { chatTimestamp, displayPrompt } from '~/utils/chat'
+import type { ChatItem, ChatTurn } from '~/composables/useSessionTranscript'
+import { chatTimestamp, displayPrompt, inputString } from '~/utils/chat'
 import { computed, ref } from 'vue'
 import ChatComark from '~/components/chat/Comark'
 import KChatTranscript from '~/components/KChatTranscript.vue'
@@ -30,6 +30,35 @@ const expanded = ref(false)
 
 const showsReply = computed(() => !props.waiting && !(props.turn.optimistic && props.turn.status === 'failed'))
 const activeReply = computed(() => props.continued.at(-1) ?? props.turn)
+
+// pe-11: the header lines up with the bubble, not with the avatar beside it.
+const userBubbleUi = { header: 'pe-11', content: 'space-y-0 [&_code]:border-accented [&_pre]:border-accented', container: 'flex-row-reverse justify-start' }
+
+// A steered message splits the reply around it. A subagent card keeps the tools it runs after the steer.
+const segments = computed(() => {
+  const turns = [props.turn, ...props.continued]
+  const out: { steer: ChatItem | null, items: ChatItem[][] }[] = [{ steer: null, items: turns.map(() => []) }]
+  const cardSegment = new Map<string, number>()
+  turns.forEach((turn, t) => {
+    for (const item of turn.items) {
+      if (item.type === 'steer') {
+        out.push({ steer: item, items: turns.map(() => []) })
+        continue
+      }
+      const parent = inputString(item, '_parentSubagentId')
+      const segment = parent !== null && cardSegment.has(parent) ? cardSegment.get(parent)! : out.length - 1
+      const card = item.kind === 'subagent' ? inputString(item, '_subagentId') : null
+      if (card) cardSegment.set(card, segment)
+      out[segment]!.items[t]!.push(item)
+    }
+  })
+  return out.map((segment, i) => ({
+    steer: segment.steer,
+    last: i === out.length - 1,
+    empty: segment.items.every(items => !items.length),
+    turns: turns.map((turn, t) => ({ ...turn, items: segment.items[t]! })),
+  }))
+})
 
 function replyText(turn: ChatTurn): string {
   return turn.items.filter(i => i.type === 'message').map(i => i.text).join('\n\n').trim()
@@ -80,7 +109,7 @@ const assistantActions = computed(() => {
       :avatar="isWorkflow ? { icon: 'i-lucide-workflow', alt: 'Workflow' } : avatar"
       :parts="[{ type: 'text', text: turn.prompt }]"
       :actions="userActions"
-      :ui="{ content: 'space-y-0 [&_code]:border-accented [&_pre]:border-accented', container: 'flex-row-reverse justify-start' }"
+      :ui="userBubbleUi"
     >
       <template #content>
         <template v-if="isWorkflow">
@@ -183,19 +212,55 @@ const assistantActions = computed(() => {
         </div>
       </template>
     </UChatMessage>
-    <UChatMessage
-      v-if="showsReply"
-      :id="`reply-${turn.id}`"
-      role="assistant"
-      side="left"
-      variant="naked"
-      :avatar="{ src: '/mascot/knecht-avatar.svg', alt: 'Knecht' }"
-      :parts="[{ type: 'text', text: '' }]"
-      :actions="assistantActions"
+    <template
+      v-for="(segment, i) in showsReply ? segments : []"
+      :key="segment.steer?.id ?? 'reply'"
     >
-      <template #content>
-        <KChatTranscript :turns="[turn, ...continued]" />
-      </template>
-    </UChatMessage>
+      <UChatMessage
+        v-if="segment.steer"
+        :id="`steer-${segment.steer.id}`"
+        role="user"
+        side="right"
+        variant="subtle"
+        :avatar="avatar"
+        :parts="[{ type: 'text', text: segment.steer.text }]"
+        :ui="userBubbleUi"
+      >
+        <template #header>
+          <span
+            class="inline-flex items-center gap-1 text-xs text-muted"
+            title="Sent into the running reply"
+          >
+            <UIcon
+              name="i-lucide-forward"
+              class="size-3"
+            />
+            Steer
+          </span>
+        </template>
+        <template #content>
+          <p class="whitespace-pre-wrap">
+            {{ segment.steer.text }}
+          </p>
+        </template>
+      </UChatMessage>
+      <UChatMessage
+        v-if="segment.last || !segment.empty"
+        :id="segment.last ? `reply-${turn.id}` : `reply-${turn.id}-${i}`"
+        role="assistant"
+        side="left"
+        variant="naked"
+        :avatar="{ src: '/mascot/knecht-avatar.svg', alt: 'Knecht' }"
+        :parts="[{ type: 'text', text: '' }]"
+        :actions="segment.last ? assistantActions : undefined"
+      >
+        <template #content>
+          <KChatTranscript
+            :turns="segment.turns"
+            :partial="!segment.last"
+          />
+        </template>
+      </UChatMessage>
+    </template>
   </template>
 </template>
