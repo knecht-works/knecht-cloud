@@ -599,6 +599,19 @@ describe('follow-ups over opencode serve', () => {
     }
   })
 
+  it('steers an actively running turn live via delivery=steer', async () => {
+    const { steerActiveSession } = await import('#server/daemon/opencode-server')
+    const { run } = await runAi({})
+    const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'STEERABLE' }).returning().get()
+    const done = startFollowup(turn.id)
+    await vi.waitFor(() => expect(itemsOf(turn.id).some(i => i.type === 'tool' && i.text === 'sleep 1')).toBe(true))
+    expect(await steerActiveSession(run.sessionId, 'focus on tests')).toBe(true)
+    await done
+    const items = itemsOf(turn.id)
+    expect(items.find(i => i.type === 'steer' && i.text === 'focus on tests')).toBeDefined()
+    expect(items.find(i => i.type === 'message')?.text).toBe('steered: focus on tests')
+  })
+
   it('recovers the reply if the SSE stream drops mid-turn and reconnects', async () => {
     const { run } = await runAi({})
     const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'DROP_SSE' }).returning().get()

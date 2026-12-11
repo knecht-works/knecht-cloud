@@ -1,4 +1,4 @@
-import { PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
+import { CLEAR_COMMAND, COMPACT_COMMAND, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
 import type { RunStatus } from '~/utils/dashboard'
 import { ref, computed, watch } from 'vue'
 import { useFetch, $fetch } from '#imports'
@@ -11,7 +11,7 @@ export interface ChatItem {
   id: number
   followupId: number
   seq: number
-  type: 'message' | 'tool' | 'usage' | 'notice' | 'divider'
+  type: 'message' | 'tool' | 'usage' | 'notice' | 'divider' | 'steer'
   text: string
   kind: string | null
   status: ChatItemStatus | null
@@ -191,6 +191,18 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
     }
   }
 
+  async function steer(prompt: string, model?: string): Promise<boolean> {
+    const trimmed = prompt.trim()
+    if (!trimmed || trimmed === CLEAR_COMMAND || trimmed === COMPACT_COMMAND) return false
+    const res = await $fetch<{ steered: true } | Omit<ChatTurn, 'items'>>(`/api/runs/${runId()}/followups`, {
+      method: 'POST',
+      body: { prompt: trimmed, mode: 'steer', model },
+    })
+    if ('steered' in res && res.steered) return true
+    if ('id' in res) applyTurn(res)
+    return false
+  }
+
   async function unqueue(id: number): Promise<void> {
     const turn = turns.value.find(t => t.id === id)
     if (turn?.optimistic) {
@@ -213,7 +225,7 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
     if (followup) await $fetch(`/api/runs/${runId()}/followups/cancel`, { method: 'POST' })
   }
 
-  return { runs, turns, active, loaded, ready, refresh, send, unqueue, retry, stop }
+  return { runs, turns, active, loaded, ready, refresh, send, steer, unqueue, retry, stop }
 }
 
 function mergeItems(current: ChatItem[], fetched: ChatItem[]): ChatItem[] {

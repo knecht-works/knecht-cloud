@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { AgentTurnBlocked, logSink, notice, openAgent, teeSink, type AgentPromptOptions, type AgentSession, type TranscriptSink } from '#server/daemon/agent'
-import { acquireOpencodeServer, hasWarmOpencodeServer } from '#server/daemon/opencode-server'
+import { acquireOpencodeServer, hasWarmOpencodeServer, registerSteerTarget } from '#server/daemon/opencode-server'
 import { type AiOutputField, type AiOutputType, parseAiOutputSpec } from '#shared/utils/workflow'
 import { AI_PROVIDERS, type AiProviderId, MODEL_NAME_RE, aiProviderSpec, stripLegacyModelPrefix } from '#shared/utils/ai'
 import { type AiConnection, resolveAiConnection } from '#server/utils/ai-connection'
@@ -85,12 +85,14 @@ async function runAiStep(
   const agent = fresh
     ? await startAgent(rt, { ...env, ...mcpEnv }, null, sink, configHash, model)
     : await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, configHash, model)
+  const unregisterSteer = fresh ? () => {} : registerSteerTarget(rt.sessionId, { steer: text => agent.steer(text) })
   try {
     const result = step.output ? await runWithOutput(rt, agent, prompt, step.output, sink) : await promptText(agent, prompt)
     if (fresh) addAgentNote(rt.sessionId, `The workflow "${run?.workflow}" (run #${rt.runId}) worked in this session in a conversation of its own. Its final message:\n\n${result.text}`)
     return result
   }
   finally {
+    unregisterSteer()
     if (handover) updateSession(rt.sessionId, { agentHandover: null })
     if (notes) updateSession(rt.sessionId, { agentNotes: null })
     await agent.close()
@@ -222,6 +224,7 @@ export async function runFollowupPrompt(
   const { env: mcpEnv, configHash } = await writeAgentConfig(rt, bareModel, connection, sink)
   const ticket = await refreshTicket(rt)
   const agent = await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, configHash, modelRef)
+  const unregisterSteer = registerSteerTarget(rt.sessionId, { steer: text => agent.steer(text) })
   try {
     const result = promptOpts?.command
       ? await agent.prompt(prompt, {
@@ -233,6 +236,7 @@ export async function runFollowupPrompt(
     return result.text
   }
   finally {
+    unregisterSteer()
     await agent.close()
     await persistAgentMemory(rt.project.id, rt.sandbox, memoryLog(rt))
   }
