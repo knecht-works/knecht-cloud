@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { AGENT_CONFIG_JSON, extractAgentCatalog, mergeAgentCatalogs, parseSlashCommand, type AgentCatalog } from '#shared/utils/agent-config'
@@ -76,6 +77,64 @@ export function readProjectOpencodeFiles(checkoutDir: string): [string, string][
   walk(join(opencodeDir, 'agent'), 'agents')
   walk(join(opencodeDir, 'agents'), 'agents')
   return out
+}
+
+// Fingerprints root opencode.json(c) plus everything under .opencode/ (commands, agents, skills, plugins, tools)
+// so any edit to project opencode files rotates a warm server instead of running stale definitions.
+export function hashProjectOpencodeFiles(checkoutDir: string): string {
+  const hash = createHash('sha256')
+  if (!existsSync(checkoutDir)) return hash.digest('hex')
+  let root: string
+  try {
+    root = realpathSync(checkoutDir)
+  }
+  catch {
+    return hash.digest('hex')
+  }
+
+  const entries: { key: string, value: string | Buffer }[] = []
+  const addFile = (full: string, key: string) => {
+    try {
+      const stat = lstatSync(full)
+      if (!stat.isFile() || stat.isSymbolicLink() || !insideRoot(full, root)) return
+      const value = stat.size <= MAX_FILE_BYTES ? readFileSync(full) : `${stat.size}:${stat.mtimeMs}`
+      entries.push({ key, value })
+    }
+    catch {
+      // Unreadable or vanished mid-walk.
+    }
+  }
+
+  for (const name of [AGENT_CONFIG_JSON, 'opencode.jsonc']) {
+    addFile(join(root, name), name)
+  }
+
+  const walkAll = (dir: string, prefix: string) => {
+    if (entries.length >= MAX_PROJECT_FILES) return
+    let stat
+    try {
+      stat = lstatSync(dir)
+    }
+    catch {
+      return
+    }
+    if (!stat.isDirectory() || stat.isSymbolicLink() || !insideRoot(dir, root)) return
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entries.length >= MAX_PROJECT_FILES) return
+      if (entry.isSymbolicLink() || entry.name === 'node_modules' || entry.name === '.git') continue
+      const full = join(dir, entry.name)
+      const rel = `${prefix}/${entry.name}`
+      if (entry.isDirectory()) walkAll(full, rel)
+      else if (entry.isFile()) addFile(full, rel)
+    }
+  }
+
+  walkAll(join(root, '.opencode'), '.opencode')
+  entries.sort((a, b) => a.key.localeCompare(b.key))
+  for (const entry of entries) {
+    hash.update(entry.key).update('\0').update(entry.value).update('\0')
+  }
+  return hash.digest('hex')
 }
 
 function readGlobalCatalogFiles(): [string, string][] {
