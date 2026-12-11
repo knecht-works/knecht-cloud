@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { CHAT_COMMANDS, CLEAR_COMMAND, COMPACT_COMMAND } from '#shared/utils/followup'
+import type { AgentCatalog } from '#shared/utils/agent-config'
 import type { EnvState } from '#shared/utils/run'
 import type { RunStatus } from '~/utils/dashboard'
 import type { ChatRun, ChatTurn } from '~/composables/useSessionTranscript'
@@ -7,7 +8,7 @@ import { CHAT_IMAGES, chatImages, copyToClipboard, recallPrompt } from '~/utils/
 import { AGENT_IMAGE_FILE } from '#shared/utils/agent-images'
 import { replyItems } from '~/utils/chat-activity'
 import { useToastError } from '~/composables/useToastError'
-import { useRoute, useRouter, useToast } from '#imports'
+import { useFetch, useRoute, useRouter, useToast } from '#imports'
 import { useSessionTranscript, isTurnActive } from '~/composables/useSessionTranscript'
 import { watch, computed, ref, nextTick, onMounted, onUnmounted, provide } from 'vue'
 import { isLiveStatus, RUN_STATUS_META, timeAgo } from '~/utils/dashboard'
@@ -45,11 +46,19 @@ const toast = useToast()
 
 const { runs, turns, active, ready, refresh, send, unqueue, retry, stop } = useSessionTranscript(props.sessionId, () => props.runId)
 
+const { data: agentCatalog, refresh: refreshCatalog } = useFetch<AgentCatalog>(
+  () => `/api/sessions/${props.sessionId}/agent-catalog`,
+  { lazy: true, server: false, default: () => ({ commands: [], agents: [] }) },
+)
+
 const activeModel = defineModel<boolean>('active', { default: false })
 watch(active, (v, was) => {
   activeModel.value = v
-  // A finished turn may have moved the branch or opened a PR.
-  if (was && !v) emit('changed')
+  // A finished turn may have moved the branch, opened a PR or changed .opencode/.
+  if (was && !v) {
+    emit('changed')
+    void refreshCatalog()
+  }
 }, { immediate: true })
 watch(() => props.status, () => refresh())
 
@@ -207,7 +216,7 @@ function onPaste(e: ClipboardEvent) {
 async function submit(text: string) {
   const value = text.trim()
   if (!value || promptDisabled.value) return
-  const attached = value.startsWith('/') ? [] : files.value
+  const attached = value === CLEAR_COMMAND || value === COMPACT_COMMAND ? [] : files.value
   prompt.value = ''
   files.value = []
   scrollToBottom()
@@ -273,23 +282,81 @@ function isWaiting(turn: ChatTurn): boolean {
   return turn.status === 'queued' && !turn.optimistic && turns.value.some(t => t.id !== turn.id && t.id < turn.id && isTurnActive(t))
 }
 
-const commandQuery = computed(() => /^\/\S*$/.test(prompt.value) ? prompt.value : null)
+interface PaletteItem {
+  label: string
+  description: string
+  insert: string
+  start: number
+  end: number
+  badge?: string
+}
+
+const cursor = ref(0)
+function syncCursor() {
+  cursor.value = promptRef.value?.textareaRef?.selectionStart ?? prompt.value.length
+}
+
 // Esc hides the palette for the current input; typing brings it back.
-const commandsDismissed = ref(false)
-const commandMatches = computed(() => commandQuery.value === null || commandsDismissed.value
-  ? []
-  : CHAT_COMMANDS.filter(c => c.name.startsWith(commandQuery.value!)))
-const commandIndex = ref(0)
-watch(commandMatches, () => {
-  commandIndex.value = 0
+const paletteDismissed = ref(false)
+const paletteMatches = computed<PaletteItem[]>(() => {
+  if (paletteDismissed.value) return []
+  const text = prompt.value
+  const rank = (items: PaletteItem[], q: string) => {
+    if (!q) return items
+    const lower = q.toLowerCase()
+    const filtered = items.filter(i => i.label.slice(1).toLowerCase().includes(lower))
+    return filtered.sort((a, b) => Number(b.label.slice(1).toLowerCase().startsWith(lower)) - Number(a.label.slice(1).toLowerCase().startsWith(lower)))
+  }
+  if (/^\/\S*$/.test(text)) {
+    const items: PaletteItem[] = [
+      ...CHAT_COMMANDS.map(c => ({ label: c.name, description: c.description, insert: c.name, start: 0, end: text.length })),
+      ...agentCatalog.value.commands.map(c => ({
+        label: `/${c.name}`,
+        description: c.description,
+        insert: `/${c.name} `,
+        start: 0,
+        end: text.length,
+        badge: c.source === 'project' ? 'project' : undefined,
+      })),
+    ]
+    return rank(items, text.slice(1))
+  }
+  const agents = agentCatalog.value.agents
+  if (!agents.length) return []
+  const pos = Math.min(cursor.value, text.length)
+  const match = /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, pos))
+  if (!match) return []
+  const q = match[1] ?? ''
+  const start = pos - q.length - 1
+  return rank(agents.map(a => ({
+    label: `@${a.name}`,
+    description: a.description,
+    insert: `@${a.name} `,
+    start,
+    end: pos,
+    badge: a.source === 'project' ? 'project' : undefined,
+  })), q)
+})
+const paletteIndex = ref(0)
+watch(paletteMatches, () => {
+  paletteIndex.value = 0
 })
 watch(prompt, () => {
-  commandsDismissed.value = false
+  paletteDismissed.value = false
+  nextTick(syncCursor)
 })
 
-function pickCommand(name: string) {
-  prompt.value = name
-  focusPrompt()
+function pickPaletteItem(item: PaletteItem) {
+  const after = prompt.value.slice(item.end)
+  const insert = item.insert.endsWith(' ') && after.startsWith(' ') ? item.insert.slice(0, -1) : item.insert
+  const nextPos = item.start + insert.length
+  prompt.value = `${prompt.value.slice(0, item.start)}${insert}${after}`
+  cursor.value = nextPos
+  nextTick(() => {
+    const el = promptRef.value?.textareaRef
+    el?.focus()
+    el?.setSelectionRange(nextPos, nextPos)
+  })
 }
 
 function lastOwnPrompt(): string | null {
@@ -299,10 +366,10 @@ function lastOwnPrompt(): string | null {
 
 // Runs in the capture phase so the prompt's own Enter and Esc handlers see nothing.
 function onPromptKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && commandMatches.value.length) {
+  if (e.key === 'Escape' && paletteMatches.value.length) {
     e.preventDefault()
     e.stopPropagation()
-    commandsDismissed.value = true
+    paletteDismissed.value = true
     return
   }
   if (e.key === 'Escape' && active.value) {
@@ -311,20 +378,25 @@ function onPromptKeydown(e: KeyboardEvent) {
     stopTurn()
     return
   }
-  const matches = commandMatches.value
+  const matches = paletteMatches.value
   if (matches.length) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       e.stopPropagation()
-      commandIndex.value = (commandIndex.value + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length
+      paletteIndex.value = (paletteIndex.value + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length
       return
     }
-    const picked = matches[commandIndex.value]
-    if ((e.key === 'Tab' || e.key === 'Enter') && !e.shiftKey && picked && prompt.value !== picked.name) {
-      e.preventDefault()
-      e.stopPropagation()
-      prompt.value = picked.name
-      return
+    const picked = matches[paletteIndex.value]
+    if (picked && !e.shiftKey) {
+      const complete = e.key === 'Tab'
+        ? prompt.value !== picked.insert
+        : e.key === 'Enter' && prompt.value !== picked.label && prompt.value !== picked.insert
+      if (complete) {
+        e.preventDefault()
+        e.stopPropagation()
+        pickPaletteItem(picked)
+        return
+      }
     }
   }
   if (e.key === 'ArrowUp' && !prompt.value) {
@@ -442,25 +514,34 @@ await Promise.all([ready, projectAiRequest])
         <div
           class="relative"
           @keydown.capture="onPromptKeydown"
+          @keyup="syncCursor"
+          @click="syncCursor"
           @paste="onPaste"
         >
           <ul
-            v-if="commandMatches.length"
-            class="k-card absolute inset-x-0 bottom-full z-10 mb-2 flex flex-col p-1"
+            v-if="paletteMatches.length"
+            class="k-card absolute inset-x-0 bottom-full z-10 mb-2 flex max-h-56 flex-col overflow-y-auto p-1"
           >
             <li
-              v-for="(command, i) in commandMatches"
-              :key="command.name"
+              v-for="(item, i) in paletteMatches"
+              :key="item.label"
             >
               <button
                 type="button"
                 class="flex w-full cursor-pointer items-baseline gap-3 rounded-md px-2 py-1.5 text-left"
-                :class="i === commandIndex ? 'bg-hover' : ''"
-                @mouseenter="commandIndex = i"
-                @click="pickCommand(command.name)"
+                :class="i === paletteIndex ? 'bg-hover' : ''"
+                @mouseenter="paletteIndex = i"
+                @mousedown.prevent="pickPaletteItem(item)"
               >
-                <span class="k-mono text-xs text-highlighted">{{ command.name }}</span>
-                <span class="min-w-0 truncate text-xs text-muted">{{ command.description }}</span>
+                <span class="k-mono shrink-0 text-xs text-highlighted">{{ item.label }}</span>
+                <span
+                  v-if="item.description"
+                  class="min-w-0 flex-1 truncate text-xs text-muted"
+                >{{ item.description }}</span>
+                <span
+                  v-if="item.badge"
+                  class="shrink-0 text-xs text-dimmed"
+                >{{ item.badge }}</span>
               </button>
             </li>
           </ul>
@@ -470,7 +551,7 @@ await Promise.all([ready, projectAiRequest])
             class="w-full"
             :ui="{ root: 'gap-0' }"
             :autofocus="false"
-            placeholder="Message the agent, or type / for commands"
+            :placeholder="agentCatalog.agents.length ? 'Message the agent, / for commands, @ for agents' : 'Message the agent, or type / for commands'"
             :rows="2"
             :maxrows="8"
             :disabled="promptDisabled"
