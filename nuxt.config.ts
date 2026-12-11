@@ -96,7 +96,8 @@ export default defineNuxtConfig({
       // domain and all its subdomains (incl. <runId>.preview.<base>) so the
       // preview origins work in dev. `.example.com` matches example.com + subs.
       // knecht-dev.knecht.works is the `npm run dev:tunnel` host that webhooks arrive on.
-      allowedHosts: ['knecht-dev.knecht.works', ...(process.env.KNECHT_BASE_DOMAIN ? [`.${process.env.KNECHT_BASE_DOMAIN}`] : [])],
+      // knecht-bridge is the sandbox-to-Knecht bridge host used by knecht-git and knecht-preview.
+      allowedHosts: ['knecht-bridge', 'knecht-dev.knecht.works', ...(process.env.KNECHT_BASE_DOMAIN ? [`.${process.env.KNECHT_BASE_DOMAIN}`] : [])],
       watch: {
         usePolling: !!process.env.KNECHT_DEV_POLLING,
         interval: 1000,
