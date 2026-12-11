@@ -44,12 +44,6 @@ export async function copyToClipboard(text: string): Promise<void> {
   if (!ok) throw new Error('Clipboard unavailable')
 }
 
-export function inputString(item: ChatItem, key: string): string | null {
-  if (typeof item.input !== 'object' || item.input === null || Array.isArray(item.input)) return null
-  const val = (item.input as Record<string, unknown>)[key]
-  return typeof val === 'string' && val ? val : null
-}
-
 export const CHAT_IMAGES = Symbol('chat-images') as InjectionKey<{ sessionId: number, open: (file: string) => void }>
 
 // A completed tool's output never changes; the transcript re-renders on every streamed chunk.

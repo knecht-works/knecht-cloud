@@ -351,6 +351,8 @@ export const agentItems = sqliteTable('agent_items', {
   text: text('text').notNull().default(''),
   kind: text('kind'),
   status: text('status', { enum: ['pending', 'in_progress', 'completed', 'failed'] }),
+  subagentId: text('subagent_id'),
+  parentSubagentId: text('parent_subagent_id'),
   input: text('input', { mode: 'json' }).$type<unknown>(),
   // Capped at a few KB when written; the full output is never kept.
   output: text('output'),

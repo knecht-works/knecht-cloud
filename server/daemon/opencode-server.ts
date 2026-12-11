@@ -53,8 +53,10 @@ export interface AcquireOpencodeServerOptions {
   idleTtlMs?: number
 }
 
-interface ActiveSteerTarget {
-  steer: (text: string) => Promise<void>
+export interface ActiveSteerTarget {
+  model?: string | null
+  defaultModel?: string | null
+  steer: (text: string, requestedBy?: string | null) => Promise<void>
 }
 
 interface PooledEntry {
@@ -73,14 +75,21 @@ export function registerSteerTarget(sessionId: number, target: ActiveSteerTarget
   }
 }
 
-export async function steerActiveSession(sessionId: number, text: string): Promise<boolean> {
+export function activeSteerTarget(sessionId: number): { model: string | null, defaultModel: string | null } | null {
+  const target = steerTargets.get(sessionId)
+  if (!target) return null
+  return { model: target.model ?? null, defaultModel: target.defaultModel ?? null }
+}
+
+export async function steerActiveSession(sessionId: number, text: string, requestedBy?: string | null): Promise<boolean> {
   const target = steerTargets.get(sessionId)
   if (!target) return false
   try {
-    await target.steer(text)
+    await target.steer(text, requestedBy)
     return true
   }
-  catch {
+  catch (err) {
+    console.warn(`[opencode] steer failed for session ${sessionId}:`, err instanceof Error ? err.message : err)
     return false
   }
 }
@@ -351,11 +360,17 @@ class ManagedServer {
           while ((match = /\r?\n\r?\n/.exec(buffer)) !== null) {
             const frame = buffer.slice(0, match.index)
             buffer = buffer.slice(match.index + match[0].length)
-            const dataLines = frame
-              .split(/\r?\n/)
+            const lines = frame.split(/\r?\n/)
+            const dataLines = lines
               .filter(line => line.startsWith('data:'))
               .map(line => line.slice(5).replace(/^ /, ''))
-            if (!dataLines.length) continue
+            if (!dataLines.length) {
+              // opencode serve sends SSE comment frames (": heartbeat\n\n") every 15s; surface them so liveness timers reset.
+              if (lines.some(line => line.startsWith(':'))) {
+                this.listener?.onEvent({ type: 'server.heartbeat' })
+              }
+              continue
+            }
             let event: ServerEvent
             try {
               event = JSON.parse(dataLines.join('\n')) as ServerEvent

@@ -87,14 +87,43 @@ describe('opencode SSE replay fixtures', () => {
       status: 'completed',
       text: 'Reviewer',
       output: 'LGTM, no bugs.',
-      input: { description: 'Review diff', agent: 'reviewer', _subagentId: 'ses_child' },
+      subagentId: 'ses_child',
+      parentSubagentId: null,
+      input: { description: 'Review diff', agent: 'reviewer' },
     })
     expect(childTool).toMatchObject({
       kind: 'execute',
       status: 'completed',
-      text: 'Reviewer: git diff',
-      input: { command: 'git diff', _parentSubagentId: 'ses_child', _parentSubagentTitle: 'Reviewer' },
+      text: 'git diff',
+      subagentId: null,
+      parentSubagentId: 'ses_child',
+      subagentTitle: 'Reviewer',
+      input: { command: 'git diff' },
     })
+  })
+
+  it('binds parallel subagents accurately via metadata.sessionID even when session.created arrives out of order', () => {
+    const frames = [
+      { type: 'session.execution.started', data: { sessionID: 'ses_root' } },
+      { type: 'session.tool.called', data: { sessionID: 'ses_root', id: 'tc_a', name: 'subagent', input: { description: 'Audit A', agent: 'alpha' } } },
+      { type: 'session.tool.called', data: { sessionID: 'ses_root', id: 'tc_b', name: 'subagent', input: { description: 'Audit B', agent: 'beta' } } },
+      // B's child session is created before A's: must NOT guess tc_a via FIFO.
+      { type: 'session.created', data: { sessionID: 'ses_b', parentID: 'ses_root', title: 'Beta' } },
+      { type: 'session.created', data: { sessionID: 'ses_a', parentID: 'ses_root', title: 'Alpha' } },
+      { type: 'session.tool.called', data: { sessionID: 'ses_b', id: 'tb1', name: 'shell', input: { command: 'npm run lint' } } },
+      { type: 'session.tool.progress', data: { sessionID: 'ses_root', id: 'tc_b', metadata: { sessionID: 'ses_b' } } },
+      { type: 'session.tool.progress', data: { sessionID: 'ses_root', id: 'tc_a', metadata: { sessionID: 'ses_a' } } },
+      { type: 'session.tool.called', data: { sessionID: 'ses_a', id: 'ta1', name: 'shell', input: { command: 'npm test' } } },
+      { type: 'session.execution.succeeded', data: { sessionID: 'ses_a' } },
+      { type: 'session.execution.succeeded', data: { sessionID: 'ses_b' } },
+      { type: 'session.execution.succeeded', data: { sessionID: 'ses_root' } },
+    ]
+
+    const { items } = replay('ses_root', frames)
+    expect(items.get('tool:tc_a')).toMatchObject({ subagentId: 'ses_a', input: { description: 'Audit A', agent: 'alpha' } })
+    expect(items.get('tool:tc_b')).toMatchObject({ subagentId: 'ses_b', input: { description: 'Audit B', agent: 'beta' } })
+    expect(items.get('tool:ses_a:ta1')).toMatchObject({ parentSubagentId: 'ses_a', text: 'npm test', input: { command: 'npm test' } })
+    expect(items.get('tool:ses_b:tb1')).toMatchObject({ parentSubagentId: 'ses_b', text: 'npm run lint', input: { command: 'npm run lint' } })
   })
 
   it('replays a subtask /command without a parent subagent tool call and settles via background grace when parent stays idle', () => {
@@ -121,7 +150,8 @@ describe('opencode SSE replay fixtures', () => {
       text: 'Audit the changes',
       status: 'completed',
       output: 'Audit clean.',
-      input: { _subagentId: 'ses_subtask', agent: 'reviewer' },
+      subagentId: 'ses_subtask',
+      input: { agent: 'reviewer' },
     })
   })
 
@@ -223,5 +253,27 @@ describe('opencode SSE replay fixtures', () => {
     expect(e2).toHaveLength(0)
     expect(e3.at(-1)).toEqual({ type: 'finish', outcome: { stopReason: 'end_turn' } })
     expect(turnReply(state)).toBe('Recovered answer')
+  })
+
+  it('finishes the turn when a completed subagent is first seen on tool.success or missed its child end event', () => {
+    const firstSeenAtSuccess = replay('ses_root', [
+      { type: 'session.execution.started', data: { sessionID: 'ses_root' } },
+      { type: 'session.tool.called', data: { sessionID: 'ses_root', id: 'tc_sub', name: 'subagent', input: { description: 'Explore' } } },
+      { type: 'session.tool.success', data: { sessionID: 'ses_root', id: 'tc_sub', content: [{ type: 'text', text: 'Done.' }], metadata: { sessionID: 'ses_child_late' } } },
+      { type: 'session.execution.succeeded', data: { sessionID: 'ses_root' } },
+    ])
+
+    expect(firstSeenAtSuccess.finished).toEqual({ stopReason: 'end_turn' })
+    expect(firstSeenAtSuccess.items.get('tool:tc_sub')).toMatchObject({ status: 'completed', subagentId: 'ses_child_late', output: 'Done.' })
+
+    const missedChildEnd = replay('ses_root', [
+      { type: 'session.execution.started', data: { sessionID: 'ses_root' } },
+      { type: 'session.tool.called', data: { sessionID: 'ses_root', id: 'tc_sub', name: 'subagent', input: { description: 'Explore' } } },
+      { type: 'session.created', data: { sessionID: 'ses_child_dropped', parentID: 'ses_root', title: 'Explore' } },
+      { type: 'session.tool.success', data: { sessionID: 'ses_root', id: 'tc_sub', content: [{ type: 'text', text: 'Done.' }], metadata: { sessionID: 'ses_child_dropped' } } },
+      { type: 'session.execution.succeeded', data: { sessionID: 'ses_root' } },
+    ])
+
+    expect(missedChildEnd.finished).toEqual({ stopReason: 'end_turn' })
   })
 })

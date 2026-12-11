@@ -168,7 +168,8 @@ html {
   width: 8px;
   height: 8px;
 }
-::-webkit-scrollbar-track {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
@@ -312,6 +313,7 @@ html {
   }
   .k-scrollbar-slim::-webkit-scrollbar {
     width: 6px;
+    height: 6px;
   }
   .k-scrollbar-slim::-webkit-scrollbar-thumb {
     border-width: 1px;

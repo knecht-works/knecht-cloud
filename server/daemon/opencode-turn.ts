@@ -18,6 +18,10 @@ export interface TranscriptItem {
   text: string
   kind?: ToolKind | 'preview' | 'subagent' | null
   status?: ToolCallStatus | null
+  subagentId?: string | null
+  parentSubagentId?: string | null
+  /** In-memory label for logSink; stripped before persisting to agent_items. */
+  subagentTitle?: string | null
   input?: unknown
   output?: string | null
   diff?: { path: string, oldText: string | null, newText: string } | null
@@ -46,6 +50,7 @@ interface ToolState {
   kind: ToolKind
   status: ToolCallStatus
   title?: string
+  subagentId?: string
   input?: Record<string, unknown>
   output?: string | null
   diff?: TranscriptItem['diff']
@@ -55,7 +60,10 @@ interface ToolState {
 interface ChildSessionState {
   id: string
   title?: string
+  agent?: string
   parentToolKey?: string
+  /** True when the tool binding came from an explicit metadata.sessionID rather than a single-tool fallback. */
+  authoritative?: boolean
   lastText?: string
 }
 
@@ -397,14 +405,13 @@ export function applyTurnEvent(state: TurnState, event: OpencodeEvent, ctx: Turn
       const key = `${sid}:${id}`
       const prev = state.tools.get(key) ?? { id, sessionId: sid, name: 'tool', kind: 'other' as const, status: 'completed' as const }
       const metadata = event.data.metadata
-      let stillRunningSubagent = false
-      if (prev.name === 'subagent' && metadata) {
-        if (typeof metadata.sessionID === 'string') {
-          trackChild(state, metadata.sessionID, prev.title, isRoot ? key : undefined, false, effects)
+      const stillRunningSubagent = prev.name === 'subagent' && metadata?.status === 'running'
+      if (prev.name === 'subagent') {
+        const childId = typeof metadata?.sessionID === 'string' ? metadata.sessionID : prev.subagentId
+        if (typeof metadata?.sessionID === 'string') {
+          trackChild(state, metadata.sessionID, prev.title, isRoot ? key : undefined, false, effects, stillRunningSubagent)
         }
-        if (metadata.status === 'running') {
-          stillRunningSubagent = true
-        }
+        if (!stillRunningSubagent && childId) state.openChildren.delete(childId)
       }
       const title = typeof metadata?.title === 'string' ? metadata.title : prev.title
       const next: ToolState = {
@@ -426,6 +433,10 @@ export function applyTurnEvent(state: TurnState, event: OpencodeEvent, ctx: Turn
       const key = `${sid}:${id}`
       const prev = state.tools.get(key) ?? { id, sessionId: sid, name: 'tool', kind: 'other' as const, status: 'failed' as const }
       const metadata = event.data.metadata
+      if (prev.name === 'subagent') {
+        const failedChildId = typeof metadata?.sessionID === 'string' ? metadata.sessionID : prev.subagentId
+        if (failedChildId) state.openChildren.delete(failedChildId)
+      }
       const title = typeof metadata?.title === 'string' ? metadata.title : prev.title
       const next: ToolState = {
         ...prev,
@@ -498,45 +509,94 @@ function trackChild(
   parentToolKey: string | undefined,
   direct: boolean,
   effects: TurnEffect[],
+  running = true,
 ): void {
   const existing = state.children.get(childId)
   if (existing) {
     if (!existing.title && title) existing.title = title
-    if (parentToolKey && !existing.parentToolKey) {
-      attachChildToTool(state, childId, parentToolKey, effects)
+    // An authoritative metadata.sessionID always wins over an earlier provisional or missing link.
+    if (parentToolKey && (existing.parentToolKey !== parentToolKey || !existing.authoritative)) {
+      attachChildToTool(state, childId, parentToolKey, true, effects)
     }
     return
   }
   state.children.set(childId, { id: childId, title })
-  state.openChildren.add(childId)
-  effects.push({ type: 'clearBackgroundGrace' })
-  const targetToolKey = parentToolKey ?? state.unattachedSubagentTools.shift() ?? (direct ? createCommandSubagentTool(state, childId, title) : undefined)
-  if (targetToolKey) attachChildToTool(state, childId, targetToolKey, effects)
+  if (running) {
+    state.openChildren.add(childId)
+    effects.push({ type: 'clearBackgroundGrace' })
+  }
+  if (parentToolKey) {
+    attachChildToTool(state, childId, parentToolKey, true, effects)
+    return
+  }
+  // Never guess with FIFO when multiple subagent tools are open: wait for metadata.sessionID to bind each one.
+  if (state.unattachedSubagentTools.length === 1) {
+    attachChildToTool(state, childId, state.unattachedSubagentTools[0]!, false, effects)
+    return
+  }
+  if (direct && state.unattachedSubagentTools.length === 0) {
+    attachChildToTool(state, childId, createCommandSubagentTool(state, childId, title), true, effects)
+  }
 }
 
 // A command that runs as a subtask starts its subagent without a subagent tool call, so the card has no call to hang on.
 function createCommandSubagentTool(state: TurnState, childId: string, title?: string): string {
   const key = `${state.sessionId}:${childId}`
-  state.tools.set(key, { id: childId, sessionId: state.sessionId, name: 'subagent', kind: toolKindFor('subagent'), status: 'in_progress', title, input: {} })
+  state.tools.set(key, { id: childId, sessionId: state.sessionId, name: 'subagent', kind: toolKindFor('subagent'), status: 'in_progress', title, subagentId: childId, input: {} })
   return key
 }
 
-function attachChildToTool(state: TurnState, childId: string, toolKey: string, effects: TurnEffect[]): void {
+function attachChildToTool(
+  state: TurnState,
+  childId: string,
+  toolKey: string,
+  authoritative: boolean,
+  effects: TurnEffect[],
+): void {
   const child = state.children.get(childId)
   if (!child) return
+  if (child.parentToolKey && child.parentToolKey !== toolKey) {
+    const previous = state.tools.get(child.parentToolKey)
+    if (previous && previous.subagentId === childId) {
+      previous.subagentId = undefined
+      if (!state.unattachedSubagentTools.includes(child.parentToolKey)) {
+        state.unattachedSubagentTools.push(child.parentToolKey)
+      }
+      emitTool(state, previous, effects)
+    }
+  }
+  // If another child was provisionally sitting on this toolKey, detach it before binding the authoritative owner.
+  if (authoritative) {
+    for (const [otherId, otherKey] of state.subagentToolByChild) {
+      if (otherId !== childId && otherKey === toolKey) {
+        const other = state.children.get(otherId)
+        if (other) {
+          other.parentToolKey = undefined
+          other.authoritative = false
+        }
+        state.subagentToolByChild.delete(otherId)
+      }
+    }
+  }
   child.parentToolKey = toolKey
+  child.authoritative = authoritative
   state.subagentToolByChild.set(childId, toolKey)
   const idx = state.unattachedSubagentTools.indexOf(toolKey)
   if (idx !== -1) state.unattachedSubagentTools.splice(idx, 1)
   const tool = state.tools.get(toolKey)
   if (tool) {
-    tool.input = { ...tool.input, _subagentId: childId }
+    tool.subagentId = childId
     if (!tool.title && child.title) tool.title = child.title
+    if (child.agent && typeof tool.input?.agent !== 'string') {
+      tool.input = { ...tool.input, agent: child.agent }
+    }
     emitTool(state, tool, effects)
   }
 }
 
 function nameSubagent(state: TurnState, childId: string, agent: string, effects: TurnEffect[]): void {
+  const child = state.children.get(childId)
+  if (child && !child.agent) child.agent = agent
   const toolKey = state.subagentToolByChild.get(childId)
   const tool = toolKey ? state.tools.get(toolKey) : undefined
   if (!tool || typeof tool.input?.agent === 'string') return
@@ -551,7 +611,11 @@ function settleSubagentTool(
   error: string | undefined,
   effects: TurnEffect[],
 ): void {
-  const toolKey = state.subagentToolByChild.get(childId)
+  let toolKey = state.subagentToolByChild.get(childId)
+  if (!toolKey && state.unattachedSubagentTools.length === 1) {
+    attachChildToTool(state, childId, state.unattachedSubagentTools[0]!, false, effects)
+    toolKey = state.subagentToolByChild.get(childId)
+  }
   if (!toolKey) return
   const tool = state.tools.get(toolKey)
   if (!tool) return
@@ -569,11 +633,7 @@ function emitTool(state: TurnState, tool: ToolState, effects: TurnEffect[]): voi
   const preview = isPreviewRequest(tool)
   const isSubagent = tool.sessionId === state.sessionId && tool.name === 'subagent'
   const child = tool.sessionId !== state.sessionId ? state.children.get(tool.sessionId) : undefined
-  const baseLabel = preview ? 'Asked for the preview' : toolLabel(tool)
-  const text = !preview && child?.title ? `${child.title}: ${baseLabel}` : baseLabel
-  const input = child
-    ? { ...tool.input, _parentSubagentId: child.id, ...(child.title ? { _parentSubagentTitle: child.title } : {}) }
-    : tool.input
+  const text = preview ? 'Asked for the preview' : toolLabel(tool)
   effects.push({
     type: 'item',
     item: {
@@ -582,7 +642,10 @@ function emitTool(state: TurnState, tool: ToolState, effects: TurnEffect[]): voi
       text,
       kind: preview ? 'preview' : isSubagent ? 'subagent' : tool.kind,
       status: tool.status,
-      input,
+      subagentId: isSubagent ? (tool.subagentId ?? null) : null,
+      parentSubagentId: child ? child.id : null,
+      subagentTitle: !preview && child?.title ? child.title : null,
+      input: tool.input,
       output: tool.output ?? null,
       diff: tool.diff ?? null,
       locations: tool.locations ?? null,

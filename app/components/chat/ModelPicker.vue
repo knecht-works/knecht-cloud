@@ -32,11 +32,19 @@ const value = computed({
     :items="items"
     value-key="id"
     size="sm"
-    variant="ghost"
+    variant="subtle"
     color="neutral"
     icon="i-lucide-cpu"
     :disabled="disabled"
     :search-input="{ placeholder: 'Model' }"
-    :ui="{ base: 'text-xs text-muted hover:text-default disabled:text-dimmed max-w-64', item: 'text-xs' }"
+    :content="{ align: 'end' }"
+    :ui="{
+      base: 'size-8 justify-center p-0 sm:size-auto sm:justify-start sm:py-1.5 sm:ps-9 sm:pe-8 sm:max-w-64',
+      leading: 'static ps-0 sm:absolute sm:inset-y-0 sm:start-0 sm:ps-3',
+      value: 'hidden sm:inline',
+      placeholder: 'hidden sm:inline',
+      trailing: 'hidden sm:flex',
+      content: 'min-w-60 sm:min-w-0',
+    }"
   />
 </template>
