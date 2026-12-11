@@ -1,11 +1,10 @@
-import type { AgentItem, Followup } from '#server/db/schema'
+import type { AgentItem } from '#server/db/schema'
 import { emitLive } from '#server/utils/live'
 import { listSessionRunSummaries } from '#server/stores/runs'
-import type { followupColumns } from '#server/stores/followups'
 import { getFollowupView, listSessionFollowupViews, updateFollowup } from '#server/stores/followups'
 import { listAgentItems } from '#server/stores/agent-items'
 
-export type FollowupView = Pick<Followup, keyof typeof followupColumns>
+export type FollowupView = Omit<NonNullable<ReturnType<typeof getFollowupView>>, 'sessionId'>
 export type AgentItemView = Omit<AgentItem, 'sessionId'>
 
 export function itemView({ sessionId: _sessionId, ...item }: AgentItem): AgentItemView {
