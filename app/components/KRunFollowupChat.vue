@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CHAT_COMMANDS, CLEAR_COMMAND, COMPACT_COMMAND } from '#shared/utils/followup'
-import type { AgentCatalog } from '#shared/utils/agent-config'
+import { parseSlashCommand, type AgentCatalog } from '#shared/utils/agent-config'
 import type { EnvState } from '#shared/utils/run'
 import type { RunStatus } from '~/utils/dashboard'
 import type { ChatRun, ChatTurn } from '~/composables/useSessionTranscript'
@@ -44,7 +44,7 @@ const emit = defineEmits<{
 const toastError = useToastError()
 const toast = useToast()
 
-const { runs, turns, active, ready, refresh, send, unqueue, retry, stop } = useSessionTranscript(props.sessionId, () => props.runId)
+const { runs, turns, active, ready, refresh, send, steer, unqueue, retry, stop } = useSessionTranscript(props.sessionId, () => props.runId)
 
 const { data: agentCatalog, refresh: refreshCatalog } = useFetch<AgentCatalog>(
   () => `/api/sessions/${props.sessionId}/agent-catalog`,
@@ -213,6 +213,39 @@ function onPaste(e: ClipboardEvent) {
   e.preventDefault()
   addFiles(pasted)
 }
+const hasRunningTurn = computed(() => turns.value.some(t => t.status === 'running'))
+const canSteer = computed(() => {
+  const value = prompt.value.trim()
+  const command = parseSlashCommand(value)
+  const isCustomCommand = Boolean(command && agentCatalog.value.commands.some(c => c.name === command.name))
+  return !promptDisabled.value
+    && hasRunningTurn.value
+    && !files.value.length
+    && Boolean(value)
+    && value !== CLEAR_COMMAND
+    && value !== COMPACT_COMMAND
+    && !isCustomCommand
+})
+
+const steering = ref(false)
+async function steerPrompt() {
+  const value = prompt.value.trim()
+  if (!value || !canSteer.value || steering.value) return
+  steering.value = true
+  prompt.value = ''
+  scrollToBottom()
+  try {
+    await steer(value, model.value ?? undefined)
+  }
+  catch (e) {
+    prompt.value = value
+    toastError('Steer failed', e)
+  }
+  finally {
+    steering.value = false
+  }
+}
+
 async function submit(text: string) {
   const value = text.trim()
   if (!value || promptDisabled.value) return
@@ -398,6 +431,12 @@ function onPromptKeydown(e: KeyboardEvent) {
         return
       }
     }
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && canSteer.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    void steerPrompt()
+    return
   }
   if (e.key === 'ArrowUp' && !prompt.value) {
     const last = lastOwnPrompt()
@@ -603,6 +642,17 @@ await Promise.all([ready, projectAiRequest])
                   :project-id="projectId"
                   :disabled="promptDisabled"
                 />
+                <UButton
+                  v-if="canSteer"
+                  size="xs"
+                  color="neutral"
+                  variant="subtle"
+                  :loading="steering"
+                  title="Send into the running turn now (⌘/Ctrl+Enter)"
+                  @click="steerPrompt"
+                >
+                  Steer
+                </UButton>
                 <UChatPromptSubmit
                   :color="chatStatus === 'streaming' || (!promptDisabled && prompt.trim()) ? 'primary' : 'neutral'"
                   :variant="chatStatus === 'streaming' || (!promptDisabled && prompt.trim()) ? 'solid' : 'ghost'"

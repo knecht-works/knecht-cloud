@@ -245,6 +245,36 @@ describe('chat commands and options', () => {
     expect(started).not.toContain(step.id)
   })
 
+  it('queues a steered custom /command instead of sending it as plain text, while plain messages steer live', async () => {
+    const { replaceAgentConfig } = await import('#server/utils/agent-config')
+    const { registerSteerTarget } = await import('#server/daemon/opencode-server')
+    const steered: string[] = []
+    replaceAgentConfig([
+      ['commands/review.md', Buffer.from('---\ndescription: Review\n---\nReview $ARGUMENTS\n')],
+    ])
+    const run = liveRun('running')
+    const unregister = registerSteerTarget(run.sessionId, {
+      steer: async (text) => {
+        steered.push(text)
+      },
+    })
+    try {
+      const cmd = await post(run.id, { prompt: '/review src/auth.ts', mode: 'steer', model: 'claude-opus-4-6' })
+      expect(cmd.status).toBe(200)
+      expect(cmd.json).toMatchObject({ status: 'queued', prompt: '/review src/auth.ts', model: 'claude-opus-4-6' })
+      expect(steered).toEqual([])
+
+      const plain = await post(run.id, { prompt: 'focus on tests', mode: 'steer' })
+      expect(plain.status).toBe(200)
+      expect(plain.json).toEqual({ steered: true })
+      expect(steered).toEqual(['focus on tests'])
+    }
+    finally {
+      unregister()
+      replaceAgentConfig([])
+    }
+  })
+
   it('serves the whole session as one transcript: its runs and every turn with items', async () => {
     const project = makeProject()
     const first = makeRun(project, [], { status: 'success' })

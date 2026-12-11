@@ -56,6 +56,10 @@ export interface AcquireOpencodeServerOptions {
   idleTtlMs?: number
 }
 
+interface ActiveSteerTarget {
+  steer: (text: string) => Promise<void>
+}
+
 interface PooledEntry {
   handle: ManagedServer
   borrowers: number
@@ -63,6 +67,26 @@ interface PooledEntry {
 }
 
 const pool = new Map<number, PooledEntry>()
+const steerTargets = new Map<number, ActiveSteerTarget>()
+
+export function registerSteerTarget(sessionId: number, target: ActiveSteerTarget): () => void {
+  steerTargets.set(sessionId, target)
+  return () => {
+    if (steerTargets.get(sessionId) === target) steerTargets.delete(sessionId)
+  }
+}
+
+export async function steerActiveSession(sessionId: number, text: string): Promise<boolean> {
+  const target = steerTargets.get(sessionId)
+  if (!target) return false
+  try {
+    await target.steer(text)
+    return true
+  }
+  catch {
+    return false
+  }
+}
 
 export function hasWarmOpencodeServer(poolKey: number, fingerprint: string): boolean {
   const entry = pool.get(poolKey)

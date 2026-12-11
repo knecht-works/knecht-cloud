@@ -17,6 +17,7 @@ const pendingPermissions = new Map()
 const activeTurns = new Set()
 const sessionMessages = new Map()
 let cancelHanging = null
+let pendingSteer = null
 
 function knownSession(id) {
   if (sessions.has(id)) return sessions.get(id)
@@ -133,6 +134,25 @@ async function runTurnInner(session, text, command) {
       sessionID: sid,
       error: { type: 'api_error', status: 429, message: 'Provider returned error', response: { body: '{"error":{"message":"Quota exhausted"}}' } },
     })
+    return
+  }
+
+  if (text.includes('STEERABLE')) {
+    broadcast('session.tool.called', { sessionID: sid, id: 't_wait', name: 'shell', input: { command: 'sleep 1' } })
+    const steered = await new Promise((resolve) => {
+      pendingSteer = resolve
+      cancelHanging = () => resolve(null)
+    })
+    pendingSteer = null
+    cancelHanging = null
+    if (steered === null) {
+      broadcast('session.execution.interrupted', { sessionID: sid })
+      return
+    }
+    broadcast('session.tool.success', { sessionID: sid, id: 't_wait', content: [] })
+    broadcast('session.text.delta', { sessionID: sid, assistantMessageID: 'm0', delta: `steered: ${steered}` })
+    broadcast('session.step.ended', { sessionID: sid, finish: 'stop' })
+    broadcast('session.execution.succeeded', { sessionID: sid })
     return
   }
 
@@ -376,6 +396,10 @@ const server = createServer(async (req, res) => {
     }
     const body = await readJson(req)
     sendJson(res, 200, { data: { id: `msg_${++counter}` } })
+    if (activeTurns.has(session.id) && pendingSteer) {
+      pendingSteer(body.text ?? '')
+      return
+    }
     setImmediate(() => void runTurn(session, body.text ?? '', null))
     return
   }
