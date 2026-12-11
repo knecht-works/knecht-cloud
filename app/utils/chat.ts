@@ -1,4 +1,5 @@
-import type { InjectionKey } from 'vue'
+import type { ComputedRef, InjectionKey } from 'vue'
+import type { PromptTokenNames } from '#shared/utils/prompt-tokens'
 import type { ChatItem } from '~/composables/useSessionTranscript'
 import { agentImageFile, agentImageFiles } from '#shared/utils/agent-images'
 import { CLEAR_COMMAND, COMPACT_COMMAND, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
@@ -10,6 +11,9 @@ export function displayPrompt(prompt: string): string {
   if (prompt === CLEAR_COMMAND) return 'New conversation'
   return prompt
 }
+
+// The names the chat turns into chips, for sent messages as much as for the composer.
+export const PROMPT_TOKEN_NAMES: InjectionKey<ComputedRef<PromptTokenNames>> = Symbol('prompt-token-names')
 
 export function recallPrompt(prompt: string): string {
   return prompt === PUBLISH_FOLLOWUP_PROMPT ? PR_COMMAND : prompt

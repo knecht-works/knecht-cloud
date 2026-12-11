@@ -4,7 +4,7 @@ import type { AgentCatalog } from '#shared/utils/agent-config'
 import type { EnvState } from '#shared/utils/run'
 import type { RunStatus } from '~/utils/dashboard'
 import type { ChatRun, ChatTurn } from '~/composables/useSessionTranscript'
-import { CHAT_IMAGES, chatImages, copyToClipboard, recallPrompt } from '~/utils/chat'
+import { CHAT_IMAGES, chatImages, copyToClipboard, PROMPT_TOKEN_NAMES, recallPrompt } from '~/utils/chat'
 import { AGENT_IMAGE_FILE } from '#shared/utils/agent-images'
 import { replyItems } from '~/utils/chat-activity'
 import { useToastError } from '~/composables/useToastError'
@@ -21,6 +21,7 @@ import ChatTurnItem from '~/components/chat/Turn.vue'
 import ChatLightbox from '~/components/chat/Lightbox.vue'
 import ChatContextRing from '~/components/chat/ContextRing.vue'
 import ChatModelPicker from '~/components/chat/ModelPicker.vue'
+import ChatPromptEditor from '~/components/chat/PromptEditor.vue'
 import KResizeHandle from '~/components/KResizeHandle.vue'
 import KPanel from '~/components/KPanel.vue'
 import KIconButton from '~/components/KIconButton.vue'
@@ -46,10 +47,11 @@ const toast = useToast()
 
 const { runs, turns, active, ready, refresh, send, steer, unqueue, retry, stop } = useSessionTranscript(props.sessionId, () => props.runId)
 
-const { data: agentCatalog, refresh: refreshCatalog } = useFetch<AgentCatalog>(
+const catalogRequest = useFetch<AgentCatalog>(
   () => `/api/sessions/${props.sessionId}/agent-catalog`,
-  { lazy: true, server: false, default: () => ({ commands: [], agents: [], skills: [] }) },
+  { default: () => ({ commands: [], agents: [], skills: [] }) },
 )
+const { data: agentCatalog, refresh: refreshCatalog } = catalogRequest
 
 const activeModel = defineModel<boolean>('active', { default: false })
 watch(active, (v, was) => {
@@ -150,10 +152,17 @@ function scrollToBottom() {
 }
 
 const prompt = ref('')
-const promptRef = ref<{ textareaRef?: HTMLTextAreaElement } | null>(null)
+const promptEditor = ref<{ focus: () => void, setCursor: (offset: number) => void } | null>(null)
 function focusPrompt() {
-  promptRef.value?.textareaRef?.focus()
+  promptEditor.value?.focus()
 }
+
+const tokenNames = computed(() => ({
+  commands: [...CHAT_COMMANDS.map(c => c.name.slice(1)), ...agentCatalog.value.commands.map(c => c.name)],
+  skills: agentCatalog.value.skills.map(s => s.name),
+  agents: agentCatalog.value.agents.map(a => a.name),
+}))
+provide(PROMPT_TOKEN_NAMES, tokenNames)
 
 const MODEL_KEY = `knecht.chat.model:${props.projectId}`
 const model = ref<string | null>(null)
@@ -316,9 +325,6 @@ interface PaletteItem {
 }
 
 const cursor = ref(0)
-function syncCursor() {
-  cursor.value = promptRef.value?.textareaRef?.selectionStart ?? prompt.value.length
-}
 
 // Esc hides the palette for the current input; typing brings it back.
 const paletteDismissed = ref(false)
@@ -340,7 +346,7 @@ const paletteMatches = computed<PaletteItem[]>(() => {
     badge: s.source === 'project' ? 'project skill' : 'skill',
   })
   if (/^\/\S*$/.test(text)) {
-    const commandNames = new Set([...CHAT_COMMANDS.map(c => c.name.slice(1)), ...agentCatalog.value.commands.map(c => c.name)])
+    const commandNames = new Set(tokenNames.value.commands)
     const items: PaletteItem[] = [
       ...CHAT_COMMANDS.map(c => ({ label: c.name, description: c.description, insert: c.name, start: 0, end: text.length })),
       ...agentCatalog.value.commands.map(c => ({
@@ -382,7 +388,6 @@ watch(paletteMatches, () => {
 })
 watch(prompt, () => {
   paletteDismissed.value = false
-  nextTick(syncCursor)
 })
 
 function pickPaletteItem(item: PaletteItem) {
@@ -391,11 +396,7 @@ function pickPaletteItem(item: PaletteItem) {
   const nextPos = item.start + insert.length
   prompt.value = `${prompt.value.slice(0, item.start)}${insert}${after}`
   cursor.value = nextPos
-  nextTick(() => {
-    const el = promptRef.value?.textareaRef
-    el?.focus()
-    el?.setSelectionRange(nextPos, nextPos)
-  })
+  nextTick(() => promptEditor.value?.setCursor(nextPos))
 }
 
 function lastOwnPrompt(): string | null {
@@ -465,8 +466,8 @@ onUnmounted(() => window.removeEventListener('keydown', onWindowKeydown))
 
 const { el: chatBox, height: chatHeight, startResize } = useResizableHeight(320)
 
-// Last, so every hook above registers first: the chat first renders with its transcript and AI settings.
-await Promise.all([ready, projectAiRequest])
+// Last, so every hook above registers first: the chat first renders with its transcript, AI settings and chip names.
+await Promise.all([ready, projectAiRequest, catalogRequest])
 </script>
 
 <template>
@@ -562,8 +563,6 @@ await Promise.all([ready, projectAiRequest])
         <div
           class="relative"
           @keydown.capture="onPromptKeydown"
-          @keyup="syncCursor"
-          @click="syncCursor"
           @paste="onPaste"
         >
           <ul
@@ -594,17 +593,24 @@ await Promise.all([ready, projectAiRequest])
             </li>
           </ul>
           <UChatPrompt
-            ref="promptRef"
             v-model="prompt"
             class="w-full"
-            :ui="{ root: 'gap-0 sm:gap-1', base: 'sm:min-h-18' }"
-            :autofocus="false"
-            :placeholder="agentCatalog.agents.length ? 'Message the agent, / for commands and skills, @ for agents' : 'Message the agent, or type / for commands and skills'"
-            :rows="2"
-            :maxrows="8"
+            :ui="{ root: 'gap-0 sm:gap-1' }"
             :disabled="promptDisabled"
             @submit="submit(prompt)"
           >
+            <template #body="{ ui }">
+              <ChatPromptEditor
+                ref="promptEditor"
+                v-model="prompt"
+                :class="ui.body()"
+                :names="tokenNames"
+                :placeholder="agentCatalog.agents.length ? 'Message the agent, / for commands and skills, @ for agents' : 'Message the agent, or type / for commands and skills'"
+                :disabled="promptDisabled"
+                @submit="submit(prompt)"
+                @cursor="cursor = $event"
+              />
+            </template>
             <template
               v-if="files.length"
               #header
