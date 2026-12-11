@@ -17,7 +17,7 @@ export function updateSettings(patch: SettingsPatch): Settings {
 
 // Every settings response goes through this: a new secret column gets its redaction here.
 export function publicSettings(settings: Settings) {
-  const { aiKeyEnc, ...rest } = settings
+  const { aiKeyEnc, agentInstructions: _, ...rest } = settings
   return {
     ...rest,
     aiKeyConfigured: !!aiKeyEnc,

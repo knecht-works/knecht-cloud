@@ -31,12 +31,12 @@ export async function agentMemoryFiles(projectId: number): Promise<Record<string
   return files
 }
 
-// The memory dir is replaced, never merged: notes from an earlier step must not linger.
-// MEMORY.md always exists so the static path in the generated config resolves.
+// These dirs are replaced, never merged: notes from an earlier step and files removed
+// from the global config must not linger. MEMORY.md always exists so the static path in the generated config resolves.
 const INSTALL_SCRIPT = `set -e
 d=${AGENT_CONFIG_SUBDIR}
 mkdir -p "$d"
-rm -rf "$d/memory"
+rm -rf "$d/memory" "$d/skills" "$d/commands" "$d/agents"
 mkdir -p "$d/memory"
 tar -xf - -C "$d"
 [ -e "$d/memory/MEMORY.md" ] || : > "$d/memory/MEMORY.md"`

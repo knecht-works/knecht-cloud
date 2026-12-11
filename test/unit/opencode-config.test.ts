@@ -28,6 +28,13 @@ describe('buildOpencodeConfig', () => {
     expect(config.provider!.opencode!.models).toEqual({ 'claude-sonnet-9': {}, 'claude-haiku-9': {} })
   })
 
+  it('puts the global config\'s permission rules after the allow-all, so they win', () => {
+    const base = { provider: 'anthropic', region: 'eu', model: 'claude-sonnet-4-5', subtaskModel: null } as const
+    const permission = buildOpencodeConfig({ ...base, permission: { bash: { 'git push *': 'deny' } } }).permission
+    expect(Object.entries(permission as object)).toEqual([['*', 'allow'], ['bash', { 'git push *': 'deny' }]])
+    expect(buildOpencodeConfig({ ...base, permission: 'deny' }).permission).toBe('deny')
+  })
+
   it('adds the MCP servers only when there are any', () => {
     const base = { provider: 'anthropic', region: 'eu', model: 'claude-sonnet-4-5', subtaskModel: null } as const
     const server = { type: 'remote', url: 'https://mcp.example/mcp', headers: { Authorization: '{env:KNECHT_MCP_DOCS_0}' }, oauth: false, enabled: true } as const
@@ -108,16 +115,11 @@ describe('agentModelRef', () => {
 })
 
 describe('buildAgentRules', () => {
-  it('states the precedence and orders the layers by it', () => {
-    const rules = buildAgentRules('Instance rule.', 'Project rule.')
-    expect(rules).toMatch(/^# Rules\n\nThese apply to every step and message, also where the request does not mention them\. On conflict, the request of the step or message wins, then the project rules, then the instance rules\.\n\n/)
-    expect(rules).toContain('# Project rules\n\nProject rule.\n\n# Instance rules\n\nInstance rule.\n')
+  it('states the precedence over the global AGENTS.md', () => {
+    expect(buildAgentRules('Project rule.')).toBe('# Rules\n\nThese apply to every step and message, also where the request does not mention them. On conflict, the request of the step or message wins, then these project rules, then the global AGENTS.md.\n\n# Project rules\n\nProject rule.\n')
   })
 
-  it('omits empty layers entirely', () => {
-    expect(buildAgentRules('Only instance.', '  ')).toMatch(/# Instance rules\n\nOnly instance\.\n$/)
-    expect(buildAgentRules('Only instance.', '  ')).not.toContain('# Project rules')
-    expect(buildAgentRules('', 'Only project.')).toContain('# Project rules')
-    expect(buildAgentRules('', '')).toBe('')
+  it('is empty without project rules', () => {
+    expect(buildAgentRules('  ')).toBe('')
   })
 })

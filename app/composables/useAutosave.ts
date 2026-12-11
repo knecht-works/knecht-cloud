@@ -38,6 +38,13 @@ export function useAutosave(save: () => Promise<void>, delayMs = 800) {
     error.value = message
   }
 
+  function cancel() {
+    clearTimeout(timer)
+    timer = undefined
+    error.value = ''
+    state.value = 'idle'
+  }
+
   function flush(): Promise<void> {
     if (timer !== undefined) {
       clearTimeout(timer)
@@ -64,5 +71,5 @@ export function useAutosave(save: () => Promise<void>, delayMs = 800) {
     void flush()
   })
 
-  return { state, error, schedule, invalid, flush }
+  return { state, error, schedule, invalid, cancel, flush }
 }

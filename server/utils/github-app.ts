@@ -76,6 +76,56 @@ export async function listRepoBranches(owner: string, repo: string): Promise<str
   return branches.map(b => b.name)
 }
 
+export async function listRepoFolders(owner: string, repo: string, branch: string): Promise<string[]> {
+  const octokit = await getInstallationClient(owner, repo)
+  const { data: head } = await octokit.rest.repos.getBranch({ owner, repo, branch })
+  let { data } = await octokit.rest.git.getTree({ owner, repo, tree_sha: head.commit.sha, recursive: 'true' })
+  if (data.truncated) {
+    ;({ data } = await octokit.rest.git.getTree({ owner, repo, tree_sha: head.commit.sha }))
+  }
+  return data.tree
+    .filter(e => e.type === 'tree' && e.path && !/(^|\/)(node_modules|vendor)(\/|$)/.test(e.path))
+    .map(e => e.path!)
+    .sort((a, b) => a.localeCompare(b))
+}
+
+export interface RepoTreeEntry {
+  path: string
+  mode: string
+  size: number
+  sha: string
+}
+
+export type RepoTreeResult
+  = | { status: 'unchanged', sha: string }
+    | { status: 'missing-dir', sha: string }
+    | { status: 'ok', sha: string, entries: RepoTreeEntry[] }
+
+export async function readRepoTree(owner: string, repo: string, branch: string, dir = '', skipSha?: string): Promise<RepoTreeResult> {
+  const octokit = await getInstallationClient(owner, repo)
+  const { data: head } = await octokit.rest.repos.getBranch({ owner, repo, branch })
+  if (skipSha && head.commit.sha === skipSha) return { status: 'unchanged', sha: head.commit.sha }
+  let treeSha = head.commit.sha
+  for (const segment of dir.split('/').filter(Boolean)) {
+    const { data } = await octokit.rest.git.getTree({ owner, repo, tree_sha: treeSha })
+    const match = data.tree.find(e => e.type === 'tree' && e.path === segment && e.sha)
+    if (!match?.sha) return { status: 'missing-dir', sha: head.commit.sha }
+    treeSha = match.sha
+  }
+  const { data } = await octokit.rest.git.getTree({ owner, repo, tree_sha: treeSha, recursive: 'true' })
+  if (data.truncated) throw new Error(`${owner}/${repo} has too many files to read its tree`)
+  const entries = data.tree
+    .filter(e => e.type === 'blob' && e.path && e.sha && e.mode)
+    .map(e => ({ path: e.path!, mode: e.mode!, size: e.size ?? 0, sha: e.sha! }))
+  return { status: 'ok', sha: head.commit.sha, entries }
+}
+
+export async function readRepoBlob(owner: string, repo: string, sha: string): Promise<Buffer> {
+  const octokit = await getInstallationClient(owner, repo)
+  const { data } = await octokit.rest.git.getBlob({ owner, repo, file_sha: sha })
+  return Buffer.from(data.content, data.encoding === 'base64' ? 'base64' : 'utf8')
+}
+
 // `<slug>[bot]` with the bot's noreply address is what makes GitHub link
 // commits to the app's avatar and profile.
 let cachedBotIdentity: { name: string, email: string } | null = null

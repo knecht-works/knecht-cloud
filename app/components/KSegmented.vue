@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="T extends string">
+import KInset from '~/components/KInset.vue'
 import { UTooltip } from '#components'
 
 const model = defineModel<T>({ required: true })
@@ -9,7 +10,10 @@ defineProps<{
 </script>
 
 <template>
-  <div class="flex rounded-md border border-default p-0.5">
+  <KInset
+    flush
+    class="flex p-0.5"
+  >
     <UTooltip
       v-for="o in options"
       :key="o.value"
@@ -18,7 +22,7 @@ defineProps<{
     >
       <button
         type="button"
-        class="flex-auto cursor-pointer rounded px-2.5 py-1 text-xs transition-colors"
+        class="flex-auto cursor-pointer whitespace-nowrap rounded px-2.5 py-1 text-sm transition-colors"
         :class="model === o.value ? 'bg-accented text-highlighted' : 'text-muted hover:text-default'"
         :aria-pressed="model === o.value"
         @click="model = o.value"
@@ -26,5 +30,5 @@ defineProps<{
         {{ o.label }}
       </button>
     </UTooltip>
-  </div>
+  </KInset>
 </template>

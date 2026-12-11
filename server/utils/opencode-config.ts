@@ -16,6 +16,8 @@ export interface OpencodeConfigInput {
   model: string
   subtaskModel: string | null
   mcp?: Record<string, OpencodeMcpServer>
+  // From the global opencode.json.
+  permission?: unknown
 }
 
 export type OpencodeMcpServer = {
@@ -35,7 +37,7 @@ export interface OpencodeConfig {
   $schema: string
   instructions: string[]
   model: string
-  permission: 'allow'
+  permission: unknown
   small_model?: string
   provider?: Record<string, {
     npm?: string
@@ -55,24 +57,25 @@ export function agentModelRef(provider: AiProviderId, bareModel: string): string
   return `${key}/${bareModel}`
 }
 
-const RULES_PRECEDENCE = '# Rules\n\nThese apply to every step and message, also where the request does not mention them. On conflict, the request of the step or message wins, then the project rules, then the instance rules.'
+const RULES_PRECEDENCE = '# Rules\n\nThese apply to every step and message, also where the request does not mention them. On conflict, the request of the step or message wins, then these project rules, then the global AGENTS.md.'
 
-export function buildAgentRules(instance: string, project: string): string {
-  const sections: string[] = []
-  if (project.trim()) sections.push(`# Project rules\n\n${project.trim()}`)
-  if (instance.trim()) sections.push(`# Instance rules\n\n${instance.trim()}`)
-  return sections.length ? `${[RULES_PRECEDENCE, ...sections].join('\n\n')}\n` : ''
+export function buildAgentRules(project: string): string {
+  return project.trim() ? `${RULES_PRECEDENCE}\n\n# Project rules\n\n${project.trim()}\n` : ''
 }
 
 export function buildOpencodeConfig(input: OpencodeConfigInput): OpencodeConfig {
   const models = [input.model, ...(input.subtaskModel ? [input.subtaskModel] : [])]
     .map(stripLegacyModelPrefix)
   // The sandbox is the permission boundary; without this every tool call would stall on approval.
+  // opencode applies the last matching rule, so the global config's rules narrow the allow down.
+  const permission = typeof input.permission === 'object' && input.permission !== null && !Array.isArray(input.permission)
+    ? { '*': 'allow', ...input.permission }
+    : input.permission ?? 'allow'
   const config: OpencodeConfig = {
     $schema: 'https://opencode.ai/config.json',
     instructions: [RULES_PATH, MEMORY_INDEX_PATH],
     model: agentModelRef(input.provider, models[0]!),
-    permission: 'allow',
+    permission,
   }
   if (input.subtaskModel) config.small_model = agentModelRef(input.provider, models[1]!)
   if (input.mcp && Object.keys(input.mcp).length) config.mcp = input.mcp

@@ -30,14 +30,6 @@ describe('PATCH /api/settings', () => {
     access.owner = true
   })
 
-  it('lets any member change the agent instructions', async () => {
-    access.owner = false
-    const res = await send({ agentInstructions: 'Answer in German.' })
-    access.owner = true
-    expect(res.status).toBe(200)
-    expect(res.json).toMatchObject({ agentInstructions: 'Answer in German.' })
-  })
-
   it('drops the key and models on a provider switch unless the patch brings a key', async () => {
     updateSettings({ aiProvider: 'opencode', aiKeyEnc: 'old-key', aiModel: 'claude-opus-5-5', aiSubtaskModel: 'claude-sonnet-5' })
     expect((await send({ aiProvider: 'anthropic' })).status).toBe(200)
