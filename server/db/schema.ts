@@ -396,7 +396,9 @@ export const settings = sqliteTable('settings', {
   idleStopMinutes: integer('idle_stop_minutes').notNull().default(120),
   previewRetentionDays: integer('preview_retention_days').notNull().default(7),
   archiveRetentionDays: integer('archive_retention_days').notNull().default(30),
-  maxConcurrentRuns: integer('max_concurrent_runs').notNull().default(2),
+  // Both null until someone sets them: derived from the host's memory (server/utils/capacity.ts).
+  maxConcurrentRuns: integer('max_concurrent_runs'),
+  maxRunningPreviews: integer('max_running_previews'),
 
   previewAccess: text('preview_access', { enum: PREVIEW_ACCESS }).notNull().default('login'),
   shareLinkHours: integer('share_link_hours'),

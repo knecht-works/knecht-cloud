@@ -243,6 +243,22 @@ describe('runner', () => {
     expect(getSessionRow(byHand.sessionId).envState).toBe('up')
   })
 
+  it('counts the start and the end of a run as the last activity of its session', async () => {
+    const project = makeProject()
+    const stale = new Date(Date.now() - 86_400_000)
+    const session = makeSession(project, { envState: 'up', previewLastSeen: stale })
+    const run = makeRun(project, [{ type: 'bash', id: 'work', command: 'sleep 0.5' }], { sessionId: session.id })
+    const lastActivity = () => getSessionRow(session.id).previewLastSeen!.getTime()
+
+    const done = startRun(run.id, project)
+    await vi.waitFor(() => expect(getSteps(run.id)).toHaveLength(1))
+    expect(lastActivity()).toBeGreaterThan(stale.getTime())
+
+    db.update(schema.sessions).set({ previewLastSeen: stale }).where(eq(schema.sessions.id, session.id)).run()
+    await done
+    expect(lastActivity()).toBeGreaterThan(stale.getTime())
+  })
+
   it('leaves a session without a boot step up as a code session', async () => {
     const { run } = await execute([{ type: 'bash', id: 'noop', command: 'true' }])
     const session = db.select().from(schema.sessions).where(eq(schema.sessions.id, run.sessionId)).get()!

@@ -3,10 +3,20 @@ import { keyPreview } from '#shared/utils/key-preview'
 import { decrypt } from '#server/utils/crypto'
 import { defaultSshTarget } from '#server/utils/ssh'
 import { settingsPreset } from '#server/utils/settings-preset'
+import { autoCapacity, type Capacity, hostMemoryMb } from '#server/utils/capacity'
 import type { Settings } from '#server/db/schema'
 
 export function getSettings(): Settings {
   return { ...getSettingsRow(), ...settingsPreset().overrides }
+}
+
+export function capacityLimits(): Capacity {
+  const auto = autoCapacity(hostMemoryMb())
+  const { maxConcurrentRuns, maxRunningPreviews } = getSettings()
+  return {
+    maxConcurrentRuns: Math.max(1, maxConcurrentRuns ?? auto.maxConcurrentRuns),
+    maxRunningPreviews: Math.max(1, maxRunningPreviews ?? auto.maxRunningPreviews),
+  }
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'id'>>
@@ -23,6 +33,7 @@ export function publicSettings(settings: Settings) {
     aiKeyConfigured: !!aiKeyEnc,
     aiKeyPreview: aiKeyEnc ? encKeyPreview(aiKeyEnc) : undefined,
     sshTargetDefault: defaultSshTarget(),
+    capacityAuto: autoCapacity(hostMemoryMb()),
     presetKeys: settingsPreset().keys,
   }
 }
