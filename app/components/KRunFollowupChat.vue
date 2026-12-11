@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CHAT_COMMANDS, CLEAR_COMMAND, COMPACT_COMMAND } from '#shared/utils/followup'
+import { CHAT_COMMANDS, CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
 import { parseSlashCommand, type AgentCatalog } from '#shared/utils/agent-config'
 import type { EnvState } from '#shared/utils/run'
 import type { RunStatus } from '~/utils/dashboard'
@@ -26,7 +26,7 @@ import KPanel from '~/components/KPanel.vue'
 import KIconButton from '~/components/KIconButton.vue'
 import KLink from '~/components/KLink.vue'
 import KAlertBanner from '~/components/KAlertBanner.vue'
-import { UButton, UChatMessages, UChatPromptSubmit, UChatPrompt } from '#components'
+import { UButton, UChatAttachment, UChatMessages, UChatPromptSubmit, UChatPrompt } from '#components'
 
 const props = defineProps<{
   runId: number
@@ -181,27 +181,6 @@ function addFiles(list: Iterable<File>) {
 function removeFile(i: number) {
   files.value.splice(i, 1)
 }
-const previews = new Map<File, string>()
-function attachmentPreview(file: File): string | undefined {
-  if (!file.type.startsWith('image/')) return undefined
-  let url = previews.get(file)
-  if (!url) {
-    url = URL.createObjectURL(file)
-    previews.set(file, url)
-  }
-  return url
-}
-watch(files, (current) => {
-  for (const [file, url] of previews) {
-    if (!current.includes(file)) {
-      URL.revokeObjectURL(url)
-      previews.delete(file)
-    }
-  }
-}, { deep: true })
-onUnmounted(() => {
-  for (const url of previews.values()) URL.revokeObjectURL(url)
-})
 function onFilesPicked(e: Event) {
   const input = e.target as HTMLInputElement
   addFiles(input.files ?? [])
@@ -601,19 +580,15 @@ await Promise.all([ready, projectAiRequest])
               #header
             >
               <div class="flex flex-wrap items-center gap-1.5">
-                <UButton
+                <UChatAttachment
                   v-for="(file, i) in files"
                   :key="`${file.name}-${file.size}`"
-                  :avatar="attachmentPreview(file) ? { src: attachmentPreview(file) } : undefined"
-                  :icon="attachmentPreview(file) ? undefined : 'i-lucide-file'"
-                  color="neutral"
-                  variant="subtle"
-                  size="xs"
-                  trailing-icon="i-lucide-x"
-                  @click="removeFile(i)"
-                >
-                  <span class="max-w-48 truncate">{{ file.name }}</span>
-                </UButton>
+                  :file="file"
+                  :type="inlineAttachmentType(file.type) ?? 'application/octet-stream'"
+                  :ui="{ root: 'bg-accented pe-9', leading: 'bg-default', remove: 'absolute top-1 end-1 m-0' }"
+                  removable
+                  @remove="removeFile(i)"
+                />
               </div>
             </template>
             <template #footer>
