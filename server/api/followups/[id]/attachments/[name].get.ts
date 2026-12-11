@@ -4,8 +4,7 @@ import { getFollowup } from '#server/stores/followups'
 import { followupAttachmentsDir } from '#server/utils/attachments'
 import { defineEventHandler, getRouterParam, createError, setHeader, sendStream } from 'h3'
 import { requireIntParam } from '#server/utils/http'
-
-const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'])
+import { inlineAttachmentType } from '#shared/utils/followup'
 
 export default defineEventHandler((event) => {
   const id = requireIntParam(event)
@@ -16,10 +15,8 @@ export default defineEventHandler((event) => {
   if (!attachment || !path || !existsSync(path)) {
     throw createError({ statusCode: 404, statusMessage: 'Attachment not found' })
   }
-  // Uploaders pick the type: only raster images are ever rendered by the browser, anything else is a download.
-  const type = attachment.type.split(/[;,]/)[0]!.trim().toLowerCase()
-  const image = INLINE_IMAGE_TYPES.has(type)
-  setHeader(event, 'content-type', image ? type : 'application/octet-stream')
+  const image = inlineAttachmentType(attachment.type)
+  setHeader(event, 'content-type', image ?? 'application/octet-stream')
   setHeader(event, 'x-content-type-options', 'nosniff')
   if (!image) setHeader(event, 'content-disposition', `attachment; filename="${attachment.name}"`)
   setHeader(event, 'content-length', attachment.size)
