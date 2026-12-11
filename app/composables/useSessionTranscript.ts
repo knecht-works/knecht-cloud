@@ -1,5 +1,6 @@
 import { CLEAR_COMMAND, COMPACT_COMMAND, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
 import type { RunStatus } from '~/utils/dashboard'
+import type { IntegrationId } from '#shared/utils/integrations'
 import { ref, computed, watch } from 'vue'
 import { useFetch, $fetch } from '#imports'
 import { useEventSource } from '~/composables/useEventSource'
@@ -42,6 +43,7 @@ export interface ChatTurn {
   attachments: ChatAttachment[]
   requestedBy: string | null
   origin: 'dashboard' | 'mention' | 'agent' | 'workflow'
+  via?: IntegrationId | null
   freshContext: boolean
   status: FollowupStatus
   error: string | null

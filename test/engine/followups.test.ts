@@ -267,3 +267,17 @@ describe('agent follow-ups after knecht-preview', () => {
     expect(agent.messages.at(-1)).not.toContain('What you wanted to do with it')
   })
 })
+
+describe('follow-up transcript', () => {
+  it('names the integration a mention came from', async () => {
+    const { sessionTranscript } = await import('#server/utils/transcript')
+    const project = makeProject()
+    const run = makeRun(project, [], { status: 'success' })
+    const ticket = attachTestObject(run.sessionId, { integration: 'jira', kind: 'issue', key: 'CC-1' })
+    db.insert(schema.followups).values([
+      { sessionId: run.sessionId, runId: run.id, prompt: '@Knecht /review', origin: 'mention', objectId: ticket.id },
+      { sessionId: run.sessionId, runId: run.id, prompt: 'more', origin: 'dashboard' },
+    ]).run()
+    expect(sessionTranscript(run.sessionId).followups.map(f => f.via)).toEqual(['jira', null])
+  })
+})
