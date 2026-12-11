@@ -120,7 +120,7 @@ const updateTarget = computed(() =>
     />
 
     <aside
-      class="fixed inset-y-0 left-0 z-40 flex h-full w-64 flex-none flex-col border-r border-default bg-base transition-[transform,width] duration-200 lg:static lg:z-20 lg:translate-x-0"
+      class="fixed inset-y-0 left-0 z-40 flex h-full w-64 flex-none flex-col border-r border-default bg-base transition-[transform,width] duration-200 lg:static lg:z-20 lg:ml-[max(0px,calc((100vw-140rem)/2))] lg:translate-x-0 min-[2241px]:border-l"
       :class="[
         mobileNavOpen ? 'translate-x-0' : '-translate-x-full',
         collapsed ? 'lg:w-16' : 'lg:w-56',
@@ -346,7 +346,10 @@ const updateTarget = computed(() =>
     </aside>
 
     <main class="relative z-10 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] lg:[scrollbar-gutter:stable]">
-      <div class="mx-auto max-w-480 px-4 pt-4 pb-6 sm:px-6 lg:px-8 lg:pt-5 lg:pb-7">
+      <div
+        class="px-4 pt-4 pb-6 sm:px-6 lg:px-8 lg:pt-5 lg:pb-7"
+        :class="collapsed ? 'lg:max-w-[calc(140rem-4rem)]' : 'lg:max-w-[calc(140rem-14rem)]'"
+      >
         <slot />
       </div>
     </main>
