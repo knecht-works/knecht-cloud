@@ -56,7 +56,8 @@ export async function startFollowup(followupId: number): Promise<void> {
     const controller = new AbortController()
     controllers.set(session.id, controller)
     const log = (text: string) => transcriptSink(session.id, followupId).item(notice(text.trim()))
-    await takeObject(session, run.id, project, log)
+    const fromThread = answersThread(followup)
+    if (fromThread) await takeObject(session, run.id, project, log)
     try {
       const reply = await execFollowup(followup, session, run, project, controller)
       finishFollowup(followupId, 'success')
@@ -74,7 +75,8 @@ export async function startFollowup(followupId: number): Promise<void> {
     finally {
       controllers.delete(session.id)
     }
-    await handBackObject(session, run.id, project, log)
+    // A dashboard turn never takes the ticket, but a run that ended during it left the hand-back to this turn.
+    await handBackObject(session, run.id, project, fromThread ? log : () => {})
   }
   catch (e) {
     finishFollowup(followupId, 'failed', (e as Error).message)
@@ -118,8 +120,12 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
 }
 
 // An agent follow-up has a thread to answer only when it continues a mention.
+function answersThread(followup: Followup): boolean {
+  return followup.origin === 'mention' || (followup.origin === 'agent' && !!followup.replyTo)
+}
+
 async function postMentionReply(followup: Followup, session: Session, project: Project, text: string): Promise<void> {
-  const object = followup.origin === 'mention' || (followup.origin === 'agent' && followup.replyTo) ? workObject(session.id, followup.objectId) : null
+  const object = answersThread(followup) ? workObject(session.id, followup.objectId) : null
   if (!object) return
   if (agentRepliedSince(session.id, followup.startedAt ?? followup.createdAt)) return
   // The agent asked for a preview: the turn after the boot answers the thread.
