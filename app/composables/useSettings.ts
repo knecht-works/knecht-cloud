@@ -14,7 +14,6 @@ export interface DashboardSettings {
   aiRegion: string
   aiModel: string | null
   aiSubtaskModel?: string | null
-  agentInstructions: string
   aiKeyConfigured?: boolean
   aiKeyPreview?: string
   sshTarget?: string | null

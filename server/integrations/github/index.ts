@@ -2,6 +2,7 @@ import { getGithubAppRow } from '#server/stores/github-app'
 import { getProjectByRepo } from '#server/stores/projects'
 import { addCommentReaction, addIssueLabels, createIssueComment, listRepoLabels, removeIssueLabel } from '#server/utils/github-app'
 import { githubAppCredentials } from '#server/utils/github-credentials'
+import { onAgentConfigRepoPush } from '#server/utils/agent-config'
 import { tryParseJson } from '#server/utils/json'
 import { hasVerifiedIdentity } from '#server/stores/members'
 import { verifySha256Signature } from '#server/utils/signature'
@@ -57,6 +58,7 @@ export const github: Integration = {
     async parse(raw, header) {
       const name = header('x-github-event') ?? ''
       const payload = (tryParseJson(raw) ?? {}) as GithubPayload
+      if (name === 'push' && payload.ref?.startsWith('refs/heads/')) onAgentConfigRepoPush(payload.repository?.full_name, payload.ref.slice('refs/heads/'.length))
       const repoId = payload.repository?.id
       const project = repoId ? getProjectByRepo('github', String(repoId)) : undefined
       if (!project) return null

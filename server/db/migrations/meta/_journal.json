@@ -624,6 +624,13 @@
       "when": 1796642639867,
       "tag": "0088_auto-update-timezone",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "6",
+      "when": 1796977772499,
+      "tag": "0089_agent-config",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ import { matchBrackets } from 'prism-code-editor/match-brackets'
 import 'prism-code-editor/prism/languages/bash'
 import 'prism-code-editor/prism/languages/javascript'
 import 'prism-code-editor/prism/languages/markdown'
+import 'prism-code-editor/prism/languages/yaml'
 import 'prism-code-editor/languages/bash'
 import 'prism-code-editor/languages/clike'
 import 'prism-code-editor/layout.css'
@@ -50,6 +51,7 @@ defineExpose({ editor })
 <template>
   <div
     class="k-code-editor relative"
+    :class="disabled ? 'cursor-not-allowed opacity-75 [&_textarea]:cursor-not-allowed [&_textarea]:caret-transparent!' : ''"
     :style="{ '--code-min-lines': rows ?? 3, '--code-max-height': maxHeight ? `${maxHeight}px` : 'none' }"
   >
     <div ref="host" />

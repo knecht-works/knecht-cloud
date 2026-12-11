@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { AgentTurnBlocked, logSink, notice, openAgent, teeSink, type AgentSession, type TranscriptSink } from '#server/daemon/agent'
 import { type AiOutputField, type AiOutputType, parseAiOutputSpec } from '#shared/utils/workflow'
 import { AI_PROVIDERS, type AiProviderId, MODEL_NAME_RE, aiProviderSpec, stripLegacyModelPrefix } from '#shared/utils/ai'
-import { getSettings } from '#server/utils/settings'
 import { type AiConnection, resolveAiConnection } from '#server/utils/ai-connection'
 import { decrypt } from '#server/utils/crypto'
 import { tryParseJson } from '#server/utils/json'
@@ -10,6 +9,7 @@ import { bridgeEnv } from '#server/utils/knecht-env'
 import { agentMemoryFiles, installAgentFiles, persistAgentMemory } from '#server/utils/agent-memory'
 import { AGENT_KEY_ENV, agentModelRef, buildAgentRules, buildOpencodeConfig } from '#server/utils/opencode-config'
 import { readSandboxAsset } from '#server/utils/sandbox-assets'
+import { agentConfigRules, sandboxAgentConfig } from '#server/utils/agent-config'
 import { prepareMcp } from '#server/utils/mcp'
 import { AGENT_BROWSER_CONFIG_FILE, agentBrowserConfig, agentBrowserMcp } from '#server/utils/agent-browser'
 import { AGENT_BROWSER_MCP } from '#shared/utils/mcp'
@@ -240,8 +240,8 @@ async function refreshTicket(rt: ActionRuntime): Promise<string> {
   const integration = getIntegration(object.integration)
   const dir = snapshotDir(object.key)
   // Read up front, the rules slip by the end of a task: a "fix it and open a PR" left the status as it was.
-  const hasRules = !!(getSettings().agentInstructions.trim() || rt.project.agentInstructions.trim())
-  const finish = hasRules ? ` Before your last reply, do what .knecht/opencode/rules.md asks for the ${describeObject(object)} at this point, such as moving its status.` : ''
+  const rules = [rt.project.agentInstructions.trim() && '.knecht/opencode/rules.md', agentConfigRules().trim() && '.knecht/opencode/AGENTS.md'].filter(Boolean)
+  const finish = rules.length ? ` Before your last reply, do what ${rules.join(' and ')} ${rules.length === 1 ? 'asks' : 'ask'} for the ${describeObject(object)} at this point, such as moving its status.` : ''
   const since = freshTicketSince(rt.sessionId, integration)
   if (since && await rt.sandbox.exec(['sh', '-c', 'test -f "$1" && echo yes || true', 'sh', `${dir}/ticket.md`]).then(out => out.trim() === 'yes')) {
     return `The ${describeObject(object)} is current in ${dir}/ticket.md (fetched ${since.toISOString()}, unchanged since).${finish}\n\n`
@@ -310,7 +310,6 @@ async function readOutputFile(
 }
 
 async function writeAgentConfig(rt: ActionRuntime, bareModel: string, connection: AiConnection, sink: TranscriptSink): Promise<Record<string, string>> {
-  const settings = getSettings()
   const mcp = await prepareMcp(rt.project.id)
   for (const text of mcp.notices) sink.item(notice(text))
   const files: Record<string, string | Uint8Array> = {}
@@ -319,17 +318,24 @@ async function writeAgentConfig(rt: ActionRuntime, bareModel: string, connection
     mcp.servers[AGENT_BROWSER_MCP] = agentBrowserMcp()
     files[AGENT_BROWSER_CONFIG_FILE] = agentBrowserConfig(rt.sessionId)
   }
-  const agents = await readSandboxAsset('opencode/AGENTS.md')
-  if (agents) files['AGENTS.md'] = agents
+  const global = sandboxAgentConfig()
+  Object.assign(files, global.files)
+  const agents = (await readSandboxAsset('opencode/AGENTS.md'))?.toString('utf8') ?? ''
+  const allAgents = [agents.trimEnd(), global.rules.trim()].filter(Boolean).join('\n\n')
+  if (allAgents) files['AGENTS.md'] = `${allAgents}\n`
   // Always written, empty when unset, so the static path in the generated config resolves.
-  files['rules.md'] = buildAgentRules(settings.agentInstructions, rt.project.agentInstructions)
-  files['opencode.json'] = JSON.stringify(buildOpencodeConfig({
-    provider: connection.aiProvider as AiProviderId,
-    region: connection.aiRegion,
-    model: bareModel,
-    subtaskModel: connection.aiSubtaskModel,
-    mcp: mcp.servers,
-  }), null, 2)
+  files['rules.md'] = buildAgentRules(rt.project.agentInstructions)
+  files['opencode.json'] = JSON.stringify({
+    ...global.config,
+    ...buildOpencodeConfig({
+      provider: connection.aiProvider as AiProviderId,
+      region: connection.aiRegion,
+      model: bareModel,
+      subtaskModel: connection.aiSubtaskModel,
+      mcp: mcp.servers,
+      permission: global.config.permission,
+    }),
+  }, null, 2)
   for (const [name, text] of Object.entries(await agentMemoryFiles(rt.project.id))) files[`memory/${name}`] = text
   await installAgentFiles(rt.sandbox, files)
   return mcp.env

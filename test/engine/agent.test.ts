@@ -72,6 +72,29 @@ describe('ai step over ACP', () => {
     expect(config).toMatchObject({ model: 'anthropic/claude-sonnet-4-5', permission: 'allow' })
   })
 
+  it('installs the global opencode config next to Knecht\'s own, its permissions narrowing Knecht\'s allow', async () => {
+    const { replaceAgentConfig } = await import('#server/utils/agent-config')
+    replaceAgentConfig([
+      ['AGENTS.md', Buffer.from('# Team rules\n')],
+      ['opencode.json', Buffer.from('{"model":"x/y","permission":{"bash":{"git push *":"deny"}},"agent":{"reviewer":{"description":"Reviews"}}}')],
+      ['skills/review/SKILL.md', Buffer.from('---\ndescription: Review\n---\n')],
+    ])
+    try {
+      const { run } = await runAi({})
+      const dir = `${checkoutDirOf(run.id)}/.knecht/opencode`
+      expect(readFileSync(`${dir}/AGENTS.md`, 'utf8')).toBe('# Knecht sandbox instructions\n\n# Team rules\n')
+      expect(readFileSync(`${dir}/skills/review/SKILL.md`, 'utf8')).toBe('---\ndescription: Review\n---\n')
+      expect(JSON.parse(readFileSync(`${dir}/opencode.json`, 'utf8'))).toMatchObject({
+        model: 'anthropic/claude-sonnet-4-5',
+        permission: { '*': 'allow', 'bash': { 'git push *': 'deny' } },
+        agent: { reviewer: { description: 'Reviews' } },
+      })
+    }
+    finally {
+      replaceAgentConfig([])
+    }
+  })
+
   it('runs on the project\'s own AI connection when it has one', async () => {
     const project = makeProject()
     setProjectAiSettings(project.id, { aiProvider: 'openai', aiRegion: 'eu', aiKeyEnc: encrypt('sk-project'), aiModel: 'gpt-5', aiSubtaskModel: 'gpt-5-mini' })

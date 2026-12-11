@@ -95,7 +95,7 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
       </template>
       <div>
         <p class="mb-2.5 text-xs leading-relaxed text-muted">
-          Rules the agent follows in this project only, on top of the instructions from the global
+          Rules the agent follows in this project only, on top of the global AGENTS.md from the
           <KLink
             to="/settings/agent"
           >Agent settings</KLink>.
