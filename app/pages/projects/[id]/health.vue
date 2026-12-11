@@ -28,7 +28,7 @@ const dependencies = computed(() => health.value?.dependencies.filter(d => d.key
         class="xl:flex-1"
       />
       <div
-        v-if="security?.plan?.issues.length"
+        v-if="security?.plan"
         class="k-card flex min-w-0 items-center px-4.5 py-4 xl:flex-1"
       >
         <KSecurityDonut
