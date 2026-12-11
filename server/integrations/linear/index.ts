@@ -134,6 +134,7 @@ async function parseComment(commentId: string, name: string): Promise<WebhookDel
         body: comment.body ?? '',
         object,
         selfId: linearCredentials()?.accountId,
+        selfName: linearCredentials()?.accountName,
         mentionedIds: bodyDataMentionIds(comment.bodyData),
       }),
       thread: comment.parent?.id ?? comment.id,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchTrackerEvent, trackerComment, trackerStatusChange, trackerTriggerForm, type TrackerChange, type TrackerDef } from '#server/integrations/tracker'
+import { matchTrackerEvent, trackerComment, withoutLeadingMention, trackerStatusChange, trackerTriggerForm, type TrackerChange, type TrackerDef } from '#server/integrations/tracker'
 import { htmlMentionIds } from '#server/integrations/plane/html'
 import type { TriggerConfig, TriggerEventConfig } from '#shared/utils/trigger-form'
 import { allOf, noneOf } from '../helpers/trigger-conditions'
@@ -147,7 +147,7 @@ describe('trackerStatusChange', () => {
 
 describe('trackerComment', () => {
   const comment = (body: string, authorId: string, mentionedIds: string[] = [], selfId: string | null = 'knecht') =>
-    trackerComment({ id: '1', author: { id: authorId, name: authorId }, body, object: change().issue.object, selfId, mentionedIds })
+    trackerComment({ id: '1', author: { id: authorId, name: authorId }, body, object: change().issue.object, selfId, selfName: 'Knecht Bot', mentionedIds })
 
   it('reads a structured mention of the connection account and the plain handle', () => {
     expect(comment('please', 'ann', ['knecht']).mentionsKnecht).toBe(true)
@@ -156,10 +156,28 @@ describe('trackerComment', () => {
     expect(comment('mail knecht@acme.test', 'ann').mentionsKnecht).toBe(false)
   })
 
+  it('starts the body after the mention that addresses Knecht', () => {
+    expect(comment('@Knecht Bot /review the footer', 'ann', ['knecht'])).toMatchObject({ body: '/review the footer', mentionsKnecht: true })
+    expect(comment('@knecht please', 'ann').body).toBe('please')
+    expect(comment('@ann can @Knecht Bot help?', 'bob', ['knecht']).body).toBe('@ann can @Knecht Bot help?')
+  })
+
   it('marks comments of the connection account as its own', () => {
     expect(comment('@knecht done', 'knecht').fromSelf).toBe(true)
     expect(comment('@knecht done', 'ann').fromSelf).toBe(false)
     expect(comment('@knecht done', '', [], '').fromSelf).toBe(false)
+  })
+})
+
+describe('withoutLeadingMention', () => {
+  it('drops only the Knecht mention a comment opens with', () => {
+    const names = ['Knecht Bot', 'knecht']
+    expect(withoutLeadingMention('@Knecht Bot /todo now', names)).toBe('/todo now')
+    expect(withoutLeadingMention('@knecht, please look', names)).toBe('please look')
+    expect(withoutLeadingMention('@alice /todo', names)).toBe('@alice /todo')
+    expect(withoutLeadingMention('@knecht-works /todo', names)).toBe('@knecht-works /todo')
+    expect(withoutLeadingMention('Hey @Knecht /todo', names)).toBe('Hey @Knecht /todo')
+    expect(withoutLeadingMention('@Knecht', names)).toBe('@Knecht')
   })
 })
 

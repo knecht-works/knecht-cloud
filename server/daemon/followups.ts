@@ -16,7 +16,7 @@ import { reviveEnv } from '#server/daemon/envs'
 import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { COMPACT_COMMAND } from '#shared/utils/followup'
 import { sessionAgentCatalog } from '#server/utils/agent-catalog'
-import { matchCommand, referencedSkills, skillHint, stripLeadingMentions } from '#shared/utils/agent-config'
+import { matchCommand, referencedSkills, skillHint } from '#shared/utils/agent-config'
 import { followupAttachmentsDir, SANDBOX_ATTACHMENTS_DIR, sandboxAttachmentPath } from '#server/utils/attachments'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow, isBaseBranch, requireSession, updateSession } from '#server/stores/sessions'
@@ -108,7 +108,7 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
   const boot = followup.origin === 'agent' ? await bootPreview(rt, sink, followup) : null
   const catalog = sessionAgentCatalog(session.id)
   const hint = skillHint(referencedSkills(followup.prompt, catalog.skills.map(s => s.name)))
-  const command = boot === null ? matchCommand(catalog, followup.origin === 'mention' ? stripLeadingMentions(followup.prompt) : followup.prompt) : null
+  const command = boot === null ? matchCommand(catalog, followup.prompt) : null
   const reply = command
     ? await runFollowupPrompt(rt, followup.prompt, sink, followup.model, { command, syntheticContext: followupContext(followup, session, hint) })
     : await runFollowupPrompt(rt, boot === null ? followupMessage(followup, session, hint) : continueMessage(followup, session, boot), sink, followup.model)

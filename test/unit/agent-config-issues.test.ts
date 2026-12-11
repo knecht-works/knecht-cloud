@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agentConfigIssues, extractAgentCatalog, matchCommand, mergeAgentCatalogs, parseSlashCommand, referencedSkills, skillHint, stripLeadingMentions } from '#shared/utils/agent-config'
+import { agentConfigIssues, extractAgentCatalog, matchCommand, mergeAgentCatalogs, parseSlashCommand, referencedSkills, skillHint } from '#shared/utils/agent-config'
 
 const levels = (path: string, content: string, paths = [path]) => agentConfigIssues(path, content, paths).map(i => i.level)
 
@@ -115,19 +115,13 @@ describe('parseSlashCommand', () => {
   })
 })
 
-describe('matchCommand & stripLeadingMentions', () => {
+describe('matchCommand', () => {
   const catalog = { commands: [{ name: 'todo', description: '', source: 'global' as const }], agents: [], skills: [] }
 
   it('runs only known commands', () => {
     expect(matchCommand(catalog, '/todo in src')).toEqual({ name: 'todo', args: 'in src' })
     expect(matchCommand(catalog, '/unknown')).toBeNull()
     expect(matchCommand(catalog, 'please /todo')).toBeNull()
-  })
-
-  it('finds a command behind the mentions a comment opens with', () => {
-    expect(matchCommand(catalog, stripLeadingMentions('@Knecht /todo'))).toEqual({ name: 'todo', args: '' })
-    expect(matchCommand(catalog, stripLeadingMentions('@knecht-bot @alice /todo now'))).toEqual({ name: 'todo', args: 'now' })
-    expect(stripLeadingMentions('Hey @Knecht /todo')).toBe('Hey @Knecht /todo')
   })
 })
 
