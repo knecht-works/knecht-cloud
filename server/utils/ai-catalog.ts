@@ -1,4 +1,4 @@
-import { type AiModel, type AiProviderId, aiProviderSpec, langdockAnthropicBaseUrl, langdockBaseUrl } from '#shared/utils/ai'
+import { AI_PROVIDERS, type AiModel, type AiProviderId, aiProviderSpec, langdockAnthropicBaseUrl, langdockBaseUrl } from '#shared/utils/ai'
 import type { Settings } from '#server/db/schema'
 import { decrypt } from '#server/utils/crypto'
 
@@ -86,12 +86,29 @@ interface RegistryProvider extends RegistryRoute {
 
 let registryCache: { at: number, registry: Record<string, RegistryProvider> } | null = null
 
+function pruneRegistry(raw: Record<string, RegistryProvider>): Record<string, RegistryProvider> {
+  const kept: Record<string, RegistryProvider> = {}
+  for (const { id } of AI_PROVIDERS) {
+    const entry = raw[id]
+    if (!entry) continue
+    const models: NonNullable<RegistryProvider['models']> = {}
+    for (const [modelId, m] of Object.entries(entry.models ?? {})) {
+      models[modelId] = {
+        ...(m.name ? { name: m.name } : {}),
+        ...(m.provider ? { provider: { npm: m.provider.npm, api: m.provider.api } } : {}),
+      }
+    }
+    kept[id] = { name: entry.name, npm: entry.npm, api: entry.api, models }
+  }
+  return kept
+}
+
 async function loadRegistry(): Promise<Record<string, RegistryProvider>> {
   if (registryCache && Date.now() - registryCache.at < REGISTRY_TTL_MS) return registryCache.registry
   try {
     const res = await fetch('https://models.dev/api.json', { signal: AbortSignal.timeout(15_000) })
     if (!res.ok) throw new Error(`models.dev responded ${res.status}`)
-    registryCache = { at: Date.now(), registry: await res.json() as Record<string, RegistryProvider> }
+    registryCache = { at: Date.now(), registry: pruneRegistry(await res.json() as Record<string, RegistryProvider>) }
     return registryCache.registry
   }
   catch (e) {
