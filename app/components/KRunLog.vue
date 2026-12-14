@@ -58,16 +58,50 @@ interface LogSection {
 }
 
 const preludeKey = (run: LogRun): SectionKey => `${run.id}:prelude`
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+
+interface CachedRunSections {
+  log: string
+  cutsKey: string
+  clamped: boolean
+  lastStartChar: number
+  prefix: LogSection[]
+  sections: LogSection[]
+}
+
+const sectionCache = new Map<number, CachedRunSections>()
+
+function runCutsKey(rows: RunLogRow[]): string {
+  return rows.map(r => `${r.id}:${r.logStart ?? 0}`).join(',')
+}
 
 // Clamped: the steps poll can deliver a row whose offset points past the log read in the same tick.
 function runSections(run: LogRun): LogSection[] {
-  const bytes = new TextEncoder().encode(run.log)
+  if (!run.rows.length) return [{ key: preludeKey(run), row: null, text: run.log }]
+  const cutsKey = runCutsKey(run.rows)
+  const cached = sectionCache.get(run.id)
+  if (cached && cached.cutsKey === cutsKey) {
+    if (cached.log === run.log) {
+      return cached.sections.map((s, i) => i === 0 ? s : { ...s, row: run.rows.find(r => r.id === s.row?.id) ?? s.row })
+    }
+    if (!cached.clamped && run.log.startsWith(cached.log)) {
+      const last = cached.sections.at(-1)!
+      const lastRow = run.rows.find(r => r.id === last.row?.id) ?? last.row
+      const sections = [
+        ...cached.prefix.map((s, i) => i === 0 ? s : { ...s, row: run.rows.find(r => r.id === s.row?.id) ?? s.row }),
+        { ...last, row: lastRow, text: trimEdges(run.log.slice(cached.lastStartChar)) },
+      ]
+      sectionCache.set(run.id, { ...cached, log: run.log, sections })
+      return sections
+    }
+  }
+  const bytes = encoder.encode(run.log)
+  const clamped = run.rows.some(r => (r.logStart ?? 0) > bytes.length)
   const cuts = run.rows
     .map(r => ({ row: r, start: Math.min(r.logStart ?? 0, bytes.length) }))
     .sort((a, b) => a.start - b.start || a.row.id - b.row.id)
-  if (!cuts.length) return [{ key: preludeKey(run), row: null, text: run.log }]
-  const decoder = new TextDecoder()
-  return [
+  const sections: LogSection[] = [
     { key: preludeKey(run), row: null, text: trimEdges(decoder.decode(bytes.subarray(0, cuts[0]!.start))) },
     ...cuts.map((cut, i) => ({
       key: `${run.id}:${cut.row.id}`,
@@ -75,9 +109,25 @@ function runSections(run: LogRun): LogSection[] {
       text: trimEdges(decoder.decode(bytes.subarray(cut.start, cuts[i + 1]?.start ?? bytes.length))),
     })),
   ]
+  const lastStartChar = decoder.decode(bytes.subarray(0, cuts.at(-1)!.start)).length
+  sectionCache.set(run.id, {
+    log: run.log,
+    cutsKey,
+    clamped,
+    lastStartChar,
+    prefix: sections.slice(0, -1),
+    sections,
+  })
+  return sections
 }
 
-const groups = computed(() => props.runs.map(run => ({ run, sections: runSections(run) })))
+const groups = computed(() => {
+  const activeIds = new Set(props.runs.map(r => r.id))
+  for (const id of sectionCache.keys()) {
+    if (!activeIds.has(id)) sectionCache.delete(id)
+  }
+  return props.runs.map(run => ({ run, sections: runSections(run) }))
+})
 const sections = computed(() => groups.value.flatMap(g => g.sections))
 const showRunHeaders = computed(() => props.runs.length > 1)
 const live = computed(() => props.runs.some(r => r.live))

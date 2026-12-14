@@ -19,7 +19,7 @@ export interface SessionRun {
 
 // Finished runs load once per status change; only one run streams, as follow-ups keep appending to it.
 export function useSessionLogs(sessionId: number, runs: () => SessionRun[], followupActive: () => boolean) {
-  const { data, refresh } = useFetch(`/api/sessions/${sessionId}/logs`, { key: `session-logs:${sessionId}`, default: () => [] })
+  const { data, refresh } = useFetch(`/api/sessions/${sessionId}/logs`, { key: `session-logs:${sessionId}`, server: false, default: () => [] })
   watch(() => runs().map(r => `${r.id}:${r.status}`).join(), () => refresh())
 
   const workflowRuns = computed(() => runs().filter(r => r.kind === 'workflow').sort((a, b) => a.id - b.id))
