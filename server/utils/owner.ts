@@ -1,6 +1,5 @@
 import type { H3Event } from 'h3'
-import { getMemberById } from '#server/stores/members'
-import type { Member } from '#server/db/schema'
+import { getMemberById, type MemberSummary } from '#server/stores/members'
 import { requireUserSession } from '#imports'
 import { createError } from 'h3'
 
@@ -9,7 +8,7 @@ export async function isOwner(event: H3Event): Promise<boolean> {
   return !!getMemberById(user.id)?.isOwner
 }
 
-export async function requireOwner(event: H3Event): Promise<Member> {
+export async function requireOwner(event: H3Event): Promise<MemberSummary> {
   const { user } = await requireUserSession(event)
   const member = getMemberById(user.id)
   if (!member?.isOwner) {
