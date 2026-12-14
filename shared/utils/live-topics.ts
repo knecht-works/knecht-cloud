@@ -8,4 +8,5 @@ export const liveTopics = {
   integrations: 'integrations',
   members: 'members',
   invites: 'invites',
+  hostPressure: 'host-pressure',
 }

@@ -12,6 +12,8 @@ import KNavHighlight from '~/components/KNavHighlight.vue'
 import KAppSearch from '~/components/KAppSearch.vue'
 import KStatusDot from '~/components/KStatusDot.vue'
 import KIconButton from '~/components/KIconButton.vue'
+import KHostPressureNotices from '~/components/KHostPressureNotices.vue'
+import KSidebarNotice from '~/components/KSidebarNotice.vue'
 import { NuxtLink, UIcon, UTooltip, UAvatar, UDropdownMenu } from '#components'
 
 const { user, clear } = useUserSession()
@@ -251,37 +253,15 @@ const updateTarget = computed(() =>
       </KNavHighlight>
 
       <div class="mt-auto flex flex-col gap-2 p-3">
-        <template v-if="updateTarget">
-          <NuxtLink
-            v-if="!collapsed"
-            to="/system"
-            class="flex items-center gap-3 rounded-md bg-(--primary-bg) px-3 py-2 text-primary transition hover:brightness-125"
-          >
-            <UIcon
-              name="i-lucide-arrow-up-circle"
-              class="size-4 flex-none"
-            />
-            <span class="truncate text-sm font-medium">
-              Update available
-            </span>
-          </NuxtLink>
-          <UTooltip
-            v-else
-            :text="`Update ${updateTarget} available`"
-            :content="{ side: 'right' }"
-          >
-            <NuxtLink
-              to="/system"
-              :aria-label="`Update ${updateTarget} available`"
-              class="flex items-center justify-center rounded-md bg-(--primary-bg) py-2.5 text-primary transition hover:brightness-125"
-            >
-              <UIcon
-                name="i-lucide-arrow-up-circle"
-                class="size-4.5"
-              />
-            </NuxtLink>
-          </UTooltip>
-        </template>
+        <KHostPressureNotices :collapsed="collapsed" />
+        <KSidebarNotice
+          v-if="updateTarget"
+          icon="i-lucide-arrow-up-circle"
+          label="Update available"
+          :hint="`Update ${updateTarget} available`"
+          to="/system"
+          :collapsed="collapsed"
+        />
 
         <UDropdownMenu
           :items="userMenu"
