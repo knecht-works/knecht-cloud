@@ -450,8 +450,20 @@ class ManagedServer {
     catch {
       // Stdin may already be closed.
     }
-    this.proc.kill()
-    await this.exited
+    // Let `opencode serve --stdio` observe EOF and reap child MCP/browser processes before killing `docker exec`.
+    const graceMs = process.env.VITEST ? 200 : 2_000
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const exited = await Promise.race([
+      this.exited.then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), graceMs)
+      }),
+    ])
+    if (timer) clearTimeout(timer)
+    if (!exited) {
+      this.proc.kill()
+      await this.exited
+    }
   }
 
   borrow(reused: boolean, onRelease: () => void): OpencodeServerHandle {
