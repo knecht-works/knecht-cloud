@@ -19,6 +19,9 @@ export interface ProviderAccount {
 }
 
 const { passwordHash: _, avatarImage: __, nameIsOwn: ___, sessionVersion: ____, ...publicColumns } = getTableColumns(members)
+const { avatarImage: _avatar, ...memberColumns } = getTableColumns(members)
+
+export type MemberSummary = Omit<Member, 'avatarImage'>
 
 export function listMembers(): Omit<Member, 'passwordHash' | 'avatarImage' | 'nameIsOwn' | 'sessionVersion'>[] {
   return db.select(publicColumns).from(members).orderBy(asc(members.createdAt)).all()
@@ -28,9 +31,15 @@ export function getMember(login: string): Member | undefined {
   return db.select().from(members).where(eq(members.login, norm(login))).get()
 }
 
-export function getMemberById(id: unknown): Member | undefined {
+// Excludes the base64 avatarImage blob because every authenticated request calls this.
+export function getMemberById(id: unknown): MemberSummary | undefined {
   if (typeof id !== 'number') return undefined
-  return db.select().from(members).where(eq(members.id, id)).get()
+  return db.select(memberColumns).from(members).where(eq(members.id, id)).get()
+}
+
+export function getMemberAvatarImage(id: unknown): string | null {
+  if (typeof id !== 'number') return null
+  return db.select({ avatarImage: members.avatarImage }).from(members).where(eq(members.id, id)).get()?.avatarImage ?? null
 }
 
 export function memberCount(): number {
@@ -96,7 +105,7 @@ export function loginWithIdentity(provider: RepoProvider, account: ProviderAccou
   }
   if (memberId === undefined) return undefined
 
-  const current = getMemberById(memberId)!
+  const current = db.select().from(members).where(eq(members.id, memberId)).get()!
   const changes = {
     ...(current.nameIsOwn ? {} : { name: profile.name ?? null }),
     ...(current.avatarImage ? {} : { avatarUrl: profile.avatarUrl ?? null }),

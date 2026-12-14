@@ -11,7 +11,7 @@ import { getUserSession } from '#imports'
 // Rejections are Responses: crossws leaves the socket hanging on any other error.
 // Client frames are JSON ({t:'i',d} input, {t:'r',cols,rows} resize), server frames are raw TTY bytes.
 
-const terminals = new Map<string, RunTerminal>()
+const terminals = new Map<string, { terminal: RunTerminal, sessionId: number }>()
 const closedEarly = new Set<string>()
 
 const lastBump = new Map<number, number>()
@@ -77,7 +77,7 @@ export default defineWebSocketHandler({
         terminal.close()
         return
       }
-      terminals.set(peer.id, terminal)
+      terminals.set(peer.id, { terminal, sessionId: anchor.sessionId })
       terminal.stream.on('data', (chunk: Buffer) => peer.send(chunk))
       terminal.stream.on('close', () => peer.close(1000, 'Session ended'))
       terminal.stream.on('error', () => peer.close(1011, 'Session error'))
@@ -90,18 +90,16 @@ export default defineWebSocketHandler({
   },
 
   message(peer, message) {
-    const terminal = terminals.get(peer.id)
-    const target = parseTerminalUrl(peer.request?.url ?? '')
-    if (!terminal || !target) return
+    const entry = terminals.get(peer.id)
+    if (!entry) return
     try {
       const frame = JSON.parse(message.text()) as { t?: string, d?: string, cols?: number, rows?: number }
       if (frame.t === 'i' && typeof frame.d === 'string') {
-        terminal.stream.write(frame.d)
-        const anchor = getRun(target.runId)
-        if (anchor) bumpPreviewSeen(anchor.sessionId)
+        entry.terminal.stream.write(frame.d)
+        bumpPreviewSeen(entry.sessionId)
       }
       else if (frame.t === 'r' && frame.cols && frame.rows) {
-        terminal.resize(frame.cols, frame.rows)
+        entry.terminal.resize(frame.cols, frame.rows)
       }
     }
     catch {
@@ -110,9 +108,9 @@ export default defineWebSocketHandler({
   },
 
   close(peer) {
-    const terminal = terminals.get(peer.id)
-    if (terminal) {
-      terminal.close()
+    const entry = terminals.get(peer.id)
+    if (entry) {
+      entry.terminal.close()
       terminals.delete(peer.id)
     }
     else {
