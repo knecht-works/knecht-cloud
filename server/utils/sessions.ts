@@ -1,7 +1,6 @@
 import type { Project, Session, SessionObjectRow } from '#server/db/schema'
 import type { IntegrationId, ObjectKind } from '#shared/utils/integrations'
 import { getIntegration } from '#server/integrations'
-import { sessionPreviewUrl } from '#server/utils/preview-target'
 import { dashboardOrigin } from '#server/utils/origin'
 import { linkAgentImages } from '#shared/utils/agent-images'
 import { sessionWorkspacePath } from '#shared/utils/routes'
@@ -161,8 +160,6 @@ export function withSessionLinks(text: string, sessionId: number, target: Sessio
   if (!session) return text
   text = linkAgentImages(text, file => `${dashboardOrigin()}${sessionWorkspacePath(session.projectId, session.id)}&image=${file}`)
   const links: string[] = []
-  const preview = sessionPreviewUrl(session)
-  if (preview) links.push(`**Preview:** ${preview}`)
   if (target.kind !== 'pull_request') {
     const prUrl = latestSessionPrUrl(sessionId)
     if (prUrl) links.push(`**PR:** ${prUrl}`)
