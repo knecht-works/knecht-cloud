@@ -21,6 +21,8 @@ services:
     image: ghcr.io/knecht-works/knecht-cloud:${KNECHT_VERSION:-latest}
     build:
       context: .
+    # When the host runs out of memory, the kernel ends a session's container, never the dashboard.
+    oom_score_adj: -500
     # App env (OAuth creds, session password, …) passed INTO the container so the
     # app process sees them. (compose also reads .env for ${...} interpolation, but
     # that does NOT inject vars into the container; env_file does.) Host dev via
@@ -84,6 +86,7 @@ services:
     image: ${KNECHT_CADDY_IMAGE:-caddy:2-alpine}
     # `never` for an image built on the server, or the updater's `docker compose pull` fails on it.
     pull_policy: ${KNECHT_CADDY_PULL_POLICY:-always}
+    oom_score_adj: -500
     logging: *logging
     profiles: ["prod"]
     ports:
