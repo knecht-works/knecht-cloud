@@ -161,23 +161,16 @@ describe('withSessionLinks', () => {
 
   const issue = { integration: 'github' as const, kind: 'issue' as const, key: '5' }
 
-  it('leaves the text alone when there is nothing to link', () => {
-    const project = makeProject()
-    const run = makeRun(project, [])
-    expect(withSessionLinks('just triage', run.sessionId, issue)).toBe('just triage')
-  })
-
-  it('appends the preview once booted and the PR once opened', () => {
+  it('links no preview page of its own in a preview session, only the PR once opened', () => {
     const project = makeProject()
     const run = makeRun(project, [])
     db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, run.sessionId)).run()
     attachTestObject(run.sessionId, issue)
 
-    expect(withSessionLinks('done', run.sessionId, issue))
-      .toBe(`done\n\n---\n**Preview:** http://${run.sessionId}.preview.lvh.me:3333`)
+    expect(withSessionLinks('done', run.sessionId, issue)).toBe('done')
 
     db.update(schema.runs).set({ prUrl: 'https://x/pull/9' }).where(eq(schema.runs.id, run.id)).run()
-    expect(withSessionLinks('done', run.sessionId, issue)).toContain('**PR:** https://x/pull/9')
+    expect(withSessionLinks('done', run.sessionId, issue)).toBe('done\n\n---\n**PR:** https://x/pull/9')
   })
 
   it('turns a screenshot the agent embeds into a link that opens it in the session', () => {
@@ -195,8 +188,6 @@ describe('withSessionLinks', () => {
     const pr = { integration: 'github' as const, kind: 'pull_request' as const, key: '9' }
     attachTestObject(run.sessionId, pr)
 
-    const text = withSessionLinks('done', run.sessionId, pr)
-    expect(text).toContain('**Preview:**')
-    expect(text).not.toContain('**PR:**')
+    expect(withSessionLinks('done', run.sessionId, pr)).toBe('done')
   })
 })

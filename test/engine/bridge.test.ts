@@ -305,6 +305,15 @@ describe('agent bridge', () => {
     expect(log).toContain('agent-reply: commented on issue #5')
   })
 
+  it('refuses a reply with a link that only works inside the sandbox, and posts nothing', async () => {
+    const { sessionId } = objectSession()
+    const before = comments.length
+    const res = await call(sessionId, { op: 'comment', body: 'Check http://localhost/team' })
+    expect(res.status).toBe(400)
+    expect(res.text).toContain('http://localhost/team: only works inside the sandbox')
+    expect(comments.length).toBe(before)
+  })
+
   it('refuses replies while a workflow with replies disabled is running', async () => {
     const wf = db.insert(schema.workflows).values({ name: 'silent', steps: [], repliesEnabled: false }).returning().get()
     const { sessionId } = objectSession({ status: 'running', workflowId: wf.id })

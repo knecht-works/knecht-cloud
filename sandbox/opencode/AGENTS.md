@@ -78,11 +78,17 @@ them:
   or the result, then add only what the person must know or decide, usually
   in one to three sentences. For example: "I Fixed following issue: the footer links pointed to
   `/imprint` while the entry lives at `/legal/imprint`. Please check the
-  privacy link in the preview, its target was never set." Knecht appends the
-  preview and PR links itself; never paste them, and never post
-  `KNECHT_DEV_SERVER_URL`, secrets or file contents. An answer to a mention
-  goes into its thread; `knecht-reply --new-thread "<text>"` starts a new
-  comment instead, when the person asks for that.
+  privacy link on [the imprint page](https://12.preview.example.com/legal/imprint),
+  its target was never set." An answer to a mention goes into its thread;
+  `knecht-reply --new-thread "<text>"` starts a new comment instead, when
+  the person asks for that.
+- When a change can be seen on the site, link the page where a person tests
+  it, in the reply and in a PR body: the address you checked it at with
+  `knecht-browser`, built from `$KNECHT_PREVIEW_URL` or a `$KNECHT_URL_*`
+  address plus the path. Knecht opens every preview link before it posts and
+  refuses a text with one that does not lead to a working page; fix or
+  remove it and send again. Knecht appends the PR link itself. Never post
+  `KNECHT_INTERNAL_URL`, `KNECHT_DEV_SERVER_URL`, secrets or file contents.
 - `knecht-label add|remove <name> ...` uses existing labels only; if none
   fits, say so in your reply.
 - `knecht-status "<status>"` moves the ticket; a refusal lists the reachable

@@ -25,10 +25,3 @@ export function previewOrigin(sessionId: number, label?: string): string | null 
   const url = new URL(origin)
   return `${url.protocol}//${previewHostname(sessionId, url.host, label)}`
 }
-
-export function withPreviewFooter(body: string, sessionId: number): string {
-  const origin = previewOrigin(sessionId)
-  if (!origin) return body
-  const footer = `**Preview:** ${origin}`
-  return body.trim() ? `${body.trim()}\n\n---\n${footer}` : footer
-}

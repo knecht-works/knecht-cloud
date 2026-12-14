@@ -3,7 +3,7 @@ import type { Step } from '#shared/utils/workflow'
 import { pushBranch } from '#server/daemon/git'
 import { gitProvider } from '#server/git'
 import type { PullRequest } from '#server/git/types'
-import { withPreviewFooter } from '#server/utils/origin'
+import { brokenPreviewLinks, withoutLinks } from '#server/utils/preview-links'
 import { defineAction } from '#server/workflows/actions/types'
 import { updateRun } from '#server/stores/runs'
 import { requireSession, sessionBase } from '#server/stores/sessions'
@@ -27,7 +27,9 @@ export const createPrAction = defineAction({
     const credentials = await git.credentials(rt.project)
     await rt.sandbox.ensureUp()
     await pushBranch(rt.sandbox, branch, credentials)
-    const block = `${BLOCK_START}\n${withPreviewFooter(step.body, rt.sessionId)}\n${BLOCK_END}`
+    const broken = await brokenPreviewLinks(requireSession(rt.sessionId), step.body)
+    for (const b of broken) rt.log(`Removed a link that does not lead to a working page: ${b.url} (${b.reason})\n`)
+    const block = `${BLOCK_START}\n${withoutLinks(step.body, broken)}\n${BLOCK_END}`
     let pr: PullRequest | null
     try {
       pr = await git.createPullRequest(rt.project, {
