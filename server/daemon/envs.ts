@@ -79,6 +79,10 @@ function runningPreviews(): Map<number, Date | null> {
   return running
 }
 
+export function runningPreviewCount(): number {
+  return runningPreviews().size
+}
+
 function inUse(sessionId: number): boolean {
   return startingPreviews.has(sessionId) || !!envOperation(sessionId) || sessionHasActiveRun(sessionId) || sessionHasActiveFollowup(sessionId)
 }
