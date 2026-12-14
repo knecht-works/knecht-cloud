@@ -20,8 +20,8 @@
 #   2. Clones the repo to /opt/knecht at the newest release tag (compose file,
 #      Caddyfile, scripts live there; the app itself runs from the GHCR image).
 #   3. Installs Docker, raises the inotify watch limit for parallel dev
-#      servers and creates the state dirs. ddev comes with the
-#      Knecht image.
+#      servers, adds swap if the server has none and creates the state dirs.
+#      ddev comes with the Knecht image.
 #   4. Writes /opt/knecht/.env (asks one question: your domain).
 #   5. Pulls and starts the app + the caddy TLS entry point.
 set -euo pipefail
@@ -124,6 +124,26 @@ fi
 say "Raising the inotify watch limit"
 echo 'fs.inotify.max_user_watches = 1048576' > /etc/sysctl.d/90-knecht.conf
 sysctl -q -p /etc/sysctl.d/90-knecht.conf
+
+MEM_MB="$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)"
+[ "$MEM_MB" -ge 3800 ] || echo "⚠ This server has $MEM_MB MB of memory. Knecht needs 4 GB or more to run a preview with an agent in it."
+
+# Without swap a server that runs out of memory freezes instead of slowing down. A swapfile, not
+# zram: the kernels of the Ubuntu cloud images ship without the zram module.
+if [ -n "$(swapon --show --noheadings)" ]; then
+  ok "Swap is already set up"
+else
+  SWAP_MB=$((MEM_MB / 2))
+  [ "$SWAP_MB" -le 4096 ] || SWAP_MB=4096
+  say "Adding $SWAP_MB MB of swap"
+  if dd if=/dev/zero of=/swapfile bs=1M count="$SWAP_MB" status=none \
+    && chmod 600 /swapfile && mkswap -q /swapfile && swapon /swapfile; then
+    grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  else
+    rm -f /swapfile
+    echo "⚠ Could not add swap. Knecht runs without it, but a server that runs out of memory can freeze."
+  fi
+fi
 
 say "Creating $PROJECTS_DIR and $DATA_DIR"
 mkdir -p "$PROJECTS_DIR" "$DATA_DIR/.ddev"
