@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { formatBytes } from '#shared/utils/bytes'
 import type { PressureLevel } from '#shared/utils/host-pressure'
 import { useHostPressure } from '~/composables/useHostPressure'
 import { useCapacityUsage } from '~/composables/useCapacityUsage'
@@ -14,11 +13,11 @@ type Tone = 'primary' | 'warning' | 'error'
 const LEVEL_TONE: Record<PressureLevel, Tone> = { ok: 'primary', tight: 'warning', full: 'error' }
 
 const metrics = computed(() => {
-  const list: { label: string, value: string, detail?: string, share: number, tone: Tone }[] = []
+  const list: { label: string, value: string, share: number, tone: Tone }[] = []
   for (const [label, usage] of [['Memory', pressure.value?.memory], ['Disk', pressure.value?.disk]] as const) {
     if (!usage) continue
     const share = usage.usedBytes / usage.totalBytes
-    list.push({ label, value: `${Math.round(share * 100)}%`, detail: `${formatBytes(usage.usedBytes)} of ${formatBytes(usage.totalBytes)}`, share, tone: LEVEL_TONE[usage.level] })
+    list.push({ label, value: `${Math.round(share * 100)}%`, share, tone: LEVEL_TONE[usage.level] })
   }
   const { previews, runs } = capacity.value ?? {}
   // At the limit the next preview stops another one, and the next run waits.
@@ -26,7 +25,7 @@ const metrics = computed(() => {
     list.push({ label: 'Previews', value: `${previews.running} of ${previews.limit}`, share: previews.running / previews.limit, tone: previews.running >= previews.limit ? 'warning' : 'primary' })
   }
   if (runs) {
-    list.push({ label: 'Runs', value: `${runs.running} of ${runs.limit}`, detail: runs.queued ? `${runs.queued} queued` : undefined, share: runs.running / runs.limit, tone: runs.running >= runs.limit ? 'warning' : 'primary' })
+    list.push({ label: 'Runs', value: `${runs.running} of ${runs.limit}`, share: runs.running / runs.limit, tone: runs.running >= runs.limit ? 'warning' : 'primary' })
   }
   return list
 })
@@ -43,8 +42,6 @@ const metrics = computed(() => {
         :key="m.label"
         :label="m.label"
         :value="m.value"
-        :delta="m.detail"
-        delta-color="var(--text-muted)"
       >
         <KProgressRing
           :value="m.share"
