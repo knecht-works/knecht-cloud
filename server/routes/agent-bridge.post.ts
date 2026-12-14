@@ -10,7 +10,7 @@ import { addressee, applyLabels, moveToStatus } from '#server/integrations/capab
 import { verifyBridgeToken } from '#server/utils/agent-bridge'
 import { emitFollowup } from '#server/utils/transcript'
 import { gitProvider } from '#server/git'
-import { withPreviewFooter } from '#server/utils/origin'
+import { brokenLinksMessage, brokenPreviewLinks } from '#server/utils/preview-links'
 import { attachPullRequest, describeObject, primaryObject, recordAgentReply, sessionObjects, withSessionLinks, workObject, type SessionObject } from '#server/utils/sessions'
 import { ticketFetched } from '#server/utils/object-freshness'
 import { writeObjectSnapshot } from '#server/utils/object-snapshot'
@@ -130,6 +130,7 @@ export default defineEventHandler(async (event) => {
         const target = isWork ? followup?.replyTo ?? addressee(getRunningSessionRun(sessionId)?.actor) : null
         // Still addressed to whoever asked, only no longer under their comment.
         const replyTo = body.newThread && target ? { ...target, thread: null } : target
+        await requireWorkingLinks(session, body.body)
         const comment = await viaIntegration(() => integration.capabilities.comment(project, object, withSessionLinks(body.body, sessionId, object), replyTo))
         if (isWork) recordAgentReply(sessionId)
         log(`\nagent-reply: commented on ${label}\n`)
@@ -172,6 +173,7 @@ export default defineEventHandler(async (event) => {
         return reply(event, 200, 'queued a preview boot. Booting replaces this sandbox, so do not reply on the thread yet: finish your turn now with a short note on what you will check. Knecht boots the preview and then continues this session in a new turn')
       }
       case 'open-pr': {
+        await requireWorkingLinks(session, body.body ?? '')
         const sandbox = sessionSandbox(sessionId, log)
         const branch = await currentBranch(sandbox)
         if (branch === 'HEAD') {
@@ -185,7 +187,7 @@ export default defineEventHandler(async (event) => {
         await pushBranch(sandbox, branch, await git.credentials(project))
         const pr = await git.createPullRequest(project, {
           title: body.title,
-          body: withPreviewFooter(body.body ?? '', sessionId),
+          body: body.body ?? '',
           head: branch,
           base,
         })
@@ -208,6 +210,12 @@ export default defineEventHandler(async (event) => {
 })
 
 class BridgeError extends Error {}
+
+// Refused before anything is posted, so the agent can correct the text and send it again.
+async function requireWorkingLinks(session: Session, text: string): Promise<void> {
+  const broken = await brokenPreviewLinks(session, text)
+  if (broken.length) throw new BridgeError(brokenLinksMessage(broken))
+}
 
 // Replies go where the running work came from; the ticket (status, context) is the primary object.
 function currentObject(sessionId: number, of: 'work' | 'primary'): SessionObject | null {

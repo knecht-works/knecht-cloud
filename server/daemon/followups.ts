@@ -8,6 +8,7 @@ import { getIntegration } from '#server/integrations'
 import { handBackObject, takeObject } from '#server/integrations/assignee'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import { agentRepliedSince, taskBriefing, workObject, withSessionLinks } from '#server/utils/sessions'
+import { brokenPreviewLinks, withoutLinks } from '#server/utils/preview-links'
 import { transcriptSink } from '#server/utils/agent-items'
 import { emitFollowup, finishFollowup } from '#server/utils/transcript'
 import { notice } from '#server/daemon/agent'
@@ -133,7 +134,11 @@ async function postMentionReply(followup: Followup, session: Session, project: P
   // The agent asked for a preview: the turn after the boot answers the thread.
   if (queuedAgentFollowup(session.id)) return
   try {
-    await getIntegration(object.integration).capabilities.comment(project, object, withSessionLinks(text, session.id, object), followup.replyTo)
+    const broken = await brokenPreviewLinks(session, text)
+    if (broken.length) {
+      transcriptSink(session.id, followup.id).item(notice(`Removed links from the reply that do not lead to a working page: ${broken.map(b => `${b.url} (${b.reason})`).join(', ')}`))
+    }
+    await getIntegration(object.integration).capabilities.comment(project, object, withSessionLinks(withoutLinks(text, broken), session.id, object), followup.replyTo)
   }
   catch (e) {
     transcriptSink(session.id, followup.id).item(notice(`Could not post the reply on the thread: ${(e as Error).message}`))

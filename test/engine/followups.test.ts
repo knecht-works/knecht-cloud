@@ -140,6 +140,13 @@ describe('follow-up replies on the thread', () => {
     expect(comments.at(-1)).toEqual({ issue: 5, body: 'Fixed it.' })
   })
 
+  it('takes a link that only works inside the sandbox out of the reply, keeping its words', async () => {
+    const { followup } = objectFollowup('mention')
+    agent.reply = async () => 'Fixed [the team page](http://localhost/team).'
+    await startFollowup(followup.id)
+    expect(comments.at(-1)).toEqual({ issue: 5, body: 'Fixed the team page.' })
+  })
+
   it('stays silent for dashboard follow-ups', async () => {
     const { followup } = objectFollowup('dashboard')
     comments.length = 0
