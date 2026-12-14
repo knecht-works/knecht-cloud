@@ -92,6 +92,17 @@ describe('the limit on running previews', () => {
     expect([stateOf(working), stateOf(idle), stateOf(waking)]).toEqual(['up', 'stopped', 'up'])
   })
 
+  it('stops a preview whose run still waits in the queue', async () => {
+    updateSettings({ maxRunningPreviews: 1 })
+    const queued = preview('up', hoursAgo(1))
+    makeRun(makeProject(), [], { sessionId: queued, status: 'queued' })
+    const booting = makeSession(makeProject(), { envState: 'up' }).id
+
+    await bootEnv(booting, { dbFile: null, projectCommands: '' })
+
+    expect([stateOf(queued), stateOf(booting)]).toEqual(['stopped', 'up'])
+  })
+
   it('makes room for a code session that boots its preview', async () => {
     updateSettings({ maxRunningPreviews: 1 })
     const idle = preview('up', hoursAgo(1))
