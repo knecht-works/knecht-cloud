@@ -15,8 +15,30 @@ import { getWorkflowRow, getWorkflowRowByName } from '#server/stores/workflows'
 // New releases can free a held back fix, so a plan is made again once a day even without a push or a notice.
 export const PLAN_STALE_MS = 24 * 60 * 60 * 1000
 
-const planner = createPlanner()
+const PLANNER_IDLE_MS = 60_000
+let planner: ReturnType<typeof createPlanner> | null = null
+let plannerIdleTimer: ReturnType<typeof setTimeout> | undefined
 let feed: ReturnType<typeof watchNotices> | null = null
+
+function acquirePlanner(): ReturnType<typeof createPlanner> {
+  if (plannerIdleTimer) {
+    clearTimeout(plannerIdleTimer)
+    plannerIdleTimer = undefined
+  }
+  return planner ??= createPlanner()
+}
+
+function schedulePlannerClose(): void {
+  if (!planner || planning.size > 0 || queued.size > 0 || plannerIdleTimer) return
+  // Dropping the worker frees its isolate, cloned advisory corpus and version cache between planning bursts.
+  plannerIdleTimer = setTimeout(() => {
+    plannerIdleTimer = undefined
+    if (planning.size > 0 || queued.size > 0) return
+    planner?.close()
+    planner = null
+  }, PLANNER_IDLE_MS)
+  plannerIdleTimer.unref()
+}
 
 // Without the stream (tests) every plan loads the notices itself.
 export function watchSecurityNotices(onNotice: (notice: Notice) => void): () => void {
@@ -62,7 +84,7 @@ async function makePlan(project: Project, force: boolean): Promise<ProjectPlan> 
     ...Object.fromEntries(binaryLockfiles.map(name => [name, true])),
   }
   const notices = await (feed?.notices() ?? loadNotices())
-  const plan = await planner.plan(files, { notices, ecosystems })
+  const plan = await acquirePlanner().plan(files, { notices, ecosystems })
   // Reported before the plan is stored: if that fails the old plan stays, and the next plan reports them again.
   const newIds = stored ? newIssueIds(stored.plan, plan, notices) : []
   if (newIds.length) onNewIssues(project, plan, newIds)
@@ -125,6 +147,7 @@ export function planSecurity(project: Project, { force = false } = {}): Promise<
     .finally(() => {
       planning.delete(project.id)
       if (!queued.has(project.id)) emitTopics(liveTopics.project(project.id))
+      schedulePlannerClose()
     })
   planning.set(project.id, next)
   emitTopics(liveTopics.project(project.id))
