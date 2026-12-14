@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import { availableParallelism, release } from 'node:os'
 import { execa } from 'execa'
 import { availableUpdate, currentVersion } from '#server/utils/version'
 import { getSettings } from '#server/utils/settings'
@@ -14,6 +16,14 @@ export interface SystemInfo {
   ddevVersion: string | null
   hostContainers: HostContainer[]
   version: { current: string, latest: string | null, updateAvailable: boolean }
+  host: { cpus: number, kernel: string, swapBytes: number | null, startedAt: string }
+}
+
+const startedAt = new Date(Date.now() - process.uptime() * 1000).toISOString()
+
+async function swapBytes(): Promise<number | null> {
+  const match = /^SwapTotal:\s+(\d+) kB$/m.exec(await readFile('/proc/meminfo', 'utf8').catch(() => ''))
+  return match ? Number(match[1]) * 1024 : null
 }
 
 // Expects `docker ps --format '{{.Names}}\t{{.State}}\t{{.Status}}'`; health only shows up in the status text.
@@ -32,7 +42,7 @@ export function parseHostContainers(stdout: string): HostContainer[] {
 }
 
 export async function getSystemInfo(): Promise<SystemInfo> {
-  const [dockerVersion, ddevVersion, hostContainers, latest] = await Promise.all([
+  const [dockerVersion, ddevVersion, hostContainers, latest, swap] = await Promise.all([
     execa('docker', ['version', '--format', '{{.Server.Version}}'])
       .then(r => r.stdout.trim() || 'unknown')
       .catch(() => 'not available'),
@@ -43,6 +53,7 @@ export async function getSystemInfo(): Promise<SystemInfo> {
       .then(r => parseHostContainers(String(r.stdout)))
       .catch(() => []),
     availableUpdate(getSettings().prereleaseUpdates),
+    swapBytes(),
   ])
 
   const version = {
@@ -51,5 +62,6 @@ export async function getSystemInfo(): Promise<SystemInfo> {
     updateAvailable: latest !== null,
   }
 
-  return { dockerVersion, ddevVersion, hostContainers, version }
+  const host = { cpus: availableParallelism(), kernel: release(), swapBytes: swap, startedAt }
+  return { dockerVersion, ddevVersion, hostContainers, version, host }
 }

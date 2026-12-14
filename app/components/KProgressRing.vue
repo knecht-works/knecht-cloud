@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-const props = withDefaults(defineProps<{ value: number, size?: number }>(), { size: 16 })
+const props = withDefaults(defineProps<{ value: number, size?: number, tone?: 'primary' | 'warning' | 'error' }>(), { size: 16, tone: 'primary' })
+
+const TONE = { primary: 'stroke-primary', warning: 'stroke-(--status-amber)', error: 'stroke-(--status-error)' }
 
 const R = 6.5
 const CIRCUMFERENCE = 2 * Math.PI * R
@@ -35,7 +37,8 @@ const offset = computed(() => CIRCUMFERENCE * (1 - Math.min(Math.max(props.value
       fill="none"
       stroke-width="2"
       stroke-linecap="round"
-      class="stroke-primary transition-[stroke-dashoffset] duration-200 motion-reduce:transition-none"
+      class="transition-[stroke-dashoffset] duration-200 motion-reduce:transition-none"
+      :class="TONE[tone]"
       :stroke-dasharray="CIRCUMFERENCE"
       :stroke-dashoffset="offset"
     />
