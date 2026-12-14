@@ -1,5 +1,5 @@
 import type { Session } from '#server/db/schema'
-import { isOwnPreviewUrl, previewAwareFetch } from '#server/utils/preview-fetch'
+import { isOwnPreviewUrl, PREVIEW_AUTH_HEADER, previewAuthToken } from '#server/utils/preview-fetch'
 import { sessionPreviewUrl } from '#server/utils/preview-target'
 import { parsePreviewHost, previewLabel } from '#shared/utils/preview-host'
 
@@ -9,10 +9,16 @@ export interface BrokenLink {
 }
 
 const URL_RE = /https?:\/\/[^\s<>()[\]`"']+/g
+const MARKDOWN_LINK_RE = /\[([^\]]*)\]\((https?:\/\/[^\s<>()[\]`"']+)\)/g
 const CHECK_TIMEOUT_MS = 10_000
 
+// A sentence may end right after a bare URL.
+function trimUrl(match: string): string {
+  return match.replace(/[.,;:!?]+$/, '')
+}
+
 export async function brokenPreviewLinks(session: Session, text: string): Promise<BrokenLink[]> {
-  const urls = [...new Set([...text.matchAll(URL_RE)].map(m => m[0].replace(/[.,;:!?]+$/, '')))]
+  const urls = [...new Set([...text.matchAll(URL_RE)].map(m => trimUrl(m[0])))]
   const checked = await Promise.all(urls.map(async url => ({ url, reason: await linkProblem(session, url) })))
   return checked.filter((c): c is BrokenLink => !!c.reason && c.reason !== 'ignore')
 }
@@ -39,27 +45,27 @@ async function linkProblem(session: Session, raw: string): Promise<string | unde
   return pageProblem(session.id, url)
 }
 
+// One request, no redirects followed: the preview runs agent code, which could send Knecht's server anywhere.
 async function pageProblem(sessionId: number, url: URL): Promise<string | undefined> {
   const target = new URL(url)
   target.hash = ''
   let res: Response
   try {
-    res = await previewAwareFetch(target.href, sessionId, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) })
+    res = await fetch(target, {
+      headers: { accept: 'text/html', [PREVIEW_AUTH_HEADER]: previewAuthToken(sessionId) },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+    })
   }
   catch {
     return 'did not answer'
   }
   await res.body?.cancel()
-  if (res.status >= 300 && res.status < 400) return `redirects to ${res.headers.get('location')}`
+  const location = res.headers.get('location')
+  if (res.status >= 300 && res.status < 400) return location ? `redirects to ${new URL(location, target).href}` : `answers ${res.status}`
   if (!res.ok) return `answers ${res.status}`
   if (!/text\/html/i.test(res.headers.get('content-type') ?? '')) return 'is not a page'
-  if (res.url && !samePage(new URL(res.url), target)) return `redirects to ${res.url}`
   return undefined
-}
-
-function samePage(a: URL, b: URL): boolean {
-  const path = (u: URL) => u.pathname.replace(/\/+$/, '')
-  return a.host === b.host && path(a) === path(b)
 }
 
 export function brokenLinksMessage(broken: BrokenLink[]): string {
@@ -67,12 +73,15 @@ export function brokenLinksMessage(broken: BrokenLink[]): string {
 }
 
 // For text nobody can correct any more: the link goes, the words stay.
+// Whole URLs only: a broken URL can be the start of a working one.
 export function withoutLinks(text: string, broken: BrokenLink[]): string {
-  for (const { url } of broken) {
-    const u = new URL(url)
-    text = text
-      .replaceAll(new RegExp(String.raw`\[([^\]]*)\]\(${RegExp.escape(url)}\)`, 'g'), '$1')
-      .replaceAll(url, `\`${u.pathname}${u.search}${u.hash}\``)
-  }
+  const urls = new Set(broken.map(b => b.url))
   return text
+    .replace(MARKDOWN_LINK_RE, (link, words: string, url: string) => urls.has(trimUrl(url)) ? words : link)
+    .replace(URL_RE, (match) => {
+      const url = trimUrl(match)
+      if (!urls.has(url)) return match
+      const u = new URL(url)
+      return `\`${u.pathname}${u.search}${u.hash}\`${match.slice(url.length)}`
+    })
 }

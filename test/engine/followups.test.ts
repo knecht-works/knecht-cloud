@@ -150,6 +150,23 @@ describe('follow-up replies on the thread', () => {
     expect(comments.at(-1)).toEqual({ issue: 5, body: 'Fixed the team page.' })
   })
 
+  it('keeps a link to the preview the turn itself booted', async () => {
+    const { run, followup } = objectFollowup('mention')
+    const link = `http://${run.sessionId}.preview.lvh.me:3333/team`
+    agent.reply = async () => {
+      db.update(schema.sessions).set({ tier: 'preview', envState: 'stopped', previewHosts: ['site.ddev.site'] }).where(eq(schema.sessions.id, run.sessionId)).run()
+      return `Check [the team page](${link}).`
+    }
+    process.env.KNECHT_BASE_URL = 'http://lvh.me:3333'
+    try {
+      await startFollowup(followup.id)
+    }
+    finally {
+      delete process.env.KNECHT_BASE_URL
+    }
+    expect(comments.at(-1)).toEqual({ issue: 5, body: `Check [the team page](${link}).` })
+  })
+
   it('stays silent for dashboard follow-ups', async () => {
     const { followup } = objectFollowup('dashboard')
     comments.length = 0
