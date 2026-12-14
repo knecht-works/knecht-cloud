@@ -62,7 +62,7 @@ async function pageProblem(sessionId: number, url: URL): Promise<string | undefi
   }
   await res.body?.cancel()
   const location = res.headers.get('location')
-  if (res.status >= 300 && res.status < 400) return location ? `redirects to ${new URL(location, target).href}` : `answers ${res.status}`
+  if (res.status >= 300 && res.status < 400) return location ? `redirects to ${URL.parse(location, target)?.href ?? location}` : `answers ${res.status}`
   if (!res.ok) return `answers ${res.status}`
   if (!/text\/html/i.test(res.headers.get('content-type') ?? '')) return 'is not a page'
   return undefined
