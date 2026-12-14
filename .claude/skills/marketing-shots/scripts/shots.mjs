@@ -181,4 +181,14 @@ export default {
       for (const c of [...card.parentElement.children]) if (c !== card) c.remove()
     })
   } },
+  'knecht-opencode-config': { url: '/settings/agent', w: 1440, h: 779, act: async (p) => {
+    await p.getByText(/^Global opencode config$/).first().evaluate((el) => {
+      const card = el.closest('.k-card')
+      for (const c of [...card.parentElement.children]) if (c !== card) c.remove()
+    })
+    await p.getByRole('treeitem', { name: 'skills' }).click()
+    await p.getByRole('treeitem', { name: 'review' }).click()
+    await p.getByRole('treeitem', { name: 'AGENTS.md' }).click()
+    await p.waitForTimeout(800)
+  } },
 }
