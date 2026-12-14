@@ -19,6 +19,11 @@ export function hasRunningWork(): boolean {
   return busySessions().size > 0
 }
 
+export function runCounts(): { running: number, queued: number } {
+  const queued = listQueuedWorkflowRuns().filter(({ run }) => !active.has(run.id)).length
+  return { running: active.size + activeFollowups.size, queued }
+}
+
 export function dispatchRuns(): void {
   const queued = listQueuedWorkflowRuns().filter(({ run }) => !active.has(run.id))
 

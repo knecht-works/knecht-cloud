@@ -6,6 +6,7 @@ import { ref } from 'vue'
 import { formatBytes } from '#shared/utils/bytes'
 import KTopBar from '~/components/KTopBar.vue'
 import KSystemPanel from '~/components/KSystemPanel.vue'
+import KHostResources from '~/components/KHostResources.vue'
 import KPanel from '~/components/KPanel.vue'
 import { UCheckbox, UButton } from '#components'
 
@@ -45,6 +46,8 @@ async function runGc() {
       title="System"
       sub="Host daemon, sandbox runtime and running containers."
     />
+
+    <KHostResources />
 
     <KSystemPanel />
 

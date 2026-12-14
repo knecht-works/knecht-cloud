@@ -3,6 +3,7 @@ import { useSystemInfo } from '~/composables/useSystemInfo'
 import { useFetch, $fetch, setInterval } from '#imports'
 import { computed, ref } from 'vue'
 import { timeAgo, type RunStatusMeta } from '~/utils/dashboard'
+import { formatBytes } from '#shared/utils/bytes'
 import KEmptyState from '~/components/KEmptyState.vue'
 import KPanel from '~/components/KPanel.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
@@ -162,6 +163,38 @@ async function runUpdate() {
               </dt>
               <dd :class="data.ddevVersion ? 'text-default' : 'text-error'">
                 {{ data.ddevVersion ?? 'missing' }}
+              </dd>
+            </div>
+            <div class="flex items-center justify-between gap-4">
+              <dt class="text-muted">
+                cpu
+              </dt>
+              <dd class="text-default">
+                {{ data.host.cpus }} {{ data.host.cpus === 1 ? 'core' : 'cores' }}
+              </dd>
+            </div>
+            <div class="flex items-center justify-between gap-4">
+              <dt class="text-muted">
+                swap
+              </dt>
+              <dd :class="data.host.swapBytes ? 'text-default' : 'text-(--status-amber)'">
+                {{ data.host.swapBytes ? formatBytes(data.host.swapBytes) : 'none' }}
+              </dd>
+            </div>
+            <div class="flex items-center justify-between gap-4">
+              <dt class="text-muted">
+                kernel
+              </dt>
+              <dd class="text-default">
+                {{ data.host.kernel }}
+              </dd>
+            </div>
+            <div class="flex items-center justify-between gap-4">
+              <dt class="text-muted">
+                up since
+              </dt>
+              <dd class="text-default">
+                {{ timeAgo(data.host.startedAt) }}
               </dd>
             </div>
           </dl>
