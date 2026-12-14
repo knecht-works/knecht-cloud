@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
 import { fireTrigger } from '#server/utils/triggers'
 import { findObjectSession } from '#server/stores/sessions'
-import { resolveSession, sessionHasActiveWork, setObjectlessSessionStatus, syncObjectStatus, withSessionLinks } from '#server/utils/sessions'
+import { resolveSession, sessionHasActiveWork, setObjectlessSessionStatus, syncObjectStatus, withSessionFooter, withSessionLinks } from '#server/utils/sessions'
 import { attachTestObject, getSessionRow, makeProject, makeRun, sessionObjectOf } from '../helpers/db'
 
 let n = 0
@@ -161,6 +161,13 @@ describe('withSessionLinks', () => {
 
   const issue = { integration: 'github' as const, kind: 'issue' as const, key: '5' }
 
+  it('links a code session to the session in Knecht', () => {
+    const project = makeProject()
+    const run = makeRun(project, [])
+    expect(withSessionLinks('just triage', run.sessionId, issue))
+      .toBe(`just triage\n\n---\n**Session:** http://lvh.me:3333/projects/${project.id}/sessions?session=${run.sessionId}`)
+  })
+
   it('links no preview page of its own in a preview session, only the PR once opened', () => {
     const project = makeProject()
     const run = makeRun(project, [])
@@ -178,7 +185,7 @@ describe('withSessionLinks', () => {
     const run = makeRun(project, [])
     const text = withSessionLinks('Home:\n\n![Home page](.knecht/browser/page-1.png) ![](/var/www/html/.knecht/browser/b.png)', run.sessionId, issue)
     const url = `http://lvh.me:3333/projects/${project.id}/sessions?session=${run.sessionId}`
-    expect(text).toBe(`Home:\n\n[Screenshot: Home page](${url}&image=page-1.png) [Screenshot](${url}&image=b.png)`)
+    expect(text).toBe(`Home:\n\n[Screenshot: Home page](${url}&image=page-1.png) [Screenshot](${url}&image=b.png)\n\n---\n**Session:** ${url}`)
   })
 
   it('never links a PR thread to itself', () => {
@@ -189,5 +196,26 @@ describe('withSessionLinks', () => {
     attachTestObject(run.sessionId, pr)
 
     expect(withSessionLinks('done', run.sessionId, pr)).toBe('done')
+  })
+})
+
+describe('withSessionFooter', () => {
+  beforeEach(() => {
+    process.env.KNECHT_BASE_URL = 'http://lvh.me:3333'
+  })
+  afterEach(() => {
+    delete process.env.KNECHT_BASE_URL
+  })
+
+  it('leaves the body of a preview session alone', () => {
+    const run = makeRun(makeProject(), [])
+    db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, run.sessionId)).run()
+    expect(withSessionFooter('Fixes #5', run.sessionId)).toBe('Fixes #5')
+  })
+
+  it('links a code session to the session in Knecht instead of a preview it does not have', () => {
+    const project = makeProject()
+    const run = makeRun(project, [])
+    expect(withSessionFooter('', run.sessionId)).toBe(`**Session:** http://lvh.me:3333/projects/${project.id}/sessions?session=${run.sessionId}`)
   })
 })

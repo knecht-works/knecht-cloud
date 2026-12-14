@@ -158,14 +158,32 @@ export function sessionHasActiveWork(sessionId: number): boolean {
 export function withSessionLinks(text: string, sessionId: number, target: SessionObject): string {
   const session = getSessionRow(sessionId)
   if (!session) return text
-  text = linkAgentImages(text, file => `${dashboardOrigin()}${sessionWorkspacePath(session.projectId, session.id)}&image=${file}`)
+  text = linkAgentImages(text, file => `${sessionUrl(session)}&image=${file}`)
   const links: string[] = []
+  const footer = sessionFooterLink(session)
+  if (footer) links.push(footer)
   if (target.kind !== 'pull_request') {
     const prUrl = latestSessionPrUrl(sessionId)
     if (prUrl) links.push(`**PR:** ${prUrl}`)
   }
   if (!links.length) return text
   return `${text.trim()}\n\n---\n${links.join(' · ')}`
+}
+
+export function withSessionFooter(body: string, sessionId: number): string {
+  const session = getSessionRow(sessionId)
+  const footer = session && sessionFooterLink(session)
+  if (!footer) return body
+  return body.trim() ? `${body.trim()}\n\n---\n${footer}` : footer
+}
+
+// A preview session has pages to test, and the agent links the ones that matter itself.
+function sessionFooterLink(session: Session): string | null {
+  return session.tier === 'code' && dashboardOrigin() ? `**Session:** ${sessionUrl(session)}` : null
+}
+
+function sessionUrl(session: Session): string {
+  return `${dashboardOrigin()}${sessionWorkspacePath(session.projectId, session.id)}`
 }
 
 const agentReplies = new Map<number, number>()

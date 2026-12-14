@@ -13,6 +13,10 @@ const git = vi.hoisted(() => ({
   commentOnPullRequest: vi.fn(async () => ({ url: 'https://x/pull/7#issuecomment-1' })),
 }))
 vi.mock('#server/git', () => ({ gitProvider: () => git }))
+vi.mock('#server/utils/sessions', async importOriginal => ({
+  ...await importOriginal<typeof import('#server/utils/sessions')>(),
+  withSessionFooter: (body: string) => body,
+}))
 
 const { createPrAction } = await import('#server/workflows/actions/create-pr')
 const { commentPrAction } = await import('#server/workflows/actions/comment-pr')
