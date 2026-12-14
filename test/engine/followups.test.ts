@@ -55,6 +55,9 @@ vi.mock('#server/workflows/actions/ddev-start', () => ({
 const { db, schema } = await import('#server/db')
 const { recordAgentReply } = await import('#server/utils/sessions')
 const { startFollowup } = await import('#server/daemon/followups')
+// The dev container sets them, CI does not: replies here carry no session footer either way.
+delete process.env.KNECHT_BASE_URL
+delete process.env.KNECHT_BASE_DOMAIN
 const getRunStatus = (id: number) => db.select().from(schema.runs).where(eq(schema.runs.id, id)).get()!.status
 
 function objectFollowup(origin: 'mention' | 'dashboard') {
