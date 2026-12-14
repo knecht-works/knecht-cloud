@@ -1,6 +1,7 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createWriteStream, mkdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import AdmZip from 'adm-zip'
+import { pipeline } from 'node:stream/promises'
+import { openPromise as openZip, type Entry, type ZipFile } from 'yauzl'
 import { rebootEnv } from '#server/daemon/envs'
 import { sessionHasActiveWork } from '#server/utils/sessions'
 import { mountPresent, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
@@ -12,6 +13,70 @@ import { dataDir, normalizeSharedFolder, projectSharedDir, sanitizeFilename } fr
 import { receiveUpload } from '#server/utils/upload'
 import { defineEventHandler, getQuery, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
+
+function sharedEntryPath(entry: Entry): string | null {
+  if (entry.fileName.endsWith('/')) return null
+  const path = normalizeSharedFolder(entry.fileName)
+  if (path === null || path.startsWith('__MACOSX/') || path.endsWith('.DS_Store')) return null
+  return path
+}
+
+async function forEachZipEntry(zip: ZipFile, onEntry: (entry: Entry) => Promise<void> | void): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    zip.on('entry', (entry: Entry) => {
+      Promise.resolve(onEntry(entry)).then(() => zip.readEntry(), reject)
+    })
+    zip.on('end', () => resolve())
+    zip.on('error', reject)
+    zip.readEntry()
+  })
+}
+
+async function unpackSharedZip(zipPath: string, dir: string): Promise<number> {
+  const paths: string[] = []
+  let scanZip: ZipFile
+  try {
+    scanZip = await openZip(zipPath, { lazyEntries: true, autoClose: false })
+  }
+  catch {
+    throw createError({ statusCode: 400, statusMessage: 'Not a readable zip file' })
+  }
+  try {
+    await forEachZipEntry(scanZip, (entry) => {
+      const path = sharedEntryPath(entry)
+      if (path !== null) paths.push(path)
+    })
+  }
+  catch {
+    throw createError({ statusCode: 400, statusMessage: 'Not a readable zip file' })
+  }
+  finally {
+    scanZip.close()
+  }
+
+  const tops = new Set(paths.map(p => p.split('/')[0]))
+  const strip = tops.size === 1 && paths.every(p => p.includes('/'))
+
+  let written = 0
+  const extractZip = await openZip(zipPath, { lazyEntries: true, autoClose: false })
+  try {
+    await forEachZipEntry(extractZip, async (entry) => {
+      const path = sharedEntryPath(entry)
+      if (path === null) return
+      const rel = strip ? path.split('/').slice(1).join('/') : path
+      if (!rel) return
+      const dest = join(dir, rel)
+      mkdirSync(dirname(dest), { recursive: true })
+      const stream = await extractZip.openReadStreamPromise(entry)
+      await pipeline(stream, createWriteStream(dest))
+      written++
+    })
+  }
+  finally {
+    extractZip.close()
+  }
+  return written
+}
 
 export default defineEventHandler(async (event) => {
   const id = requireIntParam(event)
@@ -28,33 +93,13 @@ export default defineEventHandler(async (event) => {
 
   const zipPath = join(dataDir(), 'uploads', `${id}-${sanitizeFilename(target)}.zip`)
   if (!await receiveUpload(event, zipPath)) return null
-  let entries
+  const dir = join(projectSharedDir(id), target)
+  let written: number
   try {
-    entries = new AdmZip(zipPath).getEntries().filter(e => !e.isDirectory)
-  }
-  catch {
-    throw createError({ statusCode: 400, statusMessage: 'Not a readable zip file' })
+    written = await unpackSharedZip(zipPath, dir)
   }
   finally {
     rmSync(zipPath, { force: true })
-  }
-
-  const files = entries
-    .map(e => ({ path: normalizeSharedFolder(e.entryName), data: e.getData() }))
-    .filter((e): e is { path: string, data: Buffer } =>
-      e.path !== null && !e.path.startsWith('__MACOSX/') && !e.path.endsWith('.DS_Store'))
-  const tops = new Set(files.map(f => f.path.split('/')[0]))
-  const strip = tops.size === 1 && files.every(f => f.path.includes('/'))
-
-  const dir = join(projectSharedDir(id), target)
-  let written = 0
-  for (const f of files) {
-    const rel = strip ? f.path.split('/').slice(1).join('/') : f.path
-    if (!rel) continue
-    const dest = join(dir, rel)
-    mkdirSync(dirname(dest), { recursive: true })
-    writeFileSync(dest, f.data)
-    written++
   }
 
   // The bind mount is declared at boot, so envs that were up before the folder existed lack it.
