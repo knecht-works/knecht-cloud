@@ -134,7 +134,8 @@ async function postMentionReply(followup: Followup, session: Session, project: P
   // The agent asked for a preview: the turn after the boot answers the thread.
   if (queuedAgentFollowup(session.id)) return
   try {
-    const broken = await brokenPreviewLinks(session, text)
+    // The turn may have booted the preview, which the row read before it does not show.
+    const broken = await brokenPreviewLinks(getSessionRow(session.id) ?? session, text)
     if (broken.length) {
       transcriptSink(session.id, followup.id).item(notice(`Removed links from the reply that do not lead to a working page: ${broken.map(b => `${b.url} (${b.reason})`).join(', ')}`))
     }
