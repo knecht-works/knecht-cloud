@@ -11,7 +11,7 @@ import { verifyBridgeToken } from '#server/utils/agent-bridge'
 import { emitFollowup } from '#server/utils/transcript'
 import { gitProvider } from '#server/git'
 import { brokenLinksMessage, brokenPreviewLinks } from '#server/utils/preview-links'
-import { attachPullRequest, describeObject, primaryObject, recordAgentReply, sessionObjects, withSessionLinks, workObject, type SessionObject } from '#server/utils/sessions'
+import { attachPullRequest, describeObject, primaryObject, recordAgentReply, sessionObjects, withSessionFooter, withSessionLinks, workObject, type SessionObject } from '#server/utils/sessions'
 import { ticketFetched } from '#server/utils/object-freshness'
 import { writeObjectSnapshot } from '#server/utils/object-snapshot'
 import { sessionCheckoutDir } from '#server/utils/storage'
@@ -187,7 +187,7 @@ export default defineEventHandler(async (event) => {
         await pushBranch(sandbox, branch, await git.credentials(project))
         const pr = await git.createPullRequest(project, {
           title: body.title,
-          body: body.body ?? '',
+          body: withSessionFooter(body.body ?? '', sessionId),
           head: branch,
           base,
         })

@@ -148,6 +148,9 @@ const { bridgeToken } = await import('#server/utils/agent-bridge')
 const { sessionCheckoutDir } = await import('#server/utils/storage')
 const { setProjectLink } = await import('#server/stores/project-links')
 const handler = (await import('#server/routes/agent-bridge.post')).default
+// The dev container sets them, CI does not: replies here carry no session footer either way.
+delete process.env.KNECHT_BASE_URL
+delete process.env.KNECHT_BASE_DOMAIN
 
 function call(sessionId: number, body: object, token = bridgeToken(sessionId)) {
   return callRoute(handler, { body, headers: { 'x-knecht-run-id': String(sessionId), 'x-knecht-token': token } })
