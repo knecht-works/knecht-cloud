@@ -16,10 +16,10 @@ import { envStackRunning, forgetPreview, removeEnvStack, runTag, startEnvStack, 
 import { warmPreviewCertificates } from '#server/utils/preview-certs'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, updateSession, touchSessionPreview } from '#server/stores/sessions'
-import { listRunSessionIds, listSessionRunIds, sessionHasActiveRun } from '#server/stores/runs'
+import { getRunningSessionRun, listRunSessionIds, listSessionRunIds, sessionHasActiveRun } from '#server/stores/runs'
 import { archiveRunLogs } from '#server/utils/run-logs'
 import { lastSuccessfulSessionStep, listRunIdsWithRunningSteps } from '#server/stores/run-steps'
-import { listRunningFollowupSessionIds, sessionHasActiveFollowup } from '#server/stores/followups'
+import { getRunningFollowup, listRunningFollowupSessionIds, sessionHasActiveFollowup } from '#server/stores/followups'
 import { bootSlot, withBootSlot } from '#server/daemon/boot-gate'
 import { webContainerFailure } from '#server/daemon/web-container'
 import { abortOperation, asOperation, envOperation, inMailbox, mailboxDrained, operationSignal, relabelOperation, showWaiting } from '#server/daemon/session-env'
@@ -83,8 +83,9 @@ export function runningPreviewCount(): number {
   return runningPreviews().size
 }
 
+// Not queued work: it waits for a run slot, which the boot asking for this place may hold.
 function inUse(sessionId: number): boolean {
-  return startingPreviews.has(sessionId) || !!envOperation(sessionId) || sessionHasActiveRun(sessionId) || sessionHasActiveFollowup(sessionId)
+  return startingPreviews.has(sessionId) || !!envOperation(sessionId) || !!getRunningSessionRun(sessionId) || !!getRunningFollowup(sessionId)
 }
 
 // A session that already counts as a running preview keeps its place.
