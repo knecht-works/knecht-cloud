@@ -638,6 +638,13 @@
       "when": 1797002713312,
       "tag": "0090_agent-item-subagents",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "6",
+      "when": 1797244412806,
+      "tag": "0091_preview-cap",
+      "breakpoints": true
     }
   ]
 }

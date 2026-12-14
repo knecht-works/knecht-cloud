@@ -23,6 +23,7 @@ vi.mock('#server/daemon/db-base', () => ({ archiveDbVolume: async () => {} }))
 const { db, schema } = await import('#server/db')
 const { reconcileEnvStates, reviveEnv } = await import('#server/daemon/envs')
 const { sessionArchiveDir, sessionCheckoutDir } = await import('#server/utils/storage')
+const { updateSettings } = await import('#server/utils/settings')
 
 function makeSessionInState(envState: 'up' | 'stopped' | 'archived', tier: 'code' | 'preview' = 'preview', envOperation: EnvTransition | null = null) {
   const project = makeProject()
@@ -142,5 +143,42 @@ describe('reconcileEnvStates', () => {
     // Ahead of the reconcile, the revive would find it up and the reconcile would stop it after.
     await Promise.all([reconcileEnvStates(), reviveEnv(run.sessionId)])
     expect(getSessionRow(run.sessionId).envState).toBe('up')
+  })
+
+  function seenAt(sessionId: number, secondsFromNow: number) {
+    const at = new Date((Math.floor(Date.now() / 1000) + secondsFromNow) * 1000)
+    db.update(schema.sessions).set({ previewLastSeen: at }).where(eq(schema.sessions.id, sessionId)).run()
+    return at
+  }
+
+  it('brings back only as many previews as the cap allows, the most recently used first', async () => {
+    const oldest = makeSessionInState('up')
+    const middle = makeSessionInState('up')
+    const newest = makeSessionInState('up')
+    seenAt(oldest.sessionId, 3600)
+    seenAt(middle.sessionId, 3601)
+    seenAt(newest.sessionId, 3602)
+    updateSettings({ maxRunningPreviews: 2 })
+    startEnvStack.mockClear()
+    stopEnvStack.mockClear()
+    try {
+      await reconcileEnvStates()
+    }
+    finally {
+      updateSettings({ maxRunningPreviews: null })
+    }
+    expect(startEnvStack).toHaveBeenCalledWith(newest.sessionId)
+    expect(startEnvStack).toHaveBeenCalledWith(middle.sessionId)
+    expect(startEnvStack).not.toHaveBeenCalledWith(oldest.sessionId)
+    expect(stopEnvStack).toHaveBeenCalledWith(oldest.sessionId)
+    expect(getSessionRow(oldest.sessionId)).toMatchObject({ envState: 'stopped', wakeOnVisit: true })
+    expect(getSessionRow(newest.sessionId).envState).toBe('up')
+  })
+
+  it('keeps the last activity of the previews it brings back', async () => {
+    const run = makeSessionInState('up')
+    const seen = seenAt(run.sessionId, 7200)
+    await reconcileEnvStates()
+    expect(getSessionRow(run.sessionId).previewLastSeen).toEqual(seen)
   })
 })

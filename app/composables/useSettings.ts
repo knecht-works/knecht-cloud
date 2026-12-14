@@ -7,7 +7,9 @@ export interface DashboardSettings {
   idleStopMinutes: number
   previewRetentionDays: number
   archiveRetentionDays: number
-  maxConcurrentRuns: number
+  maxConcurrentRuns: number | null
+  maxRunningPreviews: number | null
+  capacityAuto: { maxConcurrentRuns: number, maxRunningPreviews: number }
   previewAccess: PreviewAccess
   shareLinkHours: number | null
   aiProvider: string
