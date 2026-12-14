@@ -61,8 +61,9 @@ describe('brokenPreviewLinks', () => {
     const base = `http://${s.id}.preview.lvh.me:3333`
     pages.set(`${base}/admin`, { status: 302, location: '/admin/login' })
     pages.set(`${base}/meta`, { status: 302, location: 'http://169.254.169.254/latest/meta-data' })
+    pages.set(`${base}/odd`, { status: 301, location: 'http://[' })
     pages.set(`${base}/api/items`, { status: 200, type: 'application/json' })
-    const text = [`${base}/nope`, `${base}/admin`, `${base}/meta`, `${base}/api/items`, 'http://localhost/x', 'https://site.ddev.site/y'].join('\n')
+    const text = [`${base}/nope`, `${base}/admin`, `${base}/meta`, `${base}/odd`, `${base}/api/items`, 'http://localhost/x', 'https://site.ddev.site/y'].join('\n')
 
     const broken = await brokenPreviewLinks(s, text)
 
@@ -70,11 +71,12 @@ describe('brokenPreviewLinks', () => {
       'answers 404',
       `redirects to ${base}/admin/login`,
       'redirects to http://169.254.169.254/latest/meta-data',
+      'redirects to http://[',
       'is not a page',
       expect.stringContaining('only works inside the sandbox'),
       expect.stringContaining('only works inside the sandbox'),
     ])
-    expect(fetched.map(f => f.url)).toEqual([`${base}/nope`, `${base}/admin`, `${base}/meta`, `${base}/api/items`])
+    expect(fetched.map(f => f.url)).toEqual([`${base}/nope`, `${base}/admin`, `${base}/meta`, `${base}/odd`, `${base}/api/items`])
   })
 
   it('refuses another session, an unknown site and a session without a preview', async () => {
