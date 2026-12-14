@@ -1,12 +1,10 @@
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
-import { readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { closeSync, createReadStream, createWriteStream, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
+import { rename, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { promisify } from 'node:util'
-import { gunzipSync, gzip, gzipSync } from 'node:zlib'
+import { pipeline } from 'node:stream/promises'
+import { createGzip, gunzipSync, gzipSync } from 'node:zlib'
 import { dataDir, partialArchive } from '#server/utils/storage'
 import type { RunLogChunk } from '#server/utils/live'
-
-const gzipAsync = promisify(gzip)
 
 export function runLogsDir(): string {
   return join(dataDir(), 'logs')
@@ -68,7 +66,17 @@ export function readRunLogBytes(runId: number): number {
   const stat = statSync(runLogPath(runId), { throwIfNoEntry: false })
   if (stat) return stat.size
   try {
-    return gunzipSync(readFileSync(runLogArchivePath(runId))).length
+    const fd = openSync(runLogArchivePath(runId), 'r')
+    try {
+      const size = fstatSync(fd).size
+      if (size < 18) return 0
+      // Single-member gzip stores the uncompressed byte count (mod 2^32) in its 4-byte ISIZE trailer.
+      const tail = Buffer.allocUnsafe(4)
+      return readSync(fd, tail, 0, 4, size - 4) === 4 ? tail.readUInt32LE(0) : 0
+    }
+    finally {
+      closeSync(fd)
+    }
   }
   catch (e) {
     if (isMissing(e)) return 0
@@ -122,9 +130,8 @@ export async function archiveRunLogs(runIds: number[]): Promise<void> {
     if (!existsSync(plain)) continue
     let tmp: string | undefined
     try {
-      const compressed = await gzipAsync(await readFile(plain))
       tmp = partialArchive(dir, `${runId}.log.gz`)
-      await writeFile(tmp, compressed)
+      await pipeline(createReadStream(plain), createGzip(), createWriteStream(tmp))
       await rename(tmp, runLogArchivePath(runId))
       tmp = undefined
       await rm(plain, { force: true })
