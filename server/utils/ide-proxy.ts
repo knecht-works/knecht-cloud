@@ -198,9 +198,12 @@ function wsTarget(source: { headers?: unknown, request?: { headers?: unknown } }
   return session && devServerIsPreview(session) ? { sessionId: ref.sessionId, port: PREVIEW_FORWARD_PORT, devOrigin: false, app: true } : null
 }
 
+const MAX_QUEUE_BYTES = 4 * 1024 * 1024
+
 interface Pipe {
   backend: WebSocket | null
   queue: (string | Uint8Array<ArrayBuffer>)[]
+  queueBytes: number
   sessionId: number
   lastBump: number
 }
@@ -247,9 +250,10 @@ const pipeWsHooks = {
     const { sessionId, port, container } = target
     // Register the pipe before the await: crossws does not await this hook, so
     // early frames (a reconnect after a restart) must queue instead of dropping.
-    const pipe: Pipe = { backend: null, queue: [], sessionId, lastBump: 0 }
+    const pipe: Pipe = { backend: null, queue: [], queueBytes: 0, sessionId, lastBump: 0 }
     pipes.set(peer.id, pipe)
     const ip = await resolveSessionContainerIp(sessionId, container)
+    if (pipes.get(peer.id) !== pipe) return
     if (!ip) {
       pipes.delete(peer.id)
       return peer.close(1011, 'Environment is not running')
@@ -269,6 +273,7 @@ const pipeWsHooks = {
     backend.onopen = () => {
       for (const frame of pipe.queue) backend.send(frame)
       pipe.queue = []
+      pipe.queueBytes = 0
     }
     backend.onmessage = (e: MessageEvent<ArrayBuffer | string>) => {
       peer.send(typeof e.data === 'string' ? e.data : new Uint8Array(e.data))
@@ -277,12 +282,23 @@ const pipeWsHooks = {
     backend.onerror = () => peer.close(1011, 'Upstream connection failed')
   },
 
-  message(peer: { id: string }, message: { rawData?: unknown, text: () => string, uint8Array: () => Uint8Array }) {
+  message(peer: { id: string, close: (code?: number, reason?: string) => void }, message: { rawData?: unknown, text: () => string, uint8Array: () => Uint8Array }) {
     const pipe = pipes.get(peer.id)
     if (!pipe) return
     const data = message.uint8Array() as Uint8Array<ArrayBuffer>
-    if (pipe.backend?.readyState === WebSocket.OPEN) pipe.backend.send(data)
-    else pipe.queue.push(data)
+    if (pipe.backend?.readyState === WebSocket.OPEN) {
+      pipe.backend.send(data)
+    }
+    else {
+      if (pipe.queueBytes + data.byteLength > MAX_QUEUE_BYTES) {
+        pipes.delete(peer.id)
+        if (pipe.backend && pipe.backend.readyState <= WebSocket.OPEN) pipe.backend.close()
+        peer.close(1009, 'Queue limit exceeded')
+        return
+      }
+      pipe.queue.push(data)
+      pipe.queueBytes += data.byteLength
+    }
     const now = Date.now()
     if (now - pipe.lastBump > 30_000) {
       pipe.lastBump = now

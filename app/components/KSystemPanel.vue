@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useSystemInfo } from '~/composables/useSystemInfo'
 import { useFetch, $fetch, setInterval } from '#imports'
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { timeAgo, type RunStatusMeta } from '~/utils/dashboard'
 import { formatBytes } from '#shared/utils/bytes'
 import KEmptyState from '~/components/KEmptyState.vue'
@@ -74,6 +74,11 @@ const newReleases = computed(() => (changelog.value?.releases.filter(r => r.isNe
 const updating = ref(false)
 const updateError = ref('')
 const updateStale = ref(false)
+let updatePoll: ReturnType<typeof setInterval> | undefined
+
+onUnmounted(() => {
+  if (updatePoll) clearInterval(updatePoll)
+})
 
 async function runUpdate() {
   const target = data.value?.version.latest
@@ -89,11 +94,13 @@ async function runUpdate() {
     return
   }
   const startedAt = Date.now()
-  const poll = setInterval(async () => {
+  if (updatePoll) clearInterval(updatePoll)
+  updatePoll = setInterval(async () => {
     try {
       const info = await $fetch('/api/system')
       if (info.version.current === target) {
-        clearInterval(poll)
+        clearInterval(updatePoll)
+        updatePoll = undefined
         location.reload()
       }
     }
