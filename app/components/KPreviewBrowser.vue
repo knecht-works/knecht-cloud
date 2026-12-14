@@ -22,8 +22,8 @@ const props = withDefaults(defineProps<{
 
 const BUSY_COPY: Record<NonNullable<typeof props.busy>, { address: string, text: string }> = {
   waiting: {
-    address: 'Knecht is waiting for memory…',
-    text: 'Other previews are booting right now. This one starts as soon as enough memory is free.',
+    address: 'Knecht is waiting for room on the server…',
+    text: 'The server is at its limit right now. This preview starts as soon as there is room for it.',
   },
   booting: {
     address: 'Knecht is preparing the preview…',

@@ -19,7 +19,7 @@ import { sessionAgentCatalog } from '#server/utils/agent-catalog'
 import { matchCommand, referencedSkills, skillHint } from '#shared/utils/agent-config'
 import { followupAttachmentsDir, SANDBOX_ATTACHMENTS_DIR, sandboxAttachmentPath } from '#server/utils/attachments'
 import { getProject } from '#server/stores/projects'
-import { getSessionRow, isBaseBranch, requireSession, updateSession } from '#server/stores/sessions'
+import { getSessionRow, isBaseBranch, requireSession, touchSessionPreview, updateSession } from '#server/stores/sessions'
 import { appendRunLog, getRun, latestWorkflowRun, runLogBytes, updateRun, startQueuedRun, finishActiveRun, cancelActiveMentionRuns } from '#server/stores/runs'
 import { createRunStep, updateRunStep } from '#server/stores/run-steps'
 import { getFollowup, claimQueuedFollowup, cancelActiveFollowups, queuedAgentFollowup } from '#server/stores/followups'
@@ -55,6 +55,7 @@ export async function startFollowup(followupId: number): Promise<void> {
 
     const controller = new AbortController()
     controllers.set(session.id, controller)
+    touchSessionPreview(session.id)
     const log = (text: string) => transcriptSink(session.id, followupId).item(notice(text.trim()))
     const fromThread = answersThread(followup)
     if (fromThread) await takeObject(session, run.id, project, log)
@@ -74,6 +75,7 @@ export async function startFollowup(followupId: number): Promise<void> {
     }
     finally {
       controllers.delete(session.id)
+      touchSessionPreview(session.id)
     }
     // A dashboard turn never takes the ticket, but a run that ended during it left the hand-back to this turn.
     await handBackObject(session, run.id, project, fromThread ? log : () => {})

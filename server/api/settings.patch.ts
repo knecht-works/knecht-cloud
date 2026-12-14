@@ -24,7 +24,9 @@ const bodySchema = z.object({
   idleStopMinutes: z.number().int().min(L.idleStopMinutes.min).max(L.idleStopMinutes.max).optional(),
   previewRetentionDays: z.number().int().min(L.previewRetentionDays.min).max(L.previewRetentionDays.max).optional(),
   archiveRetentionDays: z.number().int().min(L.archiveRetentionDays.min).max(L.archiveRetentionDays.max).optional(),
-  maxConcurrentRuns: z.number().int().min(L.maxConcurrentRuns.min).max(L.maxConcurrentRuns.max).optional(),
+  // null: back to the value derived from the host's memory.
+  maxConcurrentRuns: z.number().int().min(L.maxConcurrentRuns.min).max(L.maxConcurrentRuns.max).nullable().optional(),
+  maxRunningPreviews: z.number().int().min(L.maxRunningPreviews.min).max(L.maxRunningPreviews.max).nullable().optional(),
   previewAccess: z.enum(PREVIEW_ACCESS).optional(),
   shareLinkHours: z.number().int().min(L.shareLinkHours.min).max(L.shareLinkHours.max).nullable().optional(),
   aiProvider: z.enum(AI_PROVIDERS.map(p => p.id) as [AiProviderId, ...AiProviderId[]]).optional(),
