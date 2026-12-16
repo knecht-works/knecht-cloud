@@ -19,4 +19,18 @@ describe('ddevErrorLine', () => {
     ].join('\n')
     expect(ddevErrorLine(stderr)).toBe('ERROR 1064 (42000) at line 2: You have an error in your SQL syntax')
   })
+
+  it.each([
+    'ERROR at line 1: Unknown command \'\\-\'.',
+    'ERROR: ASCII \'\\0\' appeared in the statement, but this is not allowed unless option --binary-mode is enabled',
+    'psql:<stdin>:12: ERROR:  relation "users" already exists',
+  ])('names a client error without an error number: %s', (line) => {
+    const stderr = [
+      line,
+      `Error: failed to import database 'db' for knecht-base-2-x: failed to import database: exit status 1`,
+      'Usage:',
+      '  ddev import-db [project] [flags]',
+    ].join('\n')
+    expect(ddevErrorLine(stderr)).toBe(line)
+  })
 })
