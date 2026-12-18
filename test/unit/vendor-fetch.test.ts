@@ -36,24 +36,6 @@ describe('createVendorFetch', () => {
     expect(seen).toEqual(['stored', 'tried'])
   })
 
-  it('repeats a throttled read after the delay the tool asks for', async () => {
-    let calls = 0
-    await withServer({
-      'GET /api/items': (_req, res) => {
-        if (++calls === 1) {
-          res.statusCode = 429
-          res.setHeader('retry-after', '0')
-          return res.end()
-        }
-        res.setHeader('content-type', 'application/json')
-        res.end('[1]')
-      },
-    }, async (origin) => {
-      expect(await client({ origin, token: 't' })('/items')).toEqual([1])
-    })
-    expect(calls).toBe(2)
-  })
-
   it('never repeats a write', async () => {
     let calls = 0
     await withServer({

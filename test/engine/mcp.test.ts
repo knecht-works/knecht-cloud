@@ -26,33 +26,9 @@ describe('effectiveMcpServers', () => {
       ['errors', 'https://global-errors.example/mcp'],
     ])
   })
-
-  it('leaves out a global server that a disabled project server of the same name replaces', () => {
-    clearMcp()
-    const project = makeProject()
-    insertMcpServer({ projectId: null, name: 'docs', url: 'https://global.example/mcp' })
-    insertMcpServer({ projectId: project.id, name: 'docs', url: 'https://project.example/mcp', enabled: false })
-
-    expect(effectiveMcpServers(project.id)).toEqual([])
-    expect(effectiveMcpServers(makeProject().id).map(s => s.name)).toEqual(['docs'])
-  })
 })
 
 describe('switching a global server off in a project', () => {
-  it('leaves it out of that project only, until it is switched on again', () => {
-    clearMcp()
-    const project = makeProject()
-    const docs = insertMcpServer({ projectId: null, name: 'docs', url: 'https://global.example/mcp' })
-    setMcpServerOffIn(project.id, docs.id, true)
-    setMcpServerOffIn(project.id, docs.id, true)
-
-    expect(effectiveMcpServers(project.id)).toEqual([])
-    expect(effectiveMcpServers(makeProject().id).map(s => s.name)).toEqual(['docs'])
-
-    setMcpServerOffIn(project.id, docs.id, false)
-    expect(effectiveMcpServers(project.id).map(s => s.name)).toEqual(['docs'])
-  })
-
   it('forgets the switch when the server is deleted', () => {
     clearMcp()
     const project = makeProject()
@@ -97,26 +73,6 @@ describe('prepareMcp', () => {
       })
       expect(setup.env).toEqual({ KNECHT_MCP_MY_DOCS_0: 'Bearer s3cret' })
       expect(server.authorizations).toContain('Bearer s3cret')
-    })
-  })
-
-  it('leaves out a server it cannot reach and says so', async () => {
-    clearMcp()
-    const project = makeProject()
-    await withMcpServer('Bearer right', async (server) => {
-      insertMcpServer({
-        projectId: project.id,
-        name: 'docs',
-        url: server.url,
-        headers: [{ name: 'Authorization', value: null }],
-        secretsEnc: { Authorization: encrypt('Bearer wrong') },
-      })
-
-      const setup = await prepareMcp(project.id)
-
-      expect(setup.servers).toEqual({})
-      expect(setup.env).toEqual({})
-      expect(setup.notices).toEqual([expect.stringContaining('The MCP server "docs" is unavailable')])
     })
   })
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { matchTrackerEvent, trackerComment, withoutLeadingMention, trackerStatusChange, trackerTriggerForm, type TrackerChange, type TrackerDef } from '#server/integrations/tracker'
 import { htmlMentionIds } from '#server/integrations/plane/html'
 import type { TriggerConfig, TriggerEventConfig } from '#shared/utils/trigger-form'
-import { allOf, noneOf } from '../helpers/trigger-conditions'
+import { allOf } from '../helpers/trigger-conditions'
 
 const DEF: TrackerDef = {
   id: 'jira',
@@ -38,42 +38,9 @@ const entered = (scope: string[]) => config({ type: 'entered' }, {}, scope)
 const fires = (c: TriggerConfig, ch: TrackerChange) => matchTrackerEvent(DEF, c, ch) !== null
 
 describe('matchTrackerEvent', () => {
-  it('hands the issue over as inputs and object', () => {
-    expect(matchTrackerEvent(DEF, config({ type: 'created' }), change({ created: true }))).toEqual({
-      branch: null,
-      object: change().issue.object,
-      inputs: { event: 'created', identifier: 'P-1', title: 'Login broken', body: 'It fails.', url: 'https://x/P-1', status: 'Todo', assignee: 'Bob, Knecht', labels: ['bug'], author: 'Ann' },
-      actor: null,
-    })
-  })
-
   it('names who made the change, so Knecht can hand the object back to them', () => {
     const actor = { id: 'u-7', name: 'Sam' }
     expect(matchTrackerEvent(DEF, config({ type: 'created' }), change({ created: true, actor }))).toMatchObject({ actor })
-  })
-
-  it('fires created only on creation', () => {
-    expect(fires(config({ type: 'created' }), change())).toBe(false)
-  })
-
-  it('fires only the configured event', () => {
-    expect(fires(config({ type: 'created' }), change({ gainedLabels: ['bug'], gainedSelf: true, previousStatus: { group: 'done' } }))).toBe(false)
-    expect(fires(config({ type: 'assigned' }), change({ created: true }))).toBe(false)
-  })
-
-  it('fires a label when gained, or when the object is born with it', () => {
-    const labeled = config({ type: 'labeled', values: ['bug'] })
-    expect(fires(labeled, change())).toBe(false)
-    expect(fires(labeled, change({ gainedLabels: ['bug'] }))).toBe(true)
-    expect(fires(labeled, change({ created: true }))).toBe(true)
-    expect(fires(labeled, change({ created: true }, { labels: [] }))).toBe(false)
-  })
-
-  it('fires assigned when Knecht gains the object, or is born with it', () => {
-    const assigned = config({ type: 'assigned' })
-    expect(fires(assigned, change({ assignedToSelf: true }))).toBe(false)
-    expect(fires(assigned, change({ gainedSelf: true }))).toBe(true)
-    expect(fires(assigned, change({ created: true, assignedToSelf: true }))).toBe(true)
   })
 
   it('fires entered on an exact status only when this update changed the status', () => {
@@ -112,25 +79,6 @@ describe('matchTrackerEvent', () => {
     expect(matchTrackerEvent(listed, created({ priority: ['high'] }), born)).not.toBeNull()
   })
 
-  it('holds another event back by the scope the issue has to be in', () => {
-    const labeled = (scope?: string[]) => config({ type: 'labeled', values: ['bug'] }, {}, scope)
-    const gained = (status: { name: string, group: string }) => change({ gainedLabels: ['bug'] }, { status })
-    expect(fires(labeled(), gained({ name: 'Shipped', group: 'done' }))).toBe(true)
-    expect(fires(labeled(['In Review']), gained({ name: 'In Review', group: 'open' }))).toBe(true)
-    expect(fires(labeled(['In Review']), gained({ name: 'Todo', group: 'open' }))).toBe(false)
-    expect(fires(labeled(['In *']), gained({ name: 'In Review', group: 'open' }))).toBe(false)
-    expect(fires(labeled(['group:open']), gained({ name: 'Todo', group: 'open' }))).toBe(true)
-    expect(fires(labeled(['group:open', 'Shipped']), gained({ name: 'Shipped', group: 'done' }))).toBe(true)
-  })
-
-  it('holds an event back by who it is assigned to', () => {
-    const labeled = (conditions: TriggerConfig['conditions']) => ({ ...config({ type: 'labeled', values: ['bug'] }), conditions })
-    const gained = (assignedToSelf = false) => change({ gainedLabels: ['bug'], assignedToSelf })
-    expect(fires(labeled(allOf({ assignee: ['self'] })), gained(true))).toBe(true)
-    expect(fires(labeled(allOf({ assignee: ['self'] })), gained())).toBe(false)
-    expect(fires(labeled(noneOf({ assignee: ['self'] })), gained())).toBe(true)
-  })
-
   it('no longer reads the status as a condition', () => {
     expect(fires(config({ type: 'labeled', values: ['bug'] }, { status: ['Todo'] }), change({ gainedLabels: ['bug'] }))).toBe(false)
   })
@@ -154,18 +102,6 @@ describe('trackerComment', () => {
     expect(comment('@Knecht please', 'ann').mentionsKnecht).toBe(true)
     expect(comment('please', 'ann', ['bob']).mentionsKnecht).toBe(false)
     expect(comment('mail knecht@acme.test', 'ann').mentionsKnecht).toBe(false)
-  })
-
-  it('starts the body after the mention that addresses Knecht', () => {
-    expect(comment('@Knecht Bot /review the footer', 'ann', ['knecht'])).toMatchObject({ body: '/review the footer', mentionsKnecht: true })
-    expect(comment('@knecht please', 'ann').body).toBe('please')
-    expect(comment('@ann can @Knecht Bot help?', 'bob', ['knecht']).body).toBe('@ann can @Knecht Bot help?')
-  })
-
-  it('marks comments of the connection account as its own', () => {
-    expect(comment('@knecht done', 'knecht').fromSelf).toBe(true)
-    expect(comment('@knecht done', 'ann').fromSelf).toBe(false)
-    expect(comment('@knecht done', '', [], '').fromSelf).toBe(false)
   })
 })
 

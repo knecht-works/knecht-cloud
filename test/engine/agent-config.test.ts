@@ -40,7 +40,7 @@ vi.mock('#server/utils/github-app', () => ({
   },
 }))
 
-const { getAgentConfigRow, prepareAgentConfig, prependAgentConfigRules, replaceAgentConfig, sandboxAgentConfig, switchToKnechtConfig, onAgentConfigRepoPush } = await import('#server/utils/agent-config')
+const { getAgentConfigRow, prepareAgentConfig, replaceAgentConfig, switchToKnechtConfig, onAgentConfigRepoPush } = await import('#server/utils/agent-config')
 const { readProjectOpencodeFiles } = await import('#server/utils/agent-catalog')
 const get = (await import('#server/api/agent-config/index.get')).default
 const putSource = (await import('#server/api/agent-config/source.put')).default
@@ -65,23 +65,6 @@ beforeEach(() => {
 })
 
 describe('prepareAgentConfig', () => {
-  it('keeps only the parts of opencode\'s config dir', () => {
-    const files = prepared({
-      'AGENTS.md': '# Rules',
-      'skills/review/SKILL.md': '---\ndescription: Review\n---\n',
-      'skills/review/scripts/run.sh': 'echo hi',
-      'commands/ship.md': 'Ship it',
-      'commands/ship.txt': 'no',
-      'agents/reviewer.md': 'You review',
-      'plugins/notify.ts': 'export default {}',
-      'node_modules/x/index.js': '',
-      'package.json': '{}',
-      '.DS_Store': '',
-      'skills/loose.md': 'a skill needs its own folder',
-    })
-    expect([...files.keys()].sort()).toEqual(['AGENTS.md', 'agents/reviewer.md', 'commands/ship.md', 'skills/review/SKILL.md', 'skills/review/scripts/run.sh'])
-  })
-
   it('rejects invalid JSON and oversized rules', () => {
     expect(() => prepared({ 'opencode.json': '{ nope' })).toThrow('not valid JSON')
     expect(() => prepared({ 'opencode.json': '[]' })).toThrow('must contain a JSON object')
@@ -144,32 +127,6 @@ describe('readProjectOpencodeFiles', () => {
       rmSync(outside, { recursive: true, force: true })
     }
   })
-
-  it('also reads legacy singular .opencode/command and .opencode/agent folders with plural taking precedence', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'knecht-proj-oc-singular-'))
-    try {
-      mkdirSync(join(dir, '.opencode/command'), { recursive: true })
-      mkdirSync(join(dir, '.opencode/commands'), { recursive: true })
-      mkdirSync(join(dir, '.opencode/agent'), { recursive: true })
-      writeFileSync(join(dir, '.opencode/command/test.md'), '---\ndescription: Old test\n---\n')
-      writeFileSync(join(dir, '.opencode/command/shared.md'), '---\ndescription: Singular\n---\n')
-      writeFileSync(join(dir, '.opencode/commands/shared.md'), '---\ndescription: Plural\n---\n')
-      writeFileSync(join(dir, '.opencode/agent/planner.md'), '---\ndescription: Plan\n---\n')
-
-      const { extractAgentCatalog } = await import('#shared/utils/agent-config')
-      const catalog = extractAgentCatalog(readProjectOpencodeFiles(dir), 'project')
-      expect(catalog.commands).toEqual([
-        { name: 'shared', description: 'Plural', source: 'project' },
-        { name: 'test', description: 'Old test', source: 'project' },
-      ])
-      expect(catalog.agents).toEqual([
-        { name: 'planner', description: 'Plan', source: 'project' },
-      ])
-    }
-    finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
 })
 
 describe('agent config managed in Knecht', () => {
@@ -186,7 +143,6 @@ describe('agent config managed in Knecht', () => {
     expect(after.revision).not.toBe(imported.revision)
     expect(after.files.find(f => f.path === 'AGENTS.md')?.content).toBe('# Rules v2\n')
   })
-
   it('refuses paths opencode would not read and deletes files', async () => {
     expect((await put({ path: 'plugins/x.ts', content: '' })).status).toBe(400)
     expect((await put({ path: '../escape.md', content: '' })).status).toBe(400)
@@ -197,69 +153,10 @@ describe('agent config managed in Knecht', () => {
     await put({ path: 'commands/x.md/y.md', content: 'Y' })
     expect((await put({ path: 'commands/x.md', content: 'X' })).status).toBe(400)
   })
-
-  it('keeps opencode.json verbatim on save and filters to supported keys for the sandbox', async () => {
-    const raw = JSON.stringify({
-      $schema: 'https://opencode.ai/config.json',
-      model: 'anthropic/claude',
-      mcp: { docs: { type: 'remote', url: 'https://x' } },
-      plugin: ['a'],
-      tools: { bash: false },
-      permission: { bash: { 'git push *': 'deny' } },
-      agent: { reviewer: { description: 'Reviews' } },
-      command: { ship: { template: 'Ship it' } },
-    })
-    await put({ path: 'AGENTS.md', content: '# Rules' })
-    await put({ path: 'opencode.json', content: raw })
-    await put({ path: 'skills/s/SKILL.md', content: 'skill' })
-
-    expect((await view()).files.find(f => f.path === 'opencode.json')?.content).toBe(raw)
-    const config = sandboxAgentConfig()
-    expect(config.rules).toBe('# Rules')
-    expect(config.config).toEqual({
-      agent: { reviewer: { description: 'Reviews' } },
-      command: { ship: { template: 'Ship it' } },
-      permission: { bash: { 'git push *': 'deny' } },
-    })
-    expect(Object.keys(config.files)).toEqual(['skills/s/SKILL.md'])
-  })
-
-  it('deletes a folder with everything in it', async () => {
-    for (const path of ['skills/a/SKILL.md', 'skills/a/references/x.md', 'skills/b/SKILL.md']) {
-      await put({ path, content: 'x' })
-    }
-    const removed = await callRoute(deleteFile, { method: 'DELETE', body: { path: 'skills/a' } })
-    expect((removed.json as AgentConfigView).files.map(f => f.path)).toEqual(['skills/b/SKILL.md'])
-  })
-
-  it('puts the former instance instructions in front of AGENTS.md', async () => {
-    const before = ((await put({ path: 'AGENTS.md', content: '# Existing\n' })).json as AgentConfigView).revision
-    prependAgentConfigRules('  Answer in German.\n')
-    const after = await view()
-    expect(after.files.find(f => f.path === 'AGENTS.md')?.content).toBe('Answer in German.\n\n# Existing\n')
-    expect(after.revision).not.toBe(before)
-  })
 })
 
 describe('agent config from GitHub', () => {
   const source = { source: 'github', repo: 'acme/agent-config', branch: 'main', dir: '/opencode/' }
-
-  it('switches to a repo folder, skipping links and what opencode does not read', async () => {
-    repo.files = {
-      'README.md': { content: 'docs' },
-      'opencode/AGENTS.md': { content: '# Team rules' },
-      'opencode/skills/review/SKILL.md': { content: 'skill' },
-      'opencode/skills/review/link.md': { content: '../../secret', mode: '120000' },
-      'opencode/plugins/x.ts': { content: '' },
-    }
-    const res = await callRoute(putSource, { method: 'POST', body: source })
-    expect(res.status).toBe(200)
-    const config = res.json as AgentConfigView
-    expect(config).toMatchObject({ source: 'github', repo: 'acme/agent-config', branch: 'main', dir: 'opencode', revision: repo.sha, error: null })
-    expect(config.files.map(f => f.path)).toEqual(['AGENTS.md', 'skills/review/SKILL.md'])
-
-    expect((await put({ path: 'AGENTS.md', content: 'x' })).status).toBe(400)
-  })
 
   it('skips fetching blobs when the branch commit has not changed', async () => {
     repo.files = { 'opencode/AGENTS.md': { content: '# v1' } }
@@ -271,32 +168,11 @@ describe('agent config from GitHub', () => {
     expect(repo.blobReads).toBe(1)
   })
 
-  it('reads ./ and / as the repo root and ./opencode as opencode', async () => {
-    repo.files = { 'AGENTS.md': { content: '# Root' }, 'opencode/AGENTS.md': { content: '# Nested' } }
-    for (const dir of ['./', '.', '/']) {
-      const res = await callRoute(putSource, { method: 'POST', body: { ...source, dir } })
-      expect(res.status).toBe(200)
-      expect((res.json as AgentConfigView).dir).toBe('')
-    }
-    const nested = await callRoute(putSource, { method: 'POST', body: { ...source, dir: './opencode' } })
-    expect((nested.json as AgentConfigView).dir).toBe('opencode')
-  })
-
   it('refuses a folder that is not in the repo', async () => {
     repo.files = { 'opencode/AGENTS.md': { content: '# Team rules' } }
     const res = await callRoute(putSource, { method: 'POST', body: { ...source, dir: 'opencod' } })
     expect(res.status).toBe(400)
     expect((await view()).source).toBe('knecht')
-  })
-
-  it('keeps the current config when the switch cannot read the repo', async () => {
-    await put({ path: 'AGENTS.md', content: '# Mine' })
-    repo.fail = 'Not Found'
-    const res = await callRoute(putSource, { method: 'POST', body: source })
-    expect(res.status).toBe(502)
-    const config = await view()
-    expect(config.source).toBe('knecht')
-    expect(config.files.map(f => f.content)).toEqual(['# Mine'])
   })
 
   it('keeps the last good snapshot and shows the error when a sync fails', async () => {

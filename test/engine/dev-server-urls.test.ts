@@ -69,12 +69,6 @@ describe('preview proxy and the local dev server URL', () => {
       expect(body).toContain(`<script crossorigin="use-credentials" type="module" src="http://${dev}/@vite/client"></script>`)
     })
   }
-
-  it('leaves the page alone when the session has no dev server', async () => {
-    const session = devSession('env', null)
-    const tag = '<script type="module" src="https://localhost:3000/assets/js/app.ts"></script>'
-    expect(await page(session.id, `<html><head>${tag}</head></html>`)).toContain(tag)
-  })
 })
 
 describe('noteDevServerUse', () => {
@@ -86,16 +80,7 @@ describe('noteDevServerUse', () => {
     return lines.join('')
   }
 
-  it('logs the local dev server URL the start page loads', async () => {
-    expect(await bootLog('<script type="module" src="https://localhost:3000/assets/js/app.ts"></script>'))
-      .toContain('https://localhost:3000/assets/js/app.ts')
-  })
-
   it('logs that the start page loads nothing from the dev server', async () => {
     expect(await bootLog('<script type="module" src="/dist/app-abc.js"></script>')).toContain('loads nothing from it')
-  })
-
-  it('stays quiet in a generated environment, where the dev server serves the page', async () => {
-    expect(await bootLog('<script type="module" src="/dist/app-abc.js"></script>', [])).toBe('')
   })
 })

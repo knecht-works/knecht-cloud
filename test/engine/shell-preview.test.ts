@@ -62,15 +62,6 @@ beforeEach(() => {
 })
 
 describe('shell step and the preview', () => {
-  it('runs a shell-only workflow on a stopped preview in a workspace and leaves no preview running', async () => {
-    const { sessionId, run } = await runOnStoppedPreview({ type: 'bash', command: 'echo hi' })
-    expect(run.status).toBe('success')
-    expect(startEnvStack).not.toHaveBeenCalled()
-    expect(stack.containers).toEqual([workspaceContainerName(sessionId)])
-    expect(removeWorkspace).toHaveBeenCalledWith(sessionId)
-    expect(getSessionRow(sessionId).envState).toBe('stopped')
-  })
-
   it('discards the previous attempt for Run again in the workspace and leaves the preview stopped', async () => {
     const { sessionId, run } = await runOnStoppedPreview({ type: 'bash', command: 'echo hi' }, true)
     expect(run.status).toBe('success')

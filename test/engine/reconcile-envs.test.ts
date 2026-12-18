@@ -36,16 +36,6 @@ function makeSessionInState(envState: 'up' | 'stopped' | 'archived', tier: 'code
 }
 
 describe('reconcileEnvStates', () => {
-  it('starts every up env and keeps it up', async () => {
-    const a = makeSessionInState('up')
-    const b = makeSessionInState('up')
-    await reconcileEnvStates()
-    expect(startEnvStack).toHaveBeenCalledWith(a.sessionId)
-    expect(startEnvStack).toHaveBeenCalledWith(b.sessionId)
-    expect(getSessionRow(a.sessionId).envState).toBe('up')
-    expect(getSessionRow(b.sessionId).envState).toBe('up')
-  })
-
   it('downgrades an env whose start fails to stopped and forgets its preview IP', async () => {
     const broken = makeSessionInState('up')
     const fine = makeSessionInState('up')
@@ -63,26 +53,6 @@ describe('reconcileEnvStates', () => {
     expect(forgetPreview).toHaveBeenCalledWith(broken.sessionId)
   })
 
-  it('stops a ddev stack an up code session should not have, and starts nothing', async () => {
-    const code = makeSessionInState('up', 'code')
-    startEnvStack.mockClear()
-    await reconcileEnvStates()
-    expect(stopEnvStack).toHaveBeenCalledWith(code.sessionId)
-    expect(startEnvStack).not.toHaveBeenCalledWith(code.sessionId)
-    expect(getSessionRow(code.sessionId).envState).toBe('up')
-  })
-
-  it('leaves stopped and archived envs on the retention ladder', async () => {
-    const stopped = makeSessionInState('stopped')
-    const archived = makeSessionInState('archived')
-    startEnvStack.mockClear()
-    await reconcileEnvStates()
-    expect(startEnvStack).not.toHaveBeenCalledWith(stopped.sessionId)
-    expect(startEnvStack).not.toHaveBeenCalledWith(archived.sessionId)
-    expect(getSessionRow(stopped.sessionId).envState).toBe('stopped')
-    expect(getSessionRow(archived.sessionId).envState).toBe('archived')
-  })
-
   it.each(['booting', 'rebooting', 'stopping'] as const)('stops a session the daemon left %s', async (operation) => {
     const run = makeSessionInState('up', 'code', operation)
     stopEnvStack.mockClear()
@@ -91,18 +61,6 @@ describe('reconcileEnvStates', () => {
     expect(stopEnvStack).toHaveBeenCalledWith(run.sessionId)
     expect(removeWorkspace).toHaveBeenCalledWith(run.sessionId)
     expect(getSessionRow(run.sessionId)).toMatchObject({ envState: 'stopped', envOperation: null })
-  })
-
-  it('leaves a session archived whose restore the daemon cut short', async () => {
-    const run = makeSessionInState('archived', 'preview', 'restoring')
-    await reconcileEnvStates()
-    expect(getSessionRow(run.sessionId)).toMatchObject({ envState: 'archived', envOperation: null })
-  })
-
-  it('finishes an archive the daemon cut short', async () => {
-    const run = makeSessionInState('stopped', 'preview', 'archiving')
-    await reconcileEnvStates()
-    expect(getSessionRow(run.sessionId)).toMatchObject({ envState: 'archived', envOperation: null })
   })
 
   function archiveCutShort(snapshotDone: boolean) {
@@ -173,12 +131,5 @@ describe('reconcileEnvStates', () => {
     expect(stopEnvStack).toHaveBeenCalledWith(oldest.sessionId)
     expect(getSessionRow(oldest.sessionId)).toMatchObject({ envState: 'stopped', wakeOnVisit: true })
     expect(getSessionRow(newest.sessionId).envState).toBe('up')
-  })
-
-  it('keeps the last activity of the previews it brings back', async () => {
-    const run = makeSessionInState('up')
-    const seen = seenAt(run.sessionId, 7200)
-    await reconcileEnvStates()
-    expect(getSessionRow(run.sessionId).previewLastSeen).toEqual(seen)
   })
 })

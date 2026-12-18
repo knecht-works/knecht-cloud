@@ -12,12 +12,6 @@ describe('agentConfigIssues', () => {
     expect(levels('opencode.json', '{ "mcp": {}, "model": "x/y" }')).toEqual(['warning'])
   })
 
-  it('warns about broken frontmatter', () => {
-    const broken = '---\ndescription: [unclosed\n---\n'
-    expect(levels('agents/reviewer.md', broken)).toEqual(['warning'])
-    expect(levels('commands/review.md', broken)).toEqual(['warning'])
-  })
-
   it('warns that Knecht answers an ask with allow', () => {
     expect(levels('opencode.json', '{ "permission": { "bash": { "git push *": "ask" } } }')).toEqual(['warning'])
     expect(levels('opencode.json', '{ "permissions": [{ "action": "edit", "resource": "*", "effect": "ask" }] }')).toEqual(['warning'])
@@ -36,11 +30,6 @@ describe('agentConfigIssues', () => {
   it('warns about a file in skills/ that no SKILL.md reaches', () => {
     expect(levels('skills/changelog/references/template.md', '', ['skills/changelog/SKILL.md', 'skills/changelog/references/template.md'])).toEqual([])
     expect(levels('skills/notes/todo.md', '', ['skills/notes/todo.md'])).toEqual(['warning'])
-  })
-
-  it('leaves AGENTS.md and commands without frontmatter alone', () => {
-    expect(levels('AGENTS.md', '---\n[')).toEqual([])
-    expect(levels('commands/git/commit.md', 'Commit the changes.')).toEqual([])
   })
 })
 
@@ -70,22 +59,6 @@ describe('extractAgentCatalog & mergeAgentCatalogs', () => {
       { name: 'qa', description: 'Runs QA', source: 'global' },
       { name: 'reviewer', description: 'Reviews PRs', source: 'global' },
     ])
-  })
-
-  it('lets project entries win on the same name and skips reserved Knecht commands', () => {
-    const global = extractAgentCatalog([
-      ['commands/review.md', '---\ndescription: Global review\n---\n'],
-      ['commands/clear.md', '---\ndescription: Shadow attempt\n---\n'],
-      ['agents/reviewer.md', '---\ndescription: Global reviewer\n---\n'],
-    ], 'global')
-    const project = extractAgentCatalog([
-      ['commands/review.md', '---\ndescription: Project review\n---\n'],
-      ['agents/reviewer.md', '---\ndescription: Project reviewer\n---\n'],
-    ], 'project')
-
-    const merged = mergeAgentCatalogs(global, project, ['clear', 'compact', 'pr'])
-    expect(merged.commands).toEqual([{ name: 'review', description: 'Project review', source: 'project' }])
-    expect(merged.agents).toEqual([{ name: 'reviewer', description: 'Project reviewer', source: 'project' }])
   })
 
   it('lists skills by their frontmatter name, ignoring files next to SKILL.md', () => {

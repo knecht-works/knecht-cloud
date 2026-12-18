@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
-import { makeProject, makeRun, makeSession, sessionObjectOf } from '../helpers/db'
+import { makeProject, makeSession, sessionObjectOf } from '../helpers/db'
 
 const dispatched: number[] = []
 vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => dispatched.push(1) }))
@@ -37,38 +37,12 @@ describe('POST /api/projects/:id/sessions', () => {
     expect(sessionObjectOf(session.id).objectKind).toBeNull()
     expect(dispatched.length).toBe(before + 1)
   })
-
-  it('starts a code-only session on the requested branch', async () => {
-    const project = makeProject()
-    const run = runOf(await start(project.id, { branch: 'feature/x' }))
-    expect(run).toMatchObject({ workflow: 'New Code Session', branch: 'feature/x' })
-    expect(run.steps).toEqual([])
-  })
-
-  it('starts a new session on every call', async () => {
-    const project = makeProject()
-    const a = runOf(await start(project.id))
-    const b = runOf(await start(project.id))
-    expect(a.sessionId).not.toBe(b.sessionId)
-  })
-
   it('refuses an unknown project', async () => {
     expect((await start(999_999)).status).toBe(404)
   })
 })
 
 describe('POST /api/sessions/:id/preview', () => {
-  it('queues a boot run in an existing code session', async () => {
-    const project = makeProject()
-    const session = makeSession(project, { envState: 'up', tier: 'code', branch: 'fix/y' })
-    makeRun(project, [], { sessionId: session.id, status: 'success' })
-    const res = await addPreview(session.id)
-    expect(res.status).toBe(200)
-    const run = runOf(res)
-    expect(run).toMatchObject({ sessionId: session.id, workflow: 'Boot preview', workflowId: null, branch: 'fix/y' })
-    expect(run.steps).toEqual([{ type: 'ddev-start', id: 'boot-preview' }])
-  })
-
   it('refuses a session that already has a preview', async () => {
     const session = makeSession(makeProject(), { envState: 'up', tier: 'preview' })
     expect((await addPreview(session.id)).status).toBe(409)

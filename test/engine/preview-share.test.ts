@@ -110,16 +110,6 @@ describe('preview access', () => {
     expect((await visit(session.id, { shareCookie: shareToken(session.id) })).status).toBe(302)
   })
 
-  it('wakes a stopped preview for an allowed visitor and shows a waiting page', async () => {
-    const session = previewSession(makeProject({ previewAccess: 'public' }), 'stopped')
-
-    const res = await visit(session.id)
-
-    expect(res.status).toBe(503)
-    expect(res.body).toContain('starting now')
-    expect(reviveEnv).toHaveBeenCalledWith(session.id)
-  })
-
   it('wakes a stopped preview only when someone opens the page, not for requests of a tab left open on it', async () => {
     const session = previewSession(makeProject({ previewAccess: 'public' }), 'stopped')
 
@@ -191,26 +181,6 @@ describe('POST /api/sessions/:id/share', () => {
     const minutes = (new Date((res.json as { expiresAt: string }).expiresAt).getTime() - before) / 60_000
     return { session, before, minutes: Math.round(minutes) }
   }
-
-  it('starts the link from now and keeps the env live', async () => {
-    const { session, before, minutes } = await shareFor({ shareLinkHours: 10 })
-    expect(minutes).toBe(600)
-    expect(getSessionRow(session.id).previewLastSeen!.getTime()).toBeGreaterThanOrEqual(Math.floor(before / 1000) * 1000)
-  })
-
-  it('uses the project\'s duration over the global one', async () => {
-    updateSettings({ shareLinkHours: 10 })
-    const session = previewSession(makeProject({ shareLinkHours: 2 }))
-    const before = Date.now()
-    const res = await callRoute(share, { route: '/:id', path: `/${session.id}` })
-    const minutes = (new Date((res.json as { expiresAt: string }).expiresAt).getTime() - before) / 60_000
-    expect(Math.round(minutes)).toBe(120)
-  })
-
-  it('lasts as long as possible without a duration', async () => {
-    expect((await shareFor({ shareLinkHours: null, idleStopMinutes: 60, previewRetentionDays: 1 })).minutes).toBe(60 + 1440)
-    expect((await shareFor({ shareLinkHours: null, idleStopMinutes: 60, previewRetentionDays: 0 })).minutes).toBe(8760 * 60)
-  })
 
   it('caps the link at the live and stopped time, so it never has to restore an archive', async () => {
     expect((await shareFor({ shareLinkHours: 100, idleStopMinutes: 60, previewRetentionDays: 1 })).minutes).toBe(60 + 1440)

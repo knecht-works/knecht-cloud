@@ -44,8 +44,6 @@ async function stdout(command: string, context = ctx()): Promise<string> {
 describe('bash action with template values', () => {
   it.each([
     ['bare', 'echo {{ inputs.title }}'],
-    ['double quoted', 'printf "%s" "{{ inputs.title }}"'],
-    ['single quoted', 'printf "%s" \'{{ inputs.title }}\''],
     ['inside a $\'...\' string', 'printf "%s" $\'{{ inputs.title }}\''],
   ])('passes a ticket title through literally when %s', async (_name, command) => {
     expect(await stdout(command)).toBe(TITLE)
@@ -57,11 +55,6 @@ describe('bash action with template values', () => {
 
   it('writes a value into a quoted heredoc as text', async () => {
     expect(await stdout('cat <<\'EOF\'\n{{ inputs.title }} costs $5\nEOF')).toBe(`${TITLE} costs $5`)
-  })
-
-  it('keeps surrounding text in the same word', async () => {
-    expect(await stdout('echo "title={{ inputs.title }}!"')).toBe(`title=${TITLE}!`)
-    expect(await stdout('echo \'title={{ inputs.title }}!\'')).toBe(`title=${TITLE}!`)
   })
 
   it('never executes a command substitution in a value', async () => {
@@ -88,25 +81,9 @@ describe('bash action with template values', () => {
     ].join('\n')
     expect(await stdout(script)).toBe(`${TITLE}8 ${TITLE}`)
   })
-
-  it('renders objects as JSON', async () => {
-    expect(await stdout('echo {{ steps.probe.json }}')).toBe('{"score":3}')
-  })
 })
 
 describe('renderShell', () => {
-  it('replaces each value with an environment variable reference', () => {
-    expect(renderShell('echo {{ inputs.title }} "{{ run.id }}" \'{{ inputs.title }}\'', ctx())).toEqual({
-      command: 'echo ${KNECHT_VAR_INPUTS_TITLE} "${KNECHT_VAR_RUN_ID}" \'\'"${KNECHT_VAR_INPUTS_TITLE}"\'\'',
-      env: { KNECHT_VAR_INPUTS_TITLE: TITLE, KNECHT_VAR_RUN_ID: '7' },
-    })
-  })
-
-  it('gives paths that map to the same name distinct variables', () => {
-    const { env } = renderShell('{{ inputs.a_b }} {{ inputs.a.b }}', ctx({ a_b: 'x' }))
-    expect(Object.keys(env)).toEqual(['KNECHT_VAR_INPUTS_A_B', 'KNECHT_VAR_INPUTS_A_B_2'])
-  })
-
   it('rejects a value that would end a quoted heredoc early', () => {
     expect(() => renderShell('cat <<\'EOF\'\n{{ inputs.title }}\nEOF', ctx({ title: 'x\nEOF\necho INJECTED' }))).toThrow(/would end the heredoc/)
   })

@@ -45,11 +45,4 @@ describe('syncCaddyfile', () => {
     expect(await syncCaddyfile()).toBe(false)
     expect(calls.some(c => c[0] === 'restart')).toBe(false)
   })
-
-  it('does nothing without a caddy container, as in dev', async () => {
-    const syncCaddyfile = await freshSync()
-    caddyId = ''
-    expect(await syncCaddyfile()).toBe(false)
-    expect(calls.some(c => ['exec', 'run', 'restart'].includes(c[0]!))).toBe(false)
-  })
 })

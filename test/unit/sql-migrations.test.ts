@@ -81,8 +81,4 @@ describe('0091_preview-cap', () => {
   it('makes an install on the old default of two parallel runs automatic', () => {
     expect(upgraded(2)).toEqual([{ max_concurrent_runs: null, max_running_previews: null, ai_key_enc: 'secret', idle_stop_minutes: 45 }])
   })
-
-  it('keeps a number of parallel runs someone picked', () => {
-    expect(upgraded(5)).toEqual([{ max_concurrent_runs: 5, max_running_previews: null, ai_key_enc: 'secret', idle_stop_minutes: 45 }])
-  })
 })

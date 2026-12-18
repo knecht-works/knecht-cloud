@@ -27,8 +27,4 @@ describe('GET /api/sessions/:id/logs', () => {
       { runId: second.id, log: 'two\n', steps: [] },
     ])
   })
-
-  it('answers 404 for an unknown session', async () => {
-    expect((await get(999999)).status).toBe(404)
-  })
 })

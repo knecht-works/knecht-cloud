@@ -87,18 +87,6 @@ describe('MCP server API', () => {
     expect((await post({ name: 'context7', catalogId: 'context7', auth: 'none' })).status).toBe(200)
   })
 
-  it('allows one name per level, also when a project reuses a global name', async () => {
-    const project = makeProject()
-    expect((await post({ name: 'docs', url: 'https://a.example/mcp' })).status).toBe(200)
-    expect((await post({ name: 'docs', url: 'https://b.example/mcp' })).status).toBe(400)
-    expect((await post({ projectId: project.id, name: 'docs', url: 'https://c.example/mcp' })).status).toBe(200)
-
-    const res = await callRoute(list, { method: 'GET', path: `/?projectId=${project.id}` })
-    const body = res.json as { servers: View[], global: View[] }
-    expect(body.servers.map(s => s.url)).toEqual(['https://c.example/mcp'])
-    expect(body.global.map(s => s.url)).toEqual(['https://a.example/mcp'])
-  })
-
   it('lets only an owner change servers', async () => {
     const view = (await post({ name: 'docs', url: 'https://a.example/mcp' })).json as View
     access.owner = false

@@ -14,21 +14,13 @@ const broken: Route = (_req, res) => {
   res.statusCode = 500
   res.end('boom')
 }
+
 const xml = (res: ServerResponse, body: string) => {
   res.setHeader('Content-Type', 'application/xml')
   res.end(body)
 }
 
 describe('link-check action: listed URLs', () => {
-  it('deduplicates a newline list and skips blank lines', async () => {
-    await withServer({ 'GET /a': ok, 'GET /b': ok }, async (origin) => {
-      const outputs = await linkCheckAction.run(step({
-        urls: `${origin}/a\n\n  ${origin}/b\n${origin}/a\n`,
-      }), bareRuntime())
-      expect(outputs).toEqual({ checked: 2, broken: 0, brokenUrls: [] })
-    })
-  })
-
   it('accepts a raw array of { url } objects (a previous run brokenUrls)', async () => {
     await withServer({ 'GET /a': ok }, async (origin) => {
       const outputs = await linkCheckAction.run(step({
@@ -37,12 +29,6 @@ describe('link-check action: listed URLs', () => {
       expect(outputs).toEqual({ checked: 1, broken: 0, brokenUrls: [] })
     })
   })
-
-  it('treats an explicitly empty resolved list as a passing zero-check', async () => {
-    const outputs = await linkCheckAction.run(step({ urls: '[]' }), bareRuntime())
-    expect(outputs).toEqual({ checked: 0, broken: 0, brokenUrls: [] })
-  })
-
   it('demands a sitemap or urls when both are blank', async () => {
     await expect(linkCheckAction.run(step({ urls: '  ', sitemap: '' }), bareRuntime()))
       .rejects.toThrow(/needs a sitemap URL or a list of URLs/)

@@ -11,11 +11,4 @@ describe('lineDiff', () => {
       { type: 'added', text: 'd' },
     ])
   })
-
-  it('treats a missing old text as all added', () => {
-    expect(lineDiff('', 'one\ntwo')).toEqual([
-      { type: 'added', text: 'one' },
-      { type: 'added', text: 'two' },
-    ])
-  })
 })

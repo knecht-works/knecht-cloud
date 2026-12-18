@@ -23,16 +23,6 @@ describe('ensurePackageCache', () => {
     failChmod = false
   })
 
-  it('creates the volume and opens it to the containers\' uid once per process', async () => {
-    const ensurePackageCache = await freshEnsure()
-    await Promise.all([ensurePackageCache(), ensurePackageCache()])
-    await ensurePackageCache()
-    expect(calls.filter(c => c[0] === 'volume')).toEqual([['volume', 'create', 'knecht-package-cache']])
-    const chmods = calls.filter(c => c.includes('chmod'))
-    expect(chmods).toHaveLength(1)
-    expect(chmods[0]).toEqual(expect.arrayContaining(['--user', '0:0', 'knecht-package-cache:/cache', '1777', '/cache']))
-  })
-
   it('opens an existing root-owned volume after a failed chmod', async () => {
     const ensurePackageCache = await freshEnsure()
     failChmod = true

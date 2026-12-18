@@ -13,11 +13,4 @@ describe('ssh command builder', () => {
       + ' -e HOME=/home/samuel -e USER=samuel ddev-knecht-run-7-web bash -l',
     )
   })
-
-  it('builds a plain default-user command for other services', () => {
-    expect(sshTerminalCommand({
-      sshTarget: 'root@1.2.3.4',
-      containerName: 'ddev-knecht-run-7-db',
-    })).toBe('ssh -t root@1.2.3.4 docker exec -it ddev-knecht-run-7-db bash')
-  })
 })

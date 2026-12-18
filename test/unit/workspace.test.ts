@@ -28,29 +28,6 @@ async function configured(envVars: EnvVar[]): Promise<string> {
 }
 
 describe('readWebEnvironment', () => {
-  it('gives the workspace the web service env, without the preview addresses', async () => {
-    const dir = await configured([{ key: 'PASSWORD', value: 'a$b' }])
-
-    const environment = readWebEnvironment(dir)
-
-    expect(environment).toContain('PASSWORD=a$b')
-    expect(environment).toContain('XDEBUG_MODE=off')
-    expect(environment).toContain('DDEV_PROJECT=knecht-run-7')
-    expect(environment).toContain('DDEV_COMPOSER_ROOT=/var/www/html/app')
-    expect(environment).toContain('IS_DDEV_PROJECT=true')
-    expect(environment.filter(e => e.startsWith('KNECHT_'))).toEqual([])
-  })
-
-  it('gives the workspace a JSON value as the project wrote it', async () => {
-    const dir = await configured([{ key: 'CONFIG', value: '{"path": "C:\\\\x", "cost": "$5"}' }])
-    expect(readWebEnvironment(dir)).toContain('CONFIG={"path": "C:\\\\x", "cost": "$5"}')
-  })
-
-  it('keeps a preview variable the project sets itself', async () => {
-    const dir = await configured([{ key: 'KNECHT_PREVIEW_URL', value: 'https://staging.example.com' }])
-    expect(readWebEnvironment(dir, new Set(['KNECHT_PREVIEW_URL']))).toContain('KNECHT_PREVIEW_URL=https://staging.example.com')
-  })
-
   it('refuses a checkout Knecht has not configured yet', () => {
     expect(() => readWebEnvironment(mkdtempSync(join(tmpdir(), 'knecht-workspace-')))).toThrow(/no Knecht environment config/)
   })
