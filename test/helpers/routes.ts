@@ -10,7 +10,7 @@ export interface RouteResponse {
 }
 
 export interface RouteCall {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   route?: string
   path?: string
   body?: string | Uint8Array | ReadableStream | object

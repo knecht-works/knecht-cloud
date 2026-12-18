@@ -4,6 +4,7 @@ import { callRoute } from '../helpers/routes'
 import { makeProject } from '../helpers/db'
 import { describeIntegrationWebhook, makeTrigger, replyToLastMention, runsOf, type WebhookRequest } from '../helpers/integration-webhook-suite'
 import type { TriggerConfig } from '#shared/utils/trigger-form'
+import type { SessionObject } from '#server/utils/sessions'
 import { allOf } from '../helpers/trigger-conditions'
 
 const KNECHT_ACCOUNT = 'knecht-account-id'
@@ -203,7 +204,7 @@ describe('linear webhook route, vendor specifics', () => {
 
   it('holds the issue while it works and hands it back to whoever gave it to Knecht, else the creator', async () => {
     const project = makeLinearProject()
-    const object = { integration: 'linear', kind: 'issue', key: `${project.teamKey}-12` }
+    const object: SessionObject = { integration: 'linear', kind: 'issue', key: `${project.teamKey}-12` }
     const { take, handBack } = linear.capabilities.assignee!
 
     item(project, { assigneeId: 'user-2' })
@@ -240,7 +241,7 @@ describe('linear webhook route, vendor specifics', () => {
     const project = makeLinearProject()
     item(project)
     api.comments = [{ id: 'c-1', user: { id: 'user-2', name: 'Bob', displayName: 'bob' } }]
-    const object = { integration: 'linear', kind: 'issue', key: `${project.teamKey}-12` } as const
+    const object: SessionObject = { integration: 'linear', kind: 'issue', key: `${project.teamKey}-12` } as const
     await linear.capabilities.comment(project, object, 'Thanks @Ann Example, and @Bob: done.', null)
     expect(api.replies.at(-1)!.body).toBe('Thanks @annexample, and @bob: done.')
     api.comments = []

@@ -22,7 +22,7 @@ describe('DELETE /api/sessions/:id', () => {
     const second = makeRun(project, [], { sessionId, status: 'running' })
     const other = makeRun(project, [], { status: 'success' })
     db.insert(schema.runSteps).values({ runId: second.id, stepIndex: 0, stepId: 'boot', type: 'ddev-start', status: 'running' }).run()
-    db.insert(schema.followups).values({ sessionId, runId: first.id, prompt: 'again', origin: 'followup', status: 'success' }).run()
+    db.insert(schema.followups).values({ sessionId, runId: first.id, prompt: 'again', origin: 'dashboard', status: 'success' }).run()
     attachTestObject(sessionId, { integration: 'github', kind: 'issue', key: '7', url: null, title: null, status: 'open' })
 
     const res = await callRoute(handler, { method: 'DELETE', route: '/sessions/:id', path: `/sessions/${sessionId}` })

@@ -38,6 +38,7 @@ const { encrypt } = await import('#server/utils/crypto')
 const { setProjectAiSettings } = await import('#server/stores/project-ai-settings')
 const { cancelActiveFollowups, getRunningFollowup, sessionHasActiveFollowup } = await import('#server/stores/followups')
 const { closeAllOpencodeServers } = await import('#server/daemon/opencode-server')
+const { getProject } = await import('#server/stores/projects')
 
 afterAll(() => closeAllOpencodeServers())
 
@@ -47,8 +48,8 @@ function itemsOf(followupId: number) {
   return db.select().from(schema.agentItems).where(eq(schema.agentItems.followupId, followupId)).orderBy(schema.agentItems.seq).all()
 }
 
-async function runAi(step: Partial<Extract<Step, { type: 'ai' }>>, project = makeProject()) {
-  const run = makeRun(project, [{ type: 'ai', id: 'agent', prompt: 'do the thing', ...step }])
+async function runAi(step: Partial<Extract<Step, { type: 'ai' }>>, project = makeProject(), overrides: Parameters<typeof makeRun>[2] = {}) {
+  const run = makeRun(project, [{ type: 'ai', id: 'agent', prompt: 'do the thing', ...step }], overrides)
   await startRun(run.id, project)
   return { run: getRun(run.id), step: getSteps(run.id)[0]!, project }
 }
@@ -408,7 +409,7 @@ describe('follow-ups over opencode serve', () => {
       expect(pid3).not.toBe(pidProj)
 
       // A workflow run carries a KNECHT_RUN process tag, so it rotates instead of borrowing an untagged follow-up server.
-      const nextRun = await runAi({ projectId: run.projectId, sessionId: run.sessionId, prompt: 'SERVER_PID' })
+      const nextRun = await runAi({ prompt: 'SERVER_PID' }, getProject(run.projectId)!, { sessionId: run.sessionId })
       const wfTurn = db.select().from(schema.followups).where(eq(schema.followups.runId, nextRun.run.id)).get()!
       const wfPid = itemsOf(wfTurn.id).find(i => i.type === 'message')?.text
       expect(wfPid).not.toBe(pid3)

@@ -4,6 +4,7 @@ import { callRoute } from '../helpers/routes'
 import { makeProject } from '../helpers/db'
 import { describeIntegrationWebhook, makeTrigger, replyToLastMention, runsOf, type WebhookRequest } from '../helpers/integration-webhook-suite'
 import { allOf } from '../helpers/trigger-conditions'
+import type { TriggerEventConfig } from '#shared/utils/trigger-form'
 
 const api = vi.hoisted(() => ({
   comments: [] as { key: string, body: unknown, parentId?: string | null }[],

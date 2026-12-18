@@ -4,5 +4,5 @@ export function bareRuntime(): ActionRuntime {
   return {
     log: () => {},
     signal: new AbortController().signal,
-  } as ActionRuntime
+  } as unknown as ActionRuntime
 }

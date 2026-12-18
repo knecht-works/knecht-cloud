@@ -70,7 +70,7 @@ describe('linkIdentity and unlinkIdentity', () => {
 })
 
 describe('sessionMember', () => {
-  const session = (id: number, sessionVersion?: number) => ({ user: { id, login: '', name: null, avatarUrl: null }, sessionVersion })
+  const session = (id: number, sessionVersion?: number) => ({ id: String(id), user: { id, login: '', name: null, avatarUrl: null }, sessionVersion })
 
   it('ends the sessions from before a password change', async () => {
     const { setPasswordHash } = await import('#server/stores/members')
