@@ -23,6 +23,7 @@ services:
       - KNECHT_TEST_GITHUB_TOKEN
       - KNECHT_TEST_GITHUB_APP_ID
       - KNECHT_TEST_GITHUB_APP_PRIVATE_KEY
+      - KNECHT_TEST_GITHUB_APP_WEBHOOK_SECRET
       - NUXT_SESSION_PASSWORD
     # lvh.me is public DNS for 127.0.0.1, which some resolvers filter; inside
     # the container it must reach this server anyway.
