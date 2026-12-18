@@ -8,7 +8,7 @@ the GitHub Release with the changelog and announces it on Discord.
 
 The release notes come from `scripts/changelog-preview.sh`: the body of the
 release PR (`releases/vX.Y.Z`) when it has one, otherwise the `feat:` and
-`fix:` commits since the previous release (see CLAUDE.md). Preview before
+`fix:` commits since the previous release (see AGENTS.md). Preview before
 tagging:
 
 ```bash
