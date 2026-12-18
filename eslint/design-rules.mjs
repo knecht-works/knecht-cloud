@@ -345,7 +345,7 @@ export const noStatusDotWithText = {
   },
 }
 
-// Never use em-dashes or en-dashes in UI code, copy, or comments (CLAUDE.md rule 5).
+// Never use em-dashes or en-dashes in UI code, copy, or comments (AGENTS.md rule 5).
 export const noDashes = {
   meta: { type: 'problem', schema: [] },
   create(context) {
