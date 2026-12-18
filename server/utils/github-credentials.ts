@@ -42,7 +42,8 @@ function devTestCredentials(): GithubAppCredentials | null {
   const appId = process.env.KNECHT_TEST_GITHUB_APP_ID
   const privateKey = process.env.KNECHT_TEST_GITHUB_APP_PRIVATE_KEY
   if (!appId || !privateKey) return null
-  return { appId, clientId: '', clientSecret: '', privateKey, webhookSecret: null }
+  const webhookSecret = process.env.KNECHT_TEST_GITHUB_APP_WEBHOOK_SECRET || null
+  return { appId, clientId: '', clientSecret: '', privateKey, webhookSecret }
 }
 
 export function isGithubAppConfigured(): boolean {
