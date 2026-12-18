@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
 import { makeProject, makeRun } from '../helpers/db'
 
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 const stopRunProcesses = vi.hoisted(() => vi.fn(async (_sessionId: number, _runId: number) => true))
 vi.mock('#server/daemon/session-sandbox', () => ({ stopRunProcesses }))
 

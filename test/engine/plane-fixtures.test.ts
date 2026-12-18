@@ -31,7 +31,7 @@ vi.mock('#server/integrations/plane/api', async importOriginal => ({
   listPlaneLabels: async () => [{ id: '4e5eff12-3878-4543-a925-2613172a0ff8', name: 'Bug' }],
   listPlaneMembers: async () => [{ id: SAMUEL, displayName: 'Samuel' }, { id: KNECHT_ACCOUNT, displayName: 'Knecht' }],
 }))
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 
 const { planeConnection } = await import('#server/integrations/plane/credentials')
 const { setProjectLink } = await import('#server/stores/project-links')

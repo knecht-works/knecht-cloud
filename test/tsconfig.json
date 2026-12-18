@@ -1,0 +1,5 @@
+{
+  "extends": "../.nuxt/tsconfig.server.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["../.nuxt/types/nitro*.d.ts", "../shared/**/*.d.ts", "../server/**/*.d.ts", "./helpers/fakes/**/*.ts"]
+}

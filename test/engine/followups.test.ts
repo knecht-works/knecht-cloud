@@ -2,15 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { readRunLog } from '#server/stores/runs'
 import { attachTestObject, makeProject, makeRun } from '../helpers/db'
+import { github } from '../helpers/fakes/github'
 
-const comments: { issue: number, body: string }[] = []
-vi.mock('#server/utils/github-app', () => ({
-  createIssueComment: async (_o: string, _r: string, issue: number, body: string) => {
-    comments.push({ issue, body })
-    return { url: 'https://x/comment' }
-  },
-}))
-vi.mock('#server/daemon/envs', () => ({ reviveEnv: async () => {} }))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
+vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
 vi.mock('#server/daemon/git', () => ({ currentBranch: async () => 'main' }))
 vi.mock('#server/daemon/session-sandbox', () => ({
   sessionSandbox: () => ({
@@ -116,14 +111,13 @@ describe('follow-up replies on the thread', () => {
     const { followup } = objectFollowup('mention')
     agent.reply = async () => 'Fixed [the team page](http://localhost/team).'
     await startFollowup(followup.id)
-    expect(comments.at(-1)).toEqual({ issue: 5, body: 'Fixed the team page.' })
+    expect(github.comments.at(-1)).toMatchObject({ issue: 5, body: 'Fixed the team page.' })
   })
 
   it('stays silent for dashboard follow-ups', async () => {
     const { followup } = objectFollowup('dashboard')
-    comments.length = 0
     await startFollowup(followup.id)
-    expect(comments).toHaveLength(0)
+    expect(github.comments).toHaveLength(0)
   })
 
   it('takes the ticket only for a mention, and hands back after either', async () => {
@@ -138,13 +132,12 @@ describe('follow-up replies on the thread', () => {
 
   it('does not double-post when the agent already replied through the bridge', async () => {
     const { run, followup } = objectFollowup('mention')
-    comments.length = 0
     agent.reply = async () => {
       recordAgentReply(run.sessionId)
       return 'already said it'
     }
     await startFollowup(followup.id)
-    expect(comments).toHaveLength(0)
+    expect(github.comments).toHaveLength(0)
   })
 
   it('reports a failure on the thread', async () => {
@@ -153,7 +146,7 @@ describe('follow-up replies on the thread', () => {
       throw new Error('agent exploded')
     }
     await startFollowup(followup.id)
-    expect(comments.at(-1)).toEqual({ issue: 5, body: 'I could not finish this: agent exploded' })
+    expect(github.comments.at(-1)).toMatchObject({ issue: 5, body: 'I could not finish this: agent exploded' })
     expect(db.select().from(schema.followups).where(eq(schema.followups.id, followup.id)).get()!.status).toBe('failed')
   })
 })
@@ -175,7 +168,6 @@ describe('agent follow-ups after knecht-preview', () => {
   it('answers the thread once, after the boot, and keeps the mention run going until then', async () => {
     const { run, mention, queueAgentTurn } = mentionSession()
     const setupRun = makeRun(makeProject(), [], { sessionId: run.sessionId, status: 'success' })
-    comments.length = 0
     boot.calls = 0
     boot.error = null
     let agentTurn: ReturnType<typeof queueAgentTurn> | undefined
@@ -184,7 +176,7 @@ describe('agent follow-ups after knecht-preview', () => {
       return 'Booting the preview to check the footer.'
     }
     await startFollowup(mention.id)
-    expect(comments).toHaveLength(0)
+    expect(github.comments).toHaveLength(0)
     expect(getRunStatus(run.id)).toBe('running')
 
     agent.reply = async () => 'The footer links work.'
@@ -196,7 +188,7 @@ describe('agent follow-ups after knecht-preview', () => {
     expect(db.select().from(schema.runSteps).where(eq(schema.runSteps.runId, setupRun.id)).all()).toMatchObject([{ type: 'ddev-start', origin: 'followup', status: 'success' }])
     expect(agent.messages.at(-1)).toContain('Knecht booted the preview you asked for with knecht-preview.')
     expect(agent.messages.at(-1)).toContain('What you wanted to do with it: look at the footer')
-    expect(comments).toEqual([{ issue: 5, body: 'The footer links work.' }])
+    expect(github.comments).toMatchObject([{ issue: 5, body: 'The footer links work.' }])
     expect(getRunStatus(run.id)).toBe('success')
   })
 
@@ -211,15 +203,14 @@ describe('agent follow-ups after knecht-preview', () => {
     expect(db.select().from(schema.runSteps).where(eq(schema.runSteps.runId, turn.runId)).all()).toMatchObject([{ status: 'failed', error: 'ddev start exited with code 1' }])
     expect(agent.messages.at(-1)).toContain('did not boot: ddev start exited with code 1')
     expect(followupRow(turn.id).status).toBe('success')
-    expect(comments.at(-1)).toEqual({ issue: 5, body: 'Fixed, but the preview did not boot.' })
+    expect(github.comments.at(-1)).toMatchObject({ issue: 5, body: 'Fixed, but the preview did not boot.' })
   })
 
   it('stays off the thread when it continues a dashboard turn', async () => {
     const { run } = objectFollowup('dashboard')
     const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: '', origin: 'agent' }).returning().get()
-    comments.length = 0
     await startFollowup(turn.id)
-    expect(comments).toHaveLength(0)
+    expect(github.comments).toHaveLength(0)
     expect(agent.messages.at(-1)).not.toContain('What you wanted to do with it')
   })
 })

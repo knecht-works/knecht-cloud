@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { callRoute } from '../helpers/routes'
 import { makeProject } from '../helpers/db'
 
-vi.mock('#server/utils/github-app', () => ({}))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
 
 const handler = (await import('#server/api/projects/[id]/link.put')).default
 const { refreshLinkNames, withLinks } = await import('#server/stores/project-links')

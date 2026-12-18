@@ -16,7 +16,7 @@ vi.mock('#server/utils/owner', async () => {
     isOwner: async () => access.owner,
   }
 })
-vi.mock('#server/utils/github-app', () => ({}))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
 vi.mock('#server/integrations/jira/api', async importOriginal => ({
   ...await importOriginal<typeof import('#server/integrations/jira/api')>(),
   jiraMyself: myself,

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeProject, makeSession } from '../helpers/db'
 
 const ports = vi.hoisted(() => ({ preview: 0, extra: [] as number[] }))
-vi.mock('#server/daemon/sandbox', () => ({ resolvePreview: async () => '127.0.0.1' }))
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 vi.mock('#server/utils/preview-target', () => ({ sessionPreviewUrl: () => 'http://1.preview.knecht.test/' }))
 vi.mock('#server/daemon/ddev', () => ({
   previewTargetPort: () => ports.preview,

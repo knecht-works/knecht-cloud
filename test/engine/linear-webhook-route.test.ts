@@ -47,7 +47,7 @@ vi.mock('#server/integrations/linear/api', async importOriginal => ({
     api.issues.get(id)!.assignee = input.assigneeId ? { id: input.assigneeId, name: USERS[input.assigneeId] ?? input.assigneeId } : null
   },
 }))
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 
 const { linear } = await import('#server/integrations/linear')
 const { linearConnection } = await import('#server/integrations/linear/credentials')

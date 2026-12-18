@@ -1,21 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { getSessionRow, makeProject, makeRun } from '../helpers/db'
+import { sandbox } from '../helpers/fakes/sandbox'
+import { workspace } from '../helpers/fakes/workspace'
 
-const stopEnvStack = vi.fn(async () => {})
-vi.mock('#server/daemon/sandbox', () => ({
-  envStackRunning: async () => true,
-  execInSandbox: async () => ({ stdout: '' }),
-  removeEnvStack: async () => {},
-  startEnvStack: async () => {},
-  stopEnvStack: (runId: number) => stopEnvStack(runId),
-}))
-
-const removeWorkspace = vi.fn(async (_sessionId: number) => {})
-vi.mock('#server/daemon/workspace', () => ({
-  ensureWorkspaceUp: async () => {},
-  removeWorkspace: (sessionId: number) => removeWorkspace(sessionId),
-}))
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
+vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/workspace').then(m => m.module(importOriginal)))
 
 const { db, schema } = await import('#server/db')
 const { reapIdleEnvs, stopEnv } = await import('#server/daemon/envs')
@@ -29,6 +19,8 @@ function makeUpRun(previewLastSeen: Date, tier: 'code' | 'preview' = 'preview') 
     .set({ envState: 'up', tier, previewLastSeen })
     .where(eq(schema.sessions.id, run.sessionId))
     .run()
+  sandbox.stacks.set(run.sessionId, 'running')
+  if (tier === 'code') workspace.running.add(run.sessionId)
   return run
 }
 
@@ -37,11 +29,20 @@ const STALE = new Date(Date.now() - 3 * 24 * 60 * 60_000)
 describe('reapIdleEnvs', () => {
   it('stops a stale code session by removing its workspace, never touching ddev', async () => {
     const code = makeUpRun(STALE, 'code')
-    stopEnvStack.mockClear()
     await reapIdleEnvs()
-    expect(removeWorkspace).toHaveBeenCalledWith(code.sessionId)
-    expect(stopEnvStack).not.toHaveBeenCalledWith(code.sessionId)
+    expect(workspace.running.has(code.sessionId)).toBe(false)
+    expect(sandbox.stacks.get(code.sessionId)).toBe('running')
     expect(getSessionRow(code.sessionId).envState).toBe('stopped')
+  })
+
+  it('spares a stale env with a running step and resets its idle clock', async () => {
+    const busy = makeUpRun(STALE)
+    db.insert(schema.runSteps).values({ runId: busy.id, stepIndex: 0, stepId: 'build', type: 'bash' }).run()
+    await reapIdleEnvs()
+    expect(sandbox.stacks.get(busy.sessionId)).toBe('running')
+    const row = getSessionRow(busy.sessionId)
+    expect(row.envState).toBe('up')
+    expect(row.previewLastSeen!.getTime()).toBeGreaterThan(Date.now() - 60_000)
   })
 
   it.each(['booting', null] as const)('spares a stale env that a %s operation under way brings back into use', async (operation) => {
@@ -58,22 +59,6 @@ describe('reapIdleEnvs', () => {
     release()
     await Promise.all([boot, reap])
     expect(getSessionRow(run.sessionId).envState).toBe('up')
-  })
-
-  it('spares a stale env with a running step and resets its idle clock', async () => {
-    const busy = makeUpRun(STALE)
-    db.insert(schema.runSteps).values({
-      runId: busy.id,
-      stepIndex: 0,
-      stepId: 'build',
-      type: 'bash',
-    }).run()
-    stopEnvStack.mockClear()
-    await reapIdleEnvs()
-    expect(stopEnvStack).not.toHaveBeenCalledWith(busy.sessionId)
-    const row = getSessionRow(busy.sessionId)
-    expect(row.envState).toBe('up')
-    expect(row.previewLastSeen!.getTime()).toBeGreaterThan(Date.now() - 60_000)
   })
 
   it('stops the env once the follow-up has finished and the window passed again', async () => {

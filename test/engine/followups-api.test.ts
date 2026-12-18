@@ -10,7 +10,7 @@ vi.mock('#server/daemon/followups', () => ({
     started.push(id)
   },
 }))
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 const titled: { runId: number, prompt: string }[] = []
 vi.mock('#server/daemon/run-title', () => ({
   titleRun: async (runId: number, prompt: string) => {

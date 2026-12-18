@@ -3,11 +3,9 @@ import { eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
 import { attachTestObject, makeProject, makeRun } from '../helpers/db'
 import { callRoute } from '../helpers/routes'
+import { envs } from '../helpers/fakes/envs'
 
-const tornDown: number[] = []
-vi.mock('#server/daemon/envs', () => ({
-  deleteEnv: async (sessionId: number) => { tornDown.push(sessionId) },
-}))
+vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
 const cancelled: number[] = []
 vi.mock('#server/daemon/runner', () => ({
   cancelRun: (runId: number) => { cancelled.push(runId) },
@@ -31,7 +29,7 @@ describe('DELETE /api/sessions/:id', () => {
 
     expect(res.status).toBe(200)
     expect(cancelled).toEqual(expect.arrayContaining([first.id, second.id]))
-    expect(tornDown).toEqual([sessionId])
+    expect(envs.sessions('delete')).toEqual([sessionId])
     expect(db.select().from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()).toBeUndefined()
     expect(db.select().from(schema.runs).where(eq(schema.runs.sessionId, sessionId)).all()).toEqual([])
     expect(db.select().from(schema.runSteps).where(eq(schema.runSteps.runId, second.id)).all()).toEqual([])
