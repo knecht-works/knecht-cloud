@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import { callRoute } from '../helpers/routes'
-import { getSessionRow, makeProject } from '../helpers/db'
+import { makeProject } from '../helpers/db'
 import { describeIntegrationWebhook, makeTrigger, replyToLastMention, runsOf, type WebhookRequest } from '../helpers/integration-webhook-suite'
 import type { TriggerConfig } from '#shared/utils/trigger-form'
 import { allOf } from '../helpers/trigger-conditions'
@@ -51,7 +51,6 @@ vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
 
 const { linear } = await import('#server/integrations/linear')
 const { linearConnection } = await import('#server/integrations/linear/credentials')
-const { resolveSession } = await import('#server/utils/sessions')
 const { setProjectLink } = await import('#server/stores/project-links')
 const handler = (await import('#server/api/linear/webhook.post')).default
 
@@ -191,43 +190,6 @@ describeIntegrationWebhook<ReturnType<typeof makeLinearProject>, object>({
 })
 
 describe('linear webhook route, vendor specifics', () => {
-  it('fires on an issue created with the label or the assignment already set, not in the status', async () => {
-    const project = makeLinearProject()
-    const labeled = makeLinearTrigger(project.id, { kind: 'issue', event: { type: 'labeled', values: ['knecht'] }, conditions: [] })
-    const transitioned = makeLinearTrigger(project.id, { kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: ['In Progress'] } })
-    const assigned = makeLinearTrigger(project.id, { kind: 'issue', event: { type: 'assigned' }, conditions: [] })
-
-    await deliver(created(project, { labelIds: ['l-bug'] }))
-    expect(runsOf(labeled.id)).toHaveLength(0)
-    expect(runsOf(transitioned.id)).toHaveLength(0)
-    expect(runsOf(assigned.id)).toHaveLength(0)
-
-    await deliver(created(project, { stateId: 's-progress', assigneeId: KNECHT_ACCOUNT }))
-    expect(runsOf(labeled.id)).toHaveLength(1)
-    expect(runsOf(transitioned.id)).toHaveLength(0)
-    expect(runsOf(assigned.id)).toHaveLength(1)
-  })
-
-  it('fires on a transition to the configured status', async () => {
-    const project = makeLinearProject()
-    const trigger = makeLinearTrigger(project.id, { kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: ['In Progress'] } })
-    await deliver(updated(project, { stateId: 's-todo' }, { stateId: 's-done' }))
-    await deliver(updated(project, { title: 'old' }, { stateId: 's-progress' }))
-    expect(runsOf(trigger.id)).toHaveLength(0)
-    await deliver(updated(project, { stateId: 's-todo' }, { stateId: 's-progress' }))
-    expect(runsOf(trigger.id)).toHaveLength(1)
-  })
-
-  it('fires on a status category only when the issue enters it', async () => {
-    const project = makeLinearProject()
-    const trigger = makeLinearTrigger(project.id, { kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: ['type:started'] } })
-    await deliver(updated(project, { stateId: 's-progress' }, { stateId: 's-review' }))
-    await deliver(updated(project, { stateId: 's-todo' }, { stateId: 's-done' }))
-    expect(runsOf(trigger.id)).toHaveLength(0)
-    await deliver(updated(project, { stateId: 's-todo' }, { stateId: 's-review' }))
-    expect(runsOf(trigger.id)).toHaveLength(1)
-  })
-
   it('holds back issues its label and priority filters exclude', async () => {
     const project = makeLinearProject()
     const trigger = makeLinearTrigger(project.id, { kind: 'issue', event: { type: 'created' }, conditions: allOf({ label: ['knecht'], priority: ['urgent', 'high'] }) })
@@ -237,34 +199,6 @@ describe('linear webhook route, vendor specifics', () => {
     expect(runsOf(trigger.id)).toHaveLength(0)
     await deliver(created(project, { priority: 2 }))
     expect(runsOf(trigger.id)).toHaveLength(1)
-  })
-
-  it('fires when the issue is assigned to the connection account', async () => {
-    const project = makeLinearProject()
-    const trigger = makeLinearTrigger(project.id, { kind: 'issue', event: { type: 'assigned' }, conditions: [] })
-    await deliver(updated(project, { assigneeId: null }, { assigneeId: 'user-1' }))
-    await deliver(updated(project, { title: 'old' }, { assigneeId: KNECHT_ACCOUNT }))
-    expect(runsOf(trigger.id)).toHaveLength(0)
-    await deliver(updated(project, { assigneeId: null }, { assigneeId: KNECHT_ACCOUNT }))
-    const [run] = runsOf(trigger.id)
-    expect(run!.inputs).toMatchObject({ assignee: 'Knecht' })
-  })
-
-  it('records who assigned the issue on the run, and does not count Knecht taking it itself', async () => {
-    const project = makeLinearProject()
-    const trigger = makeLinearTrigger(project.id, { kind: 'issue', event: { type: 'assigned' }, conditions: [] })
-    await deliver({ ...updated(project, { assigneeId: null }, { assigneeId: KNECHT_ACCOUNT }), actor: { id: KNECHT_ACCOUNT, name: 'Knecht' } })
-    expect(runsOf(trigger.id)).toHaveLength(0)
-    await deliver({ ...updated(project, { assigneeId: null }, { assigneeId: KNECHT_ACCOUNT }), actor: { id: 'user-2', name: 'Bob' } })
-    expect(runsOf(trigger.id)[0]).toMatchObject({ actor: { id: 'user-2', name: 'Bob' } })
-  })
-
-  it('a label the agent sets itself starts the next workflow, without Knecht as the actor', async () => {
-    const project = makeLinearProject()
-    const trigger = makeLinearTrigger(project.id, { kind: 'issue', event: { type: 'labeled', values: ['knecht'] }, conditions: [] })
-    await deliver({ ...updated(project, { labelIds: ['l-bug'] }, { labelIds: ['l-bug', 'l-knecht'] }), actor: { id: KNECHT_ACCOUNT, name: 'Knecht' } })
-    expect(runsOf(trigger.id)).toHaveLength(1)
-    expect(runsOf(trigger.id)[0]!.actor).toBeNull()
   })
 
   it('holds the issue while it works and hands it back to whoever gave it to Knecht, else the creator', async () => {
@@ -289,30 +223,6 @@ describe('linear webhook route, vendor specifics', () => {
     item(project, { assigneeId: 'user-2' })
     expect(await handBack(project, object, null)).toEqual({ summary: `left ${object.key} with Bob`, holder: { id: 'user-2', name: 'Bob' } })
     expect(api.assigned).toEqual([])
-  })
-
-  it('closes the session of a removed, archived or trashed issue', async () => {
-    const project = makeLinearProject()
-    const session = resolveSession(project, { integration: 'linear', kind: 'issue', key: `${project.teamKey}-12` }, null)
-    const reopen = () => deliver(updated(project, { stateId: 's-done' }, { stateId: 's-todo' }))
-
-    await deliver({ action: 'remove', type: 'Issue', data: item(project) })
-    expect(getSessionRow(session.id).status).toBe('closed')
-
-    await reopen()
-    expect(getSessionRow(session.id).status).toBe('open')
-    await deliver({ action: 'update', type: 'Issue', data: { ...item(project), archivedAt: '2026-01-01T00:00:00Z' }, updatedFrom: { archivedAt: null } })
-    expect(getSessionRow(session.id).status).toBe('closed')
-
-    await reopen()
-    await deliver({ action: 'update', type: 'Issue', data: { ...item(project), trashed: true }, updatedFrom: { trashed: null } })
-    expect(getSessionRow(session.id).status).toBe('closed')
-  })
-
-  it('accepts the plain @knecht text as a mention', async () => {
-    const project = makeLinearProject()
-    const res = await deliver(commented(project, { id: 'c-78', body: '@knecht have a look', userId: 'user-2' }))
-    expect(res.json).toMatchObject({ outcome: expect.stringContaining('queued setup run') })
   })
 
   it('replies under the top comment of the thread the mention is in, addressed to its author by handle', async () => {

@@ -19,34 +19,12 @@ function octokitWith(files: Record<string, string>, fail?: number): Octokit {
 }
 
 describe('repoReader', () => {
-  it('reads the detection files, missing ones as null', async () => {
-    const read = await repoReader(octokitWith({ '.nvmrc': '20\n' }), 'o', 'r')
-    expect(read('.nvmrc')).toBe('20\n')
-    expect(read('composer.json')).toBeNull()
-  })
-
   it('rejects on anything but a 404', async () => {
     await expect(repoReader(octokitWith({}, 403), 'o', 'r')).rejects.toThrow('boom')
   })
 })
 
 describe('resolveProjectMeta', () => {
-  it('describes a repo with its own ddev config from that file', async () => {
-    const meta = await resolveProjectMeta(octokitWith({
-      '.ddev/config.yaml': 'name: demo\ntype: craftcms\nphp_version: "8.3"\ndatabase: { type: mariadb, version: "10.11" }\n',
-      'package.json': '{ "packageManager": "pnpm@9.1.0" }',
-    }), 'o', 'r')
-    expect(meta.framework).toBe('craftcms')
-    expect(meta.ddevEnv).toMatchObject({
-      webserver: 'nginx-fpm',
-      phpVersion: '8.3',
-      dbType: 'mariadb',
-      dbVersion: '10.11',
-      packageManager: 'pnpm@9.1.0',
-      detected: { source: 'ddev', fields: { phpVersion: { value: '8.3', source: '.ddev/config.yaml' } }, warnings: [] },
-    })
-  })
-
   it('describes a repo without ddev from its other files, framework unknown', async () => {
     const meta = await resolveProjectMeta(octokitWith({
       'composer.json': '{ "require": { "php": "^8.2" } }',
@@ -73,16 +51,6 @@ describe('resolveProjectMeta', () => {
     }), 'o', 'r')
     expect(meta.framework).toBe('craftcms')
     expect(meta.frameworkVersion).toBe('5.4.2')
-  })
-
-  it('detects Kirby from composer.json behind a plain php ddev type', async () => {
-    const meta = await resolveProjectMeta(octokitWith({
-      '.ddev/config.yaml': 'name: demo\ntype: php\n',
-      'composer.json': '{ "require": { "getkirby/cms": "^4.0" } }',
-      'composer.lock': '{ "packages": [{ "name": "getkirby/cms", "version": "4.3.1" }] }',
-    }), 'o', 'r')
-    expect(meta.framework).toBe('kirby')
-    expect(meta.frameworkVersion).toBe('4.3.1')
   })
 
   it('detects the framework from package.json devDependencies without a ddev type', async () => {

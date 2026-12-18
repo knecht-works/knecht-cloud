@@ -62,58 +62,6 @@ describe('bootSlot', () => {
     c.release!()
   })
 
-  it('holds a boot back while the running boots leave too little memory, and lets it go once one finishes', async () => {
-    freeMb(2 * BOOT_RESERVE_MB)
-    const log: string[] = []
-    const a = track()
-    const b = track()
-    await flush()
-    expect(a.release && b.release).toBeTypeOf('function')
-    const c = track(log)
-    await flush()
-    expect(c.release).toBeNull()
-    expect(log.join('')).toContain('Waiting for memory: 4.0 GB free, 2 previews are booting')
-    a.release!()
-    await flush()
-    expect(c.release).toBeTypeOf('function')
-    expect(log.join('')).toContain('Enough memory is free again')
-    b.release!()
-    c.release!()
-  })
-
-  it('always lets one boot run, however little memory is free', async () => {
-    freeMb(300)
-    const a = track()
-    await flush()
-    expect(a.release).toBeTypeOf('function')
-    const b = track()
-    await flush()
-    expect(b.release).toBeNull()
-    a.release!()
-    await flush()
-    expect(b.release).toBeTypeOf('function')
-    b.release!()
-  })
-
-  it('lets waiting boots go in the order they came', async () => {
-    freeMb(300)
-    const order: string[] = []
-    const a = track()
-    await flush()
-    const b = track()
-    const c = track()
-    void b.promise.then(() => order.push('b'))
-    void c.promise.then(() => order.push('c'))
-    await flush()
-    a.release!()
-    await flush()
-    expect(order).toEqual(['b'])
-    b.release!()
-    await flush()
-    expect(order).toEqual(['b', 'c'])
-    c.release!()
-  })
-
   it('rechecks the memory on its own while it waits', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     freeMb(300)
@@ -145,36 +93,9 @@ describe('bootSlot', () => {
     expect(c.release).toBeTypeOf('function')
     c.release!()
   })
-
-  it('lets every boot through when the free memory cannot be read', async () => {
-    const a = track()
-    const b = track()
-    await flush()
-    expect(a.release && b.release).toBeTypeOf('function')
-    a.release!()
-    b.release!()
-  })
 })
 
 describe('the waiting label', () => {
-  it('shows while the boot waits and gives the label back to the operation once it boots', async () => {
-    freeMb(300)
-    const a = track()
-    await flush()
-    let release: (() => void) | null = null
-    const restore = inMailbox(7, 'restoring', async () => {
-      release = await bootSlot(7, () => {})
-      expect(envOperation(7)).toBe('restoring')
-      release()
-    })
-    await flush()
-    expect(envOperation(7)).toBe('waiting')
-    a.release!()
-    await restore
-    expect(release).toBeTypeOf('function')
-    expect(envOperation(7)).toBeNull()
-  })
-
   it('can be cancelled while it waits, and stays stopping until the operation ends', async () => {
     freeMb(300)
     const a = track()

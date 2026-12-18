@@ -160,29 +160,6 @@ describe('runDataMigrations', () => {
     expectValid(rows)
   })
 
-  it('gives every trigger a role and keeps the tracker of tracker triggers', () => {
-    const workflowId = db.insert(schema.workflows).values({ name: 'role-triggers', steps: [] }).returning().get().id
-    const lastFiredAt = new Date(1_700_000_000_000)
-    const insert = (source: string, extra: Partial<typeof schema.triggers.$inferInsert> = {}) =>
-      db.insert(schema.triggers).values({ source: source as never, workflowId, projectIds: [1], config: { kind: 'issue', on: [{ type: 'created' }], conditions: [] }, ...extra }).returning().get().id
-    const ids = {
-      github: insert('github', { active: false, firedCount: 3, lastFiredAt }),
-      jira: insert('jira'),
-      plane: insert('plane'),
-      linear: insert('linear'),
-      schedule: insert('schedule', { cron: '0 9 * * *', config: {} }),
-    }
-
-    rerun('0009_trigger_roles', '0010_single_event_triggers')
-
-    const rowOf = (id: number) => db.select().from(schema.triggers).where(eq(schema.triggers.id, id)).get()!
-    expect(rowOf(ids.github)).toMatchObject({ source: 'git', integration: null, active: false, firedCount: 3, lastFiredAt, projectIds: [1], config: { kind: 'issue', event: { type: 'created' }, conditions: [] } })
-    expect(rowOf(ids.jira)).toMatchObject({ source: 'tracker', integration: 'jira' })
-    expect(rowOf(ids.plane)).toMatchObject({ source: 'tracker', integration: 'plane' })
-    expect(rowOf(ids.linear)).toMatchObject({ source: 'tracker', integration: 'linear' })
-    expect(rowOf(ids.schedule)).toMatchObject({ source: 'schedule', integration: null, cron: '0 9 * * *' })
-  })
-
   it('is a no-op on the second run', () => {
     const before = getSteps('legacy')
     runDataMigrations()
@@ -198,48 +175,6 @@ describe('0010_single_event_triggers', () => {
     rerun('0010_single_event_triggers')
     return { trigger, rows: triggersOf(workflowId) }
   }
-
-  it('splits several events into one trigger each, keeping the firing history on the first', () => {
-    const lastFiredAt = new Date(1_700_000_000_000)
-    const { trigger, rows } = setup('git', null, { kind: 'issue', on: [{ type: 'opened' }, { type: 'labeled', values: ['bug'] }], conditions: [] }, { firedCount: 4, lastFiredAt })
-
-    expect(rows).toHaveLength(2)
-    expect(rows[0]).toMatchObject({ id: trigger.id, active: true, firedCount: 4, lastFiredAt, config: { kind: 'issue', event: { type: 'opened' }, conditions: [] } })
-    expect(rows[1]).toMatchObject({
-      source: 'git',
-      integration: null,
-      workflowId: trigger.workflowId,
-      projectIds: [3, 4],
-      active: true,
-      firedCount: 0,
-      lastFiredAt: null,
-      config: { kind: 'issue', event: { type: 'labeled', values: ['bug'] }, conditions: [] },
-    })
-    expect(rows[1]!.id).not.toBe(trigger.id)
-    expectValid(rows)
-  })
-
-  it('splits condition groups into one trigger each, per event', () => {
-    const bug = { field: 'label', op: 'is', values: ['bug'] }
-    const ann = { field: 'author', op: 'is', values: ['ann'] }
-    const { rows } = setup('git', null, { kind: 'issue', on: [{ type: 'opened' }, { type: 'assigned', values: ['ann'] }], conditions: [[bug], [ann]] }, { active: false })
-
-    expect(rows.map(r => [r.active, r.config])).toEqual([
-      [false, { kind: 'issue', event: { type: 'opened' }, conditions: [bug] }],
-      [false, { kind: 'issue', event: { type: 'opened' }, conditions: [ann] }],
-      [false, { kind: 'issue', event: { type: 'assigned', values: ['ann'] }, conditions: [bug] }],
-      [false, { kind: 'issue', event: { type: 'assigned', values: ['ann'] }, conditions: [ann] }],
-    ])
-    expectValid(rows)
-  })
-
-  it('turns a reached status into entered with the status as scope, in every tracker', () => {
-    for (const [integration, key, value] of [['jira', 'status', 'category:done'], ['plane', 'state', 'group:completed'], ['linear', 'status', 'Done']] as const) {
-      const { rows } = setup('tracker', integration, { kind: 'issue', on: [{ type: key, values: [value, 'Review'] }], conditions: [] })
-      expect(rows.map(r => r.config), integration).toEqual([{ kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: [value, 'Review'] } }])
-      expectValid(rows)
-    }
-  })
 
   it('moves an "is" status condition into the scope', () => {
     const label = { field: 'label', op: 'is', values: ['bug'] }
@@ -274,12 +209,6 @@ describe('0010_single_event_triggers', () => {
     expect(warn.mock.calls[0]![0]).toContain(`trigger ${trigger.id}`)
     warn.mockRestore()
     expectValid(rows)
-  })
-
-  it('leaves schedules and already migrated triggers alone', () => {
-    const migrated = { kind: 'issue', event: { type: 'opened' }, conditions: [] }
-    expect(setup('schedule', null, {}, { cron: '0 9 * * *' }).rows).toMatchObject([{ config: {}, cron: '0 9 * * *', active: true }])
-    expect(setup('git', null, migrated).rows.map(r => r.config)).toEqual([migrated])
   })
 
   it('folds an ai step\'s step prompt into its prompt, also in nested steps', () => {

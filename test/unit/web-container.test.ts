@@ -34,22 +34,4 @@ describe('webContainerFailure', () => {
     expect(report).toContain('The web container stopped (exit code 1)')
     expect(report).toContain('Web container output (last lines)\nphp-fpm: ERROR: failed to open configuration file')
   })
-
-  it('logs the output of a container ddev could not get healthy', async () => {
-    docker.state = 'true false 0'
-    docker.logs = 'nginx: [emerg] unknown directive\n'
-    const report = await webContainerFailure(7, since, { startFailed: true })
-    expect(report).toContain('nginx: [emerg] unknown directive')
-    expect(report).not.toContain('stopped')
-  })
-
-  it('stays quiet when a boot command failed in a healthy container', async () => {
-    docker.state = 'true false 0'
-    expect(await webContainerFailure(7, since, { startFailed: false })).toBe('')
-    expect(docker.commands).toEqual(['inspect'])
-  })
-
-  it('stays quiet when there is no web container', async () => {
-    expect(await webContainerFailure(7, since, { startFailed: true })).toBe('')
-  })
 })

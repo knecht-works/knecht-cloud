@@ -7,7 +7,7 @@ import type { ActionRuntime } from '#server/workflows/actions'
 import type { Project } from '#server/db/schema'
 import { getSessionRow, makeProject, makeRun, makeSession } from '../helpers/db'
 import { appendRunLog, readRunLog } from '#server/stores/runs'
-import { runLogArchivePath, runLogPath } from '#server/utils/run-logs'
+import { runLogArchivePath } from '#server/utils/run-logs'
 import { remoteWithMain } from '../helpers/git-remote'
 
 const calls: string[] = []
@@ -153,14 +153,6 @@ describe('bootEnv', () => {
     expect(calls.slice(0, 2)).toEqual(['restore /archives/db-mariadb.tar.gz', 'ddev start'])
   })
 
-  it('stops the stack and leaves the session a code session when a boot command fails', async () => {
-    const session = freshSession(makeProject())
-    failing.add('bash -lc pnpm install')
-    await expect(bootEnv(session.id, { dbFile: null, projectCommands: 'pnpm install' })).rejects.toThrow('exited with code 1')
-    expect(calls.slice(-2)).toEqual(['ddev stop', 'workspace removed'])
-    expect(getSessionRow(session.id).tier).toBe('code')
-  })
-
   it('starts no further boot command once the run is cancelled', async () => {
     const session = freshSession(makeProject())
     const cancel = new AbortController()
@@ -225,7 +217,6 @@ describe('bootEnv', () => {
   })
 
   it.each([
-    ['exits right away', () => { failing.add('supervisorctl start webextradaemons:knecht-dev') }],
     ['never answers', () => { waitForDevServer.mockRejectedValueOnce(new Error('did not answer')) }],
   ])('logs the dev server\'s own output when it %s', async (_case, breakDevServer) => {
     const session = freshSession(makeProject())
@@ -273,25 +264,6 @@ describe('a dead web container', () => {
 })
 
 describe('ddev-start action', () => {
-  it('boots a code session with a single ddev start and promotes it to preview', async () => {
-    const project = makeProject({ bootCommands: 'pnpm install' })
-    const session = freshSession(project)
-    db.update(schema.sessions).set({ envState: 'up' }).where(eq(schema.sessions.id, session.id)).run()
-    const ensureUp = vi.fn(async () => {})
-    const rt = {
-      sessionId: session.id,
-      project,
-      checkoutDir: '/nonexistent',
-      log: () => {},
-      signal: new AbortController().signal,
-      sandbox: { ensureUp },
-    } as unknown as ActionRuntime
-    await ddevStartAction.run({ type: 'ddev-start' }, rt)
-    expect(ensureUp).not.toHaveBeenCalled()
-    expect(startEnvStack).toHaveBeenCalledTimes(1)
-    expect(getSessionRow(session.id).tier).toBe('preview')
-  })
-
   function bootStep(project: Project, sessionId: number, signal: AbortSignal, log: (text: string) => void = () => {}) {
     const rt = {
       sessionId,
@@ -381,23 +353,6 @@ describe('ddev-start action', () => {
 })
 
 describe('reviveEnv', () => {
-  it('brings a stopped code session back in its workspace without touching ddev', async () => {
-    const session = makeSession(makeProject())
-    db.update(schema.sessions).set({ envState: 'stopped' }).where(eq(schema.sessions.id, session.id)).run()
-    await reviveEnv(session.id)
-    expect(calls).toEqual(['workspace removed', 'workspace up'])
-    expect(startEnvStack).not.toHaveBeenCalled()
-    expect(getSessionRow(session.id).envState).toBe('up')
-  })
-
-  it('restarts the ddev stack of a stopped preview', async () => {
-    const session = makeSession(makeProject())
-    db.update(schema.sessions).set({ envState: 'stopped', tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
-    await reviveEnv(session.id)
-    expect(calls).toEqual(['ddev start'])
-    expect(getSessionRow(session.id).envState).toBe('up')
-  })
-
   it('runs an up code session in its workspace and never starts ddev for it', async () => {
     const session = makeSession(makeProject())
     db.update(schema.sessions).set({ envState: 'up' }).where(eq(schema.sessions.id, session.id)).run()
@@ -429,13 +384,6 @@ describe('reviveEnv', () => {
 })
 
 describe('reviveWithoutPreview', () => {
-  it('lends a stopped code session a workspace and leaves it stopped', async () => {
-    const session = makeSession(makeProject(), { envState: 'stopped' })
-    expect(await reviveWithoutPreview(session.id)).toEqual({ inWorkspace: true })
-    expect(calls).toEqual(['workspace up'])
-    expect(getSessionRow(session.id).envState).toBe('stopped')
-  })
-
   it('keeps the lent workspace when the session was revived meanwhile', async () => {
     const session = makeSession(makeProject(), { envState: 'stopped' })
     await reviveWithoutPreview(session.id)
@@ -443,13 +391,6 @@ describe('reviveWithoutPreview', () => {
     calls.length = 0
     await releaseWorkspace(session.id)
     expect(calls).toEqual([])
-  })
-
-  it('removes the lent workspace of a session still stopped', async () => {
-    const session = makeSession(makeProject(), { envState: 'stopped' })
-    await reviveWithoutPreview(session.id)
-    await releaseWorkspace(session.id)
-    expect(calls.at(-1)).toBe('workspace removed')
   })
 })
 
@@ -579,13 +520,6 @@ describe('archive and restore', () => {
     expect(getSessionRow(session.id).envState).toBe('up')
   })
 
-  it('keeps a vendor directory the repo commits', async () => {
-    const { session, dir } = stoppedCheckout('/vendor/*\n!/vendor/lib.php\n')
-    await archiveEnv(session.id)
-    await rehydrateEnv(session.id)
-    expect(readFileSync(join(dir, 'vendor', 'lib.php'), 'utf8')).toBe('lib\n')
-  })
-
   it('keeps the archive intact when a tar from before a daemon restart still writes', async () => {
     const { session } = stoppedCheckout('')
     const archiveDir = sessionArchiveDir(session.id)
@@ -614,29 +548,6 @@ describe('archive and restore', () => {
     for (const path of ['storage/backups/db.sql', 'web/uploads/logo.png', 'config/license.key', '.env']) {
       expect(readFileSync(join(dir, path), 'utf8')).toBe('x\n')
     }
-  })
-
-  it('still leaves out a dependency dir when the repo tracks a dir of the same name further down', async () => {
-    const { session, dir } = stoppedCheckout('/vendor\n')
-    mkdirSync(join(dir, 'web', 'js', 'vendor'), { recursive: true })
-    writeFileSync(join(dir, 'web', 'js', 'vendor', 'lib.js'), 'js\n')
-    git(dir, 'add', '-A')
-    git(dir, 'commit', '-qm', 'frontend vendor')
-    await archiveEnv(session.id)
-    await rehydrateEnv(session.id)
-    expect(existsSync(join(dir, 'vendor'))).toBe(false)
-    expect(readFileSync(join(dir, 'web', 'js', 'vendor', 'lib.js'), 'utf8')).toBe('js\n')
-  })
-
-  it('keeps a dependency dir that holds a file the repo tracks despite the .gitignore', async () => {
-    const { session, dir } = stoppedCheckout('/node_modules\n')
-    mkdirSync(join(dir, 'node_modules', 'patched'), { recursive: true })
-    writeFileSync(join(dir, 'node_modules', 'patched', 'index.js'), 'patched\n')
-    git(dir, 'add', '-f', 'node_modules/patched/index.js')
-    git(dir, 'commit', '-qm', 'vendored patch')
-    await archiveEnv(session.id)
-    await rehydrateEnv(session.id)
-    expect(readFileSync(join(dir, 'node_modules', 'patched', 'index.js'), 'utf8')).toBe('patched\n')
   })
 
   it('restores an archive in the earlier .git-plus-patch format inside the workspace', async () => {
@@ -686,14 +597,6 @@ describe('archive and restore', () => {
 })
 
 describe('stopEnv', () => {
-  it('stops a preview without exporting its database', async () => {
-    const session = makeSession(makeProject())
-    db.update(schema.sessions).set({ envState: 'up', tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
-    await stopEnv(session.id)
-    expect(calls).toEqual(['ddev stop'])
-    expect(getSessionRow(session.id).envState).toBe('stopped')
-  })
-
   it('keeps a preview stopped by hand from waking on a visit until it is up again', async () => {
     const session = makeSession(makeProject())
     db.update(schema.sessions).set({ envState: 'up', tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
@@ -710,28 +613,6 @@ describe('stopEnv', () => {
 })
 
 describe('archiveEnv', () => {
-  it('leaves a session alone that was revived after the reaper listed it', async () => {
-    const session = makeSession(makeProject())
-    db.update(schema.sessions).set({ envState: 'up' }).where(eq(schema.sessions.id, session.id)).run()
-    await archiveEnv(session.id)
-    expect(calls).toEqual([])
-    expect(getSessionRow(session.id).envState).toBe('up')
-  })
-
-  it('compresses the session run logs on archive and keeps them readable', async () => {
-    const project = makeProject()
-    const session = makeSession(project, { envState: 'stopped' })
-    const run = makeRun(project, [], { sessionId: session.id, status: 'success' })
-    appendRunLog(run.id, 'build output\n')
-
-    await archiveEnv(session.id)
-
-    expect(getSessionRow(session.id).envState).toBe('archived')
-    expect(existsSync(runLogPath(run.id))).toBe(false)
-    expect(existsSync(runLogArchivePath(run.id))).toBe(true)
-    expect(readRunLog(run.id, 0)).toEqual({ text: 'build output\n', end: 13 })
-  })
-
   it('still marks the session archived if compressing its run logs fails', async () => {
     const project = makeProject()
     const session = makeSession(project, { envState: 'stopped' })

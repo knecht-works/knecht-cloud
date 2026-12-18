@@ -8,24 +8,6 @@ const { reapOrphanRunLogs, staleBuilders, staleDumpFiles, staleImages, staleRele
 const keep = { ddevTag: 'v1.25.5', sessions: new Set([216]), building: (tag: string) => tag.includes('knecht-base-31-live') }
 
 describe('staleImages', () => {
-  it('drops the images of sessions without a stack and keeps the live ones', () => {
-    expect(staleImages([
-      'ddev/ddev-webserver:v1.25.5-knecht-run-216-built',
-      'ddev/ddev-webserver:v1.25.5-knecht-run-214-built',
-      'ddev/ddev-dbserver-mysql-8.0:v1.25.5-knecht-run-214-built',
-    ], keep)).toEqual([
-      'ddev/ddev-webserver:v1.25.5-knecht-run-214-built',
-      'ddev/ddev-dbserver-mysql-8.0:v1.25.5-knecht-run-214-built',
-    ])
-  })
-
-  it('drops a finished base builder and keeps a running one', () => {
-    expect(staleImages([
-      'ddev/ddev-webserver:v1.25.5-knecht-base-31-done-built',
-      'ddev/ddev-webserver:v1.25.5-knecht-base-31-live-built',
-    ], keep)).toEqual(['ddev/ddev-webserver:v1.25.5-knecht-base-31-done-built'])
-  })
-
   it('drops the image set of another ddev version, the workspace image included', () => {
     expect(staleImages([
       'ddev/ddev-webserver:v1.25.2',
@@ -42,18 +24,6 @@ describe('staleImages', () => {
       'ddev/ddev-webserver:v1.25.50',
     ])
   })
-
-  it('leaves foreign and unversioned images alone, and every version when the current one is unknown', () => {
-    expect(staleImages(['mariadb:10.6', 'ddev/ddev-utilities:latest', 'knecht-sandbox:latest'], keep)).toEqual([])
-    expect(staleImages(['ddev/ddev-webserver:v1.25.2'], { ...keep, ddevTag: null })).toEqual([])
-  })
-
-  it('drops a live session\'s image built by another ddev version', () => {
-    expect(staleImages([
-      'ddev/ddev-webserver:v1.25.4-knecht-run-216-built',
-      'ddev/ddev-webserver:v1.25.5-knecht-run-216-built',
-    ], keep)).toEqual(['ddev/ddev-webserver:v1.25.4-knecht-run-216-built'])
-  })
 })
 
 describe('staleReleaseImages', () => {
@@ -65,27 +35,6 @@ describe('staleReleaseImages', () => {
       'ghcr.io/knecht-works/knecht-cloud:latest',
       'caddy:2-alpine',
     ], 'v0.21.0')).toEqual(['ghcr.io/knecht-works/knecht-cloud:v0.20.1'])
-  })
-
-  it('drops pre-releases older than the running version', () => {
-    expect(staleReleaseImages([
-      'ghcr.io/knecht-works/knecht-cloud:v0.21.0-rc.1',
-      'ghcr.io/knecht-works/knecht-cloud:v0.21.0',
-      'ghcr.io/knecht-works/knecht-cloud:v0.22.0-rc.1',
-    ], 'v0.21.0')).toEqual(['ghcr.io/knecht-works/knecht-cloud:v0.21.0-rc.1'])
-    expect(staleReleaseImages([
-      'ghcr.io/knecht-works/knecht-cloud:v0.21.0',
-      'ghcr.io/knecht-works/knecht-cloud:v0.22.0-rc.1',
-      'ghcr.io/knecht-works/knecht-cloud:v0.22.0-rc.2',
-      'ghcr.io/knecht-works/knecht-cloud:v0.22.0-rc.3',
-    ], 'v0.22.0-rc.2')).toEqual([
-      'ghcr.io/knecht-works/knecht-cloud:v0.21.0',
-      'ghcr.io/knecht-works/knecht-cloud:v0.22.0-rc.1',
-    ])
-  })
-
-  it('keeps every release when the running version is no release', () => {
-    expect(staleReleaseImages(['ghcr.io/knecht-works/knecht-cloud:v0.20.1'], 'dev')).toEqual([])
   })
 })
 

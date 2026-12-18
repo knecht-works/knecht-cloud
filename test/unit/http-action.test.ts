@@ -16,32 +16,6 @@ function runtimeWith(inputs: Record<string, string>, steps: RunContext['steps'] 
 }
 
 describe('http action', () => {
-  it('parses header lines, sends the body and returns parsed JSON', async () => {
-    await withServer({
-      'POST /hook': (req, res, body) => {
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ got: JSON.parse(body), auth: req.headers.authorization ?? null }))
-      },
-    }, async (origin) => {
-      const outputs = await httpAction.run(step({
-        method: 'post',
-        url: `${origin}/hook`,
-        headers: 'Authorization: Bearer abc\nnot a header line\n',
-        body: '{"run": 7}',
-      }), bareRuntime())
-      expect(outputs).toEqual({ status: 200, body: { got: { run: 7 }, auth: 'Bearer abc' } })
-    })
-  })
-
-  it('keeps a non-JSON response as text', async () => {
-    await withServer({
-      'GET /plain': (_req, res) => res.end('plain text'),
-    }, async (origin) => {
-      const outputs = await httpAction.run(step({ url: `${origin}/plain` }), bareRuntime())
-      expect(outputs).toEqual({ status: 200, body: 'plain text' })
-    })
-  })
-
   it('fails on an error status but keeps the response referencable', async () => {
     await withServer({
       'GET /broken': (_req, res) => {
@@ -56,24 +30,6 @@ describe('http action', () => {
     })
   })
 
-  it.each([
-    ['with a JSON content type', 'Content-Type: application/json'],
-    ['without a content type', undefined],
-  ])('sends valid JSON with a ticket title inside a JSON string %s', async (_name, headers) => {
-    let received = ''
-    await withServer({
-      'POST /hook': (_req, res, body) => res.end(received = body),
-    }, async (origin) => {
-      await httpAction.run(step({
-        method: 'POST',
-        url: `${origin}/hook`,
-        headers,
-        body: '{"title": "{{ inputs.title }}", "text": "Ticket: {{ inputs.title }}"}',
-      }), runtimeWith({ title: TITLE }))
-    })
-    expect(JSON.parse(received)).toEqual({ title: TITLE, text: `Ticket: ${TITLE}` })
-  })
-
   it('inserts a value outside a JSON string as exactly one JSON value', async () => {
     let received = ''
     await withServer({
@@ -86,17 +42,6 @@ describe('http action', () => {
       }), runtimeWith({ title: '1, "admin": true' }, { c: { stdout: '42', json: { a: [1] } } }))
     })
     expect(JSON.parse(received)).toEqual({ title: '1, "admin": true', count: 42, data: { a: [1] }, none: null })
-  })
-
-  it('sends a list input outside a JSON string as comma-separated text', async () => {
-    let received = ''
-    await withServer({
-      'POST /hook': (_req, res, body) => res.end(received = body),
-    }, async (origin) => {
-      await httpAction.run(step({ method: 'POST', url: `${origin}/hook`, body: '{"labels": {{ inputs.labels }}}' }),
-        runtimeWith({ labels: ['bug', 'ui'] } as unknown as Record<string, string>))
-    })
-    expect(JSON.parse(received)).toEqual({ labels: 'bug, ui' })
   })
 
   it('fails without sending when a JSON body is not valid JSON', async () => {

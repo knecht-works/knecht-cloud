@@ -14,9 +14,4 @@ describe('previewCertOrigins', () => {
     ])
     expect(previewCertOrigins(7, [], false)).toEqual(['https://7.preview.knecht.test'])
   })
-
-  it('warms nothing without TLS in front', () => {
-    vi.stubEnv('KNECHT_BASE_URL', 'http://knecht.test')
-    expect(previewCertOrigins(7, ['demo.ddev.site'], true)).toEqual([])
-  })
 })

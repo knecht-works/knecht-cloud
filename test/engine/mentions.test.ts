@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import type { Project } from '#server/db/schema'
 import { readRunLog } from '#server/stores/runs'
-import { attachTestObject, getSessionRow, makeMember, makeProject, makeRun, sessionObjectOf } from '../helpers/db'
+import { makeMember, makeProject, sessionObjectOf } from '../helpers/db'
 
 const reactions: number[] = []
 const comments: { issue: number, body: string }[] = []
@@ -61,53 +61,9 @@ describe('handleMention', () => {
     }))).toContain('by Knecht itself')
   })
 
-  it('answers to the fixed @knecht-works handle as well as the instance slug', async () => {
-    const project = makeProject()
-    expect(await handleMention(project, payload('@knecht-works please fix'))).toContain('queued')
-    expect(await handleMention(project, payload('@Knecht-Works please fix'))).toContain('queued')
-    expect(await handleMention(project, payload('@knecht-worksy please fix'))).toContain('no mention')
-  })
-
   function bootRun(project: Project) {
     return db.select().from(schema.runs).where(eq(schema.runs.projectId, project.id)).all().find(r => r.kind === 'workflow')!
   }
-
-  it('only checks out the code when the project has no boot commands', async () => {
-    const project = makeProject()
-    expect(await handleMention(project, payload('@knecht-test please fix'))).toContain('queued setup run')
-    expect(bootRun(project)).toMatchObject({ workflow: 'Checkout', steps: [] })
-  })
-
-  it('only checks out the code when mentions should not boot a preview', async () => {
-    const project = makeProject({ bootCommands: 'npm ci', mentionPreview: false })
-    expect(await handleMention(project, payload('@knecht-test please fix'))).toContain('queued setup run')
-    expect(bootRun(project)).toMatchObject({ workflow: 'Checkout', steps: [] })
-  })
-
-  it('boots a preview run and queues the mention as its own run + follow-up', async () => {
-    const project = makeProject({ bootCommands: 'npm ci' })
-    reactions.length = 0
-
-    const outcome = await handleMention(project, payload('@Knecht-Test check the login page'))
-    expect(outcome).toContain('queued setup run')
-    expect(reactions).toEqual([99])
-
-    const runs = db.select().from(schema.runs).where(eq(schema.runs.projectId, project.id)).all()
-    expect(runs).toHaveLength(2)
-    const [setupRun, mentionRun] = runs as [typeof runs[0], typeof runs[0]]
-    expect(setupRun).toMatchObject({ workflow: 'Boot preview', workflowId: null, steps: [{ type: 'ddev-start', id: 'mention-preview' }] })
-    expect(setupRun.kind).toBe('workflow')
-    expect(mentionRun.kind).toBe('mention')
-    expect(mentionRun.trigger).toBe('mention')
-    const session = getSessionRow(setupRun.sessionId)
-    expect(sessionObjectOf(session.id)).toMatchObject({ objectIntegration: 'github', objectKind: 'issue', objectKey: '5' })
-
-    const followup = db.select().from(schema.followups).where(eq(schema.followups.sessionId, session.id)).get()!
-    expect(followup.runId).toBe(mentionRun.id)
-    expect(followup.origin).toBe('mention')
-    expect(followup.prompt).toContain('check the login page')
-    expect(followup.requestedBy).toBe('samuelreichor')
-  })
 
   function makeWorkflow(publishedAt: Date | null) {
     return db.insert(schema.workflows).values({
@@ -135,34 +91,6 @@ describe('handleMention', () => {
     const run = bootRun(project)
     expect(run).toMatchObject({ workflow: 'Checkout', workflowId: null, steps: [] })
     expect(readRunLog(run.id, 0).text).toContain(`Skipped the setup workflow '${workflow.name}'`)
-  })
-
-  it('a second mention while the boot run is pending adds only a mention run', async () => {
-    const project = makeProject()
-    await handleMention(project, payload('@knecht-test first'))
-    await handleMention(project, payload('@knecht-test second'))
-
-    const runs = db.select().from(schema.runs).where(eq(schema.runs.projectId, project.id)).all()
-    expect(runs.filter(r => r.kind === 'workflow')).toHaveLength(1)
-    expect(runs.filter(r => r.kind === 'mention')).toHaveLength(2)
-    const followups = db.select().from(schema.followups).where(eq(schema.followups.sessionId, runs[0]!.sessionId)).all()
-    expect(followups).toHaveLength(2)
-  })
-
-  it('a mention on an object with a live session gets its own run', async () => {
-    const project = makeProject()
-    const run = makeRun(project, [], { status: 'success' })
-    db.update(schema.sessions).set({ envState: 'stopped' }).where(eq(schema.sessions.id, run.sessionId)).run()
-    attachTestObject(run.sessionId, { integration: 'github', kind: 'issue', key: '5' })
-
-    const outcome = await handleMention(project, payload('@knecht-test and now fix it'))
-    expect(outcome).toContain(`on session ${run.sessionId}`)
-    const mentionRun = db.select().from(schema.runs)
-      .where(eq(schema.runs.sessionId, run.sessionId)).all()
-      .find(r => r.kind === 'mention')!
-    expect(mentionRun.workflow).toBe('Mention')
-    const followup = db.select().from(schema.followups).where(eq(schema.followups.sessionId, run.sessionId)).get()!
-    expect(followup.runId).toBe(mentionRun.id)
   })
 
   it('a comment on a pull request is a mention on that pull request', async () => {

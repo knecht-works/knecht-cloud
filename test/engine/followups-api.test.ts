@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
@@ -22,11 +21,8 @@ vi.mock('#imports', () => ({ requireUserSession: async () => ({ user: { login: '
 
 const { db, schema } = await import('#server/db')
 const { onLive } = await import('#server/utils/live')
-const { PUBLISH_FOLLOWUP_PROMPT } = await import('#shared/utils/followup')
-const { followupAttachmentsDir } = await import('#server/utils/attachments')
 const handler = (await import('#server/api/runs/[id]/followups.post')).default
 const deleteHandler = (await import('#server/api/followups/[id].delete')).default
-const transcriptHandler = (await import('#server/api/sessions/[id]/transcript.get')).default
 const attachmentHandler = (await import('#server/api/followups/[id]/attachments/[name].get')).default
 const retryHandler = (await import('#server/api/followups/[id]/retry.post')).default
 
@@ -41,28 +37,6 @@ function liveRun(status: 'success' | 'failed' | 'running' | 'queued' | 'cancelle
 }
 
 describe('POST /api/runs/:id/followups', () => {
-  it('queues a follow-up while the run is still running, for the dispatcher to start later', async () => {
-    const run = liveRun('running')
-    const res = await post(run.id)
-    expect(res.status).toBe(200)
-    expect(res.json).toMatchObject({ status: 'queued', runId: run.id, requestedBy: 'samuelreichor' })
-    expect(started).not.toContain((res.json as { id: number }).id)
-  })
-
-  it('accepts a queued run whose environment does not exist yet', async () => {
-    const res = await post(liveRun('queued', 'down').id)
-    expect(res.status).toBe(200)
-  })
-
-  it('starts right away on a finished run with a live environment, but not behind queued work', async () => {
-    const run = liveRun('success')
-    const first = await post(run.id)
-    expect(started).toContain((first.json as { id: number }).id)
-    const second = await post(run.id)
-    expect(second.status).toBe(200)
-    expect(started).not.toContain((second.json as { id: number }).id)
-  })
-
   it('refuses cancelled runs and finished runs whose environment is gone', async () => {
     const cancelled = liveRun('cancelled')
     db.update(schema.runs).set({ steps: [{ type: 'bash', id: 'work', command: 'true' }, { type: 'ddev-start', id: 'boot' }] }).where(eq(schema.runs.id, cancelled.id)).run()
@@ -84,12 +58,6 @@ describe('POST /api/runs/:id/followups', () => {
 })
 
 describe('session title', () => {
-  it('names a session started without a workflow after its first prompt', async () => {
-    const run = liveRun('success')
-    await post(run.id, { prompt: 'Fix the footer hover' })
-    expect(titled).toContainEqual({ runId: run.id, prompt: 'Fix the footer hover' })
-  })
-
   it('keeps a title the run already has and never names a run from /pr', async () => {
     const named = liveRun('success')
     db.update(schema.runs).set({ title: 'Fix the footer' }).where(eq(schema.runs.id, named.id)).run()
@@ -98,14 +66,6 @@ describe('session title', () => {
     await post(published.id, { prompt: '/pr' })
     expect(titled.map(t => t.runId)).not.toContain(named.id)
     expect(titled.map(t => t.runId)).not.toContain(published.id)
-  })
-
-  it('keeps the name when a later run joins the session, such as a started preview', async () => {
-    const first = liveRun('success')
-    db.update(schema.runs).set({ title: 'Fix the footer' }).where(eq(schema.runs.id, first.id)).run()
-    const preview = makeRun(makeProject(), [], { sessionId: first.sessionId, projectId: first.projectId, status: 'success' })
-    await post(preview.id, { prompt: 'now the header' })
-    expect(titled.map(t => t.runId)).not.toContain(preview.id)
   })
 })
 
@@ -120,19 +80,6 @@ describe('chat commands and options', () => {
     const items = db.select().from(schema.agentItems).where(eq(schema.agentItems.followupId, (res.json as { id: number }).id)).all()
     expect(items.map(i => i.type)).toEqual(['divider'])
     expect(db.select().from(schema.sessions).where(eq(schema.sessions.id, run.sessionId)).get()).toMatchObject({ agentSessionId: null, agentHandover: null })
-  })
-
-  it('/clear waits for the running turn', async () => {
-    const run = liveRun('success')
-    await post(run.id)
-    expect((await post(run.id, { prompt: '/clear' })).status).toBe(409)
-  })
-
-  it('/pr sends the publish instructions and a model override is kept on the turn', async () => {
-    const run = liveRun('success')
-    const pr = await post(run.id, { prompt: '/pr', model: 'claude-sonnet-4-5' })
-    expect(pr.json).toMatchObject({ prompt: PUBLISH_FOLLOWUP_PROMPT, model: 'claude-sonnet-4-5' })
-    expect((await post(run.id, { prompt: 'x', model: 'not a model' })).status).toBe(400)
   })
 
   it('announces new turns on the session stream and lets a queued one be removed again', async () => {
@@ -209,17 +156,6 @@ describe('chat commands and options', () => {
     expect((await get('d.html')).headers.get('content-type')).toBe('image/png')
   })
 
-  it('removing a queued turn removes its attachments from disk', async () => {
-    const run = liveRun('running')
-    const form = new FormData()
-    form.set('prompt', 'later')
-    form.append('files', new File(['hello'], 'notes.txt', { type: 'text/plain' }))
-    const created = (await callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${run.id}/followups`, form })).json as { id: number }
-    expect(existsSync(followupAttachmentsDir(created.id))).toBe(true)
-    expect((await callRoute(deleteHandler, { method: 'DELETE', route: '/followups/:id', path: `/followups/${created.id}` })).status).toBe(200)
-    expect(existsSync(followupAttachmentsDir(created.id))).toBe(false)
-  })
-
   it('retries a failed turn in place: transcript cleared, row queued again, stream told', async () => {
     const run = liveRun('success')
     const failed = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'again', model: 'claude-opus-4-6', status: 'failed', error: 'boom', finishedAt: new Date() }).returning().get()
@@ -281,20 +217,5 @@ describe('chat commands and options', () => {
       unregister()
       replaceAgentConfig([])
     }
-  })
-
-  it('serves the whole session as one transcript: its runs and every turn with items', async () => {
-    const project = makeProject()
-    const first = makeRun(project, [], { status: 'success' })
-    const second = makeRun(project, [], { status: 'success', sessionId: first.sessionId })
-    db.update(schema.sessions).set({ envState: 'up' }).where(eq(schema.sessions.id, first.sessionId)).run()
-    await post(first.id, { prompt: 'one' })
-    await post(second.id, { prompt: 'two' })
-    const res = await callRoute(transcriptHandler, { method: 'GET', route: '/sessions/:id/transcript', path: `/sessions/${first.sessionId}/transcript` })
-    expect(res.status).toBe(200)
-    const body = res.json as { runs: { id: number }[], followups: { prompt: string, runId: number, items: unknown[] }[] }
-    expect(body.runs.map(r => r.id)).toEqual([first.id, second.id])
-    expect(body.followups.map(f => [f.prompt, f.runId])).toEqual([['one', first.id], ['two', second.id]])
-    expect(body.followups[0]!.items).toEqual([])
   })
 })

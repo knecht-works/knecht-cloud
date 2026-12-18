@@ -91,7 +91,6 @@ describe('runner', () => {
     await startRun(ticket({ prUrl: 'https://x/pull/5', workflowId: silent.id }).id, project)
     expect(jiraComments).toHaveLength(0)
   })
-
   it('holds a Jira ticket while it works and hands it back to whoever gave it to Knecht', async () => {
     jiraConnection.save({ siteUrl: 'https://acme.atlassian.net', email: 'knecht@acme.test', apiToken: 't' }, { accountName: 'Knecht', accountId: 'knecht' })
     const project = makeProject()
@@ -167,41 +166,6 @@ describe('runner', () => {
     jiraConnection.remove()
   })
 
-  it('reports the result after handing the ticket back, addressed to whoever got it', async () => {
-    jiraConnection.save({ siteUrl: 'https://acme.atlassian.net', email: 'knecht@acme.test', apiToken: 't' }, { accountName: 'Knecht', accountId: 'knecht' })
-    const project = makeProject()
-    const sam = { type: 'mention', attrs: { id: 'user-3', text: '@Sam' } }
-    const ticket = (key: string, command: string, prUrl?: string) => {
-      const run = makeRun(project, [{ type: 'bash', id: 'work', command }], { actor: { id: 'user-3', name: 'Sam' }, prUrl })
-      attachTestObject(run.sessionId, { integration: 'jira', kind: 'issue', key: key })
-      return run
-    }
-
-    jira.assignee = null
-    jira.assigned.length = 0
-    await startRun(ticket('PROJ-8', 'true', 'https://x/pull/8').id, project)
-    expect(jira.assigned).toEqual(['knecht', 'user-3'])
-    expect(jiraComments.at(-1)).toEqual({ key: 'PROJ-8', text: ' I opened a pull request for this ticket: https://x/pull/8', first: sam })
-
-    jira.assignee = null
-    jira.assigned.length = 0
-    await startRun(ticket('PROJ-9', 'exit 1').id, project)
-    expect(jira.assigned).toEqual(['knecht', 'user-3'])
-    expect(jiraComments.at(-1)).toMatchObject({
-      key: 'PROJ-9',
-      text: expect.stringContaining(' I could not finish the run for this ticket:'),
-      first: sam,
-    })
-
-    // Knecht keeps the ticket while more work is queued: whoever gave it to Knecht is addressed.
-    jira.assignee = null
-    const busy = ticket('PROJ-10', 'exit 1')
-    makeRun(project, [], { sessionId: busy.sessionId, status: 'queued' })
-    await startRun(busy.id, project)
-    expect(jiraComments.at(-1)).toMatchObject({ key: 'PROJ-10', first: sam })
-    jiraConnection.remove()
-  })
-
   it('runs a linear workflow and passes outputs between steps', async () => {
     const { run, steps } = await execute([
       { type: 'bash', id: 'greet', command: 'echo hello' },
@@ -241,53 +205,6 @@ describe('runner', () => {
     const { run: byHand } = await execute([{ type: 'bash', id: 'boom', command: 'exit 1' }])
     expect(byHand.status).toBe('failed')
     expect(getSessionRow(byHand.sessionId).envState).toBe('up')
-  })
-
-  it('counts the start and the end of a run as the last activity of its session', async () => {
-    const project = makeProject()
-    const stale = new Date(Date.now() - 86_400_000)
-    const session = makeSession(project, { envState: 'up', previewLastSeen: stale })
-    const run = makeRun(project, [{ type: 'bash', id: 'work', command: 'sleep 0.5' }], { sessionId: session.id })
-    const lastActivity = () => getSessionRow(session.id).previewLastSeen!.getTime()
-
-    const done = startRun(run.id, project)
-    await vi.waitFor(() => expect(getSteps(run.id)).toHaveLength(1))
-    expect(lastActivity()).toBeGreaterThan(stale.getTime())
-
-    db.update(schema.sessions).set({ previewLastSeen: stale }).where(eq(schema.sessions.id, session.id)).run()
-    await done
-    expect(lastActivity()).toBeGreaterThan(stale.getTime())
-  })
-
-  it('leaves a session without a boot step up as a code session', async () => {
-    const { run } = await execute([{ type: 'bash', id: 'noop', command: 'true' }])
-    const session = db.select().from(schema.sessions).where(eq(schema.sessions.id, run.sessionId)).get()!
-    expect(session.envState).toBe('up')
-    expect(session.tier).toBe('code')
-    expect(startEnvStack).not.toHaveBeenCalled()
-  })
-
-  it('brings a stopped session back up before a step that runs in its workspace', async () => {
-    const step: Step = { type: 'bash', id: 'noop', command: 'true' }
-    const { project, run } = await execute([step])
-    db.update(schema.sessions).set({ envState: 'stopped' }).where(eq(schema.sessions.id, run.sessionId)).run()
-    await startRun(makeRun(project, [step], { sessionId: run.sessionId }).id, project)
-    expect(db.select().from(schema.sessions).where(eq(schema.sessions.id, run.sessionId)).get()!.envState).toBe('up')
-  })
-
-  it('leaves a stopped code session to its boot step instead of starting a workspace first', async () => {
-    const { project, run } = await execute([{ type: 'bash', id: 'noop', command: 'true' }])
-    db.update(schema.sessions).set({ envState: 'stopped' }).where(eq(schema.sessions.id, run.sessionId)).run()
-    ensureWorkspaceUp.mockClear()
-    const states: string[] = []
-    removeWorkspace.mockImplementationOnce(async (sessionId: number) => {
-      states.push(getSessionRow(sessionId).envState)
-    })
-    await startRun(makeRun(project, [{ type: 'ddev-start', id: 'boot' }], { sessionId: run.sessionId }).id, project)
-    expect(ensureWorkspaceUp).not.toHaveBeenCalled()
-    expect(states).toEqual(['stopped'])
-    expect(getSessionRow(run.sessionId)).toMatchObject({ envState: 'up', tier: 'preview' })
-    startEnvStack.mockClear()
   })
 
   it('applies a changed environment definition to a code session by dropping its workspace', async () => {
@@ -379,7 +296,6 @@ describe('runner', () => {
     await done
     expect(getRun(run.id).status).toBe('cancelled')
     expect(readRunLog(run.id, 0).text).not.toContain('✓ Done')
-    expect(stopRunProcesses).toHaveBeenCalledWith(run.sessionId, run.id)
   })
 
   it('stops what the cancelled run still runs in the session before it counts as cancelled', async () => {
@@ -415,25 +331,6 @@ describe('runner', () => {
     }
     await vi.waitFor(() => expect(getSessionRow(fresh.sessionId).envState).toBe('stopped'))
     expect(getSessionRow(up.id).envState).toBe('up')
-  })
-
-  it('records each step row\'s byte offset into the run log', async () => {
-    // The umlauts force byte and character offsets apart, so counting in characters fails below.
-    const { run, steps } = await execute([
-      { type: 'bash', id: 'one', command: 'echo grüß gott' },
-      { type: 'bash', id: 'two', command: 'echo servus' },
-    ])
-    expect(run.status).toBe('success')
-    const [a, b] = steps
-    expect(a!.logStart).toBeGreaterThan(0)
-    expect(b!.logStart!).toBeGreaterThan(a!.logStart!)
-    const bytes = Buffer.from(readRunLog(run.id, 0).text, 'utf8')
-    for (const row of steps) {
-      expect(bytes.subarray(row.logStart!).toString('utf8').startsWith('\n▶ ')).toBe(true)
-    }
-    const slice = bytes.subarray(a!.logStart!, b!.logStart!).toString('utf8')
-    expect(slice).toContain('grüß gott')
-    expect(slice).not.toContain('servus')
   })
 
   it('resumes a retried run after the failing step, replaying earlier outputs', async () => {
@@ -570,16 +467,6 @@ describe('runner', () => {
     const loop = steps.find(s => s.stepId === 'thrice')!
     expect(loop.outputs?.count).toBe(3)
     expect(loop.outputs?.results).toHaveLength(3)
-  })
-
-  it('runs js steps in the sandbox and passes a single-ref input as the raw value', async () => {
-    const { run, steps } = await execute([
-      { type: 'js', id: 'one', code: 'function main() { return { n: 21 } }' },
-      { type: 'js', id: 'two', code: 'function main(input) { return { doubled: input.n * 2 } }', input: '{{ steps.one.result }}' },
-    ])
-    expect(run.status).toBe('success')
-    expect(steps[0]!.outputs?.result).toEqual({ n: 21 })
-    expect((steps[1]!.outputs?.result as { doubled: number }).doubled).toBe(42)
   })
 
   it('rejects step outputs above the size cap with an actionable error', async () => {

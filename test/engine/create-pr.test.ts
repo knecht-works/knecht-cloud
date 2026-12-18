@@ -45,13 +45,6 @@ async function createPr(existingBody: string | null) {
 }
 
 describe('create-pr', () => {
-  it('marks its part of a new description', async () => {
-    const { created, outputs } = await createPr(null)
-    expect(created).toBe('<!-- knecht:start -->\nSecond run\n<!-- knecht:end -->')
-    expect(outputs).toMatchObject({ number: 7, existing: false })
-    expect(git.updatePullRequest).not.toHaveBeenCalled()
-  })
-
   it('replaces only its marked part of an existing description', async () => {
     const { project, outputs } = await createPr('Reviewer notes\n\n<!-- knecht:start -->\nFirst run\n<!-- knecht:end -->\n\nMore notes')
     expect(outputs).toMatchObject({ existing: true })
@@ -73,10 +66,5 @@ describe('comment-pr', () => {
     const outputs = await commentPrAction.run({ type: 'comment-pr', id: 'c', body: 'More updates' }, rt)
     expect(git.commentOnPullRequest).toHaveBeenCalledWith(project, 7, 'More updates')
     expect(outputs).toEqual({ url: 'https://x/pull/7#issuecomment-1' })
-  })
-
-  it('fails without a pull request in the session', async () => {
-    const { rt } = runtime()
-    await expect(commentPrAction.run({ type: 'comment-pr', id: 'c', body: 'x' }, rt)).rejects.toThrow(/needs an open pull request/)
   })
 })

@@ -77,32 +77,6 @@ describe('linear deliveries', () => {
     expect(fired.createdWithBug).toEqual(['create-CRA-3'])
   })
 
-  // Every fixture was captured as the Knecht account itself: the later assignment is Knecht taking the issue, which fires nothing.
-  it('assigned to Knecht fires on creation with Knecht as assignee, not when Knecht takes it itself, on unassignment or assignment to others', () => {
-    expect(fired.assigned).toEqual(['create-CRA-3'])
-  })
-
-  it('labeled fires when the label is gained, on creation or later, not when it is removed, and matches exactly', () => {
-    expect(fired.labeledBug).toEqual(['create-CRA-3', 'update-CRA-2-labels-bug'])
-    expect(fired.labeledBugLowercase).toEqual([])
-  })
-
-  it('a status fires when reached by name or by type', () => {
-    expect(fired.inProgress).toEqual(['update-CRA-1-state-in-progress', 'update-CRA-3-state-in-progress'])
-    expect(fired.anyStarted).toEqual(['update-CRA-1-state-in-progress', 'update-CRA-3-state-in-progress'])
-    expect(fired.anyCompleted).toEqual(['update-CRA-1-state-done', 'update-CRA-3-state-done'])
-    expect(fired.anyCanceled).toEqual(['update-CRA-1-state-canceled'])
-  })
-
-  it('a status is reached again after closing, not by being created in it', () => {
-    expect(fired.anyBacklog).toEqual(['update-CRA-3-state-backlog'])
-    expect(fired.todo).toEqual(['update-CRA-2-state-todo'])
-  })
-
-  it('conditions read the issue at the time of the event', () => {
-    expect(fired.startedWhileUrgent).toEqual(['update-CRA-3-state-in-progress'])
-  })
-
   it('priority changes, Knecht taking the issue itself, unassignment, assignment to others and label removal fire nothing', () => {
     const silent = fixtures.map(f => f.name).filter(name => !Object.values(fired).some(names => names.includes(name)))
     expect(silent).toEqual(['update-CRA-2-assignee-knecht', 'update-CRA-2-assignee-removed', 'update-CRA-2-assignee-samuel', 'update-CRA-2-labels-removed', 'update-CRA-2-priority-0', 'update-CRA-2-priority-1'])

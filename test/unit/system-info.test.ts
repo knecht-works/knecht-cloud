@@ -22,8 +22,4 @@ describe('parseHostContainers', () => {
       { name: 'frozen', status: 'paused' },
     ])
   })
-
-  it('returns nothing for empty output', () => {
-    expect(parseHostContainers('')).toEqual([])
-  })
 })

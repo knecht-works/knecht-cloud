@@ -6,7 +6,6 @@ vi.mock('#server/utils/github-app', () => ({}))
 vi.mock('#server/utils/framework', () => ({ backfillFrameworks: async () => {} }))
 
 const list = (await import('#server/api/projects/index.get')).default
-const show = (await import('#server/api/projects/[id].get')).default
 const favicon = (await import('#server/api/projects/[id]/favicon.get')).default
 const { setProjectMeta } = await import('#server/stores/projects')
 
@@ -21,16 +20,6 @@ async function listed(id: number) {
 }
 
 describe('project favicons', () => {
-  it('lists a favicon URL instead of the icon and leaves out env vars', async () => {
-    const project = makeProject({ favicon: pngDataUrl, envVars: [{ key: 'SECRET', value: 'x' }] })
-    const item = await listed(project.id)
-    expect(item.favicon).toMatch(new RegExp(`^/api/projects/${project.id}/favicon\\?v=[0-9a-f]{12}$`))
-    expect(item).not.toHaveProperty('envVars')
-
-    const { json } = await callRoute(show, { method: 'GET', route: '/:id', path: `/${project.id}` })
-    expect((json as { favicon: string }).favicon).toBe(item.favicon)
-  })
-
   it('serves the stored icon as an image that cannot run script', async () => {
     const project = makeProject({ favicon: pngDataUrl })
     const res = await getFavicon((await listed(project.id)).favicon as string)

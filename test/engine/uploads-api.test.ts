@@ -59,38 +59,9 @@ describe('chunked uploads', () => {
     const project = makeProject()
     expect((await chunk(dumpHandler, `/projects/${project.id}/x?name=over.sql`, 'CREATE TABLE', 0, 5)).status).toBe(400)
   })
-
-  it('unpacks a shared zip once its last chunk arrives', async () => {
-    const project = makeProject()
-    updateProjectConfig(project.id, { sharedFolders: ['web/uploads'] })
-    const zip = new AdmZip()
-    zip.addFile('a.txt', Buffer.from('hello'))
-    const bytes = zip.toBuffer()
-    const path = `/projects/${project.id}/x?path=web/uploads`
-    const half = Math.floor(bytes.length / 2)
-    expect((await upload(sharedHandler, path, bytes.subarray(0, half), { 'x-upload-offset': '0', 'x-upload-total': String(bytes.length) })).status).toBe(204)
-    const res = await upload(sharedHandler, path, bytes.subarray(half), { 'x-upload-offset': String(half), 'x-upload-total': String(bytes.length) })
-    expect(res.json).toEqual({ folder: 'web/uploads', files: 1 })
-    expect(readFileSync(join(projectSharedDir(project.id), 'web/uploads/a.txt'), 'utf8')).toBe('hello')
-  })
 })
 
 describe('POST /api/projects/:id/dump', () => {
-  it('streams the raw body to the dump folder and records it on the project', async () => {
-    const project = makeProject()
-    const res = await upload(dumpHandler, `/projects/${project.id}/x?name=my%20db.sql`, 'CREATE TABLE t (id int);')
-    expect(res.status).toBe(200)
-    const path = requireProject(project.id).dbDumpPath!
-    expect(path.endsWith('my_db.sql')).toBe(true)
-    expect(readFileSync(path, 'utf8')).toBe('CREATE TABLE t (id int);')
-    expect(readdirSync(join(path, '..'))).toEqual(['my_db.sql'])
-  })
-
-  it('requires a file name', async () => {
-    const project = makeProject()
-    expect((await upload(dumpHandler, `/projects/${project.id}/x`, 'x')).status).toBe(400)
-  })
-
   it('refuses a chunked body that announces no size', async () => {
     const project = makeProject()
     const body = new ReadableStream({

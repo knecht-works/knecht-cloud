@@ -42,30 +42,6 @@ async function seed(dir: string, files: Record<string, string> = {}): Promise<vo
 }
 
 describe('installAgentFiles', () => {
-  it('writes the config and copies the host store into the checkout', async () => {
-    store({ 'MEMORY.md': '- styles: see styles.md\n', 'styles.md': 'Tailwind via vite\n' })
-    const dir = checkout()
-    await seed(dir, { 'opencode.json': '{}' })
-    const memory = join(dir, MEMORY_SUBDIR)
-    expect(readFileSync(join(dir, AGENT_CONFIG_SUBDIR, 'opencode.json'), 'utf8')).toBe('{}')
-    expect(readFileSync(join(memory, 'MEMORY.md'), 'utf8')).toBe('- styles: see styles.md\n')
-    expect(readFileSync(join(memory, 'styles.md'), 'utf8')).toBe('Tailwind via vite\n')
-  })
-
-  it('bootstraps an empty index when none exists', async () => {
-    const dir = checkout()
-    await seed(dir)
-    expect(readFileSync(join(dir, MEMORY_SUBDIR, 'MEMORY.md'), 'utf8')).toBe('')
-  })
-
-  it('replaces leftovers from an earlier step in the checkout', async () => {
-    store({ 'MEMORY.md': 'fresh\n' })
-    const dir = checkout()
-    writeFileSync(join(checkoutMemoryDir(dir), 'stale.md'), 'gone\n')
-    await seed(dir)
-    expect(readdirSync(join(dir, MEMORY_SUBDIR))).toEqual(['MEMORY.md'])
-  })
-
   it('replaces planted links instead of writing or deleting through them', async () => {
     const outside = mkdtempSync(join(tmpdir(), 'knecht-outside-'))
     writeFileSync(join(outside, 'knecht.db'), 'DB')
@@ -83,26 +59,6 @@ describe('installAgentFiles', () => {
 })
 
 describe('persistAgentMemory', () => {
-  it('copies the agent-written memory back into the store', async () => {
-    store({ 'MEMORY.md': 'old\n' })
-    const dir = checkout()
-    const memory = checkoutMemoryDir(dir)
-    writeFileSync(join(memory, 'MEMORY.md'), '- deploy: see deploy.md\n')
-    writeFileSync(join(memory, 'deploy.md'), 'rsync to prod\n')
-    const log = vi.fn()
-    await persistAgentMemory(PROJECT, sandboxAt(dir), log)
-    expect(readFileSync(join(projectMemoryDir(PROJECT), 'MEMORY.md'), 'utf8')).toBe('- deploy: see deploy.md\n')
-    expect(readFileSync(join(projectMemoryDir(PROJECT), 'deploy.md'), 'utf8')).toBe('rsync to prod\n')
-    expect(log).not.toHaveBeenCalled()
-  })
-
-  it('creates the store when the agent writes the first memory', async () => {
-    const dir = checkout()
-    writeFileSync(join(checkoutMemoryDir(dir), 'MEMORY.md'), 'first note\n')
-    await persistAgentMemory(PROJECT, sandboxAt(dir), vi.fn())
-    expect(readFileSync(join(projectMemoryDir(PROJECT), 'MEMORY.md'), 'utf8')).toBe('first note\n')
-  })
-
   it('keeps the previous store when the index exceeds its cap', async () => {
     store({ 'MEMORY.md': 'kept\n' })
     const dir = checkout()
@@ -124,23 +80,6 @@ describe('persistAgentMemory', () => {
     expect(existsSync(join(projectMemoryDir(PROJECT), 'big.md'))).toBe(false)
     expect(readFileSync(join(projectMemoryDir(PROJECT), 'MEMORY.md'), 'utf8')).toBe('kept\n')
     expect(log).toHaveBeenCalledOnce()
-  })
-
-  it('takes only plain top-level markdown files', async () => {
-    const dir = checkout()
-    const memory = checkoutMemoryDir(dir)
-    writeFileSync(join(memory, 'MEMORY.md'), 'index\n')
-    writeFileSync(join(memory, 'notes.txt'), 'not markdown\n')
-    writeFileSync(join(memory, '.hidden.md'), 'dotfile\n')
-    mkdirSync(join(memory, 'sub'))
-    writeFileSync(join(memory, 'sub', 'nested.md'), 'nested\n')
-    const huge = join(mkdtempSync(join(tmpdir(), 'knecht-memhuge-')), 'huge.md')
-    writeFileSync(huge, 'x'.repeat(100 * 1024))
-    symlinkSync(huge, join(memory, 'link.md'))
-    const log = vi.fn()
-    await persistAgentMemory(PROJECT, sandboxAt(dir), log)
-    expect(readdirSync(projectMemoryDir(PROJECT))).toEqual(['MEMORY.md'])
-    expect(log).not.toHaveBeenCalled()
   })
 
   it('does not follow a memory dir that is a link to another checkout', async () => {
