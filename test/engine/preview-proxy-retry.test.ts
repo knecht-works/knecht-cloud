@@ -5,8 +5,8 @@ import { createApp, toNodeListener } from 'h3'
 import { makeProject, makeSession } from '../helpers/db'
 
 const upstream = vi.hoisted(() => ({ port: 0 }))
-vi.mock('#server/daemon/envs', () => ({ envTransition: () => null, reviveEnv: async () => {} }))
-vi.mock('#server/daemon/sandbox', () => ({ resolvePreview: async () => '127.0.0.1', forgetPreview: () => {} }))
+vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 vi.mock('#server/daemon/ddev', async importOriginal => ({
   ...await importOriginal<typeof import('#server/daemon/ddev')>(),
   previewTargetPort: () => upstream.port,

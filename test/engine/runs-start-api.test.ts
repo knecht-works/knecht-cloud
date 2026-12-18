@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
 import { makeProject } from '../helpers/db'
 
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 
 const { db, schema } = await import('#server/db')
 const start = (await import('#server/api/runs/index.post')).default

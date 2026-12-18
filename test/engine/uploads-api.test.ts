@@ -10,7 +10,7 @@ vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>()
   return { ...fs, statfs: async (path: string) => ({ ...await fs.statfs(path), bavail: Math.floor(freeBytes / 4096), bsize: 4096 }) }
 })
-vi.mock('#server/daemon/envs', () => ({ rebootEnv: async () => {} }))
+vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
 
 const { requireProject, updateProjectConfig } = await import('#server/stores/projects')
 const { projectSharedDir } = await import('#server/utils/storage')

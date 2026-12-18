@@ -48,12 +48,7 @@ const readDir = vi.fn(async (_repo: unknown, _dir: string, _ref?: string): Promi
 vi.mock('#server/git', () => ({
   gitProvider: () => ({ readDir }),
 }))
-vi.mock('#server/daemon/sandbox', () => ({
-  DDEV_ENV: {},
-  WEB_PROJECT_DIR: '/var/www/html',
-  ddevDefaultDatabase: async () => 'mariadb:11.8',
-  ddevWebImage: async () => 'ddev/ddev-webserver:test',
-}))
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
 const { archiveDbVolume, cloneDbBase, readyDbBase, restoreDbVolume, startDbBaseBuild, waitForDbBaseBuild, dropDbBase } = await import('#server/daemon/db-base')
 const { getProject, setProjectDbBase } = await import('#server/stores/projects')

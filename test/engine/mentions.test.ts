@@ -4,18 +4,8 @@ import type { Project } from '#server/db/schema'
 import { readRunLog } from '#server/stores/runs'
 import { makeMember, makeProject, sessionObjectOf } from '../helpers/db'
 
-const reactions: number[] = []
-const comments: { issue: number, body: string }[] = []
-vi.mock('#server/utils/github-app', () => ({
-  addCommentReaction: async (_o: string, _r: string, id: number) => {
-    reactions.push(id)
-  },
-  createIssueComment: async (_o: string, _r: string, issue: number, body: string) => {
-    comments.push({ issue, body })
-    return { url: 'https://x/comment' }
-  },
-}))
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 
 const { db, schema } = await import('#server/db')
 const { github } = await import('#server/integrations/github')

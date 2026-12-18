@@ -5,16 +5,10 @@ import type { Project } from '#server/db/schema'
 import type { TriggerConfig } from '#shared/utils/trigger-form'
 import { makeMember, makeProject } from '../helpers/db'
 import { describeIntegrationWebhook, makeTrigger, runsOf, type WebhookRequest } from '../helpers/integration-webhook-suite'
+import { github as githubApp } from '../helpers/fakes/github'
 
-const comments: { repo: string, issue: number, body: string }[] = []
-vi.mock('#server/utils/github-app', () => ({
-  addCommentReaction: async () => {},
-  createIssueComment: async (_o: string, repo: string, issue: number, body: string) => {
-    comments.push({ repo, issue, body })
-    return { url: 'https://x/comment' }
-  },
-}))
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 const onDefaultBranchPush = vi.fn()
 vi.mock('#server/utils/security', () => ({ onDefaultBranchPush }))
 
@@ -112,7 +106,7 @@ describeIntegrationWebhook<Project, GithubDelivery>({
     mention: project => commented(project, '@knecht-works please', { login: 'samuelreichor', type: 'User' }),
     fromSelf: project => commented(project, '@knecht-works I am Knecht', { login: 'knecht-test[bot]', type: 'Bot' }),
     withoutMention: project => commented(project, 'just chatting', { login: 'samuelreichor', type: 'User' }),
-    replyCount: project => comments.filter(c => c.repo === project.name && c.issue === 12).length,
+    replyCount: project => githubApp.comments.filter(c => c.repo === project.name && c.issue === 12).length,
   },
 })
 

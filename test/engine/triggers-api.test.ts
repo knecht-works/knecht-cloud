@@ -5,7 +5,7 @@ import { makeProject } from '../helpers/db'
 import { allOf } from '../helpers/trigger-conditions'
 import { segmentsText, type TriggerSegment } from '#shared/utils/trigger-form'
 
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 
 const { db, schema } = await import('#server/db')
 const { setProjectLink } = await import('#server/stores/project-links')

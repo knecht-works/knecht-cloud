@@ -1,22 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { getSessionRow, makeProject, makeRun, makeSession } from '../helpers/db'
+import { sandbox } from '../helpers/fakes/sandbox'
 
-const startEnvStack = vi.fn(async (_sessionId: number) => {})
-const stopEnvStack = vi.fn(async (_sessionId: number) => {})
-vi.mock('#server/daemon/sandbox', () => ({
-  envStackRunning: async () => true,
-  forgetPreview: () => {},
-  removeEnvStack: async () => {},
-  runTag: () => ({}),
-  startEnvStack: (sessionId: number) => startEnvStack(sessionId),
-  stopEnvStack: (sessionId: number) => stopEnvStack(sessionId),
-  streamInSandbox: async () => ({ code: 0, tail: '' }),
-}))
-vi.mock('#server/daemon/workspace', () => ({
-  ensureWorkspaceUp: async () => {},
-  removeWorkspace: async () => {},
-}))
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
+vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/workspace').then(m => m.module(importOriginal)))
 // The memory gate reads the machine the tests run on.
 vi.mock('#server/daemon/boot-gate', () => ({
   bootSlot: async () => () => {},
@@ -30,7 +18,9 @@ const { updateSettings } = await import('#server/utils/settings')
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000)
 
 function preview(envState: 'up' | 'stopped', lastActivity: Date): number {
-  return makeSession(makeProject(), { envState, tier: 'preview', previewLastSeen: lastActivity }).id
+  const id = makeSession(makeProject(), { envState, tier: 'preview', previewLastSeen: lastActivity }).id
+  if (envState === 'up') sandbox.stacks.set(id, 'running')
+  return id
 }
 
 function runIn(sessionId: number) {
@@ -46,8 +36,6 @@ const stateOf = (sessionId: number) => getSessionRow(sessionId).envState
 beforeEach(() => {
   db.update(schema.sessions).set({ envState: 'stopped' }).run()
   db.update(schema.runs).set({ status: 'success' }).run()
-  startEnvStack.mockClear()
-  stopEnvStack.mockClear()
 })
 
 afterEach(() => {
@@ -76,7 +64,7 @@ describe('the limit on running previews', () => {
 
     const revived = reviveEnv(waking)
     await vi.advanceTimersByTimeAsync(6000)
-    expect(startEnvStack).not.toHaveBeenCalled()
+    expect(sandbox.isRunning(waking)).toBe(false)
     expect(getSessionRow(waking)).toMatchObject({ envState: 'stopped', envOperation: 'waiting' })
     expect(stateOf(working)).toBe('up')
 

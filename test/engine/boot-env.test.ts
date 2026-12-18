@@ -6,70 +6,37 @@ import { eq } from 'drizzle-orm'
 import type { ActionRuntime } from '#server/workflows/actions'
 import type { Project } from '#server/db/schema'
 import { getSessionRow, makeProject, makeRun, makeSession } from '../helpers/db'
+import { sandbox } from '../helpers/fakes/sandbox'
+import { workspace } from '../helpers/fakes/workspace'
+import { expectInOrder } from '../helpers/order'
 import { appendRunLog, readRunLog } from '#server/stores/runs'
 import { runLogArchivePath } from '#server/utils/run-logs'
 import { remoteWithMain } from '../helpers/git-remote'
 
-const calls: string[] = []
-const envs = new Map<string, Record<string, string> | undefined>()
-const failing = new Set<string>()
-let onStream = (_line: string) => {}
-const startEnvStack = vi.fn(async (_sessionId: number, _log?: (text: string) => void) => {
-  calls.push('ddev start')
-})
-const stopEnvStack = vi.fn(async (_sessionId: number) => {
-  calls.push('ddev stop')
-})
-vi.mock('#server/daemon/sandbox', () => ({
-  envStackRunning: async () => true,
-  execInSandbox: async (_sessionId: number, command: string[]) => {
-    calls.push(command.join(' '))
-    return { stdout: '' }
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
+vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/workspace').then(m => m.module(importOriginal)))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
+const dbVolumes = vi.hoisted(() => ({ restored: [] as string[], cloned: [] as string[], base: null as { volume: string, database: string } | null }))
+vi.mock('#server/daemon/db-base', async importOriginal => ({
+  ...await importOriginal<typeof import('#server/daemon/db-base')>(),
+  archiveDbVolume: async () => {},
+  cloneDbBase: async (_sessionId: number, base: { volume: string }) => {
+    dbVolumes.cloned.push(base.volume)
   },
-  forgetPreview: () => {},
-  removeEnvStack: async () => {},
-  runTag: (runId: number) => ({ KNECHT_RUN_TAG: String(runId) }),
-  startEnvStack: (sessionId: number, log?: (text: string) => void) => startEnvStack(sessionId, log),
-  stopEnvStack: (sessionId: number) => stopEnvStack(sessionId),
-  streamInSandbox: async (_sessionId: number, command: string[], _log: unknown, env?: Record<string, string>, signal?: AbortSignal) => {
-    signal?.throwIfAborted()
-    const line = command.join(' ')
-    calls.push(line)
-    envs.set(line, env)
-    onStream(line)
-    return { code: failing.has(line) ? 1 : 0, tail: '' }
+  readyDbBase: async () => dbVolumes.base,
+  restoreDbVolume: async (_sessionId: number, archive: string) => {
+    dbVolumes.restored.push(archive)
   },
-}))
-vi.mock('#server/daemon/workspace', () => ({
-  ensureWorkspaceUp: async () => { calls.push('workspace up') },
-  removeWorkspace: async () => { calls.push('workspace removed') },
-  // Runs on the host against the checkout the container would mount.
-  runOnCheckout: async (sessionId: number, command: string[], input?: string) => {
-    calls.push(`checkout ${sessionId}: ${command.join(' ')}`)
-    const { sessionCheckoutDir } = await import('#server/utils/storage')
-    execFileSync(command[0]!, command.slice(1), { cwd: sessionCheckoutDir(sessionId), input })
-  },
-}))
-vi.mock('#server/daemon/db-base', () => ({
-  archiveDbVolume: async () => { calls.push('archive db volume') },
-  archivedDbVolume: () => null,
-  cloneDbBase: async (_sessionId: number, base: { volume: string }) => { calls.push(`clone ${base.volume}`) },
-  readyDbBase: async () => null,
-  restoreDbVolume: async (_sessionId: number, archive: string) => { calls.push(`restore ${archive}`) },
 }))
 const waitForDevServer = vi.fn(async (_sessionId: number, _port: number, _signal?: AbortSignal) => {})
 const noteDevServerUse = vi.fn(async (_sessionId: number, _log: (text: string) => void) => {})
 const devServerOutput = vi.fn(async (_sessionId: number, _since: Date) => '')
-vi.mock('#server/daemon/dev-server', async () => {
-  const actual = await vi.importActual<typeof import('#server/daemon/dev-server')>('#server/daemon/dev-server')
-  return {
-    devServerOutput: (sessionId: number, since: Date) => devServerOutput(sessionId, since),
-    noteDevServerUse: (sessionId: number, log: (text: string) => void) => noteDevServerUse(sessionId, log),
-    startDevServer: actual.startDevServer,
-    stopDevServer: actual.stopDevServer,
-    waitForDevServer: (sessionId: number, port: number, signal?: AbortSignal) => waitForDevServer(sessionId, port, signal),
-  }
-})
+vi.mock('#server/daemon/dev-server', async importOriginal => ({
+  ...await importOriginal<typeof import('#server/daemon/dev-server')>(),
+  devServerOutput: (sessionId: number, since: Date) => devServerOutput(sessionId, since),
+  noteDevServerUse: (sessionId: number, log: (text: string) => void) => noteDevServerUse(sessionId, log),
+  waitForDevServer: (sessionId: number, port: number, signal?: AbortSignal) => waitForDevServer(sessionId, port, signal),
+}))
 const webContainerFailure = vi.fn(async (_sessionId: number, _since: Date, _opts: { startFailed: boolean }) => '')
 vi.mock('#server/daemon/web-container', () => ({
   webContainerFailure: (sessionId: number, since: Date, opts: { startFailed: boolean }) => webContainerFailure(sessionId, since, opts),
@@ -80,9 +47,6 @@ vi.mock('#server/git', async () => {
   const { credentialsFor } = await import('../helpers/git-remote')
   return { gitProvider: () => ({ credentials: async () => credentialsFor(origin.url) }) }
 })
-vi.mock('#server/utils/github-app', () => ({
-  getBotIdentity: async () => ({ name: 'Knecht Test', email: 'test@knecht.works' }),
-}))
 
 const { db, schema } = await import('#server/db')
 const { archiveEnv, bootEnv, deleteEnv, envTransition, rebootEnv, rehydrateEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview, stopEnv } = await import('#server/daemon/envs')
@@ -91,91 +55,93 @@ const { sessionArchiveDir, sessionCheckoutDir } = await import('#server/utils/st
 const { ddevStartAction } = await import('#server/workflows/actions/ddev-start')
 
 function freshSession(project: Project) {
-  return makeSession(project, { previewPort: 3000, envState: 'up' })
+  const session = makeSession(project, { previewPort: 3000, envState: 'up' })
+  workspace.running.add(session.id)
+  return session
 }
 
 beforeEach(() => {
-  calls.length = 0
-  envs.clear()
-  failing.clear()
-  onStream = () => {}
-  startEnvStack.mockClear()
-  stopEnvStack.mockClear()
+  dbVolumes.restored.length = 0
+  dbVolumes.cloned.length = 0
+  dbVolumes.base = null
   waitForDevServer.mockReset()
   devServerOutput.mockReset()
   webContainerFailure.mockReset()
 })
 
 describe('bootEnv', () => {
-  it('starts once, then imports, runs the boot commands, waits for the dev server and only then removes the workspace', async () => {
+  it('runs the boot commands with the dev server stopped and removes the workspace only once the dev server answers', async () => {
     const session = freshSession(makeProject())
+    const seen: string[] = []
+    sandbox.around = async (event, apply) => {
+      seen.push('command' in event ? event.command : event.op)
+      return apply()
+    }
+    workspace.around = async (event, apply) => {
+      seen.push(`workspace ${event.op}`)
+      return apply()
+    }
+    waitForDevServer.mockImplementationOnce(async () => {
+      seen.push('dev server answers')
+    })
     await bootEnv(session.id, { dbFile: '/dumps/db.sql.gz', projectCommands: 'pnpm install', stepCommands: 'pnpm run build' })
-    expect(calls).toEqual([
-      'ddev start',
+    expectInOrder(seen, [
+      'start',
       'supervisorctl stop webextradaemons:knecht-dev',
       'ddev import-db --file=/dumps/db.sql.gz',
       'bash -lc pnpm install',
       'bash -lc pnpm run build',
       'supervisorctl start webextradaemons:knecht-dev',
-      'workspace removed',
+      'dev server answers',
+      'workspace remove',
     ])
-    expect(waitForDevServer).toHaveBeenCalledWith(session.id, 3000, undefined)
-    expect(noteDevServerUse).toHaveBeenCalledWith(session.id, expect.any(Function))
+  })
+
+  it.each([
+    ['copies the project base', { dbBase: { volume: 'knecht-base-1', database: 'mariadb:11.8' } }, 'knecht-base-1'],
+    ['restores the archived volume', { dbArchive: '/archives/db-mariadb.tar.gz' }, '/archives/db-mariadb.tar.gz'],
+  ])('%s before ddev starts', async (_name, source, volume) => {
+    const session = freshSession(makeProject())
+    let filledAtStart: string[] = []
+    sandbox.around = async (event, apply) => {
+      if (event.op === 'start') filledAtStart = [...dbVolumes.cloned, ...dbVolumes.restored]
+      return apply()
+    }
+    await bootEnv(session.id, { dbFile: null, projectCommands: '', ...source })
+    expect(filledAtStart).toEqual([volume])
   })
 
   it('tags the boot commands with the run, so a cancel finds them, but not the dev server', async () => {
     const session = freshSession(makeProject())
     await bootEnv(session.id, { dbFile: '/dumps/db.sql.gz', projectCommands: 'pnpm install', stepCommands: 'pnpm run build', runId: 42 })
     const tag = { KNECHT_RUN_TAG: '42' }
-    expect(envs.get('ddev import-db --file=/dumps/db.sql.gz')).toEqual(tag)
-    expect(envs.get('bash -lc pnpm install')).toEqual(tag)
-    expect(envs.get('bash -lc pnpm run build')).toEqual(tag)
-    expect(envs.get('supervisorctl stop webextradaemons:knecht-dev')).toBeUndefined()
-    expect(envs.get('supervisorctl start webextradaemons:knecht-dev')).toBeUndefined()
-  })
-
-  it('copies the project\'s base database before ddev starts instead of importing', async () => {
-    const session = freshSession(makeProject())
-    await bootEnv(session.id, { dbFile: null, dbBase: { volume: 'knecht-base-1-x-mariadb', database: 'mariadb:11.8' }, projectCommands: 'pnpm install' })
-    expect(calls).toEqual([
-      'clone knecht-base-1-x-mariadb',
-      'ddev start',
-      'supervisorctl stop webextradaemons:knecht-dev',
-      'bash -lc pnpm install',
-      'supervisorctl start webextradaemons:knecht-dev',
-      'workspace removed',
-    ])
-  })
-
-  it('restores an archived database volume ahead of a base or a dump', async () => {
-    const session = freshSession(makeProject())
-    await bootEnv(session.id, { dbFile: null, dbArchive: '/archives/db-mariadb.tar.gz', projectCommands: '' })
-    expect(calls.slice(0, 2)).toEqual(['restore /archives/db-mariadb.tar.gz', 'ddev start'])
+    expect(sandbox.envOf('ddev import-db --file=/dumps/db.sql.gz')).toEqual(tag)
+    expect(sandbox.envOf('bash -lc pnpm install')).toEqual(tag)
+    expect(sandbox.envOf('bash -lc pnpm run build')).toEqual(tag)
+    expect(sandbox.envOf('supervisorctl stop webextradaemons:knecht-dev')).toBeUndefined()
+    expect(sandbox.envOf('supervisorctl start webextradaemons:knecht-dev')).toBeUndefined()
   })
 
   it('starts no further boot command once the run is cancelled', async () => {
     const session = freshSession(makeProject())
     const cancel = new AbortController()
     // A cancelled `docker exec` client can still report exit code 0.
-    onStream = (line) => {
-      if (line === 'bash -lc ddev npm install') cancel.abort()
-    }
+    sandbox.whenRun('bash -lc ddev npm install', () => cancel.abort())
     const log: string[] = []
     await expect(bootEnv(session.id, { dbFile: null, projectCommands: 'ddev npm install\nddev craft up', log: text => log.push(text), signal: cancel.signal })).rejects.toThrow()
-    expect(calls).not.toContain('bash -lc ddev craft up')
+    expect(sandbox.commands()).not.toContain('bash -lc ddev craft up')
     expect(log.join('')).not.toContain('ddev craft up')
-    expect(calls.at(-1)).toBe('ddev stop')
+    expect(sandbox.stacks.get(session.id)).toBe('stopped')
   })
 
   it('shows the environment as stopping as soon as the run is cancelled', async () => {
     const session = freshSession(makeProject())
     const cancel = new AbortController()
     let seen: string | null = null
-    onStream = (line) => {
-      if (line !== 'bash -lc pnpm install') return
+    sandbox.whenRun('bash -lc pnpm install', () => {
       cancel.abort()
       seen = envTransition(session.id)
-    }
+    })
     await expect(inMailbox(session.id, 'booting', () => bootEnv(session.id, { dbFile: null, projectCommands: 'pnpm install', signal: cancel.signal }))).rejects.toThrow()
     expect(seen).toBe('stopping')
     expect(envTransition(session.id)).toBeNull()
@@ -184,13 +150,14 @@ describe('bootEnv', () => {
   it('stops a session only after the boot under way finished', async () => {
     const session = freshSession(makeProject())
     let stop: Promise<void> | undefined
-    onStream = (line) => {
-      if (line === 'bash -lc pnpm install') stop = stopEnv(session.id)
-    }
+    sandbox.whenRun('bash -lc pnpm install', () => {
+      stop = stopEnv(session.id)
+    })
     await inMailbox(session.id, 'booting', () => bootEnv(session.id, { dbFile: null, projectCommands: 'pnpm install' }))
     expect(getSessionRow(session.id).envState).toBe('up')
+    expect(sandbox.isRunning(session.id)).toBe(true)
     await stop
-    expect(calls.at(-1)).toBe('ddev stop')
+    expect(sandbox.stacks.get(session.id)).toBe('stopped')
     expect(getSessionRow(session.id).envState).toBe('stopped')
   })
 
@@ -203,7 +170,7 @@ describe('bootEnv', () => {
       signal?.throwIfAborted()
     })
     await expect(bootEnv(session.id, { dbFile: null, projectCommands: '', signal: cancel.signal })).rejects.toThrow()
-    expect(stopEnvStack).toHaveBeenCalledWith(session.id)
+    expect(sandbox.stacks.get(session.id)).toBe('stopped')
     expect(noteDevServerUse).not.toHaveBeenCalled()
   })
 
@@ -212,7 +179,7 @@ describe('bootEnv', () => {
     db.update(schema.sessions).set({ envState: 'archived' }).where(eq(schema.sessions.id, session.id)).run()
     waitForDevServer.mockRejectedValueOnce(new Error('did not answer'))
     await expect(bootEnv(session.id, { dbFile: null, projectCommands: '' })).rejects.toThrow('did not answer')
-    expect(stopEnvStack).toHaveBeenCalledWith(session.id)
+    expect(sandbox.stacks.get(session.id)).toBe('stopped')
     expect(getSessionRow(session.id).envState).toBe('archived')
   })
 
@@ -224,40 +191,43 @@ describe('bootEnv', () => {
     devServerOutput.mockResolvedValueOnce('Error: Request failed with status 403: rate limit exceeded\n')
     const log: string[] = []
     await expect(bootEnv(session.id, { dbFile: null, projectCommands: '', log: text => log.push(text) })).rejects.toThrow()
-    expect(devServerOutput).toHaveBeenCalledWith(session.id, expect.any(Date))
     expect(log.join('')).toContain('rate limit exceeded')
   })
 })
 
 describe('a dead web container', () => {
-  it('logs why the web container died before the failed boot removes it', async () => {
-    const session = freshSession(makeProject({ bootCommands: 'npm run build' }))
-    failing.add('bash -lc npm run build')
-    webContainerFailure.mockImplementationOnce(async () => {
-      expect(stopEnvStack).not.toHaveBeenCalled()
-      return '\n▶ The web container ran out of memory (limit 2g), so a process in it was killed\n'
+  it.each([
+    ['a boot command fails', false, () => {
+      sandbox.failing.add('bash -lc npm run build')
+    }],
+    ['ddev start fails', true, () => {
+      sandbox.around = async (event, apply) => {
+        if (event.op === 'start') throw new Error('ddev start exited with code 1')
+        return apply()
+      }
+    }],
+  ])('logs why the web container died when %s, before the stack is stopped', async (_case, startFailed, breakBoot) => {
+    const session = freshSession(makeProject())
+    breakBoot()
+    let stoppedBeforeRead: boolean | undefined
+    webContainerFailure.mockImplementationOnce(async (_sessionId, _since, opts) => {
+      stoppedBeforeRead = sandbox.ops(session.id).includes('stop')
+      return `\n▶ The web container ran out of memory (startFailed: ${opts.startFailed})\n`
     })
     const log: string[] = []
     await expect(bootEnv(session.id, { dbFile: null, projectCommands: 'npm run build', log: text => log.push(text) })).rejects.toThrow()
-    expect(webContainerFailure).toHaveBeenCalledWith(session.id, expect.any(Date), { startFailed: false })
-    expect(log.join('')).toContain('ran out of memory')
-    expect(stopEnvStack).toHaveBeenCalledWith(session.id)
-  })
-
-  it('marks a failed ddev start so the container output is read even while it runs', async () => {
-    const session = freshSession(makeProject())
-    startEnvStack.mockRejectedValueOnce(new Error('ddev start exited with code 1'))
-    await expect(bootEnv(session.id, { dbFile: null, projectCommands: '' })).rejects.toThrow('ddev start')
-    expect(webContainerFailure).toHaveBeenCalledWith(session.id, expect.any(Date), { startFailed: true })
+    expect(log.join('')).toContain(`ran out of memory (startFailed: ${startFailed})`)
+    expect(stoppedBeforeRead).toBe(false)
+    expect(sandbox.ops(session.id)).toContain('stop')
   })
 
   it('reads nothing when the boot was cancelled', async () => {
     const session = freshSession(makeProject())
     const cancel = new AbortController()
-    startEnvStack.mockImplementationOnce(async () => {
-      cancel.abort(new Error('cancelled'))
-      throw new Error('cancelled')
-    })
+    sandbox.around = async (event, apply) => {
+      if (event.op === 'start') cancel.abort(new Error('cancelled'))
+      return apply()
+    }
     await expect(bootEnv(session.id, { dbFile: null, projectCommands: '', signal: cancel.signal })).rejects.toThrow()
     expect(webContainerFailure).not.toHaveBeenCalled()
   })
@@ -279,9 +249,10 @@ describe('ddev-start action', () => {
   it('leaves the session stopped, not up, when a boot command is killed (exit 137)', async () => {
     const project = makeProject({ bootCommands: 'ddev npm run build' })
     const session = freshSession(project)
-    failing.add('bash -lc ddev npm run build')
+    sandbox.failing.add('bash -lc ddev npm run build')
     await expect(bootStep(project, session.id, new AbortController().signal)).rejects.toThrow()
-    expect(calls.slice(-2)).toEqual(['ddev stop', 'workspace removed'])
+    expect(sandbox.stacks.get(session.id)).toBe('stopped')
+    expect(workspace.running.has(session.id)).toBe(false)
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'stopped', tier: 'code', wakeOnVisit: false })
   })
 
@@ -289,13 +260,11 @@ describe('ddev-start action', () => {
     const project = makeProject({ bootCommands: 'ddev npm run build' })
     const session = freshSession(project)
     const cancel = new AbortController()
-    onStream = (line) => {
-      if (line === 'bash -lc ddev npm run build') cancel.abort()
-    }
+    sandbox.whenRun('bash -lc ddev npm run build', () => cancel.abort())
     const log: string[] = []
     await expect(bootStep(project, session.id, cancel.signal, text => log.push(text))).rejects.toThrow()
-    expect(calls.at(-1)).toBe('ddev stop')
-    expect(calls).not.toContain('workspace removed')
+    expect(sandbox.stacks.get(session.id)).toBe('stopped')
+    expect(workspace.running.has(session.id)).toBe(true)
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'code', envOperation: null })
     expect(log.join('')).toContain('Boot cancelled, the environment is back to how it was')
   })
@@ -304,12 +273,11 @@ describe('ddev-start action', () => {
     const project = makeProject({ bootCommands: 'ddev npm run build' })
     const session = freshSession(project)
     const timed = new AbortController()
-    onStream = (line) => {
-      if (line === 'bash -lc ddev npm run build') timed.abort(new DOMException('The operation timed out.', 'TimeoutError'))
-    }
+    sandbox.whenRun('bash -lc ddev npm run build', () => timed.abort(new DOMException('The operation timed out.', 'TimeoutError')))
     const log: string[] = []
     await expect(bootStep(project, session.id, timed.signal, text => log.push(text))).rejects.toThrow()
-    expect(calls.slice(-2)).toEqual(['ddev stop', 'workspace removed'])
+    expect(sandbox.stacks.get(session.id)).toBe('stopped')
+    expect(workspace.running.has(session.id)).toBe(false)
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'stopped', tier: 'code' })
     expect(log.join('')).not.toContain('Boot cancelled')
   })
@@ -326,9 +294,9 @@ describe('ddev-start action', () => {
       signal: new AbortController().signal,
       sandbox: { ensureUp: async () => {} },
     } as unknown as ActionRuntime
-    failing.add('bash -lc ddev npm run build')
+    sandbox.failing.add('bash -lc ddev npm run build')
     await expect(ddevStartAction.run({ type: 'ddev-start' }, rt)).rejects.toThrow()
-    failing.clear()
+    sandbox.failing.clear()
     await ddevStartAction.run({ type: 'ddev-start' }, rt)
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview', wakeOnVisit: true })
   })
@@ -337,18 +305,18 @@ describe('ddev-start action', () => {
     const project = makeProject({ bootCommands: 'pnpm install' })
     const session = makeSession(project)
     db.update(schema.sessions).set({ envState: 'up', tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
-    const ensureUp = vi.fn(async () => {})
+    let revived = 0
     const rt = {
       sessionId: session.id,
       project,
       checkoutDir: '/nonexistent',
       log: () => {},
       signal: new AbortController().signal,
-      sandbox: { ensureUp },
+      sandbox: { ensureUp: async () => { revived++ } },
     } as unknown as ActionRuntime
     await ddevStartAction.run({ type: 'ddev-start' }, rt)
-    expect(ensureUp).toHaveBeenCalledTimes(1)
-    expect(startEnvStack).not.toHaveBeenCalled()
+    expect(revived).toBe(1)
+    expect(sandbox.ops(session.id)).not.toContain('start')
   })
 })
 
@@ -357,8 +325,8 @@ describe('reviveEnv', () => {
     const session = makeSession(makeProject())
     db.update(schema.sessions).set({ envState: 'up' }).where(eq(schema.sessions.id, session.id)).run()
     await reviveEnv(session.id)
-    expect(calls).toEqual(['workspace up'])
-    expect(startEnvStack).not.toHaveBeenCalled()
+    expect(workspace.running.has(session.id)).toBe(true)
+    expect(sandbox.stacks.has(session.id)).toBe(false)
   })
 
   function sessionThatBooted(envState: 'up' | 'stopped') {
@@ -372,14 +340,16 @@ describe('reviveEnv', () => {
   it.each(['up', 'stopped'] as const)('boots the lost preview of an %s code session that once had one', async (envState) => {
     const session = sessionThatBooted(envState)
     await reviveEnv(session.id)
-    expect(calls).toEqual(['ddev start', 'bash -lc pnpm install', 'bash -lc pnpm run build', 'workspace removed'])
+    expect(sandbox.isRunning(session.id)).toBe(true)
+    expect(workspace.running.has(session.id)).toBe(false)
+    expectInOrder(sandbox.commands(session.id), ['bash -lc pnpm install', 'bash -lc pnpm run build'])
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview' })
   })
 
   it('refuses a session without a checkout', async () => {
     const session = makeSession(makeProject())
     await expect(reviveEnv(session.id)).rejects.toThrow('no checkout')
-    expect(calls).toEqual([])
+    expect([...sandbox.events, ...workspace.events]).toEqual([])
   })
 })
 
@@ -388,31 +358,37 @@ describe('reviveWithoutPreview', () => {
     const session = makeSession(makeProject(), { envState: 'stopped' })
     await reviveWithoutPreview(session.id)
     await reviveEnv(session.id)
-    calls.length = 0
     await releaseWorkspace(session.id)
-    expect(calls).toEqual([])
+    expect(workspace.running.has(session.id)).toBe(true)
   })
 })
 
 describe('cancelling an environment operation', () => {
   it('leaves a stopped preview stopped when its reboot is cancelled', async () => {
     const session = makeSession(makeProject(), { envState: 'stopped', tier: 'preview' })
-    startEnvStack.mockImplementationOnce(async () => {
-      calls.push('ddev start')
-      expect(cancelOperation(session.id)).toBe(true)
-      expect(envTransition(session.id)).toBe('stopping')
-    })
+    sandbox.around = async (event, apply) => {
+      const result = await apply()
+      if (event.op === 'start') {
+        expect(cancelOperation(session.id)).toBe(true)
+        expect(envTransition(session.id)).toBe('stopping')
+      }
+      return result
+    }
     await expect(rebootEnv(session.id)).rejects.toBeInstanceOf(OperationCancelled)
-    expect(calls.slice(-2)).toEqual(['ddev start', 'ddev stop'])
+    expect(sandbox.stacks.get(session.id)).toBe('stopped')
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'stopped', envOperation: null })
   })
 
   it('cancels nothing that cannot be rolled back', async () => {
     const session = makeSession(makeProject(), { envState: 'up', tier: 'preview' })
-    stopEnvStack.mockImplementationOnce(async () => {
-      expect(cancelOperation(session.id)).toBe(false)
-    })
+    sandbox.stacks.set(session.id, 'running')
+    let cancelled: boolean | undefined
+    sandbox.around = async (event, apply) => {
+      if (event.op === 'stop') cancelled = cancelOperation(session.id)
+      return apply()
+    }
     await stopEnv(session.id)
+    expect(cancelled).toBe(false)
     expect(getSessionRow(session.id).envState).toBe('stopped')
   })
 })
@@ -423,16 +399,16 @@ describe('deleteEnv', () => {
     mkdirSync(sessionArchiveDir(session.id), { recursive: true })
     const cancel = new AbortController()
     let deleted: Promise<void> | undefined
-    onStream = (line) => {
-      if (line !== 'bash -lc pnpm install') return
+    sandbox.whenRun('bash -lc pnpm install', () => {
       cancel.abort()
       db.delete(schema.sessions).where(eq(schema.sessions.id, session.id)).run()
       deleted = deleteEnv(session.id)
-    }
+    })
     await expect(inMailbox(session.id, 'booting', () => bootEnv(session.id, { dbFile: null, projectCommands: 'pnpm install', signal: cancel.signal }))).rejects.toThrow()
     await deleted
-    // The boot's own cleanup, then the teardown.
-    expect(calls.slice(-3)).toEqual(['ddev stop', 'workspace removed', 'workspace removed'])
+    expectInOrder(sandbox.ops(session.id), ['stop', 'remove'])
+    expect(sandbox.stacks.has(session.id)).toBe(false)
+    expect(workspace.running.has(session.id)).toBe(false)
     expect(existsSync(sessionArchiveDir(session.id))).toBe(false)
   })
 
@@ -451,7 +427,7 @@ describe('deleteEnv', () => {
     await expect(queued).rejects.toBeInstanceOf(SessionGone)
     await deleted
     await expect(reviveEnv(session.id)).rejects.toBeInstanceOf(SessionGone)
-    expect(calls).not.toContain('workspace up')
+    expect(workspace.ops(session.id)).not.toContain('up')
   })
 })
 
@@ -509,9 +485,13 @@ describe('archive and restore', () => {
     const { session, dir } = stoppedCheckout('')
     db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
     await archiveEnv(session.id)
-    startEnvStack.mockImplementationOnce(async () => {
-      cancelOperation(session.id)
-    })
+    sandbox.around = async (event, apply) => {
+      if (event.op === 'start') {
+        sandbox.around = null
+        cancelOperation(session.id)
+      }
+      return apply()
+    }
     await expect(rehydrateEnv(session.id)).rejects.toBeInstanceOf(OperationCancelled)
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'archived', envOperation: null })
     expect(existsSync(dir)).toBe(false)
@@ -570,7 +550,7 @@ describe('archive and restore', () => {
     expect(git(dir, 'rev-parse', 'HEAD')).toBe(head)
     expect(readFileSync(join(dir, 'tracked.txt'), 'utf8')).toBe('v2 uncommitted\n')
     expect(readFileSync(join(dir, 'untracked.txt'), 'utf8')).toBe('new\n')
-    expect(calls).toContain(`checkout ${session.id}: git reset --hard`)
+    expect(workspace.events).toContainEqual({ op: 'run', sessionId: session.id, command: 'git reset --hard' })
     expect(getSessionRow(session.id).envState).toBe('up')
   })
 

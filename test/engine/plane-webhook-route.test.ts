@@ -67,7 +67,7 @@ vi.mock('#server/integrations/plane/api', async importOriginal => ({
     api.assignees.set(workItemId, patch.assignees)
   },
 }))
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 
 const { plane } = await import('#server/integrations/plane')
 const { planeConnection } = await import('#server/integrations/plane/credentials')
