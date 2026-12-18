@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import AdmZip from 'adm-zip'
 import { describe, expect, it, vi } from 'vitest'
+import type { EventHandler } from 'h3'
 import { callRoute } from '../helpers/routes'
 import { makeProject } from '../helpers/db'
 
@@ -17,11 +18,11 @@ const { projectSharedDir } = await import('#server/utils/storage')
 const dumpHandler = (await import('#server/api/projects/[id]/dump.post')).default
 const sharedHandler = (await import('#server/api/projects/[id]/shared.post')).default
 
-function upload(handler: typeof dumpHandler, path: string, body: string | Uint8Array | ReadableStream, headers: Record<string, string> = {}) {
+function upload(handler: EventHandler, path: string, body: string | Uint8Array | ReadableStream, headers: Record<string, string> = {}) {
   return callRoute(handler, { route: '/projects/:id/x', path, body, headers: { 'content-type': 'application/octet-stream', ...headers } })
 }
 
-function chunk(handler: typeof dumpHandler, path: string, body: string, offset: number, total: number) {
+function chunk(handler: EventHandler, path: string, body: string, offset: number, total: number) {
   return upload(handler, path, body, { 'x-upload-offset': String(offset), 'x-upload-total': String(total) })
 }
 

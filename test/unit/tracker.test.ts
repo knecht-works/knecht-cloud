@@ -28,6 +28,7 @@ function change(overrides: Partial<TrackerChange> = {}, issue: Partial<TrackerCh
     assignedToSelf: false,
     gainedSelf: false,
     filterValues: {},
+    version: null,
     ...overrides,
   }
 }

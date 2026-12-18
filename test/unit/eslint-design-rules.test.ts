@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { Linter } from 'eslint'
+import { Linter, type Rule } from 'eslint'
 import vueParser from 'vue-eslint-parser'
-// @ts-expect-error plain ESLint rule module without types
 import * as designRules from '../../eslint/design-rules.mjs'
-// @ts-expect-error plain ESLint rule module without types
 import * as formRules from '../../eslint/form-rules.mjs'
 
 const RULES = {
@@ -33,7 +31,7 @@ function lint(rule: keyof typeof RULES, template: string, options: unknown[] = [
   return linter.verify(`<template>${template}</template>`, {
     files: ['**/*.vue'],
     languageOptions: { parser: vueParser },
-    plugins: { k: { rules: RULES } },
+    plugins: { k: { rules: RULES as Record<string, Rule.RuleModule> } },
     rules: { [`k/${rule}`]: ['error', ...options] },
   }, 'Example.vue').map(m => m.message)
 }

@@ -32,7 +32,7 @@ describe('buildOpencodeConfig', () => {
 
   it('splits mixed langdock models across both route blocks', () => {
     const config = buildOpencodeConfig({ provider: 'langdock', region: 'eu', model: 'gpt-5.1', subtaskModel: 'claude-haiku-4-5' })
-    expect(config.provider!.langdock.models).toEqual({ 'gpt-5.1': LIMITED })
+    expect(config.provider!.langdock!.models).toEqual({ 'gpt-5.1': LIMITED })
     expect(config.provider!['langdock-anthropic']!.models).toEqual({ 'claude-haiku-4-5': LIMITED })
     expect(config.small_model).toBe('langdock-anthropic/claude-haiku-4-5')
   })

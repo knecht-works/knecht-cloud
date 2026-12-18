@@ -15,7 +15,7 @@ function makePublishedWorkflow() {
 }
 
 function makeTrigger(workflowId: number, projectIds: number[]) {
-  return db.insert(schema.triggers).values({ source: 'github', workflowId, projectIds }).returning().get()
+  return db.insert(schema.triggers).values({ source: 'git', workflowId, projectIds }).returning().get()
 }
 
 describe('resolveSession', () => {

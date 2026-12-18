@@ -47,7 +47,7 @@ describe('POST /api/projects/:id/security/fix', () => {
     expect(queued).toMatchObject({ projectId: project.id, workflow: 'Fix security issues', workflowId: null, trigger: 'manual' })
     expect(queued.steps).toEqual(SECURITY_WORKFLOW_STEPS)
     expect(queued.inputs).toMatchObject({ event: 'manual', identifier: 'TWIG-1', status: 'high' })
-    expect(queued.inputs.body).toContain('twig/twig 3.27.0 -> 3.31.1')
+    expect(queued.inputs?.body).toContain('twig/twig 3.27.0 -> 3.31.1')
   })
 
   it('answers 409 when the project has no plan or no update closes an issue', async () => {

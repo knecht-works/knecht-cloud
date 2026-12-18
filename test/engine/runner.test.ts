@@ -54,7 +54,7 @@ describe('runner', () => {
   it('reports the pull request or the failure back on a Jira ticket', async () => {
     const project = makeProject()
     let n = 0
-    const ticket = (overrides: Parameters<typeof makeRun>[2]) => {
+    const ticket = (overrides: NonNullable<Parameters<typeof makeRun>[2]>) => {
       const run = makeRun(project, [{ type: 'bash', id: 'work', command: overrides.status === 'failed' ? 'exit 1' : 'true' }], { ...overrides, status: 'queued' })
       attachTestObject(run.sessionId, { integration: 'jira', kind: 'issue', key: `PROJ-${++n}` })
       return run
@@ -91,7 +91,7 @@ describe('runner', () => {
     jiraConnection.save({ siteUrl: 'https://acme.atlassian.net', email: 'knecht@acme.test', apiToken: 't' }, { accountName: 'Knecht', accountId: 'knecht' })
     const project = makeProject()
     let n = 0
-    const ticket = (overrides: Parameters<typeof makeRun>[2]) => {
+    const ticket = (overrides: NonNullable<Parameters<typeof makeRun>[2]>) => {
       const run = makeRun(project, [{ type: 'bash', id: 'work', command: 'true' }], overrides)
       attachTestObject(run.sessionId, { integration: 'jira', kind: 'issue', key: `PROJ-${++n}` })
       return run
