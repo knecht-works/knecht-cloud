@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { callRoute } from '../helpers/routes'
-import { makeProject } from '../helpers/db'
+import { makeMember, makeProject } from '../helpers/db'
 import { makeWorkflow, triggerSourceOf } from '../helpers/integration-webhook-suite'
 import type { TriggerConfig, TriggerEventConfig } from '#shared/utils/trigger-form'
 
@@ -36,9 +36,11 @@ const CONFIGS = {
 }
 
 const fired: Record<keyof typeof CONFIGS, string[]> = Object.fromEntries(Object.keys(CONFIGS).map(k => [k, []])) as never
+const outcomes: Record<string, string | undefined> = {}
 
 beforeAll(async () => {
   saveGithubAppCredentials({ appId: '1', slug: 'knecht-test', clientId: 'c', clientSecret: 'x', privateKey: 'x', webhookSecret: SECRET })
+  makeMember('samuelreichor')
   const project = makeProject({ repoId: String(fixtures[0]!.repositoryId) })
   const workflows = Object.entries(CONFIGS).map(([name, configs]) => {
     const workflowId = makeWorkflow().id
@@ -50,6 +52,7 @@ beforeAll(async () => {
   for (const { name, event, body } of fixtures) {
     const res = await callRoute(handler, { body, headers: { 'x-github-event': event, 'x-hub-signature-256': `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}` } })
     expect(res.status, name).toBe(200)
+    outcomes[name] = (res.json as { outcome?: string }).outcome
     for (const [config, workflowId] of workflows) {
       const runs = db.select().from(schema.runs).where(eq(schema.runs.workflowId, workflowId)).all()
       if (runs.length > fired[config as keyof typeof CONFIGS].length) fired[config as keyof typeof CONFIGS].push(name)
@@ -77,5 +80,14 @@ describe('github deliveries through fireTrigger', () => {
     expect(fired.prAnything.filter(n => n.includes('-35'))).toEqual(['pull_request-labeled-35-bug'])
     expect(fired.prAnything.filter(n => n.includes('-34'))).toEqual(['pull_request-opened-34', 'pull_request-ready_for_review-34', 'pull_request-synchronize-34'])
     expect(fired.prAnything.filter(n => n.includes('-28'))).toEqual(['pull_request-ready_for_review-28', 'pull_request-reopened-28'])
+  })
+})
+
+describe('github comment deliveries', () => {
+  it('a mention on an issue or a pull request queues a mention run, Knecht\'s reply is ignored', () => {
+    expect(outcomes['issue_comment-created-32-mention']).toMatch(/queued .*mention run/)
+    expect(outcomes['issue_comment-created-34-mention']).toMatch(/queued .*mention run/)
+    expect(outcomes['issue_comment-created-32-bot']).toBe('ignored (comment by Knecht itself)')
+    expect(outcomes['issue_comment-created-34-bot']).toBe('ignored (comment by Knecht itself)')
   })
 })
