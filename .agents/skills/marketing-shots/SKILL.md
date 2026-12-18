@@ -88,7 +88,7 @@ GitHub label and branch lists load by repo name, which the parody names break;
 
    ```bash
    WORK=<scratchpad>/shots && mkdir -p $WORK/new
-   cp .claude/skills/marketing-shots/scripts/*.mjs $WORK/
+   cp .agents/skills/marketing-shots/scripts/*.mjs $WORK/
    (cd $WORK && npm init -y >/dev/null && npm i playwright >/dev/null)
    set -a; . ./.env; set +a
    curl -s -c $WORK/jar.txt "http://lvh.me:3333/_test/login?secret=$KNECHT_TEST_AUTH"
@@ -102,7 +102,7 @@ GitHub label and branch lists load by repo name, which the parody names break;
 4. Read every new image, compare with the old one, iterate on `shots.mjs`.
 5. Copy the approved images to `../knecht-www/public/assets/`, keep the
    filenames, adjust alt texts. Do not commit unless asked.
-6. Copy improved recipes back into `.claude/skills/marketing-shots/scripts/`.
+6. Copy improved recipes back into `.agents/skills/marketing-shots/scripts/`.
 
 ## Shots that need a live run
 
