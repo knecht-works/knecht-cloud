@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
 import { makeProject, makeSession, sessionObjectOf } from '../helpers/db'
+import { dispatcher } from '../helpers/fakes/dispatcher'
 
-const dispatched: number[] = []
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => dispatched.push(1) }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 
 const { db, schema } = await import('#server/db')
 const startHandler = (await import('#server/api/projects/[id]/sessions.post')).default
@@ -26,7 +26,6 @@ function runOf(res: { json: unknown }) {
 describe('POST /api/projects/:id/sessions', () => {
   it('starts a session without a workflow that boots a preview', async () => {
     const project = makeProject()
-    const before = dispatched.length
     const res = await start(project.id, { preview: true })
     expect(res.status).toBe(200)
     const run = runOf(res)
@@ -35,7 +34,7 @@ describe('POST /api/projects/:id/sessions', () => {
     const session = db.select().from(schema.sessions).where(eq(schema.sessions.id, run.sessionId)).get()!
     expect(session).toMatchObject({ projectId: project.id, branch: 'main' })
     expect(sessionObjectOf(session.id).objectKind).toBeNull()
-    expect(dispatched.length).toBe(before + 1)
+    expect(dispatcher.dispatches).toBe(1)
   })
   it('refuses an unknown project', async () => {
     expect((await start(999_999)).status).toBe(404)

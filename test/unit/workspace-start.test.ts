@@ -20,14 +20,7 @@ vi.mock('execa', () => ({
 vi.mock('#server/stores/sessions', () => ({ getSessionRow: () => ({ id: SESSION, projectId: 3 }) }))
 vi.mock('#server/stores/projects', () => ({ getProject: () => ({ id: 3, envVars: [], sharedFolders: [] }) }))
 vi.mock('#server/utils/agent-bridge', () => ({ writeBridgeCredentialHelper: async () => {} }))
-vi.mock('#server/daemon/sandbox', () => ({
-  WEB_PROJECT_DIR: '/var/www/html',
-  attachKnecht: async () => {},
-  ddevWebImage: async () => 'ddev/ddev-webserver:v1',
-  ensurePackageCache: async () => {},
-  forgetPreview: () => {},
-  knechtContainer: async () => null,
-}))
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
 const { ensureWorkspaceUp } = await import('#server/daemon/workspace')
 

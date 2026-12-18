@@ -22,7 +22,7 @@ vi.mock('#server/integrations/linear/api', async importOriginal => ({
   getLinearIssue: async (id: string) => api.issues.get(id),
   listLinearStates: async () => [...api.states.values()],
 }))
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 
 const { linearConnection } = await import('#server/integrations/linear/credentials')
 const { setProjectLink } = await import('#server/stores/project-links')

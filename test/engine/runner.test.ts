@@ -10,23 +10,19 @@ import { eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
 import { readRunLog } from '#server/stores/runs'
 import { attachTestObject, getRun, getSessionRow, getSteps, makeProject, makeRun, makeSession, requeue } from '../helpers/db'
+import { sandbox } from '../helpers/fakes/sandbox'
+import { workspace } from '../helpers/fakes/workspace'
 
 vi.mock('#server/daemon/git', async (importOriginal) => {
   const actual = await importOriginal<typeof import('#server/daemon/git')>()
   const { fakeCheckout } = await import('../helpers/local-sandbox')
   return { ...actual, prepareSessionCheckout: fakeCheckout }
 })
-const startEnvStack = vi.hoisted(() => vi.fn(async () => {}))
-vi.mock('#server/daemon/sandbox', () => ({ startEnvStack }))
-const removeWorkspace = vi.hoisted(() => vi.fn(async (_sessionId: number) => {}))
-const ensureWorkspaceUp = vi.hoisted(() => vi.fn(async () => {}))
-vi.mock('#server/daemon/workspace', () => ({ ensureWorkspaceUp, removeWorkspace }))
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
+vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/workspace').then(m => m.module(importOriginal)))
 const stopRunProcesses = vi.hoisted(() => vi.fn(async (_sessionId: number, _runId: number) => true))
 vi.mock('#server/daemon/session-sandbox', async () => ({ sessionSandbox: (await import('../helpers/local-sandbox')).sessionSandbox, stopRunProcesses }))
-vi.mock('#server/utils/github-app', () => ({
-  getInstallationToken: async () => 'test-token',
-  getBotIdentity: async () => ({ name: 'Knecht Test', email: 'test@knecht.works' }),
-}))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
 const jiraComments = vi.hoisted(() => [] as { key: string, text: string, first?: unknown }[])
 const jira = vi.hoisted(() => ({ assignee: null as { accountId: string, displayName: string } | null, assigned: [] as (string | null)[] }))
 vi.mock('#server/integrations/jira/api', async importOriginal => ({
@@ -210,21 +206,22 @@ describe('runner', () => {
   it('applies a changed environment definition to a code session by dropping its workspace', async () => {
     const step: Step = { type: 'bash', id: 'noop', command: 'true' }
     const { project, run } = await execute([step])
-    removeWorkspace.mockClear()
+    workspace.running.add(run.sessionId)
     await startRun(makeRun(project, [step], { sessionId: run.sessionId }).id, { ...project, phpVersion: '8.1' })
-    expect(removeWorkspace).toHaveBeenCalledWith(run.sessionId)
-    expect(startEnvStack).not.toHaveBeenCalled()
+    expect(workspace.running.has(run.sessionId)).toBe(false)
+    expect(sandbox.stacks.has(run.sessionId)).toBe(false)
   })
 
   it('applies a changed environment definition to a preview whose stack is already up', async () => {
     const step: Step = { type: 'bash', id: 'noop', command: 'true' }
     const { project, run } = await execute([step])
-    expect(startEnvStack).not.toHaveBeenCalled()
+    expect(sandbox.stacks.has(run.sessionId)).toBe(false)
     db.update(schema.sessions).set({ envState: 'up', tier: 'preview' }).where(eq(schema.sessions.id, run.sessionId)).run()
+    sandbox.stacks.set(run.sessionId, 'running')
     await startRun(makeRun(project, [step], { sessionId: run.sessionId }).id, project)
-    expect(startEnvStack).not.toHaveBeenCalled()
+    expect(sandbox.ops(run.sessionId)).not.toContain('start')
     await startRun(makeRun(project, [step], { sessionId: run.sessionId }).id, { ...project, phpVersion: '8.2' })
-    expect(startEnvStack).toHaveBeenCalledWith(run.sessionId, expect.any(Function))
+    expect(sandbox.ops(run.sessionId)).toContain('start')
   })
 
   it('fails the run at a failing step and does not execute later steps', async () => {
@@ -319,13 +316,13 @@ describe('runner', () => {
     const project = makeProject()
     const fresh = makeRun(project, [{ type: 'ddev-start', id: 'boot-preview' }])
     const up = makeSession(project, { envState: 'up', tier: 'code' })
+    workspace.running.add(up.id)
     const again = makeRun(project, [{ type: 'ddev-start', id: 'boot-preview' }], { sessionId: up.id })
     for (const run of [fresh, again]) {
-      startEnvStack.mockImplementationOnce((...args: unknown[]) => new Promise((_, reject) => {
-        const signal = args[2] as AbortSignal
-        signal.addEventListener('abort', () => reject(signal.reason))
-        cancelRun(run.id)
-      }))
+      sandbox.around = async (event, apply) => {
+        if (event.op === 'start') cancelRun(run.id)
+        return apply()
+      }
       await startRun(run.id, project)
       expect(getRun(run.id).status).toBe('cancelled')
     }
@@ -418,7 +415,10 @@ describe('runner', () => {
     it('keeps the copied end of the attempt when the run fails before it has a checkout', async () => {
       const project = makeProject()
       const session = makeSession(project, { envState: 'stopped' })
-      ensureWorkspaceUp.mockRejectedValueOnce(new Error('no workspace'))
+      workspace.around = async (event, apply) => {
+        if (event.op === 'up') throw new Error('no workspace')
+        return apply()
+      }
       const again = makeRun(project, [{ type: 'bash', id: 'check', command: 'true' }], { sessionId: session.id, resetCheckout: true, startSha: 'a1b2c3', endSha: 'd4e5f6' })
       await startRun(again.id, project)
       expect(getRun(again.id)).toMatchObject({ status: 'failed', endSha: 'd4e5f6' })
@@ -444,10 +444,8 @@ describe('runner', () => {
       },
     ], { inputs: { mode: 'fast' } })
     expect(run.status).toBe('success')
-    const gate = steps.find(s => s.stepId === 'gate')!
-    expect(gate.outputs).toEqual({ matched: true })
-    const thenRow = steps.find(s => s.stepId === 'then_step')!
-    expect(thenRow.parentStepId).toBe('gate')
+    expect(steps.find(s => s.stepId === 'gate')!.outputs).toEqual({ matched: true })
+    expect(steps.find(s => s.stepId === 'then_step')!.parentStepId).toBe('gate')
     expect(steps.find(s => s.stepId === 'else_step')).toBeUndefined()
   })
 

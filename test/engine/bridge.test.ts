@@ -5,47 +5,9 @@ import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
 import { execa } from 'execa'
 import { attachTestObject, makeProject, makeRun, makeSession } from '../helpers/db'
+import { github } from '../helpers/fakes/github'
 
-const comments: { issue: number, body: string }[] = []
-const labels: { added: string[], removed: string[] } = { added: [], removed: [] }
-vi.mock('#server/utils/github-app', () => ({
-  getInstallationToken: async () => 'test-token',
-  createIssueComment: async (_o: string, _r: string, issue: number, body: string) => {
-    comments.push({ issue, body })
-    return { url: 'https://x/comment/1' }
-  },
-  listRepoLabels: async () => ['bug', 'help wanted'],
-  addIssueLabels: async (_o: string, _r: string, _n: number, names: string[]) => {
-    labels.added.push(...names)
-  },
-  removeIssueLabel: async (_o: string, _r: string, _n: number, name: string) => {
-    labels.removed.push(name)
-  },
-  createPullRequest: async () => null,
-  getIssueSnapshot: async (_o: string, _r: string, n: number) => ({
-    issue: {
-      number: n,
-      title: 'Broken build',
-      html_url: `https://github.com/acme/app/issues/${n}`,
-      state: 'open',
-      user: { login: 'ann' },
-      labels: [{ name: 'bug' }],
-      assignees: [],
-      body: 'It fails.\n\n<img src="https://github.com/user-attachments/assets/aaaaaaaa-1111-2222-3333-444444444444" />',
-      body_html: '<p>It fails.</p><img src="https://private-user-images.githubusercontent.com/1/9-aaaaaaaa-1111-2222-3333-444444444444.png?jwt=x&amp;y=1">',
-    },
-    comments: [{ user: { login: 'bob' }, created_at: '2026-11-06T10:00:00Z', body: 'Log attached', body_html: '<a href="https://github.com/user-attachments/files/77/build.log">build.log</a>' }],
-    pull: null,
-    reviews: [],
-    reviewComments: [],
-    parent: null,
-    subIssues: [{ number: 8, title: 'Pin node' }],
-  }),
-  downloadGithubUpload: async (url: string) => {
-    if (url.includes('/files/')) throw new Error('404')
-    return Buffer.from(url.includes('jwt=x&y=1') ? 'png' : 'wrong')
-  },
-}))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
 const jiraApi = vi.hoisted(() => ({
   comments: [] as { key: string, body: unknown, parentId?: string | null }[],
   labels: [] as { key: string, add: string[], remove: string[] }[],
@@ -251,8 +213,8 @@ describe('agent bridge', () => {
     expect(JSON.stringify(jiraApi.comments.at(-1)!.body)).not.toContain('mention')
 
     expect((await call(session, { op: 'status', status: 'In Review', on: 'PROJ-1' })).text).toContain('on ticket PROJ-1')
+    github.labels = ['bug', 'help wanted']
     expect((await call(session, { op: 'label', add: ['bug'], on: '#42' })).text).toContain('on pull request #42')
-    labels.added.length = 0
 
     const foreign = await call(session, { op: 'comment', body: 'hi', on: 'OTHER-9' })
     expect(foreign.status).toBe(400)
@@ -277,11 +239,10 @@ describe('agent bridge', () => {
 
   it('refuses a reply with a link that only works inside the sandbox, and posts nothing', async () => {
     const { sessionId } = objectSession()
-    const before = comments.length
     const res = await call(sessionId, { op: 'comment', body: 'Check http://localhost/team' })
     expect(res.status).toBe(400)
     expect(res.text).toContain('http://localhost/team: only works inside the sandbox')
-    expect(comments.length).toBe(before)
+    expect(github.comments).toHaveLength(0)
   })
 
   it('refuses replies while a workflow with replies disabled is running', async () => {
@@ -294,6 +255,26 @@ describe('agent bridge', () => {
 
   it('hands the agent the current state of the object', async () => {
     const { sessionId } = objectSession()
+    github.issues.set(5, {
+      issue: {
+        number: 5,
+        title: 'Broken build',
+        html_url: 'https://github.com/acme/app/issues/5',
+        state: 'open',
+        user: { login: 'ann' },
+        labels: [{ name: 'bug' }],
+        assignees: [],
+        body: 'It fails.\n\n<img src="https://github.com/user-attachments/assets/aaaaaaaa-1111-2222-3333-444444444444" />',
+        body_html: '<p>It fails.</p><img src="https://private-user-images.githubusercontent.com/1/9-aaaaaaaa-1111-2222-3333-444444444444.png?jwt=x&amp;y=1">',
+      },
+      comments: [{ user: { login: 'bob' }, created_at: '2026-11-06T10:00:00Z', body: 'Log attached', body_html: '<a href="https://github.com/user-attachments/files/77/build.log">build.log</a>' }],
+      pull: null,
+      reviews: [],
+      reviewComments: [],
+      parent: null,
+      subIssues: [{ number: 8, title: 'Pin node' }],
+    })
+    github.uploads.set('https://private-user-images.githubusercontent.com/1/9-aaaaaaaa-1111-2222-3333-444444444444.png?jwt=x&y=1', Buffer.from('png'))
     const res = await call(sessionId, { op: 'context' })
     expect(res.status).toBe(200)
     expect(res.text).toContain('# Issue #5: Broken build\nhttps://github.com/acme/app/issues/5\nopen · by ann · labels bug\n')

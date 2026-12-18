@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { callRoute } from '../helpers/routes'
 import type { AgentConfigView } from '#shared/utils/agent-config'
+import { github } from '../helpers/fakes/github'
 
 const access = vi.hoisted(() => ({ owner: true }))
 vi.mock('#server/utils/owner', async () => {
@@ -15,30 +16,7 @@ vi.mock('#server/utils/owner', async () => {
   }
 })
 
-const repo = vi.hoisted(() => ({
-  sha: 'c0ffee0000000000000000000000000000000000',
-  files: {} as Record<string, { content: string, mode?: string }>,
-  fail: null as string | null,
-  blobReads: 0,
-  onReadTree: null as (() => Promise<void>) | null,
-}))
-vi.mock('#server/utils/github-app', () => ({
-  readRepoTree: async (_owner: string, _repo: string, _branch: string, dir = '', skipSha?: string) => {
-    if (repo.onReadTree) await repo.onReadTree()
-    if (repo.fail) throw new Error(repo.fail)
-    if (skipSha && skipSha === repo.sha) return { status: 'unchanged' as const, sha: repo.sha }
-    const prefix = dir ? `${dir}/` : ''
-    const entries = Object.entries(repo.files)
-      .filter(([path]) => path.startsWith(prefix))
-      .map(([path, f]) => ({ path: path.slice(prefix.length), mode: f.mode ?? '100644', size: f.content.length, sha: `blob:${path}` }))
-    if (dir && !entries.length) return { status: 'missing-dir' as const, sha: repo.sha }
-    return { status: 'ok' as const, sha: repo.sha, entries }
-  },
-  readRepoBlob: async (_owner: string, _repo: string, sha: string) => {
-    repo.blobReads++
-    return Buffer.from(repo.files[sha.slice('blob:'.length)]!.content)
-  },
-}))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
 
 const { getAgentConfigRow, prepareAgentConfig, replaceAgentConfig, switchToKnechtConfig, onAgentConfigRepoPush } = await import('#server/utils/agent-config')
 const { readProjectOpencodeFiles } = await import('#server/utils/agent-catalog')
@@ -52,14 +30,10 @@ const importFolder = (await import('#server/api/agent-config/import.post')).defa
 const view = async () => (await callRoute(get, { method: 'GET' })).json as AgentConfigView
 const put = (body: object) => callRoute(putFile, { method: 'POST', body })
 const prepared = (files: Record<string, string>) => prepareAgentConfig(Object.entries(files).map(([p, c]) => [p, Buffer.from(c)]))
+const blobReads = () => github.reads.filter(e => e.op === 'read-blob').length
 
 beforeEach(() => {
   access.owner = true
-  repo.sha = 'c0ffee0000000000000000000000000000000000'
-  repo.files = {}
-  repo.fail = null
-  repo.blobReads = 0
-  repo.onReadTree = null
   switchToKnechtConfig()
   replaceAgentConfig([])
 })
@@ -159,27 +133,30 @@ describe('agent config from GitHub', () => {
   const source = { source: 'github', repo: 'acme/agent-config', branch: 'main', dir: '/opencode/' }
 
   it('skips fetching blobs when the branch commit has not changed', async () => {
-    repo.files = { 'opencode/AGENTS.md': { content: '# v1' } }
+    github.repo.files = { 'opencode/AGENTS.md': { content: '# v1' } }
     await callRoute(putSource, { method: 'POST', body: source })
-    expect(repo.blobReads).toBe(1)
+    expect(blobReads()).toBe(1)
 
     const res = await callRoute(sync, { method: 'POST' })
     expect(res.status).toBe(200)
-    expect(repo.blobReads).toBe(1)
+    expect(blobReads()).toBe(1)
   })
 
   it('refuses a folder that is not in the repo', async () => {
-    repo.files = { 'opencode/AGENTS.md': { content: '# Team rules' } }
+    github.repo.files = { 'opencode/AGENTS.md': { content: '# Team rules' } }
     const res = await callRoute(putSource, { method: 'POST', body: { ...source, dir: 'opencod' } })
     expect(res.status).toBe(400)
     expect((await view()).source).toBe('knecht')
   })
 
   it('keeps the last good snapshot and shows the error when a sync fails', async () => {
-    repo.files = { 'opencode/AGENTS.md': { content: '# v1' } }
+    github.repo.files = { 'opencode/AGENTS.md': { content: '# v1' } }
     await callRoute(putSource, { method: 'POST', body: source })
-    repo.sha = 'deadbeef'
-    repo.fail = 'Bad credentials'
+    github.repo.sha = 'deadbeef'
+    github.around = async (event, apply) => {
+      if (event.op === 'read-tree') throw new Error('Bad credentials')
+      return apply()
+    }
     expect((await callRoute(sync, { method: 'POST' })).status).toBe(502)
     const config = await view()
     expect(config.error).toBe('Bad credentials')
@@ -187,15 +164,19 @@ describe('agent config from GitHub', () => {
   })
 
   it('discards an in-flight sync if the owner switches back to Knecht', async () => {
-    repo.files = { 'opencode/AGENTS.md': { content: '# v1' } }
+    github.repo.files = { 'opencode/AGENTS.md': { content: '# v1' } }
     await callRoute(putSource, { method: 'POST', body: source })
-    repo.sha = 'beef'
-    repo.files = { 'opencode/AGENTS.md': { content: '# v2 from github' } }
+    github.repo.sha = 'beef'
+    github.repo.files = { 'opencode/AGENTS.md': { content: '# v2 from github' } }
     let release!: () => void
+    const released = new Promise<void>(r => release = r)
     const started = new Promise<void>((resolve) => {
-      repo.onReadTree = () => {
-        resolve()
-        return new Promise<void>(r => release = r)
+      github.around = async (event, apply) => {
+        if (event.op === 'read-tree') {
+          resolve()
+          await released
+        }
+        return apply()
       }
     })
     const inflight = callRoute(sync, { method: 'POST' })
@@ -210,10 +191,10 @@ describe('agent config from GitHub', () => {
   })
 
   it('syncs on a push to the configured branch only', async () => {
-    repo.files = { 'opencode/AGENTS.md': { content: '# v1' } }
+    github.repo.files = { 'opencode/AGENTS.md': { content: '# v1' } }
     await callRoute(putSource, { method: 'POST', body: source })
-    repo.files = { 'opencode/AGENTS.md': { content: '# v2' } }
-    repo.sha = 'beef'
+    github.repo.files = { 'opencode/AGENTS.md': { content: '# v2' } }
+    github.repo.sha = 'beef'
     onAgentConfigRepoPush('acme/agent-config', 'feature')
     onAgentConfigRepoPush('acme/other', 'main')
     await new Promise(r => setTimeout(r, 50))

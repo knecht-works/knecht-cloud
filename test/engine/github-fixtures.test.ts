@@ -6,8 +6,8 @@ import { makeMember, makeProject } from '../helpers/db'
 import { makeWorkflow, triggerSourceOf } from '../helpers/integration-webhook-suite'
 import type { TriggerConfig, TriggerEventConfig } from '#shared/utils/trigger-form'
 
-vi.mock('#server/utils/github-app', () => ({ addCommentReaction: async () => {}, createIssueComment: async () => ({ url: '' }) }))
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 
 const { saveGithubAppCredentials } = await import('#server/utils/github-credentials')
 const { db, schema } = await import('#server/db')

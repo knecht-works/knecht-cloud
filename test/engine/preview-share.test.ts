@@ -1,20 +1,15 @@
 import { createServer, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, toNodeListener } from 'h3'
 import { callRoute } from '../helpers/routes'
 import { getSessionRow, makeProject, makeSession } from '../helpers/db'
 import type { Project } from '#server/db/schema'
+import { envs } from '../helpers/fakes/envs'
+import { sandbox } from '../helpers/fakes/sandbox'
 
-const reviveEnv = vi.fn(async (_sessionId: number) => {})
-vi.mock('#server/daemon/envs', () => ({
-  envTransition: () => null,
-  reviveEnv: (sessionId: number) => reviveEnv(sessionId),
-}))
-vi.mock('#server/daemon/sandbox', () => ({
-  resolvePreview: async () => null,
-  forgetPreview: () => {},
-}))
+vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
 const userSession = vi.hoisted(() => ({ current: {} as { user?: { id: number }, sessionVersion?: number } }))
 vi.mock('#imports', () => ({ getUserSession: async () => userSession.current, clearUserSession: async () => {} }))
@@ -25,9 +20,12 @@ const { updateSettings } = await import('#server/utils/settings')
 const share = (await import('#server/api/sessions/[id]/share.post')).default
 const { deleteSession } = await import('#server/stores/sessions')
 
+beforeEach(() => {
+  sandbox.previewIp = null
+})
+
 afterEach(() => {
   updateSettings({ previewAccess: 'login', shareLinkHours: 24, idleStopMinutes: 1440, previewRetentionDays: 7 })
-  reviveEnv.mockClear()
   userSession.current = {}
 })
 
@@ -59,7 +57,7 @@ async function visit(sessionId: number, opts: { path?: string, shareCookie?: str
   }
 }
 
-// resolvePreview is stubbed to nothing, so a visitor who got past the gate sees the 503.
+// No preview resolves (sandbox.previewIp is null), so a visitor who got past the gate sees the 503.
 const PASSED = 503
 
 describe('preview access', () => {
@@ -116,10 +114,10 @@ describe('preview access', () => {
     for (const headers of [{ 'sec-fetch-dest': 'empty', 'accept': 'text/x-vite-ping' }, { 'sec-fetch-dest': 'iframe' }, { accept: 'application/json' }]) {
       expect((await visit(session.id, { headers })).status).toBe(503)
     }
-    expect(reviveEnv).not.toHaveBeenCalled()
+    expect(envs.sessions('revive')).toEqual([])
 
     await visit(session.id, { headers: { 'sec-fetch-dest': 'document' } })
-    expect(reviveEnv).toHaveBeenCalledWith(session.id)
+    expect(envs.sessions('revive')).toEqual([session.id])
   })
 
   it('wakes a preview stopped by hand only for a visitor from outside, not for a member', async () => {
@@ -137,7 +135,7 @@ describe('preview access', () => {
     const own = stoppedByHand()
     const res = await visit(own.id, opened)
     expect(res.body).toContain('was stopped')
-    expect(reviveEnv).not.toHaveBeenCalled()
+    expect(envs.sessions('revive')).toEqual([])
 
     const linked = stoppedByHand()
     const { token } = shareSession(linked.id, { shareLinkHours: null })
@@ -149,12 +147,12 @@ describe('preview access', () => {
     const guested = stoppedByHand()
     shareSession(guested.id, { shareLinkHours: null })
     expect((await visit(guested.id, { ...opened, shareCookie: shareToken(guested.id) })).body).toContain('starting now')
-    expect(reviveEnv).toHaveBeenCalledWith(guested.id)
+    expect(envs.sessions('revive')).toContain(guested.id)
   })
 
   it('never wakes a stopped preview for a visitor who is not let in', async () => {
     await visit(previewSession(makeProject(), 'stopped').id)
-    expect(reviveEnv).not.toHaveBeenCalled()
+    expect(envs.sessions('revive')).toEqual([])
   })
 
   it('tells a visitor of a deleted session that the preview is gone instead of asking for a login', async () => {

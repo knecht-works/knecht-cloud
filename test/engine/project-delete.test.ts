@@ -8,23 +8,17 @@ import { dataDir } from '#server/utils/storage'
 import { runLogPath } from '#server/utils/run-logs'
 import { appendRunLog } from '#server/stores/runs'
 import { getSteps, makeProject, makeRun, makeSession } from '../helpers/db'
+import { envs } from '../helpers/fakes/envs'
 
 vi.mock('#server/daemon/git', async (importOriginal) => {
   const actual = await importOriginal<typeof import('#server/daemon/git')>()
   const { fakeCheckout } = await import('../helpers/local-sandbox')
   return { ...actual, prepareSessionCheckout: fakeCheckout }
 })
-vi.mock('#server/daemon/sandbox', () => ({}))
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 vi.mock('#server/daemon/session-sandbox', async () => ({ sessionSandbox: (await import('../helpers/local-sandbox')).sessionSandbox, stopRunProcesses: async () => true }))
-const tornDown: number[] = []
-vi.mock('#server/daemon/envs', () => ({
-  markCheckedOut: async () => {},
-  deleteEnv: async (sessionId: number) => { tornDown.push(sessionId) },
-}))
-vi.mock('#server/utils/github-app', () => ({
-  getInstallationToken: async () => 'test-token',
-  getBotIdentity: async () => ({ name: 'Knecht Test', email: 'test@knecht.works' }),
-}))
+vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
 
 const { deleteProject } = await import('#server/utils/projects')
 const { startRun } = await import('#server/daemon/runner')
@@ -73,7 +67,7 @@ describe('deleteProject', () => {
     expect(db.select().from(schema.triggers).where(eq(schema.triggers.id, trigger.id)).get()!.projectIds).toEqual([other.id])
 
     await background
-    expect(tornDown).toEqual(expect.arrayContaining([runA.sessionId, runB.sessionId]))
+    expect(envs.sessions('delete')).toEqual(expect.arrayContaining([runA.sessionId, runB.sessionId]))
     for (const dir of dirs) expect(existsSync(dir)).toBe(false)
     expect(existsSync(runLogPath(runA.id))).toBe(false)
     expect(existsSync(runLogPath(runB.id))).toBe(false)
@@ -82,7 +76,7 @@ describe('deleteProject', () => {
     expect(count(schema.sessions, eq(schema.sessions.id, otherRun.sessionId))).toBe(1)
     expect(existsSync(otherDir)).toBe(true)
     expect(existsSync(runLogPath(otherRun.id))).toBe(true)
-    expect(tornDown).not.toContain(otherRun.sessionId)
+    expect(envs.sessions('delete')).not.toContain(otherRun.sessionId)
   })
 
   it('aborts a run executing for the project', async () => {
@@ -109,7 +103,7 @@ describe('deleteProject', () => {
     await deleteProject(project.id)
     expect(count(schema.followups, eq(schema.followups.sessionId, session.id))).toBe(0)
     expect(count(schema.runs, eq(schema.runs.id, mention.id))).toBe(0)
-    expect(tornDown).toContain(session.id)
+    expect(envs.sessions('delete')).toContain(session.id)
   })
 
   it('is a no-op for an unknown project', async () => {

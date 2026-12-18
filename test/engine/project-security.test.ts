@@ -13,7 +13,7 @@ const defaultFileShas = async (_: unknown, dir: string) => Object.fromEntries(Ob
 const fileShas = vi.fn(defaultFileShas)
 vi.mock('#server/git', () => ({ gitProvider: () => ({ readFile, fileShas }) }))
 // Fired runs stay queued, as they would while the runner is busy.
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 vi.mock('#server/utils/github-credentials', async importOriginal => ({
   ...await importOriginal<typeof import('#server/utils/github-credentials')>(),
   isGithubAppConfigured: () => true,

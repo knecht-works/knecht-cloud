@@ -2,9 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { makeProject, makeSession } from '../helpers/db'
 import { credentialsFor, git, remoteWithMain } from '../helpers/git-remote'
 
-vi.mock('#server/utils/github-app', () => ({
-  getBotIdentity: async () => ({ name: 'Knecht Test', email: 'test@knecht.works' }),
-}))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
 
 const { prepareSessionCheckout } = await import('#server/daemon/git')
 

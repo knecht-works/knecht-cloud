@@ -25,9 +25,8 @@ vi.mock('#server/integrations/jira/api', async importOriginal => ({
     return { url: `https://acme.atlassian.net/browse/${key}` }
   },
 }))
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
-const stopped = vi.hoisted(() => [] as number[])
-vi.mock('#server/daemon/envs', () => ({ stopEnv: async (id: number) => void stopped.push(id) }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
+vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
 
 const { jira } = await import('#server/integrations/jira')
 const { jiraConnection, jiraCredentials } = await import('#server/integrations/jira/credentials')

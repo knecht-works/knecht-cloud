@@ -4,7 +4,7 @@ import type { TriggerConfig } from '#shared/utils/trigger-form'
 import { makeProject } from '../helpers/db'
 import { triggerSourceOf } from '../helpers/integration-webhook-suite'
 
-vi.mock('#server/utils/github-app', () => ({}))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
 vi.mock('#server/integrations/jira/api', async importOriginal => ({
   ...await importOriginal<typeof import('#server/integrations/jira/api')>(),
 }))

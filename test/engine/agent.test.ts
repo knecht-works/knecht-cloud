@@ -13,14 +13,10 @@ vi.mock('#server/daemon/git', async (importOriginal) => {
   const { fakeCheckout } = await import('../helpers/local-sandbox')
   return { ...actual, prepareSessionCheckout: fakeCheckout }
 })
-vi.mock('#server/daemon/sandbox', () => ({ startEnvStack: async () => {} }))
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 vi.mock('#server/daemon/session-sandbox', async () => ({ sessionSandbox: (await import('../helpers/local-sandbox')).sessionSandbox, stopRunProcesses: async () => true }))
-vi.mock('#server/daemon/envs', () => ({ markCheckedOut: async () => {}, reviveEnv: async () => {} }))
-vi.mock('#server/utils/github-app', () => ({
-  getInstallationToken: async () => 'test-token',
-  getBotIdentity: async () => ({ name: 'Knecht Test', email: 'test@knecht.works' }),
-  createIssueComment: async () => {},
-}))
+vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
 const jiraFetches = vi.hoisted(() => ({ count: 0 }))
 vi.mock('#server/integrations/jira/api', async importOriginal => ({
   ...await importOriginal<typeof import('#server/integrations/jira/api')>(),

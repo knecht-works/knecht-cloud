@@ -13,7 +13,7 @@ vi.mock('#server/integrations/jira/api', async importOriginal => ({
   ...await importOriginal<typeof import('#server/integrations/jira/api')>(),
   getJiraStatusCategory: async (id: string) => STATUS_CATEGORIES[id] ?? null,
 }))
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 
 const { jiraConnection } = await import('#server/integrations/jira/credentials')
 const { setProjectLink } = await import('#server/stores/project-links')

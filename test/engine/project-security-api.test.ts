@@ -4,7 +4,7 @@ import type { ProjectPlan } from '@knecht-works/bote'
 import { callRoute } from '../helpers/routes'
 import { getRun, makeProject } from '../helpers/db'
 
-vi.mock('#server/daemon/dispatcher', () => ({ dispatchRuns: () => {} }))
+vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 vi.mock('#server/utils/github-credentials', async importOriginal => ({
   ...await importOriginal<typeof import('#server/utils/github-credentials')>(),
   isGithubAppConfigured: () => true,

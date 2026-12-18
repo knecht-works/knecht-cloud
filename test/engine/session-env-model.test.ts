@@ -1,50 +1,36 @@
 import { mkdirSync } from 'node:fs'
 import fc from 'fast-check'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { getSessionRow, makeProject, makeSession } from '../helpers/db'
+import { sandbox } from '../helpers/fakes/sandbox'
+import { workspace } from '../helpers/fakes/workspace'
 
-interface World { stack: 'none' | 'running' | 'stopped', workspace: boolean, busy: number, overlapped: boolean }
-const worlds = new Map<number, World>()
-const sim = vi.hoisted(() => ({ scheduler: null as null | { schedule: <T>(p: Promise<T>) => Promise<T> } }))
-
-function world(sessionId: number): World {
-  const w = worlds.get(sessionId) ?? { stack: 'none', workspace: false, busy: 0, overlapped: false }
-  worlds.set(sessionId, w)
-  return w
-}
+type Stack = 'none' | 'running' | 'stopped'
+const busy = new Map<number, number>()
+const overlapped = new Set<number>()
+let scheduler: { schedule: <T>(p: Promise<T>) => Promise<T> }
 
 // Every side effect yields to the scheduler, so fast-check decides what interleaves with it.
-async function effect<T>(sessionId: number, change: (w: World) => T): Promise<T> {
-  const w = world(sessionId)
-  w.busy++
-  if (w.busy > 1) w.overlapped = true
+async function yieldTo<T>(sessionId: number, apply: () => T): Promise<T> {
+  const running = (busy.get(sessionId) ?? 0) + 1
+  busy.set(sessionId, running)
+  if (running > 1) overlapped.add(sessionId)
   try {
-    await sim.scheduler!.schedule(Promise.resolve())
-    return change(w)
+    await scheduler.schedule(Promise.resolve())
+    return apply()
   }
   finally {
-    w.busy--
+    busy.set(sessionId, busy.get(sessionId)! - 1)
   }
 }
 
-vi.mock('#server/daemon/sandbox', () => ({
-  envStackRunning: (id: number) => effect(id, w => w.stack === 'running'),
-  forgetPreview: () => {},
-  removeEnvStack: (id: number) => effect(id, (w) => { w.stack = 'none' }),
-  runTag: () => ({}),
-  startEnvStack: (id: number) => effect(id, (w) => { w.stack = 'running' }),
-  stopEnvStack: (id: number) => effect(id, (w) => { if (w.stack === 'running') w.stack = 'stopped' }),
-  streamInSandbox: async (id: number, _command: string[], _log: unknown, _env: unknown, signal?: AbortSignal) => {
-    await effect(id, () => {})
-    signal?.throwIfAborted()
-    return { code: 0, tail: '' }
-  },
-}))
-vi.mock('#server/daemon/workspace', () => ({
-  ensureWorkspaceUp: (id: number) => effect(id, (w) => { w.workspace = true }),
-  removeWorkspace: (id: number) => effect(id, (w) => { w.workspace = false }),
-}))
+function world(sessionId: number): { stack: Stack, workspace: boolean } {
+  return { stack: sandbox.stacks.get(sessionId) ?? 'none', workspace: workspace.running.has(sessionId) }
+}
+
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
+vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/workspace').then(m => m.module(importOriginal)))
 vi.mock('#server/daemon/db-base', () => ({
   archiveDbVolume: async () => {},
   archivedDbVolume: () => null,
@@ -67,10 +53,17 @@ const { archiveEnv, bootSessionEnv, deleteEnv, envTransition, rebootEnv, release
 const COMMANDS = ['boot', 'cancel', 'cancelOperation', 'stop', 'stopByHand', 'reboot', 'archive', 'revive', 'lend', 'delete'] as const
 type Command = typeof COMMANDS[number]
 
-function worldFor(envState: 'up' | 'stopped' | 'archived', tier: 'code' | 'preview'): World {
-  const stack = tier === 'code' || envState === 'archived' ? 'none' : envState === 'up' ? 'running' : 'stopped'
-  return { stack, workspace: tier === 'code' && envState === 'up', busy: 0, overlapped: false }
+function seed(sessionId: number, envState: 'up' | 'stopped' | 'archived', tier: 'code' | 'preview'): void {
+  if (tier === 'preview' && envState !== 'archived') sandbox.stacks.set(sessionId, envState === 'up' ? 'running' : 'stopped')
+  if (tier === 'code' && envState === 'up') workspace.running.add(sessionId)
 }
+
+beforeEach(() => {
+  busy.clear()
+  overlapped.clear()
+  sandbox.around = async (event, apply) => 'sessionId' in event ? yieldTo(event.sessionId, apply) : apply()
+  workspace.around = (event, apply) => yieldTo(event.sessionId, apply)
+})
 
 function perform(sessionId: number, command: Command, aborts: AbortController[]): Promise<unknown> {
   switch (command) {
@@ -102,7 +95,7 @@ const ENV_STATES = ['up', 'stopped', 'archived'] as const
 const TIERS = ['code', 'preview'] as const
 
 // state, tier, operation: state, tier, stack, workspace
-const TABLE: [string, string, Command, string, string, World['stack'], boolean][] = [
+const TABLE: [string, string, Command, string, string, Stack, boolean][] = [
   ['up', 'code', 'boot', 'up', 'preview', 'running', false],
   ['up', 'code', 'stop', 'stopped', 'code', 'none', false],
   ['up', 'code', 'reboot', 'up', 'code', 'none', true],
@@ -142,13 +135,13 @@ const TABLE: [string, string, Command, string, string, World['stack'], boolean][
 ]
 
 describe('session environment, one operation at a time', () => {
-  it.each(TABLE)('%s %s session, %s: ends %s %s, stack %s, workspace %s', async (envState, tier, command, state, endTier, stack, workspace) => {
-    sim.scheduler = { schedule: p => p }
+  it.each(TABLE)('%s %s session, %s: ends %s %s, stack %s, workspace %s', async (envState, tier, command, state, endTier, stack, workspaceUp) => {
+    scheduler = { schedule: p => p }
     const id = makeSession(makeProject(), { envState: envState as typeof ENV_STATES[number], tier: tier as typeof TIERS[number] }).id
-    worlds.set(id, worldFor(envState as typeof ENV_STATES[number], tier as typeof TIERS[number]))
+    seed(id, envState as typeof ENV_STATES[number], tier as typeof TIERS[number])
     await perform(id, command, []).catch(() => {})
     expect(getSessionRow(id)).toMatchObject({ envState: state, tier: endTier, envOperation: null })
-    expect(world(id)).toMatchObject({ stack, workspace })
+    expect(world(id)).toMatchObject({ stack, workspace: workspaceUp })
   })
 })
 
@@ -161,16 +154,16 @@ describe('session environment under random operations', () => {
         fc.constantFrom(...TIERS),
         fc.array(fc.constantFrom(...COMMANDS), { minLength: 1, maxLength: 8 }),
         async (s, envState, tier, commands) => {
-          sim.scheduler = s
+          scheduler = s
           const id = makeSession(makeProject(), { envState, tier }).id
-          worlds.set(id, worldFor(envState, tier))
+          seed(id, envState, tier)
           const aborts: AbortController[] = []
           const done = commands.map(command => s.schedule(Promise.resolve()).then(() => perform(id, command, aborts)))
           await s.waitFor(Promise.allSettled(done))
 
           const w = world(id)
           const session = getSessionRow(id)
-          expect(w.overlapped).toBe(false)
+          expect(overlapped.has(id)).toBe(false)
           expect(envTransition(id)).toBeNull()
           if (!session) {
             expect(w).toMatchObject({ stack: 'none', workspace: false })

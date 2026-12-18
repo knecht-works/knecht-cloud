@@ -1,44 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Step } from '#shared/utils/workflow'
 import { getRun, getSessionRow, makeProject, makeRun, makeSession } from '../helpers/db'
+import { sandbox } from '../helpers/fakes/sandbox'
+import { workspace } from '../helpers/fakes/workspace'
 
 vi.mock('#server/daemon/git', async (importOriginal) => {
   const actual = await importOriginal<typeof import('#server/daemon/git')>()
   const { fakeCheckout } = await import('../helpers/local-sandbox')
   return { ...actual, prepareSessionCheckout: fakeCheckout }
 })
-vi.mock('#server/utils/github-app', () => ({
-  getInstallationToken: async () => 'test-token',
-  getBotIdentity: async () => ({ name: 'Knecht Test', email: 'test@knecht.works' }),
-}))
-
-const stack = vi.hoisted(() => ({ running: new Set<number>(), containers: [] as string[], execs: [] as string[] }))
-const startEnvStack = vi.hoisted(() => vi.fn(async (sessionId: number) => {
-  stack.running.add(sessionId)
-}))
-vi.mock('#server/daemon/sandbox', async importOriginal => ({
-  ...await importOriginal<typeof import('#server/daemon/sandbox')>(),
-  envStackRunning: async (sessionId: number) => stack.running.has(sessionId),
-  startEnvStack: (sessionId: number) => startEnvStack(sessionId),
-  stopEnvStack: async (sessionId: number) => {
-    stack.running.delete(sessionId)
-  },
-  streamInContainer: async (container: string) => {
-    stack.containers.push(container)
-    return { code: 0, tail: 'ok' }
-  },
-  execInContainer: async (container: string, command: string[]) => {
-    stack.execs.push(`${container}: ${command.join(' ')}`)
-    return { stdout: '' }
-  },
-}))
-const ensureWorkspaceUp = vi.hoisted(() => vi.fn(async (_sessionId: number) => {}))
-const removeWorkspace = vi.hoisted(() => vi.fn(async (_sessionId: number) => {}))
-vi.mock('#server/daemon/workspace', async importOriginal => ({
-  ...await importOriginal<typeof import('#server/daemon/workspace')>(),
-  ensureWorkspaceUp: (sessionId: number) => ensureWorkspaceUp(sessionId),
-  removeWorkspace: (sessionId: number) => removeWorkspace(sessionId),
-}))
+vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
+vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/workspace').then(m => m.module(importOriginal)))
 
 const { startRun } = await import('#server/daemon/runner')
 const { webContainerName } = await import('#server/daemon/sandbox')
@@ -47,47 +20,43 @@ const { workspaceContainerName } = await import('#server/daemon/workspace')
 async function runOnStoppedPreview(step: Step, resetCheckout = false) {
   const project = makeProject()
   const session = makeSession(project, { envState: 'stopped', tier: 'preview' })
+  sandbox.stacks.set(session.id, 'stopped')
   const run = makeRun(project, [step], { sessionId: session.id, status: 'queued', resetCheckout })
   await startRun(run.id, project)
   return { sessionId: session.id, run: getRun(run.id) }
 }
 
-beforeEach(() => {
-  stack.running.clear()
-  stack.containers.length = 0
-  stack.execs.length = 0
-  startEnvStack.mockClear()
-  ensureWorkspaceUp.mockClear()
-  removeWorkspace.mockClear()
-})
+function inContainers(op: 'container-exec' | 'container-stream') {
+  return sandbox.events.flatMap(e => e.op === op ? [{ container: e.container, command: e.command }] : [])
+}
 
 describe('shell step and the preview', () => {
   it('discards the previous attempt for Run again in the workspace and leaves the preview stopped', async () => {
     const { sessionId, run } = await runOnStoppedPreview({ type: 'bash', command: 'echo hi' }, true)
     expect(run.status).toBe('success')
-    expect(startEnvStack).not.toHaveBeenCalled()
-    const workspace = `${workspaceContainerName(sessionId)}: `
-    expect(stack.execs.some(e => e.startsWith(`${workspace}git reset --hard`))).toBe(true)
-    expect(stack.execs.every(e => e.startsWith(workspace))).toBe(true)
+    expect(sandbox.stacks.get(sessionId)).toBe('stopped')
+    const execs = inContainers('container-exec')
+    expect(execs.some(e => e.container === workspaceContainerName(sessionId) && e.command.startsWith('git reset --hard'))).toBe(true)
+    expect(execs.every(e => e.container === workspaceContainerName(sessionId))).toBe(true)
     expect(getSessionRow(sessionId).envState).toBe('stopped')
   })
 
   it('boots the preview first when the step asks for it', async () => {
     const { sessionId, run } = await runOnStoppedPreview({ type: 'bash', command: 'ddev craft up', startPreview: true })
     expect(run.status).toBe('success')
-    expect(startEnvStack).toHaveBeenCalledWith(sessionId)
-    expect(stack.containers).toEqual([webContainerName(sessionId)])
+    expect(sandbox.isRunning(sessionId)).toBe(true)
+    expect(inContainers('container-stream').map(e => e.container)).toEqual([webContainerName(sessionId)])
     expect(getSessionRow(sessionId).envState).toBe('up')
   })
 
   it('uses a preview that already runs without starting anything', async () => {
     const project = makeProject()
     const session = makeSession(project, { envState: 'up', tier: 'preview' })
-    stack.running.add(session.id)
+    sandbox.stacks.set(session.id, 'running')
     const run = makeRun(project, [{ type: 'bash', command: 'echo hi' }], { sessionId: session.id, status: 'queued' })
     await startRun(run.id, project)
     expect(getRun(run.id).status).toBe('success')
-    expect(ensureWorkspaceUp).not.toHaveBeenCalled()
-    expect(stack.containers).toEqual([webContainerName(session.id)])
+    expect(workspace.ops(session.id)).not.toContain('up')
+    expect(inContainers('container-stream').map(e => e.container)).toEqual([webContainerName(session.id)])
   })
 })
