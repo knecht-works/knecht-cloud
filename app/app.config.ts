@@ -218,5 +218,14 @@ export default defineAppConfig({
         color: 'neutral',
       },
     },
+    avatar: {
+      variants: {
+        color: {
+          neutral: {
+            root: 'bg-accented',
+          },
+        },
+      },
+    },
   },
 })

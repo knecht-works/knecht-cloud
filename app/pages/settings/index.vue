@@ -56,6 +56,11 @@ async function copyInvite(id: number) {
   }
 }
 
+function initials(person?: { name?: string | null, login?: string | null } | null) {
+  const base = person?.name || person?.login || ''
+  return base.split(/[\s.-]+/).filter(Boolean).map(s => s[0]).slice(0, 2).join('').toUpperCase()
+}
+
 function expiresIn(at: string): string {
   const days = Math.ceil((new Date(at).getTime() - Date.now()) / 86_400_000)
   return days > 1 ? `in ${days} days` : 'within a day'
@@ -160,7 +165,8 @@ async function remove() {
         <KInset class="flex items-center gap-3">
           <UAvatar
             :src="user?.avatarUrl ?? undefined"
-            :alt="user?.login"
+            :alt="user?.name || user?.login"
+            :text="initials(user)"
             size="sm"
             class="flex-none"
           />
@@ -185,7 +191,8 @@ async function remove() {
         >
           <UAvatar
             :src="m.avatarUrl ?? undefined"
-            :alt="m.login"
+            :alt="m.name || m.login"
+            :text="initials(m)"
             size="sm"
             class="flex-none"
           />
