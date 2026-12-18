@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { eq } from 'drizzle-orm'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { eq, inArray } from 'drizzle-orm'
 import type { ActionRuntime } from '#server/workflows/actions'
 import type { Project } from '#server/db/schema'
 import { getSessionRow, makeProject, makeRun, makeSession } from '../helpers/db'
@@ -49,9 +49,10 @@ vi.mock('#server/git', async () => {
 })
 
 const { db, schema } = await import('#server/db')
-const { archiveEnv, bootEnv, deleteEnv, envTransition, rebootEnv, rehydrateEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview, stopEnv } = await import('#server/daemon/envs')
+const { archiveEnv, archiveExpiresAt, archiveStaleEnvs, bootEnv, deleteEnv, envTransition, reapExpiredArchives, rebootEnv, rehydrateEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview, stopEnv } = await import('#server/daemon/envs')
 const { cancelOperation, inMailbox, OperationCancelled, SessionGone } = await import('#server/daemon/session-env')
-const { sessionArchiveDir, sessionCheckoutDir } = await import('#server/utils/storage')
+const { projectDumpDir, sessionArchiveDir, sessionCheckoutDir } = await import('#server/utils/storage')
+const { updateSettings } = await import('#server/utils/settings')
 const { ddevStartAction } = await import('#server/workflows/actions/ddev-start')
 
 function freshSession(project: Project) {
@@ -363,6 +364,14 @@ describe('reviveWithoutPreview', () => {
   })
 })
 
+describe('rebootEnv', () => {
+  it.each(['archived', 'down'] as const)('refuses a session that is %s', async (envState) => {
+    const session = makeSession(makeProject(), { envState })
+    await expect(rebootEnv(session.id)).rejects.toThrow(`is ${envState}, so it cannot reboot`)
+    expect(sandbox.stacks.has(session.id)).toBe(false)
+  })
+})
+
 describe('cancelling an environment operation', () => {
   it('leaves a stopped preview stopped when its reboot is cancelled', async () => {
     const session = makeSession(makeProject(), { envState: 'stopped', tier: 'preview' })
@@ -412,6 +421,18 @@ describe('deleteEnv', () => {
     expect(existsSync(sessionArchiveDir(session.id))).toBe(false)
   })
 
+  it('aborts the boot under way, so it starts no further command', async () => {
+    const session = freshSession(makeProject())
+    let deleted: Promise<void> | undefined
+    sandbox.whenRun('bash -lc pnpm install', () => {
+      db.delete(schema.sessions).where(eq(schema.sessions.id, session.id)).run()
+      deleted = deleteEnv(session.id)
+    })
+    await expect(inMailbox(session.id, 'booting', () => bootEnv(session.id, { dbFile: null, projectCommands: 'pnpm install\npnpm run build' }))).rejects.toBeInstanceOf(SessionGone)
+    await deleted
+    expect(sandbox.commands()).not.toContain('bash -lc pnpm run build')
+  })
+
   it('refuses what was queued before the delete and anything after it', async () => {
     const session = freshSession(makeProject())
     let release = () => {}
@@ -436,8 +457,8 @@ describe('archive and restore', () => {
     return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
   }
 
-  function stoppedCheckout(gitignore: string) {
-    const session = makeSession(makeProject(), { envState: 'stopped' })
+  function stoppedCheckout(gitignore: string, project = makeProject()) {
+    const session = makeSession(project, { envState: 'stopped' })
     const dir = sessionCheckoutDir(session.id)
     mkdirSync(join(dir, 'vendor'), { recursive: true })
     execFileSync('git', ['init', '-q', dir])
@@ -479,6 +500,86 @@ describe('archive and restore', () => {
     expect(readFileSync(join(dir, '.knecht', 'state.json'), 'utf8')).toBe('{}')
     expect(existsSync(join(dir, 'vendor'))).toBe(false)
     expect(git(dir, '-c', 'core.fsmonitor=false', 'rev-parse', 'HEAD')).toBe(head)
+  })
+
+  it('keeps a vendor folder that git tracks even when .gitignore lists it', async () => {
+    const { session, dir } = stoppedCheckout('/vendor\n')
+    git(dir, 'add', '-f', 'vendor/lib.php')
+    git(dir, 'commit', '-qm', 'vendor')
+    // An intent-to-add entry carries the extended flags, which shift where the next path starts.
+    writeFileSync(join(dir, 'later.txt'), 'later\n')
+    git(dir, 'add', '-N', 'later.txt')
+    await archiveEnv(session.id)
+    await rehydrateEnv(session.id)
+    expect(readFileSync(join(dir, 'vendor', 'lib.php'), 'utf8')).toBe('lib\n')
+  })
+
+  it('keeps the files of a dependency folder that .gitignore ignores only in part', async () => {
+    const { session, dir } = stoppedCheckout('/node_modules/.cache\n')
+    mkdirSync(join(dir, 'node_modules', '.cache'), { recursive: true })
+    writeFileSync(join(dir, 'node_modules', 'patched.js'), 'mine\n')
+    await archiveEnv(session.id)
+    await rehydrateEnv(session.id)
+    expect(readFileSync(join(dir, 'node_modules', 'patched.js'), 'utf8')).toBe('mine\n')
+  })
+
+  it('drops the ignored dependency folders git tracks nothing in, and only those', async () => {
+    const { session, dir } = stoppedCheckout('/vendor\nnode_modules/*\n')
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) writeFileSync(join(dir, name), `${name}\n`)
+    git(dir, 'add', '-A')
+    writeFileSync(join(dir, 'd.txt'), 'd\n')
+    git(dir, 'add', '-f', 'vendor/lib.php')
+    git(dir, 'commit', '-qm', 'more')
+    git(dir, 'add', '-N', 'd.txt')
+    mkdirSync(join(dir, 'node_modules', 'pkg'), { recursive: true })
+    writeFileSync(join(dir, 'node_modules', 'pkg', 'index.js'), '')
+    await archiveEnv(session.id)
+    await rehydrateEnv(session.id)
+    expect(readFileSync(join(dir, 'vendor', 'lib.php'), 'utf8')).toBe('lib\n')
+    expect(existsSync(join(dir, 'node_modules'))).toBe(false)
+  })
+
+  it('keeps an ignored vendor folder when it cannot read which files git tracks', async () => {
+    const { session, dir } = stoppedCheckout('/vendor\n')
+    git(dir, 'update-index', '--index-version', '4')
+    await archiveEnv(session.id)
+    await rehydrateEnv(session.id)
+    expect(readFileSync(join(dir, 'vendor', 'lib.php'), 'utf8')).toBe('lib\n')
+  })
+
+  it('wakes an archived session on a visit unless it was archived by hand', async () => {
+    const automatic = stoppedCheckout('').session
+    const byHand = stoppedCheckout('').session
+    db.update(schema.sessions).set({ wakeOnVisit: true }).where(inArray(schema.sessions.id, [automatic.id, byHand.id])).run()
+    await archiveEnv(automatic.id)
+    await archiveEnv(byHand.id, { byHand: true })
+    expect(getSessionRow(automatic.id)).toMatchObject({ envState: 'archived', wakeOnVisit: true })
+    expect(getSessionRow(byHand.id)).toMatchObject({ envState: 'archived', wakeOnVisit: false })
+  })
+
+  it.each([
+    { from: 'its archived volume', files: ['db-mariadb.tar.gz', 'db.sql.gz'], volume: 'db-mariadb.tar.gz', dump: null },
+    { from: 'its archived dump', files: ['db.sql.gz'], volume: null, dump: 'archive' },
+    { from: 'the project\'s base', files: [], base: true, volume: null, dump: null },
+    { from: 'the project dump', files: [], volume: null, dump: 'project' },
+    { from: 'nowhere once the project dump is gone', files: [], dumpGone: true, volume: null, dump: null },
+  ] as const)('restores the database of an archived preview from $from', async ({ files, volume, dump, ...source }) => {
+    if ('base' in source) dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
+    mkdirSync(projectDumpDir(project.id), { recursive: true })
+    if (!('dumpGone' in source)) writeFileSync(join(projectDumpDir(project.id), 'project.sql.gz'), '')
+    const { session } = stoppedCheckout('', project)
+    db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
+    await archiveEnv(session.id)
+    const archiveDir = sessionArchiveDir(session.id)
+    for (const file of files) writeFileSync(join(archiveDir, file), '')
+
+    await rehydrateEnv(session.id)
+
+    expect(dbVolumes.restored).toEqual(volume ? [join(archiveDir, volume)] : [])
+    expect(dbVolumes.cloned).toEqual('base' in source ? ['knecht-base-1'] : [])
+    const dumps = { archive: join(archiveDir, 'db.sql.gz'), project: join(projectDumpDir(project.id), 'project.sql.gz') }
+    expect(sandbox.commands(session.id).filter(c => c.startsWith('ddev import-db'))).toEqual(dump ? [`ddev import-db --file=${dumps[dump]}`] : [])
   })
 
   it('puts a cancelled restore back to archived and keeps the archive', async () => {
@@ -573,6 +674,72 @@ describe('archive and restore', () => {
     expect(git(dir, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('never-pushed')
     expect(log.join('')).toContain('archived state of this session is gone')
     expect(getSessionRow(session.id).envState).toBe('up')
+  })
+})
+
+describe('retention', () => {
+  const DAY = 86_400_000
+
+  afterEach(() => {
+    updateSettings({ previewRetentionDays: 7, archiveRetentionDays: 30 })
+  })
+
+  function stoppedSession(daysUnused: number) {
+    const session = makeSession(makeProject(), { envState: 'stopped' })
+    const dir = sessionCheckoutDir(session.id)
+    mkdirSync(dir, { recursive: true })
+    execFileSync('git', ['init', '-q', dir])
+    unused(session.id, daysUnused)
+    return session
+  }
+
+  function unused(sessionId: number, days: number) {
+    db.update(schema.sessions).set({ previewLastSeen: new Date(Date.now() - days * DAY) }).where(eq(schema.sessions.id, sessionId)).run()
+  }
+
+  it('archives a stopped session once it was unused for longer than the preview retention', async () => {
+    updateSettings({ previewRetentionDays: 7 })
+    const stale = stoppedSession(8)
+    const recent = stoppedSession(6)
+    await archiveStaleEnvs()
+    expect(getSessionRow(stale.id).envState).toBe('archived')
+    expect(getSessionRow(recent.id).envState).toBe('stopped')
+  })
+
+  it('archives nothing while the preview retention is off', async () => {
+    updateSettings({ previewRetentionDays: 0 })
+    const session = stoppedSession(400)
+    await archiveStaleEnvs()
+    expect(getSessionRow(session.id).envState).toBe('stopped')
+  })
+
+  it('deletes an archive older than the archive retention and tells when it will', async () => {
+    updateSettings({ archiveRetentionDays: 30 })
+    const expired = stoppedSession(0)
+    const kept = stoppedSession(0)
+    await archiveEnv(expired.id)
+    await archiveEnv(kept.id)
+    unused(expired.id, 31)
+    unused(kept.id, 29)
+    expect(archiveExpiresAt(kept.id)).toEqual(new Date(getSessionRow(kept.id).previewLastSeen!.getTime() + 30 * DAY))
+    expect(archiveExpiresAt(stoppedSession(40).id)).toBeNull()
+
+    await reapExpiredArchives()
+
+    expect(getSessionRow(expired.id)).toMatchObject({ envState: 'down', tier: 'code' })
+    expect(existsSync(sessionArchiveDir(expired.id))).toBe(false)
+    expect(getSessionRow(kept.id).envState).toBe('archived')
+    expect(existsSync(join(sessionArchiveDir(kept.id), 'checkout.tar.gz'))).toBe(true)
+  })
+
+  it('keeps every archive while the archive retention is off', async () => {
+    updateSettings({ archiveRetentionDays: 0 })
+    const session = stoppedSession(0)
+    await archiveEnv(session.id)
+    unused(session.id, 400)
+    expect(archiveExpiresAt(session.id)).toBeNull()
+    await reapExpiredArchives()
+    expect(getSessionRow(session.id).envState).toBe('archived')
   })
 })
 
