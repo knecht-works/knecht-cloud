@@ -106,6 +106,10 @@ describe('github deliveries no trigger fires on', () => {
     ]
     const silent = fixtures.filter(f => anything.every(c => !matchGithubEvent(c, f.event, f.payload))).map(f => f.name).sort()
     expect(silent).toEqual([
+      'issue_comment-created-32-bot',
+      'issue_comment-created-32-mention',
+      'issue_comment-created-34-bot',
+      'issue_comment-created-34-mention',
       'issues-closed-31',
       'issues-closed-32',
       'issues-field_added-33',
