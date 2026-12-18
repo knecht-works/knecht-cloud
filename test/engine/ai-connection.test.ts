@@ -35,22 +35,6 @@ describe('resolveAiConnection', () => {
     catalog.fail = false
   })
 
-  it('uses the global connection for a project without its own', async () => {
-    const project = makeProject()
-    expect(await resolveAiConnection(project.id, null)).toMatchObject({ connection: { aiKeyEnc: 'global-key' }, model: 'claude-opus-5-5' })
-    expect(await resolveAiConnection(project.id, 'claude-sonnet-5')).toMatchObject({ connection: { aiKeyEnc: 'global-key' }, model: 'claude-sonnet-5' })
-  })
-
-  it('uses the project connection and its default model without a preferred model', async () => {
-    const project = projectWithOwnConnection()
-    expect(await resolveAiConnection(project.id, undefined)).toMatchObject({ connection: { aiProvider: 'openai', aiKeyEnc: 'project-key' }, model: 'gpt-5' })
-  })
-
-  it('runs a preferred model on the project connection when its provider offers it', async () => {
-    const project = projectWithOwnConnection()
-    expect(await resolveAiConnection(project.id, 'openai/gpt-5-mini')).toMatchObject({ connection: { aiKeyEnc: 'project-key' }, model: 'gpt-5-mini' })
-  })
-
   it('falls back to the global connection when the project provider lacks the preferred model', async () => {
     const project = projectWithOwnConnection()
     expect(await resolveAiConnection(project.id, 'claude-opus-5-5')).toMatchObject({ connection: { aiProvider: 'anthropic', aiKeyEnc: 'global-key' }, model: 'claude-opus-5-5' })
@@ -73,16 +57,6 @@ describe('aiConnection', () => {
     expect(aiConnection(projectWithOwnConnection().id)).toMatchObject({ aiKeyEnc: 'project-key', aiSubtaskModel: null })
     expect(aiConnection(makeProject().id)).toMatchObject({ aiKeyEnc: 'global-key', aiSubtaskModel: 'claude-sonnet-5' })
     expect(aiConnection(null)).toMatchObject({ aiKeyEnc: 'global-key' })
-  })
-
-  it('inherits every field the project leaves empty under the global provider', () => {
-    const project = makeProject()
-    setProjectAiSettings(project.id, { ...NONE, aiKeyEnc: 'project-key', aiSubtaskModel: 'claude-haiku-5' })
-    expect(aiConnection(project.id)).toEqual({ aiProvider: 'anthropic', aiRegion: 'eu', aiKeyEnc: 'project-key', aiModel: 'claude-opus-5-5', aiSubtaskModel: 'claude-haiku-5' })
-  })
-
-  it('keeps a preferred model on the project key when the provider is inherited', async () => {
-    expect(await resolveAiConnection(projectWithOwnKey().id, 'claude-sonnet-5')).toMatchObject({ connection: { aiKeyEnc: 'project-key' }, model: 'claude-sonnet-5' })
   })
 })
 

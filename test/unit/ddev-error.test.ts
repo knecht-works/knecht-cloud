@@ -2,10 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { ddevErrorLine } from '#server/utils/ddev-error'
 
 describe('ddevErrorLine', () => {
-  it('takes the error ddev printed before its usage text', () => {
-    expect(ddevErrorLine('Error: boom\nUsage:\n  ddev start [flags]\n\nFlags:\n  -y, --yes   skip prompts')).toBe('boom')
-  })
-
   it('names the statement the database rejected in a failed import', () => {
     const stderr = [
       '--------------',

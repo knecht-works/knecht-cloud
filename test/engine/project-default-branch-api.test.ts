@@ -21,7 +21,6 @@ describe('PATCH /api/projects/:id defaultBranch', () => {
     expect(requireProject(project.id).defaultBranch).toBe('develop')
     await vi.waitFor(() => expect(projectMeta).toHaveBeenLastCalledWith(expect.objectContaining({ id: project.id }), 'develop'))
   })
-
   it('refuses a branch the repository does not have', async () => {
     const project = makeProject()
     const res = await update(project.id, { defaultBranch: 'gone' })

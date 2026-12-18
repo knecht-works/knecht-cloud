@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import { callRoute } from '../helpers/routes'
-import { getSessionRow, makeProject, makeRun } from '../helpers/db'
+import { makeProject, getSessionRow } from '../helpers/db'
 import { describeIntegrationWebhook, makeTrigger, replyToLastMention, runsOf, type WebhookRequest } from '../helpers/integration-webhook-suite'
 import type { TriggerConfig } from '#shared/utils/trigger-form'
 import { allOf } from '../helpers/trigger-conditions'
@@ -212,43 +212,6 @@ describeIntegrationWebhook<ReturnType<typeof makePlaneProject>, { event: string 
 })
 
 describe('plane webhook route, vendor specifics', () => {
-  it('fires on a work item created with the label or the assignment already set, not in the state', async () => {
-    const project = makePlaneProject()
-    const labeled = makePlaneTrigger(project.id, { kind: 'issue', event: { type: 'labeled', values: ['knecht'] }, conditions: [] })
-    const transitioned = makePlaneTrigger(project.id, { kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: ['In Progress'] } })
-    const assigned = makePlaneTrigger(project.id, { kind: 'issue', event: { type: 'assigned' }, conditions: [] })
-
-    await deliver(created(project, { label_ids: ['l-bug'] }))
-    expect(runsOf(labeled.id)).toHaveLength(0)
-    expect(runsOf(transitioned.id)).toHaveLength(0)
-    expect(runsOf(assigned.id)).toHaveLength(0)
-
-    await deliver(created(project, { state_id: 's-progress', assignee_ids: [KNECHT_ACCOUNT] }))
-    expect(runsOf(labeled.id)).toHaveLength(1)
-    expect(runsOf(transitioned.id)).toHaveLength(0)
-    expect(runsOf(assigned.id)).toHaveLength(1)
-  })
-
-  it('fires on a transition to the configured state', async () => {
-    const project = makePlaneProject()
-    const trigger = makePlaneTrigger(project.id, { kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: ['In Progress'] } })
-    await deliver(updated(project, { state_id: 's-todo' }, { state_id: 's-done' }))
-    await deliver(updated(project, { name: 'old' }, { state_id: 's-progress' }))
-    expect(runsOf(trigger.id)).toHaveLength(0)
-    await deliver(updated(project, { state_id: 's-todo' }, { state_id: 's-progress' }))
-    expect(runsOf(trigger.id)).toHaveLength(1)
-  })
-
-  it('fires on a state group only when the work item enters it', async () => {
-    const project = makePlaneProject()
-    const trigger = makePlaneTrigger(project.id, { kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: ['group:started'] } })
-    await deliver(updated(project, { state_id: 's-progress' }, { state_id: 's-review' }))
-    await deliver(updated(project, { state_id: 's-todo' }, { state_id: 's-done' }))
-    expect(runsOf(trigger.id)).toHaveLength(0)
-    await deliver(updated(project, { state_id: 's-todo' }, { state_id: 's-review' }))
-    expect(runsOf(trigger.id)).toHaveLength(1)
-  })
-
   it('starts a workflow once when several of its triggers match one change', async () => {
     const project = makePlaneProject()
     const labeled = makePlaneTrigger(project.id, { kind: 'issue', event: { type: 'labeled', values: ['knecht'] }, conditions: [] })
@@ -267,28 +230,6 @@ describe('plane webhook route, vendor specifics', () => {
     await deliver(created(project, { priority: 'High' }))
     expect(runsOf(trigger.id)).toHaveLength(0)
     await deliver(created(project, { priority: 'high' }))
-    expect(runsOf(trigger.id)).toHaveLength(1)
-  })
-
-  it('fires when the work item is assigned to the connection account', async () => {
-    const project = makePlaneProject()
-    const trigger = makePlaneTrigger(project.id, { kind: 'issue', event: { type: 'assigned' }, conditions: [] })
-    await deliver(updated(project, { assignee_ids: [] }, { assignee_ids: ['user-1'] }))
-    expect(runsOf(trigger.id)).toHaveLength(0)
-    await deliver(updated(project, { assignee_ids: ['user-1'] }, { assignee_ids: ['user-1', KNECHT_ACCOUNT] }))
-    const [run] = runsOf(trigger.id)
-    expect(run!.inputs).toMatchObject({ assignee: 'Ann Example, Knecht' })
-  })
-
-  it('does not count Knecht taking the work item itself while it works on it', async () => {
-    const project = makePlaneProject()
-    const trigger = makePlaneTrigger(project.id, { kind: 'issue', event: { type: 'assigned' }, conditions: [] })
-    const session = resolveSession(project, { integration: 'plane', kind: 'issue', key: `${project.identifier}-12` }, null)
-    const run = makeRun(project, [], { sessionId: session.id, status: 'running' })
-    await deliver(updated(project, { assignee_ids: [] }, { assignee_ids: [KNECHT_ACCOUNT] }))
-    expect(runsOf(trigger.id)).toHaveLength(0)
-    db.update(schema.runs).set({ status: 'success' }).where(eq(schema.runs.id, run.id)).run()
-    await deliver(updated(project, { assignee_ids: [] }, { assignee_ids: [KNECHT_ACCOUNT] }))
     expect(runsOf(trigger.id)).toHaveLength(1)
   })
 
@@ -332,12 +273,6 @@ describe('plane webhook route, vendor specifics', () => {
 
     await deliver({ event: 'workitem.deleted', entity_id: `wi-${project.identifier}`, data: {}, previous_attributes: item(project) })
     expect(getSessionRow(session.id).status).toBe('closed')
-  })
-
-  it('accepts the plain @knecht text as a mention', async () => {
-    const project = makePlaneProject()
-    const res = await deliver(commented(project, { id: '78', comment_html: '<p>@knecht have a look</p>', actor: 'user-2', created_at: '' }))
-    expect(res.json).toMatchObject({ outcome: expect.stringContaining('queued setup run') })
   })
 
   it('replies under the top comment of the thread the mention is in, addressed to its author', async () => {

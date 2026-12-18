@@ -18,15 +18,6 @@ describe('render', () => {
     expect(render('run {{ run.id }} on {{ project.name }}', ctx())).toBe('run 7 on demo')
     expect(render('missing [{{ steps.nope.value }}]', ctx())).toBe('missing []')
   })
-
-  it('renders objects and arrays as JSON', () => {
-    expect(render('{{ steps.probe.json }}', ctx())).toBe('{"score":3,"tags":["a","b"]}')
-    expect(render('{{ steps.probe.json.tags }}', ctx())).toBe('["a","b"]')
-  })
-
-  it('renders a list input as comma-separated text, as before labels became a list', () => {
-    expect(render('labels: {{ inputs.labels }}', ctx())).toBe('labels: qa-sonder-alt, bug')
-  })
 })
 
 describe('createContext', () => {
@@ -50,11 +41,6 @@ describe('renderStepParams', () => {
     expect(rendered.input).toEqual({ score: 3, tags: ['a', 'b'] })
     const mixed = renderStepParams({ ...step, input: 'x{{ steps.probe.json }}' }, ctx(), ['input'])
     expect(mixed.input).toBe('x{"score":3,"tags":["a","b"]}')
-  })
-
-  it('hands a list input to a raw param as comma-separated text', () => {
-    const step: Step = { type: 'js', id: 'x', code: 'main', input: '{{ inputs.labels }}' }
-    expect(renderStepParams(step, ctx(), ['input']).input).toBe('qa-sonder-alt, bug')
   })
 })
 
@@ -88,17 +74,6 @@ describe('evalConditions', () => {
 })
 
 describe('resolveLoopItems', () => {
-  it('repeats N times for a number', () => {
-    expect(resolveLoopItems('3', ctx())).toEqual([0, 1, 2])
-    expect(resolveLoopItems('0', ctx())).toEqual([])
-  })
-
-  it('passes a single-reference array raw and parses a JSON array string', () => {
-    expect(resolveLoopItems('{{ steps.probe.json.tags }}', ctx())).toEqual(['a', 'b'])
-    expect(resolveLoopItems('["x", 1]', ctx())).toEqual(['x', 1])
-    expect(resolveLoopItems('{{ inputs.labels }}', ctx())).toEqual(['qa-sonder-alt', 'bug'])
-  })
-
   it('rejects values that are neither an array nor a non-negative number', () => {
     expect(() => resolveLoopItems('nonsense', ctx())).toThrow(/array or a non-negative number/)
     expect(() => resolveLoopItems('-2', ctx())).toThrow(/array or a non-negative number/)

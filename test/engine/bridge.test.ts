@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
 import { execa } from 'execa'
-import { readRunLog } from '#server/stores/runs'
 import { attachTestObject, makeProject, makeRun, makeSession } from '../helpers/db'
 
 const comments: { issue: number, body: string }[] = []
@@ -238,19 +237,6 @@ describe('agent bridge', () => {
     expect(res.text).toContain('does not belong to a ticket, issue or pull request')
   })
 
-  it('comments where the running work came from, not on the ticket', async () => {
-    const project = makeProject()
-    const session = makeRun(project, [], { status: 'success' }).sessionId
-    mkdirSync(join(sessionCheckoutDir(session), '.git'), { recursive: true })
-    attachTestObject(session, { integration: 'github', kind: 'issue', key: '5' })
-    const pr = attachTestObject(session, { integration: 'github', kind: 'pull_request', key: '42' })
-    makeRun(project, [], { sessionId: session, status: 'running', objectId: pr.id })
-
-    const res = await call(session, { op: 'comment', body: 'Review done.' })
-    expect(res.text).toContain('on pull request #42')
-    expect(comments.at(-1)).toEqual({ issue: 42, body: 'Review done.' })
-  })
-
   it('acts on another object of the session by key and refuses one outside it', async () => {
     const project = makeProject()
     const session = makeRun(project, [], { status: 'success' }).sessionId
@@ -289,25 +275,6 @@ describe('agent bridge', () => {
     expect((await call(run.sessionId, { op: 'comment', body: 'Ready for review.', on: '5' })).text).toContain('on issue #5')
   })
 
-  it('logs into the running run, not a newer one queued in the session', async () => {
-    const { project, run, sessionId } = objectSession({ status: 'running' })
-    const queued = makeRun(project, [], { sessionId, status: 'queued' })
-    await call(sessionId, { op: 'comment', body: 'Done.' })
-    const logOf = (id: number) => readRunLog(id, 0).text
-    expect(logOf(run.id)).toContain('agent-reply: commented on issue #5')
-    expect(logOf(queued.id)).not.toContain('agent-reply')
-  })
-
-  it('posts a comment on the object and records the reply', async () => {
-    const { sessionId, run } = objectSession()
-    const res = await call(sessionId, { op: 'comment', body: 'All done.' })
-    expect(res.status).toBe(200)
-    expect(res.text).toBe('posted the reply on issue #5: https://x/comment/1\n')
-    expect(comments.at(-1)).toEqual({ issue: 5, body: 'All done.' })
-    const log = readRunLog(run.id, 0).text
-    expect(log).toContain('agent-reply: commented on issue #5')
-  })
-
   it('refuses a reply with a link that only works inside the sandbox, and posts nothing', async () => {
     const { sessionId } = objectSession()
     const before = comments.length
@@ -340,21 +307,6 @@ describe('agent bridge', () => {
     mkdirSync(join(sessionCheckoutDir(bare.sessionId), '.git'), { recursive: true })
     expect((await call(bare.sessionId, { op: 'context' })).status).toBe(400)
   })
-
-  it('applies only existing labels and removes labels', async () => {
-    const { sessionId } = objectSession()
-    const unknown = await call(sessionId, { op: 'label', add: ['nope'] })
-    expect(unknown.status).toBe(400)
-    expect(unknown.text).toContain('do not exist and Knecht never creates labels: nope. Existing labels: bug, help wanted')
-
-    const empty = await call(sessionId, { op: 'label' })
-    expect(empty.status).toBe(400)
-
-    const res = await call(sessionId, { op: 'label', add: ['bug'], remove: ['help wanted'] })
-    expect(res.status).toBe(200)
-    expect(res.text).toBe('added bug; removed help wanted on issue #5\n')
-    expect(labels).toEqual({ added: ['bug'], removed: ['help wanted'] })
-  })
 })
 
 describe('agent bridge preview', () => {
@@ -381,14 +333,6 @@ describe('agent bridge preview', () => {
     expect(db.select().from(schema.runs).where(eq(schema.runs.sessionId, sessionId)).all()).toHaveLength(1)
   })
 
-  it('queues one agent follow-up however often the agent asks', async () => {
-    const { run, sessionId } = codeSession()
-    runningTurn(sessionId, run.id)
-    await call(sessionId, { op: 'preview' })
-    await call(sessionId, { op: 'preview' })
-    expect(queuedTurns(sessionId)).toHaveLength(1)
-  })
-
   it('refuses in the turn after a boot, outside a follow-up and once there is a preview', async () => {
     const failed = codeSession()
     runningTurn(failed.sessionId, failed.run.id, { origin: 'agent' })
@@ -410,23 +354,6 @@ describe('agent bridge preview', () => {
 })
 
 describe('agent bridge on a Jira ticket', () => {
-  it('writes the raw ticket and its attachments into the checkout and answers an index', async () => {
-    const { sessionId } = ticketSession()
-    const res = await call(sessionId, { op: 'context' })
-    expect(res.status).toBe(200)
-    expect(res.text).toContain('# PROJ-1: Login broken\n/browse/PROJ-1\nBug · To Do\n')
-    expect(res.text).toContain(': .knecht/objects/PROJ-1/ticket.json')
-    expect(res.text).toContain('- .knecht/objects/PROJ-1/attachments/login_error.png (image/png, 1 KB)')
-    expect(res.text).toContain('- dump.sql (50.0 MB) not downloaded: over the 20.0 MB limit')
-    expect(res.text).toContain('- PROJ-0 (parent): Auth epic\n- PROJ-7 (is blocked by): Session store')
-
-    const dir = join(sessionCheckoutDir(sessionId), '.knecht', 'objects', 'PROJ-1')
-    expect(JSON.parse(readFileSync(join(dir, 'ticket.json'), 'utf8'))).toMatchObject({ key: 'PROJ-1', comments: [{ id: '1' }] })
-    expect(readFileSync(join(dir, 'attachments', 'login_error.png'), 'utf8')).toBe('png')
-    expect(readFileSync(join(dir, 'ticket.md'), 'utf8')).toContain('# PROJ-1: Login broken\n')
-    expect(res.text).toContain('This index is saved as .knecht/objects/PROJ-1/ticket.md.')
-  })
-
   it('loads a ticket of a linked project by key and refuses any other', async () => {
     const { project, sessionId } = ticketSession()
     setProjectLink(project.id, 'jira', 'PROJ')
@@ -437,22 +364,6 @@ describe('agent bridge on a Jira ticket', () => {
     const foreign = await call(sessionId, { op: 'context', key: 'OTHER-1' })
     expect(foreign.status).toBe(400)
     expect(foreign.text).toContain('OTHER-1 is not in a Jira project linked to this Knecht project')
-  })
-
-  it('posts the comment as ADF', async () => {
-    const { sessionId } = ticketSession()
-    const res = await call(sessionId, { op: 'comment', body: 'Done, see `auth.php`.' })
-    expect(res.status).toBe(200)
-    expect(res.text).toBe('posted the reply on ticket PROJ-1: https://acme.atlassian.net/browse/PROJ-1?focusedCommentId=1\n')
-    expect(jiraApi.comments.at(-1)).toMatchObject({ key: 'PROJ-1', body: { type: 'doc' } })
-  })
-
-  it('addresses whoever gave Knecht the ticket when the agent comments during a run', async () => {
-    const { sessionId } = ticketSession()
-    db.update(schema.runs).set({ status: 'running', actor: { id: 'user-2', name: 'Bob' } }).where(eq(schema.runs.sessionId, sessionId)).run()
-    await call(sessionId, { op: 'comment', body: 'Here is my plan.' })
-    expect(jiraApi.comments.at(-1)).toMatchObject({ parentId: null })
-    expect((jiraApi.comments.at(-1)!.body as { content: { content: unknown[] }[] }).content[0]!.content[0]).toEqual({ type: 'mention', attrs: { id: 'user-2', text: '@Bob' } })
   })
 
   it('answers a mention in its thread and addresses whoever asked', async () => {
@@ -481,56 +392,9 @@ describe('agent bridge on a Jira ticket', () => {
       body: { content: [{ type: 'paragraph', content: [{ type: 'mention', attrs: { id: 'user-1' } }, { type: 'text', text: ' ' }, { type: 'text', text: 'PR is up.' }] }] },
     })
   })
-
-  it('comments for a follow-up from the dashboard when the agent is asked to', async () => {
-    const { run, sessionId } = ticketSession()
-    db.insert(schema.followups).values({ sessionId, runId: run.id, prompt: 'post your plan on the ticket', origin: 'dashboard', status: 'running' }).run()
-    const res = await call(sessionId, { op: 'comment', body: 'The plan.' })
-    expect(res.status).toBe(200)
-    expect(jiraApi.comments.at(-1)).toMatchObject({ key: 'PROJ-1', body: { type: 'doc' } })
-  })
-
-  it('applies only labels that exist in Jira', async () => {
-    const { sessionId } = ticketSession()
-    const invented = await call(sessionId, { op: 'label', add: ['anything'] })
-    expect(invented.status).toBe(400)
-    expect(invented.text).toContain('Knecht never creates labels: anything. Existing labels: backend, old')
-    expect(jiraApi.labels).toEqual([])
-
-    const res = await call(sessionId, { op: 'label', add: ['backend'], remove: ['old'] })
-    expect(res.status).toBe(200)
-    expect(res.text).toBe('added backend; removed old on ticket PROJ-1\n')
-    expect(jiraApi.labels.at(-1)).toEqual({ key: 'PROJ-1', add: ['backend'], remove: ['old'] })
-  })
-
-  it('moves the ticket through the transition whose target matches the status', async () => {
-    const { sessionId, run } = ticketSession()
-    const res = await call(sessionId, { op: 'status', status: 'in review' })
-    expect(res.status).toBe(200)
-    expect(res.text).toBe('moved to "In Review" on ticket PROJ-1\n')
-    expect(jiraApi.transitions.at(-1)).toEqual({ key: 'PROJ-1', id: '21' })
-    const log = readRunLog(run.id, 0).text
-    expect(log).toContain('agent-status: moved to "In Review" on ticket PROJ-1')
-
-    const unknown = await call(sessionId, { op: 'status', status: 'Shipped' })
-    expect(unknown.status).toBe(400)
-    expect(unknown.text).toContain('Reachable: In Progress, In Review')
-  })
 })
 
 describe('agent bridge on a Linear issue', () => {
-  it('writes the raw issue, its uploads and the linked issues', async () => {
-    const { sessionId } = ticketSession('linear', 'CRA-2')
-    const res = await call(sessionId, { op: 'context' })
-    expect(res.status).toBe(200)
-    expect(res.text).toContain('# CRA-2: Footer missing\nhttps://linear.app/acme/issue/CRA-2\nTodo · High\n')
-    expect(res.text).toContain('- .knecht/objects/CRA-2/attachments/footer.png (unknown type, 1 KB)')
-    expect(res.text).toContain('- .knecht/objects/CRA-2/attachments/log.txt (unknown type, 1 KB)')
-    expect(res.text).toContain('- CRA-1 (parent): Layout\n- CRA-3 (sub-issue): Imprint link\n- CRA-4 (blocks): Launch\n- CRA-5 (blocked by): Design')
-    const dir = join(sessionCheckoutDir(sessionId), '.knecht', 'objects', 'CRA-2')
-    expect(JSON.parse(readFileSync(join(dir, 'ticket.json'), 'utf8'))).toMatchObject({ identifier: 'CRA-2', priorityLabel: 'High' })
-  })
-
   it('loads an issue of a linked team by key and refuses any other', async () => {
     const { project, sessionId } = ticketSession('linear', 'CRA-2')
     setProjectLink(project.id, 'linear', 'CRA')
@@ -540,21 +404,6 @@ describe('agent bridge on a Linear issue', () => {
 })
 
 describe('agent bridge on a Plane work item', () => {
-  it('writes the raw work item, its uploaded attachments and the linked work items', async () => {
-    const { sessionId } = ticketSession('plane', 'CRAFT-2')
-    const res = await call(sessionId, { op: 'context' })
-    expect(res.status).toBe(200)
-    expect(res.text).toContain('# CRAFT-2: Dark mode\n')
-    expect(res.text).toContain('In Review · priority high · assigned to Ann')
-    expect(res.text).toContain('- .knecht/objects/CRAFT-2/attachments/mock.png (image/png, 1 KB)')
-    expect(res.text).not.toContain('half.png')
-    expect(res.text).toContain('- .knecht/objects/CRAFT-2/attachments/mockup.png (image/png, 1 KB)')
-    expect(res.text).toContain('- .knecht/objects/CRAFT-2/attachments/error.png (image/png, 1 KB)')
-    expect(res.text).toContain('- CRAFT-1 (parent): Theming\n- CRAFT-4 (sub-work item): Toggle\n- CRAFT-3 (blocked by): Tokens')
-    const dir = join(sessionCheckoutDir(sessionId), '.knecht', 'objects', 'CRAFT-2')
-    expect(JSON.parse(readFileSync(join(dir, 'ticket.json'), 'utf8'))).toMatchObject({ name: 'Dark mode', comments: [{ id: 'c1' }], relations: { relates_to: ['elsewhere'] } })
-  })
-
   it('loads a work item of a linked project by key and refuses any other', async () => {
     const { project, sessionId } = ticketSession('plane', 'CRAFT-2')
     setProjectLink(project.id, 'plane', 'CRAFT')

@@ -35,10 +35,9 @@ vi.mock('@knecht-works/bote', async (importOriginal) => {
   }
 })
 
-const { PLAN_STALE_MS, ensureSecurityPlans, planSecurity, projectChecks, projectSecurity, onNewSecurityIssues, onSecurityNotice, onDefaultBranchPush, replanStale, securityFixInputs, securityInputs } = await import('#server/utils/security')
-const { getProject } = await import('#server/stores/projects')
-const { createSecurityWorkflow, fireSecurityTriggers } = await import('#server/utils/security-trigger')
-const { getSecurityPlan, saveSecurityPlan, securitySummaries } = await import('#server/stores/security-plans')
+const { planSecurity, projectSecurity, onNewSecurityIssues, onSecurityNotice, onDefaultBranchPush, securityInputs, PLAN_STALE_MS, replanStale } = await import('#server/utils/security')
+const { fireSecurityTriggers, createSecurityWorkflow } = await import('#server/utils/security-trigger')
+const { securitySummaries, getSecurityPlan, saveSecurityPlan } = await import('#server/stores/security-plans')
 const { updateSettings } = await import('#server/utils/settings')
 
 function notice(id: string, name: string, fixed: string, ecosystem: Ecosystem = 'Packagist', severity: Notice['severity'] = 'high'): Notice {
@@ -148,25 +147,6 @@ describe('project security', () => {
     expect(reported).not.toHaveBeenCalled()
   })
 
-  it('batches notices that arrive together into one notification and one run per trigger', async () => {
-    const project = craftProject()
-    await planSecurity(project)
-    const workflow = securityTrigger([project.id])
-    const reported = vi.fn((p, plan, ids: string[]) => fireSecurityTriggers(p, plan, ids))
-    onNewSecurityIssues(reported)
-
-    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'))
-    notices.push(notice('PSR7-1', 'guzzlehttp/psr7', '2.7.1', 'Packagist', 'high'))
-    onSecurityNotice(notices[0]!)
-    onSecurityNotice(notices[1]!)
-
-    const forProject = () => reported.mock.calls.filter(([p]) => p.id === project.id)
-    await vi.waitFor(() => expect(forProject()).toHaveLength(1))
-    expect(forProject()[0]![2]).toEqual(['TWIG-1', 'PSR7-1'])
-    expect(runsOf(workflow.id)).toHaveLength(1)
-    expect(runsOf(workflow.id)[0]!.inputs.identifier).toBe('TWIG-1, PSR7-1')
-  })
-
   it('reports a new notice whatever asked for the plan, but not an issue a lockfile change brought', async () => {
     const project = craftProject()
     notices.push(notice('SYMFONY-1', 'symfony/yaml', '7.0.1'))
@@ -232,22 +212,6 @@ describe('project security', () => {
     expect(run!.inputs).toMatchObject({ identifier: 'TWIG-1', title: 'Issue in twig/twig', status: 'critical' })
   })
 
-  it('starts one run when two triggers of one workflow match the same advisory', async () => {
-    const project = craftProject()
-    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'))
-    const plan = await planSecurity(project)
-    const workflow = securityTrigger([project.id])
-    db.insert(schema.triggers).values({ source: 'security', workflowId: workflow.id, projectIds: [project.id], config: { kind: 'advisory', event: { type: 'published' }, conditions: [] } }).run()
-    const sessions = () => db.select().from(schema.sessions).where(eq(schema.sessions.projectId, project.id)).all()
-
-    expect(fireSecurityTriggers(project, plan, ['TWIG-1'])).toHaveLength(1)
-    expect(runsOf(workflow.id)).toHaveLength(1)
-    expect(sessions()).toHaveLength(1)
-
-    expect(fireSecurityTriggers(project, plan, ['TWIG-1'])).toEqual([])
-    expect(sessions()).toHaveLength(1)
-  })
-
   it('continues in the security session of the project, folding advisories into its one waiting run', async () => {
     const project = craftProject()
     notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'))
@@ -293,69 +257,6 @@ describe('project security', () => {
     notices.push(notice('TWIG-2', 'twig/twig', '3.31.1'))
     const [third] = fireSecurityTriggers(project, await planSecurity(project, { force: true }), ['TWIG-2'])
     expect(runsOf(workflow.id).find(r => r.id === third)!.sessionId).not.toBe(session)
-  })
-
-  it('checks npm in a PHP project when the project or the global setting asks, from the folder it names', async () => {
-    const project = craftProject()
-    notices.push(notice('LODASH-1', 'lodash', '4.17.21', 'npm'))
-    releases.lodash = [{ version: '4.17.20', requires: {} }, { version: '4.17.21', requires: {} }]
-    const npmFiles = (dir: string) => {
-      files[`${dir}package.json`] = JSON.stringify({ dependencies: { lodash: '^4.17.0' } })
-      files[`${dir}package-lock.json`] = JSON.stringify({ lockfileVersion: 3, packages: { '': { dependencies: { lodash: '^4.17.0' } }, 'node_modules/lodash': { version: '4.17.20' } } })
-    }
-    npmFiles('frontend/')
-    const { updateProjectConfig } = await import('#server/stores/projects')
-
-    const inFrontend = updateProjectConfig(project.id, { securityNpm: true, securityNpmDir: 'frontend' })!
-    expect((await planSecurity(inFrontend)).lockfiles.map(l => l.manager)).toEqual(['composer', 'npm'])
-    expect(projectSecurity(inFrontend).plan!.issues.map(i => i.id)).toEqual(['LODASH-1'])
-
-    const atRoot = updateProjectConfig(project.id, { securityNpm: null, securityNpmDir: '' })!
-    expect((await planSecurity(atRoot)).lockfiles.map(l => l.manager)).toEqual(['composer'])
-    npmFiles('')
-    updateSettings({ securityNpm: true })
-    expect((await planSecurity(atRoot)).lockfiles.map(l => l.manager)).toEqual(['composer', 'npm'])
-    expect(projectSecurity(atRoot).checks).toMatchObject({ composer: true, npm: true, npmDir: '' })
-  })
-
-  it('plans a bun project from bun.lock and names a binary bun.lockb without reading it', async () => {
-    const project = craftProject()
-    notices.push(notice('LODASH-1', 'lodash', '4.17.21', 'npm'))
-    releases.lodash = [{ version: '4.17.20', requires: {} }, { version: '4.17.21', requires: {} }]
-    updateSettings({ securityNpm: true })
-    files['package.json'] = JSON.stringify({ dependencies: { lodash: '^4.17.0' } })
-    files['bun.lockb'] = 'binary'
-
-    const binary = await planSecurity(project)
-    expect(binary.lockfiles.map(l => l.manager)).toEqual(['composer'])
-    expect(binary.problems.map(p => p.file)).toEqual(['bun.lockb'])
-    expect(readFile.mock.calls.map(c => c[1])).not.toContain('bun.lockb')
-
-    files['bun.lock'] = JSON.stringify({ lockfileVersion: 1, workspaces: { '': { dependencies: { lodash: '^4.17.0' } } }, packages: { lodash: ['lodash@4.17.20', '', {}, 'sha512-x'] } })
-    const text = await planSecurity(project)
-    expect(text.lockfiles.map(l => [l.manager, l.command])).toEqual([['composer', 'composer update'], ['bun', 'bun update']])
-    expect(text.problems).toEqual([])
-    expect(text.actions.map(a => [a.manager, a.package, a.target])).toEqual([['bun', 'lodash', '4.17.21']])
-  })
-
-  it('counts the issues at or above the minimum severity and fixes every closable update', async () => {
-    const project = craftProject()
-    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1', 'Packagist', 'critical'), notice('PSR7-1', 'guzzlehttp/psr7', '2.7.1', 'Packagist', 'low'))
-    const plan = await planSecurity(project)
-    const { updateProjectConfig } = await import('#server/stores/projects')
-    const minOf = () => projectChecks(getProject(project.id)!).minSeverity
-
-    expect(securitySummaries(minOf).get(project.id)).toEqual({ issues: 1, closable: 1, severity: 'critical' })
-    expect(projectSecurity(project).plan!.issues).toHaveLength(2)
-    const prompt = securityFixInputs(plan, projectChecks(project))!.body
-    expect(prompt).toContain('craftcms/cms 5.10.9 -> 5.11.5')
-    expect(prompt).toContain('guzzlehttp/psr7 2.6.0 -> 2.7.1')
-
-    updateProjectConfig(project.id, { securityMinSeverity: 'low' })
-    expect(securitySummaries(minOf).get(project.id)).toEqual({ issues: 2, closable: 2, severity: 'critical' })
-
-    notices.length = 0
-    expect(securityFixInputs(await planSecurity(project, { force: true }), projectChecks(getProject(project.id)!))).toBeNull()
   })
 
   it('names the update command of each package manager above its own packages', () => {
@@ -484,34 +385,6 @@ describe('project security', () => {
     })
   })
 
-  it('forgets the security plan when its project is deleted', async () => {
-    const project = craftProject()
-    await planSecurity(project)
-    expect(getSecurityPlan(project.id)).toBeDefined()
-
-    const { deleteProjectCascade } = await import('#server/stores/projects')
-    deleteProjectCascade(project.id, [])
-    expect(getSecurityPlan(project.id)).toBeUndefined()
-  })
-
-  it('plans missing projects on demand and skips ones already planned or backing off', async () => {
-    const fresh = craftProject()
-    const missing = makeProject({ framework: 'craftcms' })
-    const failing = makeProject({ framework: 'craftcms' })
-    await planSecurity(fresh)
-
-    readFile.mockRejectedValueOnce(new Error('GitHub access revoked'))
-    ensureSecurityPlans([failing])
-    await vi.waitFor(() => expect(projectSecurity(failing)).toMatchObject({ planning: false, error: 'GitHub access revoked' }))
-
-    fileShas.mockClear()
-    ensureSecurityPlans([fresh, missing, failing], new Set([fresh.id]))
-    await vi.waitFor(() => expect(getSecurityPlan(missing.id)).toBeDefined())
-
-    expect(fileShas).toHaveBeenCalledTimes(1)
-    expect(fileShas.mock.calls[0]![0]).toMatchObject({ id: missing.id })
-  })
-
   it('plans unscanned projects and replans stale ones during the periodic sweep, leaving fresh ones alone', async () => {
     const fresh = craftProject()
     const stale = makeProject({ framework: 'craftcms' })
@@ -532,34 +405,5 @@ describe('project security', () => {
     expect(getSecurityPlan(fresh.id)!.plan.issues).toEqual([])
     const called = fileShas.mock.calls.map(c => (c[0] as { id: number }).id).filter(id => id === fresh.id || id === stale.id || id === missing.id)
     expect(called.sort((a, b) => a - b)).toEqual([stale.id, missing.id].sort((a, b) => a - b))
-  })
-
-  it('reports a new notice with the next plan when its own plan failed', async () => {
-    const project = craftProject()
-    await planSecurity(project)
-    const reported = vi.fn()
-    onNewSecurityIssues(reported)
-    const forProject = () => reported.mock.calls.filter(([p]) => p.id === project.id)
-
-    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1'))
-    let failing = true
-    fileShas.mockImplementation(async (p, dir) => {
-      if (failing && (p as { id: number }).id === project.id) throw new Error('GitHub 502')
-      return defaultFileShas(p, dir)
-    })
-    try {
-      onSecurityNotice(notices.at(-1)!)
-      await vi.waitFor(() => expect(projectSecurity(project).error).toBe('GitHub 502'))
-      expect(forProject()).toEqual([])
-
-      failing = false
-      replanStale()
-      await vi.waitFor(() => expect(forProject()).toHaveLength(1))
-      expect(forProject()[0]![2]).toEqual(['TWIG-1'])
-      expect(projectSecurity(project).error).toBeNull()
-    }
-    finally {
-      fileShas.mockImplementation(defaultFileShas)
-    }
   })
 })

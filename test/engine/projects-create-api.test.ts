@@ -4,7 +4,6 @@ import { callRoute } from '../helpers/routes'
 vi.mock('#server/git', () => ({
   gitProvider: () => ({ projectMeta: async () => { throw new Error('offline') } }),
 }))
-
 const { requireProject } = await import('#server/stores/projects')
 const handler = (await import('#server/api/projects/index.post')).default
 
@@ -36,7 +35,6 @@ describe('POST /api/projects', () => {
       previewPort: 3000,
     })
   })
-
   it('refuses a dev server without a preview port', async () => {
     const res = await callRoute(handler, { body: { ...repo(), devServer: 'pnpm dev' } })
     expect(res.status).toBe(400)

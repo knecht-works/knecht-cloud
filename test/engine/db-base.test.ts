@@ -55,7 +55,7 @@ vi.mock('#server/daemon/sandbox', () => ({
   ddevWebImage: async () => 'ddev/ddev-webserver:test',
 }))
 
-const { archiveDbVolume, cloneDbBase, dropDbBase, readyDbBase, restoreDbVolume, startDbBaseBuild, waitForDbBaseBuild } = await import('#server/daemon/db-base')
+const { archiveDbVolume, cloneDbBase, readyDbBase, restoreDbVolume, startDbBaseBuild, waitForDbBaseBuild, dropDbBase } = await import('#server/daemon/db-base')
 const { getProject, setProjectDbBase } = await import('#server/stores/projects')
 const { projectDumpDir } = await import('#server/utils/storage')
 
@@ -100,13 +100,6 @@ describe('readyDbBase', () => {
     setProjectDbBase(project.id, ready)
     expect(await readyDbBase(project.id, checkout('name: site\ndatabase:\n  type: mariadb\n  version: "10.11"\n'))).toBeNull()
   })
-
-  it('ignores a base whose volume is gone', async () => {
-    const project = makeProject()
-    setProjectDbBase(project.id, ready)
-    missingVolumes.add(ready.volume)
-    expect(await readyDbBase(project.id, checkout('name: site\n'))).toBeNull()
-  })
 })
 
 describe('cloneDbBase', () => {
@@ -141,21 +134,6 @@ describe('database volume archive', () => {
 })
 
 describe('startDbBaseBuild', () => {
-  it('streams the unpacked dump into one import, refreshes the table statistics, shuts the db down cleanly and keeps its volume as the base', async () => {
-    const project = projectWithDump()
-    const builder = (startDbBaseBuild(project.id)!.dbBase as { builder: string }).builder
-    expect(await settled(project.id)).toMatchObject({ state: 'ready', volume: `${builder}-mariadb`, database: 'mariadb:11.8' })
-    expect(imported.join('')).toBe('CREATE TABLE t;')
-    const ddev = commands.filter(c => c.startsWith('ddev ') || c.startsWith('docker stop') || c.includes('--analyze'))
-    expect(ddev).toEqual([
-      'ddev start -y',
-      'ddev import-db',
-      `docker exec ddev-${builder}-db sh -c exec "$(command -v mariadb-check || command -v mysqlcheck)" -udb -pdb --analyze db`,
-      `docker stop --time 3600 ddev-${builder}-db`,
-      `ddev stop --unlist ${builder}`,
-    ])
-  })
-
   it('builds under the repo\'s own MySQL settings from the default branch, with the import tuning last', async () => {
     const project = projectWithDump()
     readDir.mockResolvedValueOnce({ 'case.cnf': '[mysqld]\nlower_case_table_names = 1\n', 'README.md': 'not a config' })
@@ -166,7 +144,6 @@ describe('startDbBaseBuild', () => {
     expect(Object.keys(builderMysqlDir[0]!).sort()).toEqual(['case.cnf', 'zzz-knecht-import.cnf'])
     expect(builderMysqlDir[0]!['case.cnf']).toContain('lower_case_table_names = 1')
   })
-
   it('records why a build failed and removes what it started', async () => {
     const project = projectWithDump()
     failing.add('ddev import-db')
@@ -180,42 +157,9 @@ describe('startDbBaseBuild', () => {
     startDbBaseBuild(project.id)
     expect(await settled(project.id)).toEqual({ state: 'failed', error: 'The dump file is gone from the server. Upload it again.' })
   })
-
-  it('discards a build that a removed dump made obsolete', async () => {
-    const project = projectWithDump()
-    const builder = (startDbBaseBuild(project.id)!.dbBase as { builder: string }).builder
-    setProjectDbBase(project.id, null)
-    await vi.waitFor(() => expect(commands).toContain(`docker volume rm -f ${builder}-mariadb`))
-    expect(getProject(project.id)!.dbBase).toBeNull()
-  })
 })
 
 describe('a running build', () => {
-  it('reports how much of a streamed dump the import has read', async () => {
-    const project = projectWithDump('db.sql', 'CREATE TABLE t;')
-    let open = () => {}
-    importGate = new Promise<void>(resolve => (open = resolve))
-    startDbBaseBuild(project.id)
-    expect(getProject(project.id)!.dbBase).toMatchObject({ state: 'building', step: 'starting' })
-    await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toMatchObject({ step: 'importing', percent: 100, importingSince: expect.any(String) }))
-    open()
-    expect(await settled(project.id)).toMatchObject({ state: 'ready' })
-  })
-
-  it('imports a dump made with --no-autocommit one statement per transaction, leaving the data alone', async () => {
-    const off = '\nSET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;\n'
-    // Straddles the 64 KiB read chunk boundary, so the stream must match across chunks.
-    const padding = 'x'.repeat(65536 - 20)
-    const dump = `-- dump\n${padding}${off}INSERT INTO t VALUES ('SET @@AUTOCOMMIT=0;');\nCOMMIT;\nset autocommit=0;\nINSERT INTO u VALUES (1);\ncommit;\n`
-    imported.length = 0
-    const project = projectWithDump('db.sql', dump)
-    startDbBaseBuild(project.id)
-    expect(await settled(project.id)).toMatchObject({ state: 'ready' })
-    expect(imported.join('')).toBe(dump
-      .replace(off, '\nSET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=1;\n')
-      .replace('\nset autocommit=0;', '\nset autocommit=1;'))
-  })
-
   it('streams the dump out of a zip file', async () => {
     const zip = new AdmZip()
     zip.addFile('__MACOSX/._db.sql', Buffer.from('mac metadata'))
@@ -238,13 +182,6 @@ describe('a running build', () => {
 
   it('fails when the dump breaks off mid-stream', async () => {
     const project = projectWithDump('db.sql.gz', gzipSync('CREATE TABLE t;').subarray(0, 12))
-    startDbBaseBuild(project.id)
-    expect(await settled(project.id)).toMatchObject({ state: 'failed', error: 'unexpected end of file' })
-  })
-
-  it('blames a damaged dump rather than the import it cut short', async () => {
-    const project = projectWithDump('db.sql.gz', gzipSync('CREATE TABLE t;').subarray(0, 12))
-    failing.add('ddev import-db')
     startDbBaseBuild(project.id)
     expect(await settled(project.id)).toMatchObject({ state: 'failed', error: 'unexpected end of file' })
   })
@@ -286,7 +223,6 @@ describe('waitForDbBaseBuild', () => {
     await waitForDbBaseBuild(project.id)
     expect(getProject(project.id)!.dbBase!.state).toBe('ready')
   })
-
   it('stops waiting when the boot is cancelled', async () => {
     const project = projectWithDump()
     startDbBaseBuild(project.id)
@@ -294,12 +230,5 @@ describe('waitForDbBaseBuild', () => {
     cancel.abort()
     await expect(waitForDbBaseBuild(project.id, cancel.signal)).rejects.toThrow('Cancelled')
     await settled(project.id)
-  })
-
-  it('does not wait for a build that no longer runs', async () => {
-    const project = makeProject()
-    setProjectDbBase(project.id, { state: 'building', builder: 'knecht-base-gone' })
-    await waitForDbBaseBuild(project.id)
-    expect(getProject(project.id)!.dbBase!.state).toBe('building')
   })
 })

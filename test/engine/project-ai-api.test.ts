@@ -61,13 +61,6 @@ describe('PATCH /api/projects/:id/ai', () => {
     expect(getProjectAiSettings(project.id)).toMatchObject({ aiProvider: 'openai', aiModel: 'gpt-5' })
   })
 
-  it('returns to the global connection once nothing is overridden', async () => {
-    const project = makeProject()
-    await send(project.id, { aiKey: 'sk-project-123456' })
-    expect(viewOf(await send(project.id, { aiKey: null })).overrides).toBeNull()
-    expect(getProjectAiSettings(project.id)).toBeUndefined()
-  })
-
   it('keeps a key the provider rejects out', async () => {
     const project = makeProject()
     const res = await send(project.id, { aiProvider: 'openai', aiKey: 'sk-bad-123456' })

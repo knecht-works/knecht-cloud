@@ -13,8 +13,9 @@ vi.mock('#server/utils/owner', async () => {
 
 vi.mock('#server/utils/ai-key', () => ({ assertAiKeyAccepted: async () => {} }))
 
-const { capacityLimits, getSettings, updateSettings } = await import('#server/utils/settings')
+const { getSettings, updateSettings, capacityLimits } = await import('#server/utils/settings')
 const { autoCapacity, hostMemoryMb } = await import('#server/utils/capacity')
+
 const patch = (await import('#server/api/settings.patch')).default
 const send = (body: object) => callRoute(patch, { method: 'PATCH', body })
 

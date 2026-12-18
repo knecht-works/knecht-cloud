@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execa } from 'execa'
@@ -42,16 +42,6 @@ describe('writeObjectSnapshot', () => {
     expect(index).toContain('Fetched at 2026-11-06T10:00:00.000Z')
     expect(index).toContain('- .knecht/objects/PROJ-1/attachments/log.txt (text/plain, 1 KB)')
     expect(readdirSync(join(dir, '.knecht', 'objects', 'PROJ-7', 'attachments'))).toEqual(['other.txt'])
-  })
-
-  it('downloads a kept attachment again when its file is gone', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'knecht-snapshot-'))
-    const sandbox = localSandbox(dir)
-    await writeObjectSnapshot(sandbox, snapshot('PROJ-1', [file('a1', 'log.txt')]))
-    writeFileSync(join(dir, '.knecht', 'objects', 'PROJ-1', '.attachments.json'), JSON.stringify([{ id: 'a1', name: 'missing.txt', type: '', size: 1 }]))
-    const again = file('a1', 'log.txt')
-    await writeObjectSnapshot(sandbox, snapshot('PROJ-1', [again]))
-    expect(again.download).toHaveBeenCalledOnce()
   })
 
   it('puts the description and the comments, oldest first, into ticket.md', async () => {

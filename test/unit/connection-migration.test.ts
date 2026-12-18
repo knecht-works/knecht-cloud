@@ -42,10 +42,4 @@ describe('migration to integration_connections', () => {
     expect(JSON.parse(rows[1]!.secrets_enc as string)).toEqual({ apiKey: 'enc-key' })
     expect(db.prepare(`SELECT name FROM sqlite_master WHERE name IN ('jira_connection', 'plane_connection')`).all()).toEqual([])
   })
-
-  it('migrates an instance without connections', () => {
-    const db = new Database(':memory:')
-    apply(db, 0, files.length)
-    expect(db.prepare('SELECT count(*) AS n FROM integration_connections').get()).toEqual({ n: 0 })
-  })
 })

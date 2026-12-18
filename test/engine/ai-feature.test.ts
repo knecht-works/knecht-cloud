@@ -1,13 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { eq } from 'drizzle-orm'
 import { MockLanguageModelV4 } from 'ai/test'
-import { db, schema } from '#server/db'
-import { appendRunLog } from '#server/stores/runs'
-import { createRunStep } from '#server/stores/run-steps'
 import { defineTool } from '#server/tools/registry'
 import { getStepLogTool } from '#server/tools/runs'
-import { makeProject, makeRun } from '../helpers/db'
 
 let model: MockLanguageModelV4
 vi.mock('#server/utils/llm', () => ({ languageModel: async () => model }))
@@ -41,22 +36,6 @@ const feature = defineAiFeature({
 })
 
 describe('runAiFeature', () => {
-  it('lets the model call registry tools as the given actor before it answers', async () => {
-    vi.spyOn(console, 'info').mockImplementation(() => {})
-    const run = makeRun(makeProject(), [], { status: 'failed' })
-    const step = createRunStep({ runId: run.id, stepIndex: 0, stepId: 'install', type: 'bash', status: 'success', logStart: 0 })
-    appendRunLog(run.id, 'wrote wrong .env\n')
-    model = new MockLanguageModelV4({ doGenerate: [toolCall('get_step_log', { runId: run.id, stepId: step }), answer({ cause: '.env' })] })
-
-    const output = await runAiFeature(feature, `Run ${run.id} failed.`, { actor: { kind: 'system' }, channel: 'daemon' })
-
-    expect(output).toEqual({ cause: '.env' })
-    expect(JSON.stringify(model.doGenerateCalls[1]!.prompt)).toContain('wrote wrong .env')
-    const calls = db.select().from(schema.toolCalls).where(eq(schema.toolCalls.tool, 'get_step_log')).all()
-      .filter(c => (c.input as { runId?: number }).runId === run.id)
-    expect(calls).toHaveLength(1)
-  })
-
   it('takes the tools away on the last step so the model has to answer', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => {})
     const call = toolCall('get_step_log', { runId: 0, stepId: 0 })

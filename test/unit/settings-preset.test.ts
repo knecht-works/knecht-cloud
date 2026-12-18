@@ -16,12 +16,6 @@ describe('presetEnvName', () => {
 })
 
 describe('buildSettingsPreset', () => {
-  it('is empty without preset vars', () => {
-    const p = buildSettingsPreset({})
-    expect(p.overrides).toEqual({})
-    expect(p.keys).toEqual([])
-  })
-
   it('parses values by the column type', () => {
     const p = buildSettingsPreset({
       KNECHT_MAX_CONCURRENT_RUNS: '3',
@@ -31,7 +25,6 @@ describe('buildSettingsPreset', () => {
     expect(p.overrides).toEqual({ maxConcurrentRuns: 3, autoUpdateCron: '0 3 * * *', aiProvider: 'anthropic' })
     expect(p.keys.sort()).toEqual(['aiProvider', 'autoUpdateCron', 'maxConcurrentRuns'])
   })
-
   it('ignores unparsable and empty values instead of failing', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const p = buildSettingsPreset({

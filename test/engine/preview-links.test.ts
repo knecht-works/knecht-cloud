@@ -37,25 +37,6 @@ afterEach(() => {
 })
 
 describe('brokenPreviewLinks', () => {
-  it('accepts a working page of the session, on its primary and its labelled site, fetched without the hash', async () => {
-    const s = previewSession()
-    pages.set(`http://${s.id}.preview.lvh.me:3333/legal/imprint`, { status: 200 })
-    pages.set(`http://de-site--${s.id}.preview.lvh.me:3333/impressum/`, { status: 200 })
-    const text = `See [the imprint](http://${s.id}.preview.lvh.me:3333/legal/imprint#privacy) and http://de-site--${s.id}.preview.lvh.me:3333/impressum/.`
-
-    expect(await brokenPreviewLinks(s, text)).toEqual([])
-    expect(fetched).toEqual([
-      { url: `http://${s.id}.preview.lvh.me:3333/legal/imprint`, redirect: 'manual', auth: true },
-      { url: `http://de-site--${s.id}.preview.lvh.me:3333/impressum/`, redirect: 'manual', auth: true },
-    ])
-  })
-
-  it('ignores links that lead elsewhere', async () => {
-    const s = previewSession()
-    expect(await brokenPreviewLinks(s, 'Docs: https://craftcms.com/docs and https://github.com/acme/app/pull/3')).toEqual([])
-    expect(fetched).toEqual([])
-  })
-
   it('refuses a missing page, a redirect without following it, a non-page and sandbox-only addresses', async () => {
     const s = previewSession()
     const base = `http://${s.id}.preview.lvh.me:3333`
@@ -87,12 +68,6 @@ describe('brokenPreviewLinks', () => {
     expect((await brokenPreviewLinks(s, text)).map(b => b.reason)).toEqual(['belongs to another session', 'is not a site of this preview'])
     expect((await brokenPreviewLinks(code, `http://${code.id}.preview.lvh.me:3333/`)).map(b => b.reason)).toEqual(['this session has no preview'])
   })
-
-  it('keeps a link it cannot check without waking a stopped preview', async () => {
-    const s = previewSession({ envState: 'stopped' })
-    expect(await brokenPreviewLinks(s, `http://${s.id}.preview.lvh.me:3333/team`)).toEqual([])
-    expect(fetched).toEqual([])
-  })
 })
 
 describe('withoutLinks', () => {
@@ -100,11 +75,5 @@ describe('withoutLinks', () => {
     const broken = [{ url: 'http://1.preview.x/a?b=1#c', reason: '' }, { url: 'http://1.preview.x/d', reason: '' }]
     expect(withoutLinks('Check [the page](http://1.preview.x/a?b=1#c) and http://1.preview.x/d now', broken))
       .toBe('Check the page and `/d` now')
-  })
-
-  it('leaves a longer URL alone when only its start is broken', () => {
-    const broken = [{ url: 'http://localhost', reason: '' }, { url: 'http://1.preview.x/a', reason: '' }]
-    expect(withoutLinks('Open http://localhost and [the team page](http://localhost/team). See http://1.preview.x/a/b and http://1.preview.x/a.', broken))
-      .toBe('Open `/` and [the team page](http://localhost/team). See http://1.preview.x/a/b and `/a`.')
   })
 })

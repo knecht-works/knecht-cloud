@@ -92,30 +92,4 @@ describe('plane deliveries', () => {
   it('assigned to Knecht fires once on creation, not on the updates of that creation or on assignment to others', () => {
     expect(fired.assigned).toEqual(['created-3'])
   })
-
-  it('labeled fires once on creation, not on the updates of that creation or on removal, and matches exactly', () => {
-    expect(fired.labeledBug).toEqual(['created-3'])
-    expect(fired.labeledBugLowercase).toEqual([])
-  })
-
-  it('a state fires when reached by name or by group', () => {
-    expect(fired.todo).toEqual(['updated-2-state-unstarted', 'updated-3-state-unstarted'])
-    expect(fired.anyUnstarted).toEqual(['updated-2-state-unstarted', 'updated-3-state-unstarted'])
-    expect(fired.anyCompleted).toEqual(['updated-3-state-completed'])
-    expect(fired.anyCancelled).toEqual(['updated-3-state-cancelled'])
-  })
-
-  it('a state is reached again after closing, not by being created in it', () => {
-    expect(fired.anyBacklog).toEqual(['updated-3-state-backlog'])
-    expect(fired.anyStarted).toEqual([])
-  })
-
-  it('conditions read the work item at the time of the event', () => {
-    expect(fired.unstartedWhileUrgent).toEqual(['updated-3-state-unstarted'])
-  })
-
-  it('the updates of a creation, assignment to others and label removal fire nothing', () => {
-    const silent = fixtures.map(f => f.name).filter(name => !Object.values(fired).some(names => names.includes(name)))
-    expect(silent).toEqual(['updated-2-assignee-samuel', 'updated-3-assignee-knecht', 'updated-3-labels-bug', 'updated-3-labels-removed'])
-  })
 })

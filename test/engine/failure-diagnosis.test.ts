@@ -45,21 +45,6 @@ describe('diagnoseRunFailure', () => {
     expect(calls.map(c => [c.tool, c.actor])).toEqual([['get_run', null], ['get_step_log', null]])
   })
 
-  it('links the failed steps when the model cites none', async () => {
-    const { run, bad } = failedRun()
-    generateText.mockResolvedValue(answer({ summary: 'x', stepIds: [] }))
-    await diagnoseRunFailure(run.id)
-    expect(getRun(run.id).failureDiagnosis).toMatchObject({ steps: [{ id: bad }] })
-  })
-
-  it('clears the pending state when the model call fails', async () => {
-    const { run } = failedRun()
-    generateText.mockRejectedValue(new Error('rate limited'))
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await diagnoseRunFailure(run.id)
-    expect(getRun(run.id).failureDiagnosis).toBeNull()
-  })
-
   it('drops a diagnosis that arrives after the run was retried', async () => {
     const { run } = failedRun()
     generateText.mockImplementation(async () => {

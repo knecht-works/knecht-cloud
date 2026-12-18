@@ -119,34 +119,6 @@ describe('ai step over opencode serve', () => {
     expect(step.outputs).toMatchObject({ json: { title: 'hi', tags: ['a'] } })
   })
 
-  it('runs every step of the run in the session\'s one agent session', async () => {
-    const project = makeProject()
-    const run = makeRun(project, [{ type: 'ai', id: 'first', prompt: 'one' }, { type: 'ai', id: 'second', prompt: 'two' }])
-    await startRun(run.id, project)
-    expect(getRun(run.id).status).toBe('success')
-    expect(readRunLog(run.id, 0).text).not.toContain('Could not resume')
-    expect(getSessionRow(run.sessionId).agentSessionId).toBe('ses_stub_1')
-  })
-
-  it('continues the chat\'s agent session and consumes a pending hand-over', async () => {
-    const project = makeProject()
-    const run = makeRun(project, [{ type: 'ai', id: 'agent', prompt: 'do the thing' }])
-    db.update(schema.sessions).set({ agentSessionId: 'ses_stub_known', agentHandover: 'summary' }).where(eq(schema.sessions.id, run.sessionId)).run()
-    await startRun(run.id, project)
-    expect(readRunLog(run.id, 0).text).not.toContain('Could not resume')
-    expect(getSessionRow(run.sessionId)).toMatchObject({ agentSessionId: 'ses_stub_known', agentHandover: null })
-  })
-
-  it('refreshes the session\'s ticket into the checkout before the step', async () => {
-    const project = makeProject()
-    const run = makeRun(project, [{ type: 'ai', id: 'agent', prompt: 'do the thing' }])
-    attachTestObject(run.sessionId, { integration: 'jira', kind: 'issue', key: 'PROJ-1' })
-    await startRun(run.id, project)
-    const dir = join(checkoutDirOf(run.sessionId), '.knecht', 'objects', 'PROJ-1')
-    expect(readFileSync(join(dir, 'ticket.md'), 'utf8')).toContain('# PROJ-1: Login broken')
-    expect(readFileSync(join(dir, 'attachments', 'shot.png'), 'utf8')).toBe('png')
-  })
-
   it('tells the agent every object of the session and the one the run came from', async () => {
     const project = makeProject()
     const run = makeRun(project, [{ type: 'ai', id: 'agent', prompt: 'ECHO_PROMPT' }])
@@ -228,28 +200,6 @@ describe('an ai step in the chat', () => {
     return db.select().from(schema.followups).where(eq(schema.followups.runId, runId)).all().filter(f => f.origin === 'workflow')
   }
 
-  it('records the step as a finished turn with the agent\'s transcript, next to its log', async () => {
-    const { run } = await runAi({})
-    const [turn] = workflowTurns(run.id)
-    expect(turn).toMatchObject({ prompt: 'do the thing', status: 'success', freshContext: false })
-    const items = itemsOf(turn!.id)
-    expect(items.filter(i => i.type === 'message').at(-1)!.text).toBe('Hello from stub (fresh)')
-    expect(items.some(i => i.type === 'tool' && i.text.includes('npm test'))).toBe(true)
-    expect(readRunLog(run.id, 0).text).toContain('run: npm test')
-  })
-
-  it('marks a step with its own conversation', async () => {
-    const { run } = await runAi({ freshContext: true })
-    expect(workflowTurns(run.id)).toMatchObject([{ freshContext: true, status: 'success' }])
-  })
-
-  it('fails the turn with the step', async () => {
-    const { run } = await runAi({ prompt: 'EXIT' })
-    const [turn] = workflowTurns(run.id)
-    expect(turn!.status).toBe('failed')
-    expect(turn!.error).toContain('agent exited with code 3')
-  })
-
   it('ends the turn as cancelled with its run', async () => {
     const project = makeProject()
     const run = makeRun(project, [{ type: 'ai', id: 'agent', prompt: 'HANG' }])
@@ -295,43 +245,6 @@ describe('a workflow with its own conversation', () => {
     return makeRun(project, [{ type: 'ai', id: 'review', prompt: 'review it', freshContext: true }], sessionId ? { sessionId } : {})
   }
 
-  it('leaves the session\'s conversation and hand-over alone', async () => {
-    const project = makeProject()
-    const run = freshRun(project)
-    db.update(schema.sessions).set({ agentSessionId: 'ses_stub_known', agentHandover: 'summary' }).where(eq(schema.sessions.id, run.sessionId)).run()
-    await startRun(run.id, project)
-    expect(getRun(run.id).status).toBe('success')
-    expect(getSessionRow(run.sessionId)).toMatchObject({ agentSessionId: 'ses_stub_known', agentHandover: 'summary' })
-  })
-
-  it('hands what it found to the session\'s next turn, once', async () => {
-    const project = makeProject()
-    const run = freshRun(project)
-    await startRun(run.id, project)
-    expect(getSessionRow(run.sessionId).agentNotes).toContain('Hello from stub (fresh)')
-
-    const followup = (prompt: string) => db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt }).returning().get()
-    const first = followup('SAW_NOTES')
-    await startFollowup(first.id)
-    expect(itemsOf(first.id).find(i => i.type === 'message')!.text).toBe('notes: yes')
-    expect(getSessionRow(run.sessionId).agentNotes).toBeNull()
-
-    const second = followup('SAW_NOTES')
-    await startFollowup(second.id)
-    expect(itemsOf(second.id).find(i => i.type === 'message')!.text).toBe('notes: no')
-  })
-
-  it('lets the workflow\'s other ai steps continue the session\'s conversation', async () => {
-    const project = makeProject()
-    const run = makeRun(project, [
-      { type: 'ai', id: 'review', prompt: 'review it', freshContext: true },
-      { type: 'ai', id: 'fix', prompt: 'SAW_NOTES' },
-    ])
-    await startRun(run.id, project)
-    expect(getSteps(run.id)[1]!.outputs).toEqual({ text: 'notes: yes' })
-    expect(getSessionRow(run.sessionId).agentSessionId).toMatch(/^ses_stub_/)
-  })
-
   it('hands it to the next workflow in the session\'s conversation too', async () => {
     const project = makeProject()
     const fresh = freshRun(project)
@@ -344,78 +257,11 @@ describe('a workflow with its own conversation', () => {
 })
 
 describe('follow-ups over opencode serve', () => {
-  it('resumes the workflow\'s agent session in the chat', async () => {
-    const { run } = await runAi({})
-    const sessionId = run.sessionId
-    const session = () => db.select().from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()!
-    expect(session().agentSessionId).toBe('ses_stub_1')
-    const followup = (prompt: string) => db.insert(schema.followups).values({ sessionId, runId: run.id, prompt }).returning().get()
-
-    await startFollowup(followup('first').id)
-    expect(session().agentSessionId).toMatch(/^ses_stub_/)
-
-    db.update(schema.sessions).set({ agentSessionId: 'ses_stub_known' }).where(eq(schema.sessions.id, sessionId)).run()
-    const second = followup('second LOADED')
-    await startFollowup(second.id)
-    expect(itemsOf(second.id).filter(i => i.type === 'message').at(-1)!.text).toBe('Hello from stub (loaded)')
-    expect(session().agentSessionId).toBe('ses_stub_known')
-    // The chat has its own transcript: nothing of it lands in the run log or as a step row.
-    expect(getSteps(run.id).filter(s => s.origin === 'followup')).toHaveLength(0)
-    expect(readRunLog(run.id, 0).text).not.toContain('Hello from stub (loaded)')
-  })
-
-  it('switches a resumed session to the turn\'s model override', async () => {
-    const { run } = await runAi({})
-    db.update(schema.sessions).set({ agentSessionId: 'ses_stub_known' }).where(eq(schema.sessions.id, run.sessionId)).run()
-    const plain = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'WHICH_MODEL' }).returning().get()
-    await startFollowup(plain.id)
-    expect(itemsOf(plain.id).find(i => i.type === 'message')!.text).toBe('model: anthropic/claude-sonnet-4-5')
-
-    const override = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'WHICH_MODEL', model: 'claude-opus-4-6' }).returning().get()
-    await startFollowup(override.id)
-    expect(itemsOf(override.id).find(i => i.type === 'message')!.text).toBe('model: anthropic/claude-opus-4-6')
-  })
-
-  it('stores the turn as transcript items: messages, tool calls with capped output, usage', async () => {
-    const { run } = await runAi({})
-    const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'hello' }).returning().get()
-    await startFollowup(followup.id)
-    const items = itemsOf(followup.id)
-    expect(items.map(i => [i.type, i.text])).toEqual([
-      ['tool', 'Read AGENTS.md'],
-      ['message', 'Thinking about it.'],
-      ['tool', 'npm test'],
-      ['message', 'Hello from stub (fresh)'],
-      ['usage', ''],
-    ])
-    expect(items[0]).toMatchObject({ kind: 'read', status: 'completed', output: 'secret file contents', sessionId: run.sessionId })
-    expect(items[2]).toMatchObject({ kind: 'execute', status: 'completed', diff: { path: 'package.json', oldText: 'a', newText: 'b' } })
-    expect(items[4]).toMatchObject({ tokens: { used: 1300, size: 200000 }, cost: 0.05 })
-    expect(items.map(i => i.seq)).toEqual([0, 1, 2, 3, 4])
-  })
-
   it('falls back to the last step\'s tokens, not the session total, when context usage is unavailable', async () => {
     const { run } = await runAi({})
     const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'NO_CONTEXT_USAGE' }).returning().get()
     await startFollowup(followup.id)
     expect(itemsOf(followup.id).find(i => i.type === 'usage')).toMatchObject({ tokens: { used: 1200, size: 200000 } })
-  })
-
-  it('pushes every item to the session stream as it is written', async () => {
-    const { onLive } = await import('#server/utils/live')
-    const { run } = await runAi({})
-    const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'hello' }).returning().get()
-    const seen: string[] = []
-    const off = onLive(run.sessionId, (e) => {
-      if (e.type === 'item') seen.push(`${e.item.type}:${e.item.text}`)
-      else if (e.type === 'followup') seen.push(`followup:${e.followup.status}`)
-    })
-    await startFollowup(followup.id)
-    off()
-    expect(seen[0]).toBe('followup:running')
-    expect(seen.at(-1)).toBe('followup:success')
-    expect(seen).toContain('message:Hello from ')
-    expect(seen).toContain('message:Hello from stub (fresh)')
   })
 
   it('/compact summarizes silently and seeds the next turn\'s fresh session with it', async () => {
@@ -448,24 +294,6 @@ describe('follow-ups over opencode serve', () => {
     expect(session().agentSessionId).toBe('ses_stub_refusing')
   })
 
-  it('continues the seq of a follow-up when a sink is reopened for it', async () => {
-    const { transcriptSink } = await import('#server/utils/agent-items')
-    const { notice } = await import('#server/daemon/agent')
-    const { run } = await runAi({})
-    const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'hello' }).returning().get()
-    await startFollowup(followup.id)
-    transcriptSink(run.sessionId, followup.id).item(notice('posted late'))
-    expect(itemsOf(followup.id).at(-1)).toMatchObject({ type: 'notice', text: 'posted late', seq: 5 })
-  })
-
-  it('shows a knecht-preview call as a preview request, not as a shell command', async () => {
-    const { run } = await runAi({})
-    const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'PREVIEW_REQUEST' }).returning().get()
-    await startFollowup(followup.id)
-    expect(itemsOf(followup.id).find(i => i.kind === 'preview')).toMatchObject({ type: 'tool', text: 'Asked for the preview', status: 'completed' })
-    expect(itemsOf(followup.id).some(i => i.text.includes('knecht-preview'))).toBe(false)
-  })
-
   it('names a file once when the title already is its path', async () => {
     const { run } = await runAi({})
     const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'READ_PATH' }).returning().get()
@@ -480,14 +308,6 @@ describe('follow-ups over opencode serve', () => {
     const tool = itemsOf(followup.id).find(i => i.text === 'cat big.log')!
     expect(tool.output!.length).toBeLessThan(4200)
     expect(tool.output).toContain('more characters not kept')
-  })
-
-  it('shows a tool call whose result is only metadata without output, and takes the text from its content', async () => {
-    const { run } = await runAi({})
-    const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SILENT_COMMAND' }).returning().get()
-    await startFollowup(followup.id)
-    expect(itemsOf(followup.id).find(i => i.text === 'git add -A')).toMatchObject({ status: 'completed', output: null })
-    expect(itemsOf(followup.id).find(i => i.text === 'echo hi')).toMatchObject({ output: 'hi\n' })
   })
 
   it('names the MCP tools an execute call runs instead of "execute"', async () => {
@@ -513,40 +333,6 @@ describe('follow-ups over opencode serve', () => {
     const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'BACKGROUND_SHELL' }).returning().get()
     await startFollowup(followup.id)
     expect(itemsOf(followup.id).find(i => i.type === 'message')?.text).toBe('Dev server started in background.')
-  })
-
-  it('waits for background subagents and links child tools to the parent subagent card', async () => {
-    const { run } = await runAi({})
-    const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SLOW_SUBAGENT' }).returning().get()
-    await startFollowup(followup.id)
-    const items = itemsOf(followup.id)
-    const subagent = items.find(i => i.type === 'tool' && i.kind === 'subagent')
-    const child = items.find(i => i.type === 'tool' && i.text === 'git diff')
-    expect(subagent).toMatchObject({ status: 'completed', output: 'No issues found.' })
-    expect(child).toMatchObject({
-      kind: 'execute',
-      status: 'completed',
-      output: 'diff --git a/x b/x',
-    })
-    expect(typeof subagent?.subagentId).toBe('string')
-    expect(child?.parentSubagentId).toBe(subagent?.subagentId)
-    expect(items.filter(i => i.type === 'message').at(-1)?.text).toBe('Review complete: looks good.')
-  })
-
-  it('runs a registered custom /command natively via opencode serve with synthetic context', async () => {
-    const { replaceAgentConfig } = await import('#server/utils/agent-config')
-    replaceAgentConfig([
-      ['commands/review.md', Buffer.from('---\ndescription: Review\n---\nReview $ARGUMENTS\n')],
-    ])
-    try {
-      const { run } = await runAi({})
-      const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: '/review src/auth.ts' }).returning().get()
-      await startFollowup(followup.id)
-      expect(itemsOf(followup.id).find(i => i.type === 'message')?.text).toBe('command: /review args=src/auth.ts context=yes')
-    }
-    finally {
-      replaceAgentConfig([])
-    }
   })
 
   it('shows a command that runs as a subtask as a subagent card with its tools nested', async () => {

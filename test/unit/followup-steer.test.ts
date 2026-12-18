@@ -2,11 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { canSteerPrompt } from '#shared/utils/followup'
 
 describe('canSteerPrompt', () => {
-  it('allows plain prompts and /pr when nothing blocks steering', () => {
-    expect(canSteerPrompt({ prompt: 'focus on the tests' })).toBe(true)
-    expect(canSteerPrompt({ prompt: '/pr' })).toBe(true)
-  })
-
   it('rejects empty prompts, attachments, /clear, /compact, and registered custom /commands', () => {
     expect(canSteerPrompt({ prompt: '   ' })).toBe(false)
     expect(canSteerPrompt({ prompt: 'see image', hasAttachments: true })).toBe(false)

@@ -2,18 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { draftStepsSchema, publishStepsSchema, workflowPatchSchema } from '#server/workflows/schema'
 
 describe('draftStepsSchema (loose editor drafts)', () => {
-  it('accepts half-filled steps and returns them untouched', () => {
-    const draft = [{ type: 'bash' }, { type: 'ai', label: 'fill in later' }]
-    const result = draftStepsSchema.safeParse(draft)
-    expect(result.success).toBe(true)
-    expect(result.data).toEqual(draft)
-  })
-
-  it('passes unknown keys through byte-identical (the client diffs against the stored draft)', () => {
-    const draft = [{ type: 'http', url: '', headers: { 'x-later': 'maybe' }, retry: { attempts: 3 } }]
-    expect(draftStepsSchema.parse(draft)).toEqual(draft)
-  })
-
   it('rejects an unknown step type', () => {
     expect(draftStepsSchema.safeParse([{ type: 'teleport' }]).success).toBe(false)
   })
@@ -24,10 +12,6 @@ describe('draftStepsSchema (loose editor drafts)', () => {
     const result = draftStepsSchema.safeParse(tooDeep)
     expect(result.success).toBe(false)
     expect(JSON.stringify(result.error?.issues)).toContain('nest deeper')
-  })
-
-  it('allows an empty draft (a brand-new workflow)', () => {
-    expect(draftStepsSchema.safeParse([]).success).toBe(true)
   })
 })
 

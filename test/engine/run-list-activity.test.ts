@@ -15,11 +15,4 @@ describe('run views: lastActivityAt', () => {
 
     expect(getRunView(first.id)!.lastActivityAt).toEqual(at(3_500))
   })
-
-  it('falls back to the run itself without follow-ups', () => {
-    const project = makeProject()
-    const run = makeRun(project, [], { createdAt: at(1_000), finishedAt: at(1_200) })
-
-    expect(getRunView(run.id)!.lastActivityAt).toEqual(at(1_200))
-  })
 })

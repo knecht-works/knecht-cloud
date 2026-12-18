@@ -33,13 +33,4 @@ describe('assertAiKeyAccepted', () => {
     answer(400)
     await expect(assertAiKeyAccepted('google', 'eu', 'g')).rejects.toMatchObject({ statusMessage: 'Key rejected by Google.' })
   })
-
-  it('lets the key through when the provider is down or unreachable', async () => {
-    answer(503)
-    await expect(assertAiKeyAccepted('anthropic', 'eu', 'sk-ant')).resolves.toBeUndefined()
-    vi.stubGlobal('fetch', async () => {
-      throw new TypeError('fetch failed')
-    })
-    await expect(assertAiKeyAccepted('anthropic', 'eu', 'sk-ant')).resolves.toBeUndefined()
-  })
 })

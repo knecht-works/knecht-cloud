@@ -6,7 +6,7 @@ import { Node as PMNode } from '@tiptap/pm/model'
 import { describe, expect, it } from 'vitest'
 import { splitPromptTokens } from '#shared/utils/prompt-tokens'
 import { EditorState } from '@tiptap/pm/state'
-import { chipify, docFromText, offsetAt, posAt, PromptToken, textOfFragment } from '~/utils/prompt-doc'
+import { chipify, docFromText, PromptToken, textOfFragment, offsetAt, posAt } from '~/utils/prompt-doc'
 
 const names = { commands: ['review', 'clear'], skills: ['changelog', 'codename'], agents: ['docs'] }
 const kinds = (text: string, skipEndingAt?: number) => splitPromptTokens(text, names, { skipEndingAt })

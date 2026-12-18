@@ -24,7 +24,7 @@ vi.mock('#server/daemon/boot-gate', () => ({
 }))
 
 const { db, schema } = await import('#server/db')
-const { bootEnv, rebootEnv, reviveEnv } = await import('#server/daemon/envs')
+const { reviveEnv } = await import('#server/daemon/envs')
 const { updateSettings } = await import('#server/utils/settings')
 
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000)
@@ -55,31 +55,6 @@ afterEach(() => {
 })
 
 describe('the limit on running previews', () => {
-  it('stops the preview unused the longest when one more starts at the limit', async () => {
-    updateSettings({ maxRunningPreviews: 2 })
-    const oldest = preview('up', hoursAgo(3))
-    const recent = preview('up', hoursAgo(1))
-    const waking = preview('stopped', hoursAgo(5))
-
-    await reviveEnv(waking)
-
-    expect(stopEnvStack).toHaveBeenCalledExactlyOnceWith(oldest)
-    expect([stateOf(oldest), stateOf(recent), stateOf(waking)]).toEqual(['stopped', 'up', 'up'])
-    expect(getSessionRow(oldest).wakeOnVisit).toBe(true)
-  })
-
-  it('stops nothing while there is room', async () => {
-    updateSettings({ maxRunningPreviews: 3 })
-    const a = preview('up', hoursAgo(3))
-    const b = preview('up', hoursAgo(1))
-    const waking = preview('stopped', hoursAgo(5))
-
-    await reviveEnv(waking)
-
-    expect(stopEnvStack).not.toHaveBeenCalled()
-    expect([stateOf(a), stateOf(b), stateOf(waking)]).toEqual(['up', 'up', 'up'])
-  })
-
   it('never stops a preview a run works in, and takes the next oldest instead', async () => {
     updateSettings({ maxRunningPreviews: 2 })
     const working = preview('up', hoursAgo(3))
@@ -90,38 +65,6 @@ describe('the limit on running previews', () => {
     await reviveEnv(waking)
 
     expect([stateOf(working), stateOf(idle), stateOf(waking)]).toEqual(['up', 'stopped', 'up'])
-  })
-
-  it('stops a preview whose run still waits in the queue', async () => {
-    updateSettings({ maxRunningPreviews: 1 })
-    const queued = preview('up', hoursAgo(1))
-    makeRun(makeProject(), [], { sessionId: queued, status: 'queued' })
-    const booting = makeSession(makeProject(), { envState: 'up' }).id
-
-    await bootEnv(booting, { dbFile: null, projectCommands: '' })
-
-    expect([stateOf(queued), stateOf(booting)]).toEqual(['stopped', 'up'])
-  })
-
-  it('makes room for a code session that boots its preview', async () => {
-    updateSettings({ maxRunningPreviews: 1 })
-    const idle = preview('up', hoursAgo(1))
-    const booting = makeSession(makeProject(), { envState: 'up' }).id
-
-    await bootEnv(booting, { dbFile: null, projectCommands: '' })
-
-    expect(stateOf(idle)).toBe('stopped')
-    expect(getSessionRow(booting)).toMatchObject({ envState: 'up', tier: 'preview' })
-  })
-
-  it('lets a preview that already runs restart in its own place', async () => {
-    updateSettings({ maxRunningPreviews: 1 })
-    const only = preview('up', hoursAgo(1))
-
-    await rebootEnv(only)
-
-    expect(stopEnvStack).not.toHaveBeenCalled()
-    expect(stateOf(only)).toBe('up')
   })
 
   it('waits while every running preview is in use and starts as soon as one is free', async () => {

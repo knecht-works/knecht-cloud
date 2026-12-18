@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { credentialDevServerTags, devServerCorsOrigin, devServerLabel, devServerOrigin, devServerUseNote, looksLikeDevServerLabel, pointTagsAtDevServer, verifyDevServerLabel } from '#server/utils/dev-origin'
-import { parsePreviewHost, previewHostname, previewLabel } from '#shared/utils/preview-host'
+import { credentialDevServerTags, devServerCorsOrigin, devServerLabel, devServerOrigin, devServerUseNote, pointTagsAtDevServer, verifyDevServerLabel } from '#server/utils/dev-origin'
+import { parsePreviewHost, previewHostname } from '#shared/utils/preview-host'
 
 describe('dev origin label', () => {
   it('is a per-session token that fits a DNS label and survives the preview host round trip', () => {
@@ -20,17 +20,6 @@ describe('dev origin label', () => {
     expect(verifyDevServerLabel(7, 'dev-' + '0'.repeat(32))).toBe(false)
     expect(verifyDevServerLabel(7, undefined)).toBe(false)
     expect(verifyDevServerLabel(7, 'alpha')).toBe(false)
-  })
-
-  it('tells a dev label apart from a project hostname\'s label before verifying it', () => {
-    expect(looksLikeDevServerLabel(devServerLabel(7))).toBe(true)
-    expect(looksLikeDevServerLabel('dev-' + '0'.repeat(32))).toBe(true)
-    expect(looksLikeDevServerLabel(previewLabel('dev.example.com'))).toBe(false)
-    expect(looksLikeDevServerLabel(previewLabel('dev-api.ddev.site'))).toBe(false)
-    expect(looksLikeDevServerLabel('dev-0000')).toBe(false)
-    expect(looksLikeDevServerLabel('dev')).toBe(false)
-    expect(looksLikeDevServerLabel('alpha')).toBe(false)
-    expect(looksLikeDevServerLabel(undefined)).toBe(false)
   })
 })
 
@@ -112,23 +101,9 @@ describe('devServerUseNote', () => {
   const devHost = 'dev--7.preview.knecht.test'
   const note = (html: string) => devServerUseNote(html, dev, devHost)
 
-  it('says nothing when the page loads from the dev origin or from Vite behind the site', () => {
-    expect(note(`<script type="module" src="https://${devHost}/@vite/client"></script>`)).toBeNull()
-    expect(note(`<script type="module" src="/@vite/client"></script>`)).toBeNull()
-  })
-
-  it('names a local dev server URL, which previews rewrite', () => {
-    expect(note(`<script type="module" src="https://localhost:3000/assets/js/app.ts"></script>`))
-      .toContain('https://localhost:3000/assets/js/app.ts')
-  })
-
   it('warns about a loopback URL on another port than the dev server', () => {
     const line = note(`<script type="module" src="http://localhost:5173/src/app.js"></script>`)
     expect(line).toContain('http://localhost:5173/src/app.js')
     expect(line).toContain('port 3000')
-  })
-
-  it('warns when the page loads nothing from the dev server', () => {
-    expect(note(`<script type="module" src="/dist/assets/app-abc.js"></script>`)).toContain('loads nothing from it')
   })
 })

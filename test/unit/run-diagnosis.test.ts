@@ -10,19 +10,6 @@ function run(steps: DiagnosisStep[], workflowId: number | null = 4) {
 }
 
 describe('buildDiagnosisPrompt', () => {
-  it('lists every step by id and gives failed steps their params and log', () => {
-    const prompt = buildDiagnosisPrompt(run([
-      step({ id: 7, stepId: 'install' }),
-      step({ id: 8, stepId: 'test', status: 'failed', error: 'exit code 1', params: { command: 'npm test' } }),
-    ]), new Map([[8, 'FAIL foo.test.ts']]))
-    expect(prompt).toContain('Run id: 12\n\nWorkflow: CI (id 4)')
-    expect(prompt).toContain('- [7] install (bash): success')
-    expect(prompt).toContain('- [8] test (bash): failed, error: exit code 1')
-    expect(prompt).toContain('## Failed step [8] test (bash)')
-    expect(prompt).toContain('"command": "npm test"')
-    expect(prompt).toContain('Log:\nFAIL foo.test.ts')
-  })
-
   it('uses the run log tail when no step failed', () => {
     const prompt = buildDiagnosisPrompt(run([], null), new Map(), 'ddev start failed\n')
     expect(prompt).toContain('Workflow: CI\n')

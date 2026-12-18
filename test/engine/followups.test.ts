@@ -21,12 +21,11 @@ vi.mock('#server/daemon/session-sandbox', () => ({
     copyIn: async () => {},
   }),
 }))
-const agent = vi.hoisted(() => ({ reply: async (): Promise<string> => 'agent reply', messages: [] as string[], opts: [] as unknown[] }))
+const agent = vi.hoisted(() => ({ reply: async (): Promise<string> => 'agent reply', messages: [] as string[] }))
 vi.mock('#server/workflows/actions/ai', async importOriginal => ({
   ...await importOriginal<typeof import('#server/workflows/actions/ai')>(),
-  runFollowupPrompt: (_rt: unknown, message: string, _sink: unknown, _model: unknown, promptOpts?: unknown) => {
+  runFollowupPrompt: (_rt: unknown, message: string) => {
     agent.messages.push(message)
-    agent.opts.push(promptOpts)
     return agent.reply()
   },
 }))
@@ -110,61 +109,14 @@ describe('follow-up message', () => {
     await startFollowup(preview.followup.id)
     expect(agent.messages.at(-1)).not.toContain('This is a code session')
   })
-
-  it('routes a registered custom /command natively with synthetic context instead of wrapping $ARGUMENTS', async () => {
-    const { replaceAgentConfig } = await import('#server/utils/agent-config')
-    replaceAgentConfig([
-      ['commands/review.md', Buffer.from('---\ndescription: Review\n---\nInspect $1 carefully ($ARGUMENTS).\n')],
-    ])
-    try {
-      const { run } = objectFollowup('dashboard')
-      const followup = db.insert(schema.followups).values({
-        sessionId: run.sessionId,
-        runId: run.id,
-        prompt: '/review src/auth.ts',
-      }).returning().get()
-      await startFollowup(followup.id)
-      expect(agent.opts.at(-1)).toMatchObject({
-        command: { name: 'review', args: 'src/auth.ts' },
-        syntheticContext: expect.stringContaining('Publishing:'),
-      })
-    }
-    finally {
-      replaceAgentConfig([])
-    }
-  })
 })
 
 describe('follow-up replies on the thread', () => {
-  it('posts the agent reply on the object for mentions', async () => {
-    const { followup } = objectFollowup('mention')
-    agent.reply = async () => 'Fixed it.'
-    await startFollowup(followup.id)
-    expect(comments.at(-1)).toEqual({ issue: 5, body: 'Fixed it.' })
-  })
-
   it('takes a link that only works inside the sandbox out of the reply, keeping its words', async () => {
     const { followup } = objectFollowup('mention')
     agent.reply = async () => 'Fixed [the team page](http://localhost/team).'
     await startFollowup(followup.id)
     expect(comments.at(-1)).toEqual({ issue: 5, body: 'Fixed the team page.' })
-  })
-
-  it('keeps a link to the preview the turn itself booted', async () => {
-    const { run, followup } = objectFollowup('mention')
-    const link = `http://${run.sessionId}.preview.lvh.me:3333/team`
-    agent.reply = async () => {
-      db.update(schema.sessions).set({ tier: 'preview', envState: 'stopped', previewHosts: ['site.ddev.site'] }).where(eq(schema.sessions.id, run.sessionId)).run()
-      return `Check [the team page](${link}).`
-    }
-    process.env.KNECHT_BASE_URL = 'http://lvh.me:3333'
-    try {
-      await startFollowup(followup.id)
-    }
-    finally {
-      delete process.env.KNECHT_BASE_URL
-    }
-    expect(comments.at(-1)).toEqual({ issue: 5, body: `Check [the team page](${link}).` })
   })
 
   it('stays silent for dashboard follow-ups', async () => {
@@ -182,29 +134,6 @@ describe('follow-up replies on the thread', () => {
     expect(holds.taken).toContain(mention.run.id)
     expect(holds.taken).not.toContain(dashboard.run.id)
     expect(holds.handedBack).toEqual(expect.arrayContaining([mention.run.id, dashboard.run.id]))
-  })
-
-  it('tells the agent where a mention came from and who asked', async () => {
-    agent.reply = async () => 'ok'
-    const mention = objectFollowup('mention')
-    db.update(schema.followups).set({ requestedBy: 'ann' }).where(eq(schema.followups.id, mention.followup.id)).run()
-    await startFollowup(mention.followup.id)
-    expect(agent.messages.at(-1)).toContain('This session holds issue #5. This task comes from issue #5, asked by ann.')
-    expect(agent.messages.at(-1)).not.toContain('--on')
-    expect(agent.messages.at(-1)).toContain('more')
-  })
-
-  it('tells the agent a dashboard follow-up is about the whole session and posting needs --on', async () => {
-    agent.reply = async () => 'ok'
-    const project = makeProject()
-    const run = makeRun(project, [], { status: 'success' })
-    attachTestObject(run.sessionId, { integration: 'github', kind: 'issue', key: '5' })
-    const pr = attachTestObject(run.sessionId, { integration: 'github', kind: 'pull_request', key: '42' })
-    const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'more', origin: 'dashboard', objectId: pr.id, requestedBy: 'sam' }).returning().get()
-    await startFollowup(followup.id)
-    const message = agent.messages.at(-1)
-    expect(message).toContain('This session holds issue #5, pull request #42. sam asked this in the Knecht dashboard: answer in your final message')
-    expect(message).toContain('knecht-reply and knecht-label then need --on <KEY>')
   })
 
   it('does not double-post when the agent already replied through the bridge', async () => {

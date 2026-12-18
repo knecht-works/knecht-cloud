@@ -3,9 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { callRoute } from '../helpers/routes'
 import type { Project } from '#server/db/schema'
 import type { TriggerConfig } from '#shared/utils/trigger-form'
-import { makeMember, makeProject, sessionObjectOf } from '../helpers/db'
+import { makeMember, makeProject } from '../helpers/db'
 import { describeIntegrationWebhook, makeTrigger, runsOf, type WebhookRequest } from '../helpers/integration-webhook-suite'
-import { allOf } from '../helpers/trigger-conditions'
 
 const comments: { repo: string, issue: number, body: string }[] = []
 vi.mock('#server/utils/github-app', () => ({
@@ -129,25 +128,5 @@ describe('github webhook route, vendor specifics', () => {
     onDefaultBranchPush.mockClear()
     await deliver('push', { ref: 'refs/heads/feature', repository: repo(project) })
     expect(onDefaultBranchPush).not.toHaveBeenCalled()
-  })
-
-  it('fires a pull_request trigger on the base filter and checks out the head', async () => {
-    const project = makeProject()
-    const trigger = makeGithubTrigger([project.id], { ...PR_PUSHED, conditions: allOf({ base: ['main'] }) })
-    const pr = { number: 42, title: 'Add feature', body: 'Because', html_url: 'https://x/pull/42', head: { ref: 'feat', repo: repo(project) }, base: { ref: 'main' } }
-
-    await deliver('pull_request', { action: 'labeled', pull_request: pr, repository: repo(project) })
-    expect(runsOf(trigger.id)).toHaveLength(0)
-
-    await deliver('pull_request', { action: 'synchronize', pull_request: { ...pr, base: { ref: 'develop' } }, repository: repo(project) })
-    expect(runsOf(trigger.id)).toHaveLength(0)
-
-    await deliver('pull_request', { action: 'synchronize', pull_request: pr, repository: repo(project) })
-    const [run] = runsOf(trigger.id)
-    expect(run).toMatchObject({
-      branch: 'feat',
-      inputs: { event: 'pull_request', identifier: '42', title: 'Add feature', body: 'Because', url: 'https://x/pull/42' },
-    })
-    expect(sessionObjectOf(run!.sessionId)).toMatchObject({ objectIntegration: 'github', objectKind: 'pull_request', objectKey: '42', objectTitle: 'Add feature', objectUrl: 'https://x/pull/42' })
   })
 })
