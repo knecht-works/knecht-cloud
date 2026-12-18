@@ -40,7 +40,7 @@ jobs:
               data loss, errors that are swallowed, UI state that can get stuck.
             - Regressions: callers or tests that the change breaks, behavior that silently changed.
             - Missing tests for new behavior or a fixed bug.
-            - Violations of the rules in CLAUDE.md (em-dashes, comments, commit conventions, simplicity).
+            - Violations of the rules in AGENTS.md (em-dashes, comments, commit conventions, simplicity).
 
             Only report what you are confident is a real problem, and say concretely what goes wrong.
             No style nitpicks, no speculation, nothing a linter or the type checker already catches.
