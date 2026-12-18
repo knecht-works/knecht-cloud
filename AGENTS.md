@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
 
@@ -62,7 +62,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 **No AI attribution in commits.**
 
-Never add a `Co-Authored-By: Claude` trailer (or any Claude/Anthropic attribution) to commit messages. The author is always samuelreichor.
+Never add a `Co-Authored-By` trailer or any other attribution to an AI tool or its vendor (Claude, OpenCode, Antigravity, ...) to commit messages. The author is always samuelreichor.
 
 ## 6. Commit Messages
 
