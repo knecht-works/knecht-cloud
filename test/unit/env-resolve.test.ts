@@ -31,7 +31,7 @@ describe('resolveEnv', () => {
   })
 
   it('takes the package manager from detection unless a setting names another one', () => {
-    const pinned = {
+    const pinned: DetectedEnv = {
       ...generated,
       fields: { ...generated.fields, packageManager: { value: { name: 'pnpm', version: '9.1.0' }, source: 'package.json' } },
     }

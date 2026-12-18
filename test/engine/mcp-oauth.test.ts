@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { makeProject } from '../helpers/db'
 import { withOAuthMcpServer } from '../helpers/mcp-server'
+import type { OpencodeMcpServer } from '#server/utils/opencode-config'
 
 const { getMcpServer, insertMcpServer } = await import('#server/stores/mcp-servers')
 const { finishMcpOAuth, readOAuthState, startMcpOAuth } = await import('#server/utils/mcp-oauth')
@@ -45,7 +46,7 @@ describe('MCP OAuth', () => {
       const setup = await prepareMcp(project.id)
 
       expect(setup.notices).toEqual([])
-      expect(setup.servers.docs?.headers).toEqual({ Authorization: '{env:KNECHT_MCP_DOCS_0}' })
+      expect((setup.servers.docs as Extract<OpencodeMcpServer, { type: 'remote' }>).headers).toEqual({ Authorization: '{env:KNECHT_MCP_DOCS_0}' })
       expect(setup.env).toEqual({ KNECHT_MCP_DOCS_0: 'Bearer at-1' })
     })
   })

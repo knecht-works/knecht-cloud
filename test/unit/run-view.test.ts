@@ -3,7 +3,7 @@ import { withSessionEnv } from '#server/utils/run-view'
 
 const env = { webserver: 'nginx-fpm', phpVersion: null, dbType: null, dbVersion: null, nodeVersion: null, packageManager: null }
 const generated = { ...env, detected: { source: 'generated' as const, fields: {}, warnings: [] } }
-const booted = { envState: 'up' as const, tier: 'preview' as const, previewHosts: [], previewPort: null, steps: null, status: 'success' as const, projectEnv: generated, projectDevServer: null, projectPreviewPort: null }
+const booted = { envState: 'up' as const, tier: 'preview' as const, previewHosts: [], previewPort: null, steps: null, status: 'success' as const, workflowId: null, projectEnv: generated, projectDevServer: null, projectPreviewPort: null }
 
 describe('withSessionEnv', () => {
   it('a booted session has a ready preview only when it serves something', () => {

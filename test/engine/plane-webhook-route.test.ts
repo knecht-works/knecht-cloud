@@ -4,6 +4,7 @@ import { callRoute } from '../helpers/routes'
 import { makeProject, getSessionRow } from '../helpers/db'
 import { describeIntegrationWebhook, makeTrigger, replyToLastMention, runsOf, type WebhookRequest } from '../helpers/integration-webhook-suite'
 import type { TriggerConfig } from '#shared/utils/trigger-form'
+import type { SessionObject } from '#server/utils/sessions'
 import { allOf } from '../helpers/trigger-conditions'
 import { eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
@@ -88,7 +89,7 @@ function request(payload: { event: string }, secret = SECRET): WebhookRequest {
   }
 }
 
-function deliver(payload: { event: string }) {
+function deliver(payload: { event: string } & Record<string, unknown>) {
   return callRoute(handler, request(payload))
 }
 
@@ -235,7 +236,7 @@ describe('plane webhook route, vendor specifics', () => {
 
   it('joins the assignees while it works and leaves the work item with them, else hands it back', async () => {
     const project = makePlaneProject()
-    const object = { integration: 'plane', kind: 'issue', key: `${project.identifier}-12` }
+    const object: SessionObject = { integration: 'plane', kind: 'issue', key: `${project.identifier}-12` }
     const id = `wi-${project.identifier}`
     const { take, handBack } = plane.capabilities.assignee!
 

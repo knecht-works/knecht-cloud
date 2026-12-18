@@ -6,6 +6,7 @@ import { callRoute } from '../helpers/routes'
 import { execa } from 'execa'
 import { attachTestObject, makeProject, makeRun, makeSession } from '../helpers/db'
 import { github } from '../helpers/fakes/github'
+import type { GithubIssueSnapshot } from '#server/utils/github-app'
 
 vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
 const jiraApi = vi.hoisted(() => ({
@@ -273,7 +274,7 @@ describe('agent bridge', () => {
       reviewComments: [],
       parent: null,
       subIssues: [{ number: 8, title: 'Pin node' }],
-    })
+    } as unknown as GithubIssueSnapshot)
     github.uploads.set('https://private-user-images.githubusercontent.com/1/9-aaaaaaaa-1111-2222-3333-444444444444.png?jwt=x&y=1', Buffer.from('png'))
     const res = await call(sessionId, { op: 'context' })
     expect(res.status).toBe(200)

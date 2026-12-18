@@ -14,7 +14,7 @@ function makeTrigger(projectId: number) {
     steps: [{ type: 'bash', command: 'true', id: 'run' }],
     publishedAt: new Date(),
   }).returning().get()
-  return db.insert(schema.triggers).values({ source: 'github', workflowId: wf.id, projectIds: [projectId] }).returning().get()
+  return db.insert(schema.triggers).values({ source: 'git', workflowId: wf.id, projectIds: [projectId] }).returning().get()
 }
 
 describe('a session holds the objects of one piece of work', () => {

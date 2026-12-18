@@ -111,7 +111,7 @@ describe('preview access', () => {
   it('wakes a stopped preview only when someone opens the page, not for requests of a tab left open on it', async () => {
     const session = previewSession(makeProject({ previewAccess: 'public' }), 'stopped')
 
-    for (const headers of [{ 'sec-fetch-dest': 'empty', 'accept': 'text/x-vite-ping' }, { 'sec-fetch-dest': 'iframe' }, { accept: 'application/json' }]) {
+    for (const headers of [{ 'sec-fetch-dest': 'empty', 'accept': 'text/x-vite-ping' }, { 'sec-fetch-dest': 'iframe' }, { accept: 'application/json' }] as Record<string, string>[]) {
       expect((await visit(session.id, { headers })).status).toBe(503)
     }
     expect(envs.sessions('revive')).toEqual([])

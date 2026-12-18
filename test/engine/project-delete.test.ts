@@ -43,7 +43,7 @@ describe('deleteProject', () => {
     appendRunLog(runA.id, 'log A\n')
     appendRunLog(runB.id, 'log B\n')
     db.insert(schema.runSteps).values({ runId: runA.id, stepIndex: 0, stepId: 'x', type: 'bash', status: 'success' }).run()
-    db.insert(schema.followups).values({ sessionId: runA.sessionId, runId: runA.id, prompt: 'again', origin: 'followup', status: 'success' }).run()
+    db.insert(schema.followups).values({ sessionId: runA.sessionId, runId: runA.id, prompt: 'again', origin: 'dashboard', status: 'success' }).run()
     const otherRun = makeRun(other, [], { status: 'success' })
     appendRunLog(otherRun.id, 'other log\n')
 

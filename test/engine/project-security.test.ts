@@ -186,8 +186,8 @@ describe('project security', () => {
     expect(runsOf(elsewhere.id)).toEqual([])
     const [run] = runsOf(matching.id)
     expect(run!.inputs).toMatchObject({ event: 'published', identifier: 'TWIG-1', title: 'Issue in twig/twig', status: 'critical', url: 'https://example.test/TWIG-1', labels: ['craftcms/cms'] })
-    expect(run!.inputs.body).toContain('craftcms/cms 5.10.9 -> 5.11.5; brings twig/twig 3.27.0 -> 3.31.1')
-    expect(run!.inputs.body).toContain('then `composer update`')
+    expect(run!.inputs?.body).toContain('craftcms/cms 5.10.9 -> 5.11.5; brings twig/twig 3.27.0 -> 3.31.1')
+    expect(run!.inputs?.body).toContain('then `composer update`')
     expect(runsOf(projectMinimum.id)).toHaveLength(1)
 
     updateSettings({ securityMinSeverity: 'critical' })
@@ -230,8 +230,8 @@ describe('project security', () => {
     const folded = runs.find(r => r.id === waiting)!
     expect(folded.status).toBe('queued')
     expect(folded.objectVersion).toBe('PSR7-1,TWIG-2')
-    expect(folded.inputs.identifier.split(', ').sort()).toEqual(['PSR7-1', 'TWIG-2'])
-    expect(folded.inputs.body).toContain('TWIG-1')
+    expect(String(folded.inputs?.identifier).split(', ').sort()).toEqual(['PSR7-1', 'TWIG-2'])
+    expect(folded.inputs?.body).toContain('TWIG-1')
   })
 
   it('reopens a finished security session without a pull request, but starts a new one once its pull request closed', async () => {
