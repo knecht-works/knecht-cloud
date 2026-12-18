@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  aiOutputFields,
   ensureStepIds,
   isDerivedStepId,
   parseAiOutputSpec,
   renameStepReferences,
+  stepsInclude,
   stepTreeDepth,
   type Step,
   slugifyStepId,
@@ -33,6 +35,12 @@ describe('slugifyStepId / isDerivedStepId', () => {
     expect(isDerivedStepId('run_lighthouse_2', 'Run Lighthouse')).toBe(true)
     expect(isDerivedStepId('my_custom_id', 'Run Lighthouse')).toBe(false)
   })
+  it('takes only a whole number after the slug as a collision suffix', () => {
+    expect(isDerivedStepId('build_12', 'Build')).toBe(true)
+    expect(isDerivedStepId('build_2x', 'Build')).toBe(false)
+    expect(isDerivedStepId('build_x2', 'Build')).toBe(false)
+    expect(isDerivedStepId('other_12', 'Build')).toBe(false)
+  })
 })
 
 describe('renameStepReferences', () => {
@@ -57,6 +65,16 @@ describe('renameStepReferences', () => {
   })
 })
 
+describe('stepsInclude', () => {
+  it('finds a step type inside composite bodies', () => {
+    const steps = [
+      { type: 'loop', items: '2', steps: [{ type: 'if', conditions: [], then: [], else: [{ type: 'ddev-start' }] }] },
+    ] as Step[]
+    expect(stepsInclude(steps, 'ddev-start')).toBe(true)
+    expect(stepsInclude(steps, 'ai')).toBe(false)
+  })
+})
+
 describe('stepTreeDepth', () => {
   it('counts nesting through composite children', () => {
     expect(stepTreeDepth([{ type: 'bash', id: 'a', command: 'x' }])).toBe(1)
@@ -76,5 +94,14 @@ describe('parseAiOutputSpec', () => {
     expect(() => parseAiOutputSpec('summary: text')).toThrow(/Invalid type 'text'/)
     expect(() => parseAiOutputSpec('bad name: string')).toThrow(/Invalid output field name/)
     expect(() => parseAiOutputSpec('\n  \n')).toThrow(/no fields/)
+  })
+})
+
+describe('aiOutputFields', () => {
+  it('keeps the valid fields of a spec that is still being typed and skips the rest', () => {
+    expect(aiOutputFields('summary: string\nscore: num\n\nbad name: string\ntags: string[]')).toEqual([
+      { name: 'summary', type: 'string' },
+      { name: 'tags', type: 'string[]' },
+    ])
   })
 })
