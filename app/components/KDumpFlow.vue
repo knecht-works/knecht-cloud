@@ -13,7 +13,12 @@ import KSpinner from '~/components/KSpinner.vue'
 import { UButton, UIcon } from '#components'
 
 const project = defineModel<T | null | undefined>('project', { required: true })
-const props = defineProps<{ active: boolean }>()
+const props = defineProps<{
+  active: boolean
+  /** Picked before the project exists: uploaded by the caller once the project is created. */
+  pending?: File | null
+}>()
+const emit = defineEmits<{ pick: [file: File], clear: [] }>()
 
 const { dumpName, uploadKey, uploadUrl, settingsPath, upload, uploadError, progress, failure, emptyingTables, uploaded, cancel } = useProjectDump(project)
 watch(upload, (started) => {
@@ -25,10 +30,14 @@ const input = ref<HTMLInputElement>()
 function pick() {
   const file = input.value?.files?.[0]
   if (input.value) input.value.value = ''
-  if (file) start({ key: uploadKey.value, url: uploadUrl(file), file, to: settingsPath.value, quiet: true })
+  if (!file) return
+  if (project.value) start({ key: uploadKey.value, url: uploadUrl(file), file, to: settingsPath.value, quiet: true })
+  else emit('pick', file)
 }
 
-const dump = computed(() => dumpName.value ? { name: dumpName.value, size: project.value?.dbDumpSize } : null)
+const dump = computed(() => dumpName.value
+  ? { name: dumpName.value, size: project.value?.dbDumpSize }
+  : props.pending ? { name: props.pending.name, size: props.pending.size } : null)
 const editable = computed(() => props.active && !progress.value && project.value?.dbBase?.state === 'ready' ? dump.value : null)
 const { tables, hasTables, selected, summary, loadError, emptying, emptyError, empty } = useDumpReview(() => project.value?.id, editable)
 
@@ -88,10 +97,18 @@ defineExpose({
           class="flex-none text-xs tabular-nums text-dimmed"
         >{{ formatBytes(dump.size) }}</span>
         <KIconButton
+          v-if="project"
           size="xs"
           icon="i-lucide-refresh-cw"
           label="Replace dump"
           @click="input?.click()"
+        />
+        <KIconButton
+          v-else
+          size="xs"
+          icon="i-lucide-x"
+          label="Remove dump"
+          @click="emit('clear')"
         />
       </KInset>
       <div v-else>
@@ -102,7 +119,7 @@ defineExpose({
           @click="input?.click()"
         />
         <p class="mt-2 text-xs text-muted">
-          A .sql, .sql.gz or .zip file. It is imported right after the upload.
+          A .sql, .sql.gz or .zip file. {{ project ? 'It is imported right after the upload.' : 'It is imported once the project is created.' }}
         </p>
       </div>
       <KAlertBanner

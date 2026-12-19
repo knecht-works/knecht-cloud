@@ -9,6 +9,7 @@ import { useFetch, navigateTo, $fetch } from '#imports'
 import { useBranchPicker } from '~/composables/useBranchPicker'
 import { useProjects } from '~/composables/useProjects'
 import { useProjectDump, type DumpProject } from '~/composables/useProjectDump'
+import { useUploads } from '~/composables/useUploads'
 import { onLiveTopics } from '~/composables/useLiveTopics'
 import { parseEnvText } from '#shared/utils/env'
 import { errMsg } from '~/utils/dashboard'
@@ -122,7 +123,9 @@ watch(step, () => {
 const canOpenStep = (i: number) => !project.value && i !== stepIndex.value && i <= reachedIndex.value
 const stepComplete = (i: number) => step.value === 'done' || (i !== stepIndex.value && i < reachedIndex.value)
 
-const { upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, uploaded: dumpUploaded } = useProjectDump(project)
+const { upload: dumpUpload, uploadKey, uploadUrl, settingsPath, uploadError: dumpUploadError, progress: dumpProgress, uploaded: dumpUploaded } = useProjectDump(project)
+const { start: startUpload } = useUploads()
+const pendingDump = ref<File | null>(null)
 // The finished upload carries the started import, so the progress goes on without a gap.
 watch(dumpUpload, (started) => {
   started?.promise.then(dumpUploaded, () => {})
@@ -164,7 +167,8 @@ async function create() {
       },
     })
     emit('created')
-    step.value = resolvedEnv.value.hasDb.value ? 'database' : 'done'
+    if (pendingDump.value) startUpload({ key: uploadKey.value, url: uploadUrl(pendingDump.value), file: pendingDump.value, to: settingsPath.value, quiet: true })
+    else step.value = 'done'
   }
   catch (e) {
     createError.value = errMsg(e, 'Failed to create the project. Please try again.')
@@ -217,6 +221,7 @@ watch(open, (isOpen) => {
   previewPort.value = ''
   database.value = null
   createError.value = null
+  pendingDump.value = null
 })
 </script>
 
@@ -381,12 +386,25 @@ watch(open, (isOpen) => {
           </KAlertBanner>
         </div>
 
-        <KDumpFlow
+        <div
           v-else-if="step === 'database'"
-          ref="dumpFlow"
-          v-model:project="project"
-          active
-        />
+          class="flex flex-col gap-4"
+        >
+          <KDumpFlow
+            ref="dumpFlow"
+            v-model:project="project"
+            active
+            :pending="pendingDump"
+            @pick="file => { pendingDump = file }"
+            @clear="() => { pendingDump = null }"
+          />
+          <KAlertBanner
+            v-if="createError"
+            icon="i-lucide-triangle-alert"
+          >
+            {{ createError }}
+          </KAlertBanner>
+        </div>
 
         <div
           v-else
@@ -437,7 +455,15 @@ watch(open, (isOpen) => {
         @click="() => { step = 'commands' }"
       />
       <UButton
-        v-else-if="step === 'commands'"
+        v-else-if="step === 'commands' && resolvedEnv.hasDb.value"
+        size="lg"
+        label="Continue"
+        color="primary"
+        :disabled="!!commandsError"
+        @click="() => { step = 'database' }"
+      />
+      <UButton
+        v-else-if="step === 'commands' || (step === 'database' && !project)"
         size="lg"
         label="Create project"
         color="primary"
