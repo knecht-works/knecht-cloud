@@ -1,5 +1,7 @@
+import { createReadStream } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { constants, gunzipSync } from 'node:zlib'
+import { pipeline, type Readable } from 'node:stream'
+import { constants, createGunzip, gunzipSync } from 'node:zlib'
 import { openPromise as openZip, type Entry, type ZipFile } from 'yauzl'
 
 export type DumpFormat = 'sql' | 'gzip' | 'zip'
@@ -37,6 +39,19 @@ export function zipSqlEntry(zip: ZipFile): Promise<Entry> {
     zip.on('error', reject)
     zip.readEntry()
   })
+}
+
+/** The SQL the file holds, whichever way it is packed. */
+export async function readDump(file: string): Promise<Readable> {
+  const format = await dumpFormat(file)
+  if (format === 'zip') {
+    const zip = await openZip(file, { lazyEntries: true })
+    const stream = await zip.openReadStreamPromise(await zipSqlEntry(zip))
+    zip.close()
+    return stream
+  }
+  const raw = createReadStream(file)
+  return format === 'gzip' ? pipeline(raw, createGunzip(), () => {}) : raw
 }
 
 async function zipSqlHead(file: string): Promise<Buffer> {
