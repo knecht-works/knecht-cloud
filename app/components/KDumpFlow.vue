@@ -32,9 +32,10 @@ const dump = computed(() => dumpName.value ? { name: dumpName.value, size: proje
 const editable = computed(() => props.active && !progress.value && project.value?.dbBase?.state === 'ready' ? dump.value : null)
 const { tables, hasTables, selected, summary, loadError, emptying, emptyError, empty } = useDumpReview(() => project.value?.id, editable)
 
-async function run() {
+async function run(): Promise<boolean> {
   const started = await empty()
   if (started) uploaded(started)
+  return !!started
 }
 
 defineExpose({

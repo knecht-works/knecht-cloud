@@ -111,6 +111,9 @@ const STEPS = computed((): { key: StepKey, label: string }[] => [
 const stepIndex = computed(() => STEPS.value.findIndex(s => s.key === step.value))
 const hasEnv = computed(() => !!(envText.value.trim() || database.value))
 const dumpFlow = useTemplateRef('dumpFlow')
+async function emptyTables() {
+  if (await dumpFlow.value?.run()) step.value = 'done'
+}
 
 const reachedIndex = ref(0)
 watch(step, () => {
@@ -461,7 +464,7 @@ watch(open, (isOpen) => {
           label="Empty tables"
           :loading="dumpFlow.emptying"
           :disabled="!dumpFlow.selected.length"
-          @click="dumpFlow.run"
+          @click="emptyTables"
         />
       </template>
       <template v-else>

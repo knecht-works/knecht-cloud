@@ -8,6 +8,10 @@ import { UButton } from '#components'
 const open = defineModel<boolean>('open', { required: true })
 const project = defineModel<T | null | undefined>('project', { required: true })
 const flow = useTemplateRef('flow')
+
+async function run() {
+  if (await flow.value?.run()) open.value = false
+}
 </script>
 
 <template>
@@ -33,7 +37,7 @@ const flow = useTemplateRef('flow')
         label="Empty tables"
         :loading="flow.emptying"
         :disabled="!flow.selected.length"
-        @click="flow.run"
+        @click="run"
       />
     </template>
   </KModal>
