@@ -23,7 +23,10 @@ vi.mock('#server/daemon/db-base', async importOriginal => ({
   cloneDbBase: async (_sessionId: number, base: { volume: string }) => {
     dbVolumes.cloned.push(base.volume)
   },
-  readyDbBase: async () => dbVolumes.base,
+  sessionDbBase: async () => {
+    if (!dbVolumes.base) throw new Error('The import of the project\'s database dump failed: boom')
+    return dbVolumes.base
+  },
   restoreDbVolume: async (_sessionId: number, archive: string) => {
     dbVolumes.restored.push(archive)
   },
@@ -51,7 +54,7 @@ vi.mock('#server/git', async () => {
 const { db, schema } = await import('#server/db')
 const { archiveEnv, archiveExpiresAt, archiveStaleEnvs, bootEnv, deleteEnv, envTransition, reapExpiredArchives, rebootEnv, rehydrateEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview, stopEnv } = await import('#server/daemon/envs')
 const { cancelOperation, inMailbox, OperationCancelled, SessionGone } = await import('#server/daemon/session-env')
-const { projectDumpDir, sessionArchiveDir, sessionCheckoutDir } = await import('#server/utils/storage')
+const { sessionArchiveDir, sessionCheckoutDir } = await import('#server/utils/storage')
 const { updateSettings } = await import('#server/utils/settings')
 const { ddevStartAction } = await import('#server/workflows/actions/ddev-start')
 
@@ -85,11 +88,10 @@ describe('bootEnv', () => {
     waitForDevServer.mockImplementationOnce(async () => {
       seen.push('dev server answers')
     })
-    await bootEnv(session.id, { dbFile: '/dumps/db.sql.gz', projectCommands: 'pnpm install', stepCommands: 'pnpm run build' })
+    await bootEnv(session.id, { projectCommands: 'pnpm install', stepCommands: 'pnpm run build' })
     expectInOrder(seen, [
       'start',
       'supervisorctl stop webextradaemons:knecht-dev',
-      'ddev import-db --file=/dumps/db.sql.gz',
       'bash -lc pnpm install',
       'bash -lc pnpm run build',
       'supervisorctl start webextradaemons:knecht-dev',
@@ -108,15 +110,14 @@ describe('bootEnv', () => {
       if (event.op === 'start') filledAtStart = [...dbVolumes.cloned, ...dbVolumes.restored]
       return apply()
     }
-    await bootEnv(session.id, { dbFile: null, projectCommands: '', ...source })
+    await bootEnv(session.id, { projectCommands: '', ...source })
     expect(filledAtStart).toEqual([volume])
   })
 
   it('tags the boot commands with the run, so a cancel finds them, but not the dev server', async () => {
     const session = freshSession(makeProject())
-    await bootEnv(session.id, { dbFile: '/dumps/db.sql.gz', projectCommands: 'pnpm install', stepCommands: 'pnpm run build', runId: 42 })
+    await bootEnv(session.id, { projectCommands: 'pnpm install', stepCommands: 'pnpm run build', runId: 42 })
     const tag = { KNECHT_RUN_TAG: '42' }
-    expect(sandbox.envOf('ddev import-db --file=/dumps/db.sql.gz')).toEqual(tag)
     expect(sandbox.envOf('bash -lc pnpm install')).toEqual(tag)
     expect(sandbox.envOf('bash -lc pnpm run build')).toEqual(tag)
     expect(sandbox.envOf('supervisorctl stop webextradaemons:knecht-dev')).toBeUndefined()
@@ -129,7 +130,7 @@ describe('bootEnv', () => {
     // A cancelled `docker exec` client can still report exit code 0.
     sandbox.whenRun('bash -lc ddev npm install', () => cancel.abort())
     const log: string[] = []
-    await expect(bootEnv(session.id, { dbFile: null, projectCommands: 'ddev npm install\nddev craft up', log: text => log.push(text), signal: cancel.signal })).rejects.toThrow()
+    await expect(bootEnv(session.id, { projectCommands: 'ddev npm install\nddev craft up', log: text => log.push(text), signal: cancel.signal })).rejects.toThrow()
     expect(sandbox.commands()).not.toContain('bash -lc ddev craft up')
     expect(log.join('')).not.toContain('ddev craft up')
     expect(sandbox.stacks.get(session.id)).toBe('stopped')
@@ -143,7 +144,7 @@ describe('bootEnv', () => {
       cancel.abort()
       seen = envTransition(session.id)
     })
-    await expect(inMailbox(session.id, 'booting', () => bootEnv(session.id, { dbFile: null, projectCommands: 'pnpm install', signal: cancel.signal }))).rejects.toThrow()
+    await expect(inMailbox(session.id, 'booting', () => bootEnv(session.id, { projectCommands: 'pnpm install', signal: cancel.signal }))).rejects.toThrow()
     expect(seen).toBe('stopping')
     expect(envTransition(session.id)).toBeNull()
   })
@@ -154,7 +155,7 @@ describe('bootEnv', () => {
     sandbox.whenRun('bash -lc pnpm install', () => {
       stop = stopEnv(session.id)
     })
-    await inMailbox(session.id, 'booting', () => bootEnv(session.id, { dbFile: null, projectCommands: 'pnpm install' }))
+    await inMailbox(session.id, 'booting', () => bootEnv(session.id, { projectCommands: 'pnpm install' }))
     expect(getSessionRow(session.id).envState).toBe('up')
     expect(sandbox.isRunning(session.id)).toBe(true)
     await stop
@@ -170,7 +171,7 @@ describe('bootEnv', () => {
       cancel.abort()
       signal?.throwIfAborted()
     })
-    await expect(bootEnv(session.id, { dbFile: null, projectCommands: '', signal: cancel.signal })).rejects.toThrow()
+    await expect(bootEnv(session.id, { projectCommands: '', signal: cancel.signal })).rejects.toThrow()
     expect(sandbox.stacks.get(session.id)).toBe('stopped')
     expect(noteDevServerUse).not.toHaveBeenCalled()
   })
@@ -179,7 +180,7 @@ describe('bootEnv', () => {
     const session = freshSession(makeProject())
     db.update(schema.sessions).set({ envState: 'archived' }).where(eq(schema.sessions.id, session.id)).run()
     waitForDevServer.mockRejectedValueOnce(new Error('did not answer'))
-    await expect(bootEnv(session.id, { dbFile: null, projectCommands: '' })).rejects.toThrow('did not answer')
+    await expect(bootEnv(session.id, { projectCommands: '' })).rejects.toThrow('did not answer')
     expect(sandbox.stacks.get(session.id)).toBe('stopped')
     expect(getSessionRow(session.id).envState).toBe('archived')
   })
@@ -191,7 +192,7 @@ describe('bootEnv', () => {
     breakDevServer()
     devServerOutput.mockResolvedValueOnce('Error: Request failed with status 403: rate limit exceeded\n')
     const log: string[] = []
-    await expect(bootEnv(session.id, { dbFile: null, projectCommands: '', log: text => log.push(text) })).rejects.toThrow()
+    await expect(bootEnv(session.id, { projectCommands: '', log: text => log.push(text) })).rejects.toThrow()
     expect(log.join('')).toContain('rate limit exceeded')
   })
 })
@@ -216,7 +217,7 @@ describe('a dead web container', () => {
       return `\n▶ The web container ran out of memory (startFailed: ${opts.startFailed})\n`
     })
     const log: string[] = []
-    await expect(bootEnv(session.id, { dbFile: null, projectCommands: 'npm run build', log: text => log.push(text) })).rejects.toThrow()
+    await expect(bootEnv(session.id, { projectCommands: 'npm run build', log: text => log.push(text) })).rejects.toThrow()
     expect(log.join('')).toContain(`ran out of memory (startFailed: ${startFailed})`)
     expect(stoppedBeforeRead).toBe(false)
     expect(sandbox.ops(session.id)).toContain('stop')
@@ -229,7 +230,7 @@ describe('a dead web container', () => {
       if (event.op === 'start') cancel.abort(new Error('cancelled'))
       return apply()
     }
-    await expect(bootEnv(session.id, { dbFile: null, projectCommands: '', signal: cancel.signal })).rejects.toThrow()
+    await expect(bootEnv(session.id, { projectCommands: '', signal: cancel.signal })).rejects.toThrow()
     expect(webContainerFailure).not.toHaveBeenCalled()
   })
 })
@@ -300,6 +301,23 @@ describe('ddev-start action', () => {
     sandbox.failing.clear()
     await ddevStartAction.run({ type: 'ddev-start' }, rt)
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview', wakeOnVisit: true })
+  })
+
+  it('copies the project\'s base into a session of a project with a dump', async () => {
+    dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
+    const session = freshSession(project)
+    await bootStep(project, session.id, new AbortController().signal)
+    expect(dbVolumes.cloned).toEqual(['knecht-base-1'])
+    expect(sandbox.commands(session.id).filter(c => c.startsWith('ddev import-db'))).toEqual([])
+  })
+
+  it('fails the boot with the import\'s error instead of importing the dump itself', async () => {
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
+    const session = freshSession(project)
+    await expect(bootStep(project, session.id, new AbortController().signal)).rejects.toThrow('The import of the project\'s database dump failed: boom')
+    expect(sandbox.ops(session.id)).not.toContain('start')
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'code' })
   })
 
   it('only revives a session that is already a preview', async () => {
@@ -413,7 +431,7 @@ describe('deleteEnv', () => {
       db.delete(schema.sessions).where(eq(schema.sessions.id, session.id)).run()
       deleted = deleteEnv(session.id)
     })
-    await expect(inMailbox(session.id, 'booting', () => bootEnv(session.id, { dbFile: null, projectCommands: 'pnpm install', signal: cancel.signal }))).rejects.toThrow()
+    await expect(inMailbox(session.id, 'booting', () => bootEnv(session.id, { projectCommands: 'pnpm install', signal: cancel.signal }))).rejects.toThrow()
     await deleted
     expectInOrder(sandbox.ops(session.id), ['stop', 'remove'])
     expect(sandbox.stacks.has(session.id)).toBe(false)
@@ -428,7 +446,7 @@ describe('deleteEnv', () => {
       db.delete(schema.sessions).where(eq(schema.sessions.id, session.id)).run()
       deleted = deleteEnv(session.id)
     })
-    await expect(inMailbox(session.id, 'booting', () => bootEnv(session.id, { dbFile: null, projectCommands: 'pnpm install\npnpm run build' }))).rejects.toBeInstanceOf(SessionGone)
+    await expect(inMailbox(session.id, 'booting', () => bootEnv(session.id, { projectCommands: 'pnpm install\npnpm run build' }))).rejects.toBeInstanceOf(SessionGone)
     await deleted
     expect(sandbox.commands()).not.toContain('bash -lc pnpm run build')
   })
@@ -558,28 +576,30 @@ describe('archive and restore', () => {
   })
 
   it.each([
-    { from: 'its archived volume', files: ['db-mariadb.tar.gz', 'db.sql.gz'], volume: 'db-mariadb.tar.gz', dump: null },
-    { from: 'its archived dump', files: ['db.sql.gz'], volume: null, dump: 'archive' },
-    { from: 'the project\'s base', files: [], base: true, volume: null, dump: null },
-    { from: 'the project dump', files: [], volume: null, dump: 'project' },
-    { from: 'nowhere once the project dump is gone', files: [], dumpGone: true, volume: null, dump: null },
-  ] as const)('restores the database of an archived preview from $from', async ({ files, volume, dump, ...source }) => {
-    if ('base' in source) dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
-    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
-    mkdirSync(projectDumpDir(project.id), { recursive: true })
-    if (!('dumpGone' in source)) writeFileSync(join(projectDumpDir(project.id), 'project.sql.gz'), '')
-    const { session } = stoppedCheckout('', project)
+    { from: 'its archived volume', dump: true, volume: 'db-mariadb.tar.gz', base: false },
+    { from: 'the project\'s base', dump: true, volume: null, base: true },
+    { from: 'nowhere when the project has no dump', dump: false, volume: null, base: false },
+  ])('restores the database of an archived preview from $from', async ({ dump, volume, base }) => {
+    dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
+    const { session } = stoppedCheckout('', makeProject({ dbDumpPath: dump ? '/uploads/project.sql.gz' : null }))
     db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
     await archiveEnv(session.id)
     const archiveDir = sessionArchiveDir(session.id)
-    for (const file of files) writeFileSync(join(archiveDir, file), '')
+    if (volume) writeFileSync(join(archiveDir, volume), '')
 
     await rehydrateEnv(session.id)
 
     expect(dbVolumes.restored).toEqual(volume ? [join(archiveDir, volume)] : [])
-    expect(dbVolumes.cloned).toEqual('base' in source ? ['knecht-base-1'] : [])
-    const dumps = { archive: join(archiveDir, 'db.sql.gz'), project: join(projectDumpDir(project.id), 'project.sql.gz') }
-    expect(sandbox.commands(session.id).filter(c => c.startsWith('ddev import-db'))).toEqual(dump ? [`ddev import-db --file=${dumps[dump]}`] : [])
+    expect(dbVolumes.cloned).toEqual(base ? ['knecht-base-1'] : [])
+    expect(sandbox.commands(session.id).filter(c => c.startsWith('ddev import-db'))).toEqual([])
+  })
+
+  it('fails the restore with the import\'s error when the project\'s base cannot be used', async () => {
+    const { session } = stoppedCheckout('', makeProject({ dbDumpPath: '/uploads/project.sql.gz' }))
+    db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
+    await archiveEnv(session.id)
+    await expect(rehydrateEnv(session.id)).rejects.toThrow('The import of the project\'s database dump failed: boom')
+    expect(sandbox.ops(session.id)).not.toContain('start')
   })
 
   it('puts a cancelled restore back to archived and keeps the archive', async () => {
