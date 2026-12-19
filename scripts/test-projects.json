@@ -1,0 +1,430 @@
+{
+  "knecht-works/test-bun": {
+    "urlMode": "env",
+    "bootCommands": "bun install",
+    "devServer": "bun dev",
+    "previewPort": 3000
+  },
+  "knecht-works/test-craftcms": {
+    "envVars": [
+      {
+        "key": "CRAFT_ENVIRONMENT",
+        "value": "dev"
+      },
+      {
+        "key": "CRAFT_APP_ID",
+        "value": "CraftCMS--7eff35ee-35a7-41a9-bae2-3ddcbf09388c"
+      },
+      {
+        "key": "CRAFT_SECURITY_KEY",
+        "value": "dOevZSCQY1Cfy1w60CIS0-99MbIx_vVe"
+      },
+      {
+        "key": "CRAFT_DEV_MODE",
+        "value": "true"
+      },
+      {
+        "key": "CRAFT_ALLOW_ADMIN_CHANGES",
+        "value": "true"
+      },
+      {
+        "key": "CRAFT_DISALLOW_ROBOTS",
+        "value": "true"
+      },
+      {
+        "key": "CRAFT_WEB_ROOT",
+        "value": "/var/www/html/web"
+      },
+      {
+        "key": "CRAFT_DB_PASSWORD",
+        "value": "db"
+      },
+      {
+        "key": "CRAFT_DB_DATABASE",
+        "value": "db"
+      },
+      {
+        "key": "CRAFT_DB_DRIVER",
+        "value": "mysql"
+      },
+      {
+        "key": "CRAFT_DB_PORT",
+        "value": "3306"
+      },
+      {
+        "key": "CRAFT_DB_SERVER",
+        "value": "db"
+      },
+      {
+        "key": "CRAFT_DB_USER",
+        "value": "db"
+      },
+      {
+        "key": "CRAFT_BASE_CP_URL",
+        "value": "https://cp.craftcms.ddev.site"
+      },
+      {
+        "key": "PRIMARY_SITE_URL",
+        "value": "https://en.craftcms.ddev.site"
+      },
+      {
+        "key": "PRIMARY_SITE_URL_DE",
+        "value": "https://de.craftcms.ddev.site"
+      },
+      {
+        "key": "MAILPIT_SMTP_PORT",
+        "value": "1025"
+      },
+      {
+        "key": "MAILPIT_SMTP_HOSTNAME",
+        "value": "127.0.0.1"
+      },
+      {
+        "key": "CRAFT_DEFAULT_COOKIE_DOMAIN",
+        "value": ""
+      }
+    ],
+    "urlMode": "env",
+    "bootCommands": "ddev composer install\nddev npm ci\nddev npm run build\nddev craft up",
+    "devServer": "npm run dev",
+    "previewPort": 3000
+  },
+  "knecht-works/test-craftcms6": {
+    "envVars": [
+      {
+        "key": "APP_NAME",
+        "value": "Craft CMS"
+      },
+      {
+        "key": "APP_ENV",
+        "value": "local"
+      },
+      {
+        "key": "APP_KEY",
+        "value": "base64:8iKJpTvGSjHVNQGIOzMpltr4XqLcUljaI8dN31LdqEU="
+      },
+      {
+        "key": "APP_DEBUG",
+        "value": "true"
+      },
+      {
+        "key": "APP_URL",
+        "value": "https://test-craftcms6.ddev.site"
+      },
+      {
+        "key": "PRIMARY_SITE_URL",
+        "value": "https://en.craftcms6.ddev.site"
+      },
+      {
+        "key": "PRIMARY_SITE_URL_DE",
+        "value": "https://de.craftcms6.ddev.site"
+      },
+      {
+        "key": "CRAFT_BASE_CP_URL",
+        "value": "https://cp.craftcms6.ddev.site"
+      },
+      {
+        "key": "DB_CONNECTION",
+        "value": "mysql"
+      },
+      {
+        "key": "DB_HOST",
+        "value": "db"
+      },
+      {
+        "key": "DB_PORT",
+        "value": "3306"
+      },
+      {
+        "key": "DB_DATABASE",
+        "value": "db"
+      },
+      {
+        "key": "DB_USERNAME",
+        "value": "db"
+      },
+      {
+        "key": "DB_PASSWORD",
+        "value": "db"
+      },
+      {
+        "key": "SESSION_DRIVER",
+        "value": "file"
+      },
+      {
+        "key": "CACHE_STORE",
+        "value": "file"
+      }
+    ],
+    "urlMode": "env",
+    "bootCommands": "ddev composer install\nddev npm ci\nddev npm run build\nddev artisan craft:up --no-interaction",
+    "devServer": "npm run dev",
+    "previewPort": 5173
+  },
+  "knecht-works/test-drupal10": {
+    "urlMode": "env",
+    "bootCommands": "ddev composer install && ddev drush cr\nddev npm install && ddev npm run build",
+    "devServer": "npm run dev",
+    "previewPort": 5173
+  },
+  "knecht-works/test-drupal11": {
+    "urlMode": "env",
+    "bootCommands": "ddev composer install && ddev drush cr\nddev npm install && ddev npm run build",
+    "devServer": "npm run dev",
+    "previewPort": 5173
+  },
+  "knecht-works/test-kirby": {
+    "urlMode": "env",
+    "bootCommands": "ddev composer install\nddev npm install && ddev npm run build",
+    "devServer": "npm run dev",
+    "previewPort": 5173
+  },
+  "knecht-works/test-kirby-mise": {
+    "urlMode": "env",
+    "bootCommands": "composer install\npnpm install --frozen-lockfile\ntest -f .env || sed \"s|^APP_URL=.*|APP_URL=$KNECHT_PREVIEW_URL|\" .env.example > .env",
+    "packageManager": "pnpm",
+    "devServer": "trap 'kill 0' EXIT; pnpm run dev:kirby & pnpm run dev:vite --host 0.0.0.0",
+    "previewPort": 3000
+  },
+  "knecht-works/test-laravel": {
+    "envVars": [
+      {
+        "key": "APP_NAME",
+        "value": "test-laravel"
+      },
+      {
+        "key": "APP_ENV",
+        "value": "local"
+      },
+      {
+        "key": "APP_KEY",
+        "value": "base64:PWgFd0z8LTQ8Eba3pIJ+JGqA/Mm9hNzASNGg4UxjQT8="
+      },
+      {
+        "key": "APP_DEBUG",
+        "value": "true"
+      },
+      {
+        "key": "APP_URL",
+        "value": "$KNECHT_PREVIEW_URL"
+      },
+      {
+        "key": "APP_LOCALE",
+        "value": "en"
+      },
+      {
+        "key": "APP_FALLBACK_LOCALE",
+        "value": "en"
+      },
+      {
+        "key": "APP_FAKER_LOCALE",
+        "value": "en_US"
+      },
+      {
+        "key": "APP_MAINTENANCE_DRIVER",
+        "value": "file"
+      },
+      {
+        "key": "BCRYPT_ROUNDS",
+        "value": "12"
+      },
+      {
+        "key": "LOG_CHANNEL",
+        "value": "stack"
+      },
+      {
+        "key": "LOG_STACK",
+        "value": "single"
+      },
+      {
+        "key": "LOG_DEPRECATIONS_CHANNEL",
+        "value": "null"
+      },
+      {
+        "key": "LOG_LEVEL",
+        "value": "debug"
+      },
+      {
+        "key": "DB_CONNECTION",
+        "value": "mysql"
+      },
+      {
+        "key": "DB_HOST",
+        "value": "db"
+      },
+      {
+        "key": "DB_PORT",
+        "value": "3306"
+      },
+      {
+        "key": "DB_DATABASE",
+        "value": "db"
+      },
+      {
+        "key": "DB_USERNAME",
+        "value": "db"
+      },
+      {
+        "key": "DB_PASSWORD",
+        "value": "db"
+      },
+      {
+        "key": "SESSION_DRIVER",
+        "value": "database"
+      },
+      {
+        "key": "SESSION_LIFETIME",
+        "value": "120"
+      },
+      {
+        "key": "SESSION_ENCRYPT",
+        "value": "false"
+      },
+      {
+        "key": "SESSION_PATH",
+        "value": "/"
+      },
+      {
+        "key": "SESSION_DOMAIN",
+        "value": "null"
+      },
+      {
+        "key": "BROADCAST_CONNECTION",
+        "value": "log"
+      },
+      {
+        "key": "FILESYSTEM_DISK",
+        "value": "local"
+      },
+      {
+        "key": "QUEUE_CONNECTION",
+        "value": "database"
+      },
+      {
+        "key": "CACHE_STORE",
+        "value": "database"
+      },
+      {
+        "key": "MEMCACHED_HOST",
+        "value": "127.0.0.1"
+      },
+      {
+        "key": "REDIS_CLIENT",
+        "value": "phpredis"
+      },
+      {
+        "key": "REDIS_HOST",
+        "value": "127.0.0.1"
+      },
+      {
+        "key": "REDIS_PASSWORD",
+        "value": "null"
+      },
+      {
+        "key": "REDIS_PORT",
+        "value": "6379"
+      },
+      {
+        "key": "MAIL_MAILER",
+        "value": "smtp"
+      },
+      {
+        "key": "MAIL_SCHEME",
+        "value": "null"
+      },
+      {
+        "key": "MAIL_HOST",
+        "value": "127.0.0.1"
+      },
+      {
+        "key": "MAIL_PORT",
+        "value": "1025"
+      },
+      {
+        "key": "MAIL_USERNAME",
+        "value": "null"
+      },
+      {
+        "key": "MAIL_PASSWORD",
+        "value": "null"
+      },
+      {
+        "key": "MAIL_FROM_ADDRESS",
+        "value": "hello@example.com"
+      },
+      {
+        "key": "MAIL_FROM_NAME",
+        "value": "${APP_NAME}"
+      },
+      {
+        "key": "AWS_ACCESS_KEY_ID",
+        "value": ""
+      },
+      {
+        "key": "AWS_SECRET_ACCESS_KEY",
+        "value": ""
+      },
+      {
+        "key": "AWS_DEFAULT_REGION",
+        "value": "us-east-1"
+      },
+      {
+        "key": "AWS_BUCKET",
+        "value": ""
+      },
+      {
+        "key": "AWS_USE_PATH_STYLE_ENDPOINT",
+        "value": "false"
+      },
+      {
+        "key": "VITE_APP_NAME",
+        "value": "${APP_NAME}"
+      }
+    ],
+    "urlMode": "env",
+    "bootCommands": "ddev composer install\nddev npm install && ddev npm run build\nddev artisan migrate --force\n",
+    "devServer": "npm run dev",
+    "previewPort": 5173
+  },
+  "knecht-works/test-no-ddev": {
+    "envVars": [
+      {
+        "key": "DATABASE_URL",
+        "value": "mysql://db:db@db:3306/db"
+      }
+    ],
+    "urlMode": "env",
+    "bootCommands": "pnpm install",
+    "packageManager": "pnpm",
+    "devServer": "pnpm run dev",
+    "previewPort": 3000
+  },
+  "knecht-works/test-php": {
+    "urlMode": "env",
+    "bootCommands": "ddev composer install\nddev npm install && ddev npm run build",
+    "devServer": "npm run dev",
+    "previewPort": 5173
+  },
+  "knecht-works/test-typo3": {
+    "envVars": [
+      {
+        "key": "TYPO3_CONTEXT",
+        "value": "Development"
+      },
+      {
+        "key": "VITE_SERVER_URI",
+        "value": "$KNECHT_DEV_SERVER_URL"
+      }
+    ],
+    "urlMode": "env",
+    "bootCommands": "ddev composer install\nddev npm install && ddev npm run build",
+    "devServer": "npm run dev",
+    "previewPort": 5173
+  },
+  "knecht-works/test-wordpress": {
+    "urlMode": "rewrite",
+    "bootCommands": "ddev composer install\nddev npm install && ddev npm run build",
+    "devServer": "npm run dev",
+    "previewPort": 5173
+  }
+}
