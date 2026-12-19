@@ -89,6 +89,13 @@ describe('sessionDbBase', () => {
     expect(await sessionDbBase(project.id, site(), () => {})).toEqual({ volume: ready.volume, database: 'mariadb:11.8' })
   })
 
+  it('takes ddev\'s default database for a config that names a version without a type, as ddev does', async () => {
+    const project = makeProject()
+    setProjectDbBase(project.id, ready)
+    const versionOnly = checkout('name: site\ndatabase:\n  version: "10.6"\n')
+    expect(await sessionDbBase(project.id, versionOnly, () => {})).toEqual({ volume: ready.volume, database: 'mariadb:11.8' })
+  })
+
   it('refuses a session that pins another database version', async () => {
     const project = projectWithDump()
     setProjectDbBase(project.id, ready)
