@@ -594,6 +594,20 @@ describe('archive and restore', () => {
     expect(sandbox.commands(session.id).filter(c => c.startsWith('ddev import-db'))).toEqual([])
   })
 
+  it('says so when an archived preview holds its database only as a db.sql.gz, which is no longer restored', async () => {
+    dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
+    const { session } = stoppedCheckout('', makeProject({ dbDumpPath: '/uploads/project.sql.gz' }))
+    db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
+    await archiveEnv(session.id)
+    writeFileSync(join(sessionArchiveDir(session.id), 'db.sql.gz'), '')
+    const log: string[] = []
+
+    await rehydrateEnv(session.id, text => log.push(text))
+
+    expect(log.join('')).toContain('database of this session was archived as db.sql.gz, which Knecht no longer restores')
+    expect(dbVolumes.cloned).toEqual(['knecht-base-1'])
+  })
+
   it('fails the restore with the import\'s error when the project\'s base cannot be used', async () => {
     const { session } = stoppedCheckout('', makeProject({ dbDumpPath: '/uploads/project.sql.gz' }))
     db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
