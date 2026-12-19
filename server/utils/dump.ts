@@ -4,7 +4,6 @@ import { openPromise as openZip, type Entry, type ZipFile } from 'yauzl'
 
 export type DumpFormat = 'sql' | 'gzip' | 'zip'
 
-const ACCEPTED = 'Upload a plain SQL dump as .sql, .sql.gz or .zip.'
 const HEAD_BYTES = 4096
 // Enough compressed input to inflate the first kilobytes of any dump.
 const GZIP_HEAD_BYTES = 64 * 1024
@@ -34,7 +33,7 @@ export function zipSqlEntry(zip: ZipFile): Promise<Entry> {
       if (/\.sql$/i.test(entry.fileName) && !entry.fileName.startsWith('__MACOSX/')) resolve(entry)
       else zip.readEntry()
     })
-    zip.on('end', () => reject(new Error('The zip file holds no .sql dump.')))
+    zip.on('end', () => reject(new Error('The zip holds no .sql file.')))
     zip.on('error', reject)
     zip.readEntry()
   })
@@ -68,26 +67,26 @@ async function sqlHead(file: string): Promise<Buffer> {
     return gunzipSync(packed, { finishFlush: constants.Z_SYNC_FLUSH }).subarray(0, HEAD_BYTES)
   }
   catch (e) {
-    throw new Error(`The gzip file cannot be read: ${(e as Error).message}`, { cause: e })
+    throw new Error('The gzip file is damaged.', { cause: e })
   }
 }
 
 function headRejection(head: Buffer, postgres: boolean): string | null {
-  if (!head.length) return `The dump is empty. ${ACCEPTED}`
+  if (!head.length) return 'The dump is empty.'
   if (head.subarray(0, 5).toString('latin1') === 'PGDMP') {
-    return 'This is a PostgreSQL dump in the custom format (pg_dump -Fc). Export it as plain SQL: pg_dump without -F, or pg_restore -f dump.sql.'
+    return 'A custom-format pg_dump. Export plain SQL: pg_dump without -F.'
   }
   const bom = head.length >= 2 ? head.readUInt16BE(0) : 0
   if (bom === 0xfffe || bom === 0xfeff) {
-    return 'The dump is encoded as UTF-16 (PowerShell writes that with ">"), which the database cannot read. Export it as UTF-8.'
+    return 'The dump is UTF-16, as PowerShell\'s ">" writes it. Export it as UTF-8.'
   }
-  if (head.includes(0)) return `This file is not a plain SQL dump. ${ACCEPTED}`
+  if (head.includes(0)) return 'Not a plain SQL dump. Use .sql, .sql.gz or .zip.'
   const text = head.toString('latin1')
   const dumpOf = /^-- PostgreSQL database (cluster )?dump/m.test(text)
     ? 'PostgreSQL'
     : /^-- (MySQL|MariaDB) dump |^\/\*M?!\d{5,6}/m.test(text) ? 'MySQL or MariaDB' : null
   const wanted = postgres ? 'PostgreSQL' : 'MySQL or MariaDB'
-  return dumpOf && dumpOf !== wanted ? `This is a ${dumpOf} dump, but the project's database is ${wanted}.` : null
+  return dumpOf && dumpOf !== wanted ? `A ${dumpOf} dump, but the project uses ${wanted}.` : null
 }
 
 // Only what the first kilobytes show: what the database rejects later, the import reports itself.

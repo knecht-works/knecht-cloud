@@ -739,7 +739,7 @@ async function dbSource(sessionId: number, project: Project, log: (text: string)
   const dbArchive = archivedDbVolume(archiveDir)
   if (dbArchive) return { dbArchive }
   if (existsSync(join(archiveDir, 'db.sql.gz'))) {
-    log(`The database of this session was archived as db.sql.gz, which Knecht no longer restores, so it starts from ${project.dbDumpPath ? 'the project\'s database' : 'an empty database'}\n`)
+    log(`Archived db.sql.gz is no longer restored, starting from ${project.dbDumpPath ? 'the project\'s database' : 'an empty database'}\n`)
   }
   return { dbBase: project.dbDumpPath ? await sessionDbBase(project.id, sessionCheckoutDir(sessionId), log, signal) : null }
 }

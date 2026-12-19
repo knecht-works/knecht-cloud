@@ -138,7 +138,7 @@ onLiveTopics(() => project.value ? [liveTopics.project(project.value.id)] : [], 
 })
 const doneText = computed(() => {
   if (dumpProgress.value) return null
-  if (dumpUploadError.value) return `The project was created without the database dump. ${dumpUploadError.value}`
+  if (dumpUploadError.value) return `Created without the dump. ${dumpUploadError.value}`
   if (project.value?.dbBase?.state === 'failed') return 'The database import failed. Open the project settings to see why and retry it.'
   return 'Test the boot now to see the live preview, or open the project to look around first.'
 })
