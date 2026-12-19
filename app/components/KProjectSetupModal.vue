@@ -349,7 +349,7 @@ watch(open, (isOpen) => {
               ref="dumpInput"
               type="file"
               class="hidden"
-              accept=".sql,.gz,.sql.gz,.zip,.bz2,.xz,.tar,.mysql"
+              accept=".sql,.gz,.zip"
               @change="pickDump"
             >
             <KInset

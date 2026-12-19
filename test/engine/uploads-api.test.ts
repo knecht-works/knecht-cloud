@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 import { join } from 'node:path'
 import AdmZip from 'adm-zip'
 import { describe, expect, it, vi } from 'vitest'
@@ -14,7 +15,7 @@ vi.mock('node:fs/promises', async (original) => {
 vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
 
 const { requireProject, updateProjectConfig } = await import('#server/stores/projects')
-const { projectSharedDir } = await import('#server/utils/storage')
+const { projectDumpDir, projectSharedDir } = await import('#server/utils/storage')
 const dumpHandler = (await import('#server/api/projects/[id]/dump.post')).default
 const sharedHandler = (await import('#server/api/projects/[id]/shared.post')).default
 
@@ -87,6 +88,64 @@ describe('POST /api/projects/:id/dump', () => {
     finally {
       freeBytes = Number.MAX_SAFE_INTEGER
     }
+  })
+})
+
+describe('the check of an uploaded dump', () => {
+  const MYSQL_DUMP = '-- MySQL dump 10.13  Distrib 8.0.40, for Linux (x86_64)\n--\n/*!40101 SET NAMES utf8mb4 */;\nCREATE TABLE t (id int);\n'
+  const PG_DUMP = '--\n-- PostgreSQL database dump\n--\n\nSET statement_timeout = 0;\nCREATE TABLE t (id integer);\n'
+  const NOT_SQL = 'This file is not a plain SQL dump. Upload a plain SQL dump as .sql, .sql.gz or .zip.'
+  const zipOf = (files: Record<string, string>) => {
+    const zip = new AdmZip()
+    for (const [name, content] of Object.entries(files)) zip.addFile(name, Buffer.from(content))
+    return zip.toBuffer()
+  }
+  const postgresProject = () => makeProject({ ddevEnv: { webserver: null, phpVersion: null, dbType: 'postgres', dbVersion: '17', nodeVersion: null, packageManager: null } })
+
+  it.each([
+    ['plain SQL', 'dump.sql', MYSQL_DUMP],
+    ['gzipped SQL under a name that hides it', 'dump.sql', gzipSync(MYSQL_DUMP)],
+    ['a zip that holds a .sql file next to macOS metadata', 'dump.zip', zipOf({ '__MACOSX/._dump.sql': 'Mac OS X', 'dump.sql': MYSQL_DUMP })],
+    ['SQL that starts with a UTF-8 byte order mark', 'dump.sql', `\uFEFF${MYSQL_DUMP}`],
+  ])('accepts %s', async (_name, file, body) => {
+    const project = makeProject()
+    const res = await upload(dumpHandler, `/projects/${project.id}/x?name=${file}`, body)
+    expect(res.status).toBe(200)
+    const dump = requireProject(project.id).dbDumpPath!
+    expect(readdirSync(join(dump, '..'))).toEqual([file])
+  })
+
+  it.each([
+    ['an empty file', '', 'The dump is empty. Upload a plain SQL dump as .sql, .sql.gz or .zip.'],
+    ['a bzip2 archive', Buffer.from('BZh91AY&SY\x00\x00\x00\x00', 'latin1'), NOT_SQL],
+    ['a gzipped tar archive', gzipSync(Buffer.concat([Buffer.from('dump.sql'), Buffer.alloc(504)])), NOT_SQL],
+    ['a zip without a .sql file', zipOf({ 'notes.txt': 'nothing' }), 'The zip file holds no .sql dump.'],
+    ['a UTF-16 dump', Buffer.from(`\uFEFF${MYSQL_DUMP}`, 'utf16le'), 'The dump is encoded as UTF-16 (PowerShell writes that with ">"), which the database cannot read. Export it as UTF-8.'],
+    ['a PostgreSQL custom-format dump', Buffer.from('PGDMP\x01\x0e\x00\x04\x08', 'latin1'), 'This is a PostgreSQL dump in the custom format (pg_dump -Fc). Export it as plain SQL: pg_dump without -F, or pg_restore -f dump.sql.'],
+    ['a PostgreSQL dump for a MySQL project', PG_DUMP, 'This is a PostgreSQL dump, but the project\'s database is MySQL or MariaDB.'],
+  ])('refuses %s with the reason', async (_name, body, reason) => {
+    const project = makeProject()
+    const res = await upload(dumpHandler, `/projects/${project.id}/x?name=dump.sql.gz`, body)
+    expect(res.status).toBe(422)
+    expect(res.json).toMatchObject({ statusMessage: reason })
+    expect(requireProject(project.id).dbDumpPath).toBeNull()
+    expect(readdirSync(projectDumpDir(project.id))).toEqual([])
+  })
+
+  it('refuses a MySQL dump for a PostgreSQL project and takes a PostgreSQL one', async () => {
+    const project = postgresProject()
+    const refused = await upload(dumpHandler, `/projects/${project.id}/x?name=dump.sql`, MYSQL_DUMP)
+    expect(refused.status).toBe(422)
+    expect(refused.json).toMatchObject({ statusMessage: 'This is a MySQL or MariaDB dump, but the project\'s database is PostgreSQL.' })
+    expect((await upload(dumpHandler, `/projects/${project.id}/x?name=dump.sql`, PG_DUMP)).status).toBe(200)
+  })
+
+  it('keeps the dump in use when an upload under the same name is refused', async () => {
+    const project = makeProject()
+    const path = `/projects/${project.id}/x?name=dump.sql`
+    await upload(dumpHandler, path, MYSQL_DUMP)
+    expect((await upload(dumpHandler, path, Buffer.from('PGDMP\x01\x0e\x00', 'latin1'))).status).toBe(422)
+    expect(readFileSync(requireProject(project.id).dbDumpPath!, 'utf8')).toBe(MYSQL_DUMP)
   })
 })
 
