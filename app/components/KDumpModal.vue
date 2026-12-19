@@ -10,7 +10,7 @@ const project = defineModel<T | null | undefined>('project', { required: true })
 const flow = useTemplateRef('flow')
 
 async function run() {
-  if (await flow.value?.run()) open.value = false
+  if (!flow.value?.selected.length || await flow.value.run()) open.value = false
 }
 </script>
 
@@ -28,18 +28,14 @@ async function run() {
     />
     <template #footer>
       <span
-        v-if="flow?.importing && !flow.selected.length"
-        class="me-auto text-sm text-muted"
-      >The import goes on if you close this.</span>
-      <span
-        v-else-if="flow?.canEmpty"
+        v-if="flow?.canEmpty && flow.selected.length"
         class="me-auto text-sm tabular-nums text-muted"
       >{{ flow.summary }}</span>
       <UButton
-        v-if="flow?.canEmpty && flow.selected.length"
+        v-if="flow?.importing || (flow?.canEmpty && flow.selected.length)"
         size="lg"
         color="primary"
-        label="Empty tables"
+        :label="flow.importing ? 'Import' : 'Empty tables'"
         :loading="flow.emptying"
         @click="run"
       />

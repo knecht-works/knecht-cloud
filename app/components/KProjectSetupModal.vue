@@ -112,8 +112,8 @@ const STEPS = computed((): { key: StepKey, label: string }[] => [
 const stepIndex = computed(() => STEPS.value.findIndex(s => s.key === step.value))
 const hasEnv = computed(() => !!(envText.value.trim() || database.value))
 const dumpFlow = useTemplateRef('dumpFlow')
-async function emptyTables() {
-  if (await dumpFlow.value?.run()) step.value = 'done'
+async function finishDump() {
+  if (!dumpFlow.value?.selected.length || await dumpFlow.value.run()) step.value = 'done'
 }
 
 const reachedIndex = ref(0)
@@ -473,27 +473,24 @@ watch(open, (isOpen) => {
       />
       <template v-else-if="step === 'database'">
         <span
-          v-if="dumpFlow?.importing && !dumpFlow.selected.length"
-          class="me-auto text-sm text-muted"
-        >The import goes on if you continue.</span>
-        <span
-          v-else-if="dumpFlow?.canEmpty"
+          v-if="dumpFlow?.canEmpty && dumpFlow.selected.length"
           class="me-auto text-sm tabular-nums text-muted"
         >{{ dumpFlow.summary }}</span>
         <UButton
+          v-if="dumpFlow?.importing || (dumpFlow?.canEmpty && dumpFlow.selected.length)"
+          size="lg"
+          color="primary"
+          :label="dumpFlow.importing ? 'Import' : 'Empty tables'"
+          :loading="dumpFlow.emptying"
+          @click="finishDump"
+        />
+        <UButton
+          v-else
           size="lg"
           color="neutral"
           variant="subtle"
           :label="dumpFlow?.hasDump ? 'Continue' : 'Skip'"
           @click="() => { step = 'done' }"
-        />
-        <UButton
-          v-if="dumpFlow?.canEmpty && dumpFlow.selected.length"
-          size="lg"
-          color="primary"
-          label="Empty tables"
-          :loading="dumpFlow.emptying"
-          @click="emptyTables"
         />
       </template>
       <template v-else>

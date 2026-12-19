@@ -85,10 +85,6 @@ export function useProjectDump<T extends DumpProject>(
     return { step: importing, label: 'Importing into the database', percent: base.percent, detail: `Reading the dump into the database: ${base.percent}% done${timeLeft(base.percent, base.importingSince)}`, short: `${base.percent}%${timeLeft(base.percent, base.importingSince)}` }
   })
 
-  const emptyingTables = computed(() => {
-    const base = project.value?.dbBase
-    return base?.state === 'building' && !!base.replacing && base.replacing.sessionId === undefined
-  })
   const failure = computed(() => {
     const base = project.value?.dbBase
     if (!base || base.state === 'building') return null
@@ -141,5 +137,5 @@ export function useProjectDump<T extends DumpProject>(
     else void cancelBase()
   }
 
-  return { dumpName, uploadKey, uploadUrl, settingsPath, upload, uploadError, progress, failure, emptyingTables, uploaded, remove, rebuildBase, cancel }
+  return { dumpName, uploadKey, uploadUrl, settingsPath, upload, uploadError, progress, failure, uploaded, remove, rebuildBase, cancel }
 }

@@ -20,7 +20,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ pick: [file: File], clear: [] }>()
 
-const { dumpName, uploadKey, uploadUrl, settingsPath, upload, uploadError, progress, failure, emptyingTables, uploaded, cancel } = useProjectDump(project)
+const { dumpName, uploadKey, uploadUrl, settingsPath, upload, uploadError, progress, failure, uploaded, cancel } = useProjectDump(project)
 watch(upload, (started) => {
   started?.promise.then(uploaded, () => {})
 }, { immediate: true })
@@ -38,12 +38,11 @@ function pick() {
 const dump = computed(() => dumpName.value
   ? { name: dumpName.value, size: project.value?.dbDumpSize }
   : props.pending ? { name: props.pending.name, size: props.pending.size } : null)
-// The tables come from the dump file, so they can be chosen while it is imported as it is.
-const editable = computed(() => {
-  const base = project.value?.dbBase
-  const usable = base?.state === 'ready' || (base?.state === 'building' && !base.replacing)
-  return props.active && !upload.value && usable ? dump.value : null
-})
+const plainImport = computed(() => project.value?.dbBase?.state === 'building' && !project.value.dbBase.replacing)
+// The tables come from the dump file, so they can be chosen while it is imported as it is. That import
+// stays out of sight here: choosing tables to empty replaces it.
+const editable = computed(() => props.active && !upload.value && (project.value?.dbBase?.state === 'ready' || plainImport.value) ? dump.value : null)
+const importing = computed(() => !!editable.value && plainImport.value)
 const { tables, hasTables, selected, summary, loadError, emptying, emptyError, empty } = useDumpReview(() => project.value?.id, editable)
 
 async function run(): Promise<boolean> {
@@ -54,7 +53,7 @@ async function run(): Promise<boolean> {
 
 defineExpose({
   hasDump: computed(() => !!dump.value || !!progress.value),
-  importing: computed(() => !!progress.value && !emptyingTables.value),
+  importing,
   canEmpty: computed(() => !!editable.value && !!tables.value && hasTables.value),
   summary,
   selected,
@@ -73,7 +72,7 @@ defineExpose({
       @change="pick"
     >
     <KDumpProgress
-      v-if="progress"
+      v-if="progress && !importing"
       :progress="progress"
       :uploading="!!upload"
       @cancel="cancel"
