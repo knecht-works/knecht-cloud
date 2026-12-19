@@ -20,7 +20,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ pick: [file: File], clear: [] }>()
 
-const { dumpName, uploadKey, uploadUrl, settingsPath, upload, uploadError, progress, failure, uploaded, cancel } = useProjectDump(project)
+const { dumpName, uploadKey, uploadUrl, settingsPath, upload, uploadError, progress, failure, uploaded, rebuildBase, cancel } = useProjectDump(project)
 watch(upload, (started) => {
   started?.promise.then(uploaded, () => {})
 }, { immediate: true })
@@ -38,14 +38,22 @@ function pick() {
 const dump = computed(() => dumpName.value
   ? { name: dumpName.value, size: project.value?.dbDumpSize }
   : props.pending ? { name: props.pending.name, size: props.pending.size } : null)
-const plainImport = computed(() => project.value?.dbBase?.state === 'building' && !project.value.dbBase.replacing)
+const base = computed(() => project.value?.dbBase)
 // The tables come from the dump file, so they can be chosen while it is imported as it is. That import
 // stays out of sight here: choosing tables to empty replaces it.
-const editable = computed(() => props.active && !upload.value && (project.value?.dbBase?.state === 'ready' || plainImport.value) ? dump.value : null)
-const importing = computed(() => !!editable.value && plainImport.value)
+const editable = computed(() => {
+  const replacing = base.value?.state === 'building' && !!base.value.replacing
+  return props.active && project.value && dumpName.value && !upload.value && !replacing ? dump.value : null
+})
+const importing = computed(() => !!editable.value && base.value?.state !== 'ready')
 const { tables, hasTables, selected, summary, loadError, emptying, emptyError, empty } = useDumpReview(() => project.value?.id, editable)
 
+/** Empties the checked tables, or imports a dump that has no base yet. False when that did not start. */
 async function run(): Promise<boolean> {
+  if (!selected.value.length) {
+    if (!base.value || base.value.state === 'failed') await rebuildBase()
+    return true
+  }
   const started = await empty()
   if (started) uploaded(started)
   return !!started

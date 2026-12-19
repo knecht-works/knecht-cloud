@@ -10,7 +10,7 @@ const project = defineModel<T | null | undefined>('project', { required: true })
 const flow = useTemplateRef('flow')
 
 async function run() {
-  if (!flow.value?.selected.length || await flow.value.run()) open.value = false
+  if (await flow.value?.run()) open.value = false
 }
 </script>
 

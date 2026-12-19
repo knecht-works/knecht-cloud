@@ -113,7 +113,7 @@ const stepIndex = computed(() => STEPS.value.findIndex(s => s.key === step.value
 const hasEnv = computed(() => !!(envText.value.trim() || database.value))
 const dumpFlow = useTemplateRef('dumpFlow')
 async function finishDump() {
-  if (!dumpFlow.value?.selected.length || await dumpFlow.value.run()) step.value = 'done'
+  if (await dumpFlow.value?.run()) step.value = 'done'
 }
 
 const reachedIndex = ref(0)

@@ -634,7 +634,7 @@ describe('emptyDumpTables', () => {
     expect(readFileSync(getProject(project.id)!.dbDumpPath!, 'utf8')).toBe('dump')
   })
 
-  it('leaves no base when it is cancelled before the plain import it replaces has stopped', async () => {
+  it('drops the dump when it is cancelled before the plain import it replaces has stopped', async () => {
     const project = projectWithDump('site.sql.gz', DUMP)
     importGate = new Promise<void>(() => {})
     startDbBaseBuild(project.id)
@@ -643,7 +643,18 @@ describe('emptyDumpTables', () => {
     cancelDbBaseBuild(project.id)
     await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toBeNull())
     expect(commands.filter(c => c === 'ddev import-db')).toHaveLength(1)
-    expect(getProject(project.id)!.dbDumpPath).toBe('/elsewhere/site.sql.gz')
+    expect(getProject(project.id)!.dbDumpPath).toBeNull()
+    expect(existsSync(join(projectDumpDir(project.id), 'site.sql.gz'))).toBe(false)
+  })
+
+  it('drops the dump when its first import is cancelled, so no dump stays without its import', async () => {
+    const project = projectWithDump('site.sql.gz', DUMP)
+    importGate = new Promise<void>(() => {})
+    startDbBaseBuild(project.id)
+    await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toMatchObject({ step: 'importing' }))
+    cancelDbBaseBuild(project.id)
+    expect(getProject(project.id)).toMatchObject({ dbBase: null, dbDumpPath: null })
+    expect(existsSync(join(projectDumpDir(project.id), 'site.sql.gz'))).toBe(false)
   })
 
   it('is refused while the base builds, and so is the copy of a session database meanwhile', async () => {

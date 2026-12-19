@@ -9,7 +9,7 @@ import { openPromise as openZip } from 'yauzl'
 import type { DbBase, DbBaseReplacement, Project, SettledDbBase } from '#server/db/schema'
 import { projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { gitProvider } from '#server/git'
-import { advanceProjectDbBase, getProject, listBuildingDbBases, setProjectDbBase } from '#server/stores/projects'
+import { advanceProjectDbBase, getProject, listBuildingDbBases, setProjectDbBase, setProjectDump } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
 import { ddevErrorLine } from '#server/utils/ddev-error'
 import { dumpFormat, dumpRejection, zipSqlEntry } from '#server/utils/dump'
@@ -216,11 +216,21 @@ export function dropDbBase(projectId: number): void {
   retire(prior)
 }
 
-// A cancelled replacement puts the old base back; an import of the project's own dump has none to go back to.
+// A cancelled replacement puts the old base back right away, while the build still tears down its ddev
+// project. Cancelling the first import of a dump drops the dump as well: no dump is kept without its import.
 export function cancelDbBaseBuild(projectId: number): void {
-  const base = getProject(projectId)?.dbBase
-  if (base?.state === 'building' && base.replacing) cancels.get(base.builder)?.abort()
-  else dropDbBase(projectId)
+  const project = getProject(projectId)
+  const base = project?.dbBase
+  if (base?.state === 'building' && base.replacing && (base.replacing.prior || base.replacing.sessionId !== undefined)) {
+    cancels.get(base.builder)?.abort()
+    advanceProjectDbBase(projectId, base.builder, base.replacing.prior && { ...base.replacing.prior, replaceFailed: undefined })
+    return
+  }
+  dropDbBase(projectId)
+  if (base?.state === 'building' && project?.dbDumpPath) {
+    rmSync(join(projectDumpDir(projectId), basename(project.dbDumpPath)), { force: true })
+    setProjectDump(projectId, null)
+  }
 }
 
 function retire(prior: DbBase | null | undefined): void {
