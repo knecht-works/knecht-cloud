@@ -1,0 +1,39 @@
+<script setup lang="ts" generic="T extends DumpProject">
+import { useTemplateRef } from 'vue'
+import type { DumpProject } from '~/composables/useProjectDump'
+import KDumpFlow from '~/components/KDumpFlow.vue'
+import KModal from '~/components/KModal.vue'
+import { UButton } from '#components'
+
+const open = defineModel<boolean>('open', { required: true })
+const project = defineModel<T | null | undefined>('project', { required: true })
+const flow = useTemplateRef('flow')
+</script>
+
+<template>
+  <KModal
+    v-model:open="open"
+    title="Database dump"
+    size="md"
+  >
+    <KDumpFlow
+      ref="flow"
+      v-model:project="project"
+      :active="open"
+    />
+    <template
+      v-if="flow?.canEmpty"
+      #footer
+    >
+      <span class="me-auto text-sm tabular-nums text-muted">{{ flow.summary }}</span>
+      <UButton
+        size="lg"
+        color="primary"
+        label="Empty tables"
+        :loading="flow.emptying"
+        :disabled="!flow.selected.length"
+        @click="flow.run"
+      />
+    </template>
+  </KModal>
+</template>

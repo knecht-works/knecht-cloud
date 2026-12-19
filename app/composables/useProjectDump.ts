@@ -13,6 +13,15 @@ interface DbBaseState {
   importingSince?: string
   emptying?: number
   replacing?: { sessionId?: number }
+  error?: string
+  replaceFailed?: { sessionId?: number, error: string }
+}
+
+export interface DumpProject {
+  id: number
+  dbDumpPath: string | null
+  dbDumpSize?: number | null
+  dbBase?: DbBaseState | null
 }
 
 export interface DumpProgress {
@@ -23,7 +32,7 @@ export interface DumpProgress {
   short: string
 }
 
-export function useProjectDump<T extends { id: number, dbDumpPath: string | null, dbBase?: DbBaseState | null }>(
+export function useProjectDump<T extends DumpProject>(
   project: Ref<T | null | undefined>,
 ) {
   const toast = useToast()
@@ -33,9 +42,9 @@ export function useProjectDump<T extends { id: number, dbDumpPath: string | null
   const uploadUrl = (file: File) => `/api/projects/${project.value?.id}/dump?name=${encodeURIComponent(file.name)}`
   const settingsPath = computed(() => `/projects/${project.value?.id}/settings`)
   const now = useNow()
-  const { find: findUpload, failure } = useUploads()
+  const { find: findUpload, failure: uploadFailure } = useUploads()
   const upload = computed(() => findUpload(uploadKey.value))
-  const uploadError = computed(() => failure(uploadKey.value))
+  const uploadError = computed(() => uploadFailure(uploadKey.value))
 
   const progress = computed((): DumpProgress | null => {
     if (upload.value) {
@@ -69,7 +78,22 @@ export function useProjectDump<T extends { id: number, dbDumpPath: string | null
     if (base.percent == null) {
       return { step: importing, label: 'Importing into the database', percent: 0, detail: 'Unpacking the dump before the import can start', short: '' }
     }
-    return { step: importing, label: 'Importing into the database', percent: base.percent, detail: `${base.percent}% of the dump imported${timeLeft(base.percent, base.importingSince)}`, short: `${base.percent}%${timeLeft(base.percent, base.importingSince)}` }
+    // The whole dump is sent before the database has run its last statements.
+    if (base.percent >= 100) {
+      return { step: importing, label: 'Importing into the database', percent: 100, detail: 'The dump is read. The database is running its last statements.', short: '100%' }
+    }
+    return { step: importing, label: 'Importing into the database', percent: base.percent, detail: `Reading the dump into the database: ${base.percent}% done${timeLeft(base.percent, base.importingSince)}`, short: `${base.percent}%${timeLeft(base.percent, base.importingSince)}` }
+  })
+
+  const emptyingTables = computed(() => {
+    const base = project.value?.dbBase
+    return base?.state === 'building' && !!base.replacing && base.replacing.sessionId === undefined
+  })
+  const failure = computed(() => {
+    const base = project.value?.dbBase
+    if (!base || base.state === 'building') return null
+    if (base.replaceFailed) return `${base.replaceFailed.sessionId === undefined ? 'Emptying the tables failed' : 'Copying the database of a session failed'}: ${base.replaceFailed.error}`
+    return base.state === 'failed' ? `Import failed: ${base.error}` : null
   })
 
   function timeLeft(percent: number, since: string | undefined): string {
@@ -117,5 +141,5 @@ export function useProjectDump<T extends { id: number, dbDumpPath: string | null
     else void cancelBase()
   }
 
-  return { dumpName, uploadKey, uploadUrl, settingsPath, upload, uploadError, progress, uploaded, remove, rebuildBase, cancel }
+  return { dumpName, uploadKey, uploadUrl, settingsPath, upload, uploadError, progress, failure, emptyingTables, uploaded, remove, rebuildBase, cancel }
 }

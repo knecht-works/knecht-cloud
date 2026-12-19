@@ -7,7 +7,7 @@ import { errMsg } from '~/utils/dashboard'
 
 /** The tables of a project's dump and which of them to empty. Reads them while `dump` names the dump. */
 export function useDumpReview(
-  projectId: MaybeRefOrGetter<number>,
+  projectId: MaybeRefOrGetter<number | undefined>,
   dump: MaybeRefOrGetter<{ name: string, size?: number | null } | null>,
 ) {
   const tables = shallowRef<DumpTables | null>(null)

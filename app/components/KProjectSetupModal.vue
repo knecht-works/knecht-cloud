@@ -4,20 +4,18 @@ import { runWorkspacePath } from '#shared/utils/routes'
 import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
 import { DDEV_DATABASE_GROUPS, formatDatabase, projectDetectedEnv, resolveEnv, type DdevDatabase, type DetectedEnv } from '#shared/utils/env-spec'
 import { useToastError } from '~/composables/useToastError'
-import { ref, computed, watch } from 'vue'
+import { ref, computed, useTemplateRef, watch } from 'vue'
 import { useFetch, navigateTo, $fetch } from '#imports'
 import { useBranchPicker } from '~/composables/useBranchPicker'
 import { useProjects } from '~/composables/useProjects'
-import { useProjectDump } from '~/composables/useProjectDump'
-import { useUploads } from '~/composables/useUploads'
+import { useProjectDump, type DumpProject } from '~/composables/useProjectDump'
 import { onLiveTopics } from '~/composables/useLiveTopics'
 import { parseEnvText } from '#shared/utils/env'
 import { errMsg } from '~/utils/dashboard'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
+import KDumpFlow from '~/components/KDumpFlow.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
 import KModal from '~/components/KModal.vue'
-import KIconButton from '~/components/KIconButton.vue'
-import KInset from '~/components/KInset.vue'
 import KAlertBanner from '~/components/KAlertBanner.vue'
 import { UIcon, USelectMenu, UFormField, UButton, UInput } from '#components'
 
@@ -26,23 +24,14 @@ const emit = defineEmits<{ created: [] }>()
 
 const toastError = useToastError()
 
-interface ProjectRow {
-  id: number
+interface ProjectRow extends DumpProject {
   fullName: string
-  dbDumpPath: string | null
-  dbBase: { state: 'building' | 'ready' | 'failed', step?: 'starting' | 'importing' | 'finishing', percent?: number, importingSince?: string } | null
 }
 
-const STEPS = [
-  { key: 'repo', label: 'Repository' },
-  { key: 'env', label: 'Environment' },
-  { key: 'commands', label: 'Commands' },
-] as const
-type StepKey = typeof STEPS[number]['key'] | 'done'
+type StepKey = 'repo' | 'env' | 'commands' | 'database' | 'done'
 
 const step = ref<StepKey>('repo')
 const project = ref<ProjectRow | null>(null)
-const stepIndex = computed(() => STEPS.findIndex(s => s.key === step.value))
 
 const { data: repos, status: reposStatus, execute: loadRepos } = useFetch('/api/github/repos', {
   immediate: false,
@@ -112,23 +101,25 @@ const databaseItems = [
   ...DDEV_DATABASE_GROUPS.map(group => group.map(value => ({ label: formatDatabase(value), value }))),
 ]
 
-const dumpInput = ref<HTMLInputElement>()
-const dumpFile = ref<File | null>(null)
-const hasEnv = computed(() => !!(envText.value.trim() || database.value || dumpFile.value))
-function pickDump() {
-  dumpFile.value = dumpInput.value?.files?.[0] ?? null
-  if (dumpInput.value) dumpInput.value.value = ''
-}
+// The dump comes last: its upload needs the project the step before creates.
+const STEPS = computed((): { key: StepKey, label: string }[] => [
+  { key: 'repo', label: 'Repository' },
+  { key: 'env', label: 'Environment' },
+  { key: 'commands', label: 'Commands' },
+  ...(resolvedEnv.value.hasDb.value ? [{ key: 'database' as const, label: 'Database' }] : []),
+])
+const stepIndex = computed(() => STEPS.value.findIndex(s => s.key === step.value))
+const hasEnv = computed(() => !!(envText.value.trim() || database.value))
+const dumpFlow = useTemplateRef('dumpFlow')
 
 const reachedIndex = ref(0)
 watch(step, () => {
-  reachedIndex.value = Math.max(reachedIndex.value, step.value === 'done' ? STEPS.length : stepIndex.value)
+  reachedIndex.value = Math.max(reachedIndex.value, step.value === 'done' ? STEPS.value.length : stepIndex.value)
 })
 const canOpenStep = (i: number) => !project.value && i !== stepIndex.value && i <= reachedIndex.value
 const stepComplete = (i: number) => step.value === 'done' || (i !== stepIndex.value && i < reachedIndex.value)
 
-const { uploadKey, uploadUrl, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, uploaded: dumpUploaded } = useProjectDump(project)
-const { start: startUpload } = useUploads()
+const { upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, uploaded: dumpUploaded } = useProjectDump(project)
 // The finished upload carries the started import, so the progress goes on without a gap.
 watch(dumpUpload, (started) => {
   started?.promise.then(dumpUploaded, () => {})
@@ -170,10 +161,7 @@ async function create() {
       },
     })
     emit('created')
-    if (dumpFile.value && resolvedEnv.value.hasDb.value) {
-      startUpload({ key: uploadKey.value, url: uploadUrl(dumpFile.value), file: dumpFile.value, to: settingsPath.value, quiet: true })
-    }
-    step.value = 'done'
+    step.value = resolvedEnv.value.hasDb.value ? 'database' : 'done'
   }
   catch (e) {
     createError.value = errMsg(e, 'Failed to create the project. Please try again.')
@@ -225,7 +213,6 @@ watch(open, (isOpen) => {
   devServer.value = ''
   previewPort.value = ''
   database.value = null
-  dumpFile.value = null
   createError.value = null
 })
 </script>
@@ -341,43 +328,6 @@ watch(open, (isOpen) => {
               @update:model-value="(item: { value: DdevDatabase | null } | undefined) => database = item?.value ?? null"
             />
           </UFormField>
-          <UFormField
-            v-if="resolvedEnv.hasDb.value"
-            label="Database dump"
-            help="Start the environment with your existing data."
-          >
-            <input
-              ref="dumpInput"
-              type="file"
-              class="hidden"
-              accept=".sql,.gz,.zip"
-              @change="pickDump"
-            >
-            <KInset
-              v-if="dumpFile"
-              flush
-              class="flex h-9 items-center gap-2 ps-3 pe-1"
-            >
-              <UIcon
-                name="i-lucide-database"
-                class="size-4 flex-none text-primary"
-              />
-              <span class="flex-1 truncate text-xs text-muted">{{ dumpFile.name }}</span>
-              <KIconButton
-                size="xs"
-                icon="i-lucide-x"
-                label="Remove dump"
-                @click="() => { dumpFile = null }"
-              />
-            </KInset>
-            <UButton
-              v-else
-              label="Choose dump"
-              variant="subtle"
-              color="neutral"
-              @click="dumpInput?.click()"
-            />
-          </UFormField>
         </div>
 
         <div
@@ -427,6 +377,13 @@ watch(open, (isOpen) => {
             {{ createError }}
           </KAlertBanner>
         </div>
+
+        <KDumpFlow
+          v-else-if="step === 'database'"
+          ref="dumpFlow"
+          v-model:project="project"
+          active
+        />
 
         <div
           v-else
@@ -485,6 +442,28 @@ watch(open, (isOpen) => {
         :disabled="!!commandsError"
         @click="create"
       />
+      <template v-else-if="step === 'database'">
+        <span
+          v-if="dumpFlow?.canEmpty"
+          class="me-auto text-sm tabular-nums text-muted"
+        >{{ dumpFlow.summary }}</span>
+        <UButton
+          size="lg"
+          color="neutral"
+          variant="subtle"
+          :label="dumpFlow?.hasDump ? 'Continue' : 'Skip'"
+          @click="() => { step = 'done' }"
+        />
+        <UButton
+          v-if="dumpFlow?.canEmpty"
+          size="lg"
+          color="primary"
+          label="Empty tables"
+          :loading="dumpFlow.emptying"
+          :disabled="!dumpFlow.selected.length"
+          @click="dumpFlow.run"
+        />
+      </template>
       <template v-else>
         <UButton
           size="lg"

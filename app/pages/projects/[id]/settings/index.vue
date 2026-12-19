@@ -15,7 +15,7 @@ import KSaveStatus from '~/components/KSaveStatus.vue'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KPanel from '~/components/KPanel.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
-import KDumpTablesModal from '~/components/KDumpTablesModal.vue'
+import KDumpModal from '~/components/KDumpModal.vue'
 import KUploadButton from '~/components/KUploadButton.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KSettingRow from '~/components/KSettingRow.vue'
@@ -134,7 +134,7 @@ async function setUrlMode(mode: 'env' | 'rewrite') {
   }
 }
 
-const { dumpName, uploadKey: dumpUploadKey, uploadUrl: dumpUploadUrl, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, uploaded: dumpUploaded, remove: removeDump, rebuildBase, cancel: cancelDump } = useProjectDump(project)
+const { dumpName, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, failure: dumpFailure, uploaded: dumpUploaded, remove: removeDump, rebuildBase, cancel: cancelDump } = useProjectDump(project)
 const startingBase = ref(false)
 async function startBase() {
   startingBase.value = true
@@ -148,16 +148,11 @@ watch(dumpUpload, (started) => {
 const dumpState = computed(() => {
   const base = project.value?.dbBase
   if (!base) return { text: 'Not imported yet', action: 'Import' }
-  if (base.state !== 'building' && base.replaceFailed?.sessionId !== undefined) return { text: `Copying the database of a session failed: ${base.replaceFailed.error}`, failed: true, session: base.replaceFailed.sessionId, action: base.state === 'failed' ? 'Import' : undefined }
-  if (base.state !== 'building' && base.replaceFailed) return { text: `Emptying the tables failed: ${base.replaceFailed.error}`, failed: true, action: base.state === 'failed' ? 'Import' : undefined }
-  if (base.state === 'failed') return { text: `Import failed: ${base.error}`, failed: true, action: 'Retry' }
-  return null
+  if (base.state === 'building' || !dumpFailure.value) return null
+  if (base.replaceFailed) return { text: dumpFailure.value, failed: true, session: base.replaceFailed.sessionId, action: base.state === 'failed' ? 'Import' : undefined }
+  return { text: dumpFailure.value, failed: true, action: 'Retry' }
 })
-const editingDump = ref(false)
-function emptyingStarted(result: unknown) {
-  editingDump.value = false
-  dumpUploaded(result)
-}
+const dumpModalOpen = ref(false)
 const confirmRemoveDump = ref(false)
 const removingDump = ref(false)
 async function confirmDumpRemoval() {
@@ -324,20 +319,7 @@ watch(bootCommands, () => {
                 size="xs"
                 icon="i-lucide-pencil"
                 label="Edit dump"
-                @click="editingDump = true"
-              />
-              <KUploadButton
-                :upload-key="dumpUploadKey"
-                :url="dumpUploadUrl"
-                :to="settingsPath"
-                accept=".sql,.gz,.zip"
-                quiet
-                tooltip="Replace dump"
-                aria-label="Replace dump"
-                icon="i-lucide-refresh-cw"
-                size="xs"
-                color="neutral"
-                variant="ghost"
+                @click="dumpModalOpen = true"
               />
               <KIconButton
                 size="xs"
@@ -392,16 +374,12 @@ watch(bootCommands, () => {
             v-else
             class="flex @2xl:justify-end"
           >
-            <KUploadButton
-              :upload-key="dumpUploadKey"
-              :url="dumpUploadUrl"
-              :to="settingsPath"
-              accept=".sql,.gz,.zip"
-              quiet
+            <UButton
               label="Upload dump"
               variant="subtle"
               color="neutral"
               size="sm"
+              @click="dumpModalOpen = true"
             />
           </div>
           <p
@@ -415,7 +393,7 @@ watch(bootCommands, () => {
             </KLink>
           </p>
           <p
-            v-if="dumpUploadError"
+            v-if="dumpUploadError && !dumpModalOpen"
             class="mt-1 wrap-break-word text-xs"
             :style="{ color: 'var(--status-error)' }"
           >
@@ -559,11 +537,9 @@ watch(bootCommands, () => {
       </div>
     </KPanel>
 
-    <KDumpTablesModal
-      v-model:open="editingDump"
-      :project-id="id"
-      :dump="dumpName ? { name: dumpName, size: project?.dbDumpSize } : null"
-      @started="emptyingStarted"
+    <KDumpModal
+      v-model:open="dumpModalOpen"
+      v-model:project="project"
     />
 
     <KConfirmModal
