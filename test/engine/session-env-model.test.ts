@@ -70,7 +70,7 @@ function perform(sessionId: number, command: Command, aborts: AbortController[])
     case 'boot': {
       const abort = new AbortController()
       aborts.push(abort)
-      return bootSessionEnv(sessionId, async () => ({ dbFile: null, projectCommands: 'install\nbuild', signal: abort.signal }))
+      return bootSessionEnv(sessionId, async () => ({ projectCommands: 'install\nbuild', signal: abort.signal }))
     }
     case 'cancel':
       for (const abort of aborts) abort.abort()
