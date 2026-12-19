@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { gzipSync } from 'node:zlib'
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import AdmZip from 'adm-zip'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { DdevDatabase } from '#shared/utils/env-spec'
@@ -14,7 +14,7 @@ const IMPORT_DEADLINE_MS = 8 * 60_000
 interface ProjectRow {
   database: DdevDatabase | null
   dbDumpPath: string | null
-  dbBase: { state: 'building' | 'ready' | 'failed', database?: string, error?: string } | null
+  dbBase: { state: 'building' | 'ready' | 'failed', database?: string, volume?: string, error?: string } | null
 }
 
 // Made by the tools they are named after, from the same three rows; see test/fixtures/dumps/README.md.
@@ -51,21 +51,31 @@ describe('import of a database dump', () => {
     }))
   }
 
-  async function importDump(file: string, body: Buffer, database: DdevDatabase): Promise<NonNullable<ProjectRow['dbBase']>> {
+  async function settled(what: string): Promise<ProjectRow & { dbBase: NonNullable<ProjectRow['dbBase']> }> {
+    const deadline = Date.now() + IMPORT_DEADLINE_MS
+    while (true) {
+      const row = await project()
+      if (row.dbBase && row.dbBase.state !== 'building') return { ...row, dbBase: row.dbBase }
+      if (Date.now() > deadline) throw new Error(`${what} is still running after ${IMPORT_DEADLINE_MS / 60_000}min`)
+      await new Promise(r => setTimeout(r, 3000))
+    }
+  }
+
+  async function importDump(file: string, body: Buffer | string, database: DdevDatabase): Promise<NonNullable<ProjectRow['dbBase']>> {
     await setDatabase(database)
     await expectJson(await client.fetch(`/api/projects/${projectId}/dump?name=${file}`, {
       method: 'POST',
       headers: { 'content-type': 'application/octet-stream' },
-      body: new Uint8Array(body),
+      body: typeof body === 'string' ? body : new Uint8Array(body),
     }))
-    const deadline = Date.now() + IMPORT_DEADLINE_MS
-    while (true) {
-      const base = (await project()).dbBase
-      if (base && base.state !== 'building') return base
-      if (Date.now() > deadline) throw new Error(`The import of ${file} into ${database} is still running after ${IMPORT_DEADLINE_MS / 60_000}min`)
-      await new Promise(r => setTimeout(r, 3000))
-    }
+    return (await settled(`The import of ${file} into ${database}`)).dbBase
   }
+
+  const emptyTables = (tables: string[]) => client.fetch(`/api/projects/${projectId}/dump/empty`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ tables }),
+  })
 
   beforeAll(async () => {
     client = await login()
@@ -89,6 +99,67 @@ describe('import of a database dump', () => {
 
   it.each(IMPORTS)('imports $dump into $database', { timeout: IMPORT_DEADLINE_MS + 60_000 }, async ({ file, body, database }) => {
     expect(await importDump(file, body(), database)).toMatchObject({ state: 'ready', database })
+  })
+
+  // entry_meta references entries with ON DELETE CASCADE: emptying entries must not take its rows along.
+  describe.each([
+    { dump: 'a mysqldump 8 dump', file: 'mysqldump-8.sql', database: 'mysql:8.4' as const, emptied: /INSERT INTO `entries`/, kept: /INSERT INTO `entry_meta` VALUES[^;]*'tags'[^;]*'draft'/ },
+    { dump: 'a mariadb-dump 11 dump', file: 'mariadb-dump-11.sql', database: 'mariadb:11.4' as const, emptied: /INSERT INTO `entries`/, kept: /INSERT INTO `entry_meta` VALUES[^;]*'tags'[^;]*'draft'/ },
+    { dump: 'a pg_dump 17 dump', file: 'pg-dump-17.sql', database: 'postgres:17' as const, emptied: /COPY public\.entries \([^)]*\) FROM stdin;\n(?!\\\.)/, kept: /COPY public\.entry_meta \([^)]*\) FROM stdin;\n1\ttags\t[^\n]*\n2\tdraft\t/ },
+  ])('with a table to empty in $dump', ({ file, database, emptied, kept }) => {
+    let row: ProjectRow
+
+    it(`makes the export of the emptied ${database} database the dump of the project`, { timeout: 2 * IMPORT_DEADLINE_MS + 60_000 }, async () => {
+      expect(await importDump(file, fixture(file), database)).toMatchObject({ state: 'ready' })
+      await expectJson(await emptyTables(['entries']))
+      row = await settled(`Emptying entries of ${file}`)
+      expect(row.dbBase).toMatchObject({ state: 'ready', database })
+      // The upload was plain SQL under this name; the export is gzipped and says so.
+      expect(basename(row.dbDumpPath!)).toBe(`${file}.gz`)
+    })
+
+    // Only where this suite runs next to the instance, as in CI: the dump is not served over HTTP.
+    it('leaves no row of the emptied table in it and every row of the other', (ctx) => {
+      if (!row?.dbDumpPath || !existsSync(row.dbDumpPath)) return ctx.skip()
+      const sql = gunzipSync(readFileSync(row.dbDumpPath)).toString()
+      expect(sql).toMatch(/CREATE TABLE [`"]?(public\.)?entries/)
+      expect(sql).not.toMatch(emptied)
+      expect(sql).toMatch(kept)
+    })
+  })
+
+  it('lists the tables of the dump and refuses to empty one that is not in it', { timeout: IMPORT_DEADLINE_MS + 60_000 }, async () => {
+    const dump = 'CREATE TABLE `entries` (`id` int NOT NULL);\nCREATE TABLE `members` (`id` int NOT NULL, `password_hash` varchar(255));\n'
+    expect(await importDump('members.sql', dump, 'mysql:8.4')).toMatchObject({ state: 'ready' })
+    const found = await expectJson<{ tables: { groups: { id: string, tables: { name: string }[] }[] } }>(await client.fetch(`/api/projects/${projectId}/dump/tables`))
+    expect(found.tables.groups).toMatchObject([{ id: 'personal', tables: [{ name: 'members' }] }])
+    const before = await project()
+    const res = await emptyTables(['entries', 'ghost'])
+    expect(res.status).toBe(422)
+    expect(await res.json()).toMatchObject({ statusMessage: 'ghost is not a table of this dump.' })
+    expect(await project()).toMatchObject({ dbDumpPath: before.dbDumpPath, dbBase: before.dbBase })
+  })
+
+  it('empties tables chosen while the dump is still imported as it is', { timeout: 2 * IMPORT_DEADLINE_MS + 60_000 }, async () => {
+    await setDatabase('mysql:8.4')
+    await expectJson(await client.fetch(`/api/projects/${projectId}/dump?name=mysqldump-8.sql`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: new Uint8Array(fixture('mysqldump-8.sql')),
+    }))
+    expect((await project()).dbBase).toMatchObject({ state: 'building' })
+    await expectJson(await emptyTables(['entries']))
+    const row = await settled('Emptying entries during the import of mysqldump-8.sql')
+    expect(row.dbBase).toMatchObject({ state: 'ready', database: 'mysql:8.4' })
+    expect(basename(row.dbDumpPath!)).toBe('mysqldump-8.sql.gz')
+  })
+
+  it('puts the base and the dump back when emptying is cancelled', { timeout: IMPORT_DEADLINE_MS + 60_000 }, async () => {
+    expect(await importDump('mysqldump-8.sql', fixture('mysqldump-8.sql'), 'mysql:8.4')).toMatchObject({ state: 'ready' })
+    const before = await project()
+    await expectJson(await emptyTables(['entries']))
+    await expectJson(await client.fetch(`/api/projects/${projectId}/db-base`, { method: 'DELETE' }))
+    expect(await settled('The cancelled emptying')).toMatchObject({ dbDumpPath: before.dbDumpPath, dbBase: before.dbBase })
   })
 
   // ddev strips the sandbox line only from a dump it reads with --file, and Knecht streams the dump in:

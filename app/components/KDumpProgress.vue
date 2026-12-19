@@ -17,10 +17,11 @@ const emit = defineEmits<{ cancel: [] }>()
     class="w-full"
   >
     <p class="text-xs text-muted">
-      {{ progress.label }}{{ progress.short ? ` · ${progress.short}` : '' }}
+      {{ progress.label }}
     </p>
     <UProgress
       :model-value="progress.percent || null"
+      :aria-label="progress.label"
       size="xs"
       class="mt-2"
     />
@@ -41,6 +42,7 @@ const emit = defineEmits<{ cancel: [] }>()
     </div>
     <UProgress
       :model-value="progress.percent || null"
+      :aria-label="progress.label"
       size="xs"
       class="mt-2"
     />
