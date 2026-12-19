@@ -615,6 +615,37 @@ describe('emptyDumpTables', () => {
     expect(base.volume).toBe((getProject(project.id)!.dbBase as { volume: string }).volume)
   })
 
+  it('takes over from a plain import of the dump that still runs', async () => {
+    const project = projectWithDump('site.sql.gz', DUMP)
+    const dump = { path: join(projectDumpDir(project.id), 'site.sql.gz'), name: 'site.sql.gz' }
+    dbTables = { entries: ['id'] }
+    let open = () => {}
+    importGate = new Promise<void>(resolve => (open = resolve))
+    startDbBaseBuild(project.id)
+    await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toMatchObject({ step: 'importing' }))
+    const plain = (getProject(project.id)!.dbBase as { builder: string }).builder
+    emptyDumpTables(getProject(project.id)!, dump, ['entries'])
+    expect(getProject(project.id)!.dbBase).toMatchObject({ state: 'building', emptying: 1, replacing: { prior: null } })
+    await vi.waitFor(() => expect(commands).toContain(`ddev delete --omit-snapshot -y ${plain}`))
+    open()
+    expect(await settled(project.id)).toMatchObject({ state: 'ready' })
+    expect(sqlScripts[1]).toContain('TRUNCATE TABLE `entries`;')
+    expect(commands.indexOf(`ddev delete --omit-snapshot -y ${plain}`)).toBeLessThan(commands.lastIndexOf('ddev import-db'))
+    expect(readFileSync(getProject(project.id)!.dbDumpPath!, 'utf8')).toBe('dump')
+  })
+
+  it('leaves no base when it is cancelled before the plain import it replaces has stopped', async () => {
+    const project = projectWithDump('site.sql.gz', DUMP)
+    importGate = new Promise<void>(() => {})
+    startDbBaseBuild(project.id)
+    await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toMatchObject({ step: 'importing' }))
+    emptyDumpTables(getProject(project.id)!, { path: join(projectDumpDir(project.id), 'site.sql.gz'), name: 'site.sql.gz' }, ['entries'])
+    cancelDbBaseBuild(project.id)
+    await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toBeNull())
+    expect(commands.filter(c => c === 'ddev import-db')).toHaveLength(1)
+    expect(getProject(project.id)!.dbDumpPath).toBe('/elsewhere/site.sql.gz')
+  })
+
   it('is refused while the base builds, and so is the copy of a session database meanwhile', async () => {
     const { project, dump } = projectWithBase()
     importGate = new Promise<void>(() => {})

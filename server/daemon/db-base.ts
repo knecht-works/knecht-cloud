@@ -475,14 +475,22 @@ function withoutFailure(base: SettledDbBase): SettledDbBase | null {
 
 // Until the emptied database is exported, the project keeps the base and the dump it had:
 // a failure, a cancel or a restart of Knecht leaves both as they were.
+// A plain import of the dump that still runs is cancelled: this build imports the same dump again.
 export function emptyDumpTables(project: Project, dump: DumpFile, tables: string[]): Project | undefined {
   const base = project.dbBase
-  if (base?.state === 'building') throw new Error('The base database is already building.')
-  const prior = emptyingFailed(base) ? withoutFailure(base) : base
-  const builder = `${DB_BASE_PREFIX}${project.id}-${Date.now().toString(36)}`
+  if (base?.state === 'building' && base.replacing) throw new Error('The base database is already building.')
+  const importing = base?.state === 'building' ? base.builder : undefined
+  const prior = base?.state === 'building' ? null : emptyingFailed(base) ? withoutFailure(base) : base ?? null
+  let builder = `${DB_BASE_PREFIX}${project.id}-${Date.now().toString(36)}`
+  // The cancelled import deletes its ddev project by name once it stops.
+  if (builder === importing) builder += '-1'
   const replacing: DbBaseReplacement = { prior }
+  const cancel = new AbortController()
+  cancels.set(builder, cancel)
   const updated = setProjectDbBase(project.id, { state: 'building', builder, step: 'starting', replacing, emptying: tables.length })
-  running.set(builder, buildEmptiedDbBase(project, builder, replacing, dump, tables))
+  const stopped = importing ? running.get(importing) : undefined
+  if (importing) cancels.get(importing)?.abort()
+  running.set(builder, (stopped ?? Promise.resolve()).then(() => buildEmptiedDbBase(project, builder, cancel, replacing, dump, tables)))
   return updated
 }
 
@@ -490,9 +498,7 @@ function cleanedDumpName(name: string): string {
   return `${name.replace(/(?:\.(?:sql|gz|zip))+$/i, '') || 'dump'}.sql.gz`
 }
 
-async function buildEmptiedDbBase(project: Project, builder: string, replacing: DbBaseReplacement, current: DumpFile, tables: string[]): Promise<void> {
-  const cancel = new AbortController()
-  cancels.set(builder, cancel)
+async function buildEmptiedDbBase(project: Project, builder: string, cancel: AbortController, replacing: DbBaseReplacement, current: DumpFile, tables: string[]): Promise<void> {
   const dir = join(dataDir(), 'db-bases', builder)
   const ddev = (args: string[]) => execa('ddev', args, { cwd: dir, env: DDEV_ENV, cancelSignal: cancel.signal })
   const report = buildProgress(project.id, builder, { replacing, emptying: tables.length })
@@ -501,6 +507,7 @@ async function buildEmptiedDbBase(project: Project, builder: string, replacing: 
   const exporting = `${dump}.exporting`
   let volume: string | undefined
   try {
+    cancel.signal.throwIfAborted()
     const database = await projectDatabase(project)
     if (!database) throw new Error('The project has no database type to import the dump into')
     volume = dbVolume(builder, database)

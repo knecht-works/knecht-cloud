@@ -473,13 +473,13 @@ watch(open, (isOpen) => {
       />
       <template v-else-if="step === 'database'">
         <span
-          v-if="dumpFlow?.canEmpty"
-          class="me-auto text-sm tabular-nums text-muted"
-        >{{ dumpFlow.summary }}</span>
-        <span
-          v-else-if="dumpFlow?.importing"
+          v-if="dumpFlow?.importing && !dumpFlow.selected.length"
           class="me-auto text-sm text-muted"
         >The import goes on if you continue.</span>
+        <span
+          v-else-if="dumpFlow?.canEmpty"
+          class="me-auto text-sm tabular-nums text-muted"
+        >{{ dumpFlow.summary }}</span>
         <UButton
           size="lg"
           color="neutral"
@@ -488,12 +488,11 @@ watch(open, (isOpen) => {
           @click="() => { step = 'done' }"
         />
         <UButton
-          v-if="dumpFlow?.canEmpty"
+          v-if="dumpFlow?.canEmpty && dumpFlow.selected.length"
           size="lg"
           color="primary"
           label="Empty tables"
           :loading="dumpFlow.emptying"
-          :disabled="!dumpFlow.selected.length"
           @click="emptyTables"
         />
       </template>

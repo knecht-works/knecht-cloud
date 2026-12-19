@@ -140,6 +140,20 @@ describe('import of a database dump', () => {
     expect(await project()).toMatchObject({ dbDumpPath: before.dbDumpPath, dbBase: before.dbBase })
   })
 
+  it('empties tables chosen while the dump is still imported as it is', { timeout: 2 * IMPORT_DEADLINE_MS + 60_000 }, async () => {
+    await setDatabase('mysql:8.4')
+    await expectJson(await client.fetch(`/api/projects/${projectId}/dump?name=mysqldump-8.sql`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: new Uint8Array(fixture('mysqldump-8.sql')),
+    }))
+    expect((await project()).dbBase).toMatchObject({ state: 'building' })
+    await expectJson(await emptyTables(['entries']))
+    const row = await settled('Emptying entries during the import of mysqldump-8.sql')
+    expect(row.dbBase).toMatchObject({ state: 'ready', database: 'mysql:8.4' })
+    expect(basename(row.dbDumpPath!)).toBe('mysqldump-8.sql.gz')
+  })
+
   it('puts the base and the dump back when emptying is cancelled', { timeout: IMPORT_DEADLINE_MS + 60_000 }, async () => {
     expect(await importDump('mysqldump-8.sql', fixture('mysqldump-8.sql'), 'mysql:8.4')).toMatchObject({ state: 'ready' })
     const before = await project()

@@ -38,7 +38,12 @@ function pick() {
 const dump = computed(() => dumpName.value
   ? { name: dumpName.value, size: project.value?.dbDumpSize }
   : props.pending ? { name: props.pending.name, size: props.pending.size } : null)
-const editable = computed(() => props.active && !progress.value && project.value?.dbBase?.state === 'ready' ? dump.value : null)
+// The tables come from the dump file, so they can be chosen while it is imported as it is.
+const editable = computed(() => {
+  const base = project.value?.dbBase
+  const usable = base?.state === 'ready' || (base?.state === 'building' && !base.replacing)
+  return props.active && !upload.value && usable ? dump.value : null
+})
 const { tables, hasTables, selected, summary, loadError, emptying, emptyError, empty } = useDumpReview(() => project.value?.id, editable)
 
 async function run(): Promise<boolean> {
@@ -130,60 +135,60 @@ defineExpose({
       >
         {{ failure }}
       </KAlertBanner>
-      <template v-if="editable">
-        <KAlertBanner
-          v-if="loadError"
-          role="alert"
-          icon="i-lucide-triangle-alert"
-          class="wrap-break-word"
-        >
-          {{ loadError }}
-        </KAlertBanner>
-        <KAlertBanner
-          v-else-if="tables && !tables.complete"
-          tone="warning"
-          icon="i-lucide-triangle-alert"
-        >
-          {{ hasTables
-            ? 'The dump could not be read to its end. Tables may be missing.'
-            : 'The dump could not be read to its end. No tables were found, so nothing can be emptied.' }}
-        </KAlertBanner>
-        <div
-          v-if="tables && hasTables"
-          class="flex flex-col gap-3"
-        >
-          <div>
-            <p class="text-sm font-medium text-highlighted">
-              Tables to empty
-            </p>
-            <p class="mt-0.5 text-xs text-muted">
-              Checked tables lose their rows. Their structure stays.
-            </p>
-          </div>
-          <KDumpTables
-            v-model:selected="selected"
-            :tables="tables"
-          />
+    </template>
+    <template v-if="editable">
+      <KAlertBanner
+        v-if="loadError"
+        role="alert"
+        icon="i-lucide-triangle-alert"
+        class="wrap-break-word"
+      >
+        {{ loadError }}
+      </KAlertBanner>
+      <KAlertBanner
+        v-else-if="tables && !tables.complete"
+        tone="warning"
+        icon="i-lucide-triangle-alert"
+      >
+        {{ hasTables
+          ? 'The dump could not be read to its end. Tables may be missing.'
+          : 'The dump could not be read to its end. No tables were found, so nothing can be emptied.' }}
+      </KAlertBanner>
+      <div
+        v-if="tables && hasTables"
+        class="flex flex-col gap-3"
+      >
+        <div>
+          <p class="text-sm font-medium text-highlighted">
+            Tables to empty
+          </p>
+          <p class="mt-0.5 text-xs text-muted">
+            Checked tables lose their rows. Their structure stays.
+          </p>
         </div>
-        <p
-          v-else-if="tables?.complete"
-          class="text-sm text-muted"
-        >
-          No tables found in this dump.
-        </p>
-        <KSpinner
-          v-else-if="!tables && !loadError"
-          class="mx-auto my-8 size-5 text-dimmed"
+        <KDumpTables
+          v-model:selected="selected"
+          :tables="tables"
         />
-        <KAlertBanner
-          v-if="emptyError"
-          role="alert"
-          icon="i-lucide-triangle-alert"
-          class="wrap-break-word"
-        >
-          {{ emptyError }}
-        </KAlertBanner>
-      </template>
+      </div>
+      <p
+        v-else-if="tables?.complete"
+        class="text-sm text-muted"
+      >
+        No tables found in this dump.
+      </p>
+      <KSpinner
+        v-else-if="!tables && !loadError"
+        class="mx-auto my-8 size-5 text-dimmed"
+      />
+      <KAlertBanner
+        v-if="emptyError"
+        role="alert"
+        icon="i-lucide-triangle-alert"
+        class="wrap-break-word"
+      >
+        {{ emptyError }}
+      </KAlertBanner>
     </template>
   </div>
 </template>

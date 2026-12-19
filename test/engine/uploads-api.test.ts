@@ -222,9 +222,16 @@ describe('the tables of the dump in use', () => {
     expect(emptyDumpTables).not.toHaveBeenCalled()
   })
 
-  it('are not emptied while the base database builds', async () => {
+  it('are emptied while the dump is still imported as it is', async () => {
     const { project } = projectWithDump()
     setProjectDbBase(project.id, { state: 'building', builder: 'knecht-base-x', step: 'importing' })
+    expect((await empty(project.id, ['entries'])).status).toBe(200)
+    expect(emptyDumpTables).toHaveBeenCalledOnce()
+  })
+
+  it('are not emptied while a session database is copied', async () => {
+    const { project } = projectWithDump()
+    setProjectDbBase(project.id, { state: 'building', builder: 'knecht-base-x', step: 'copying', replacing: { sessionId: 1, prior: null } })
     const res = await empty(project.id, ['entries'])
     expect(res.status).toBe(409)
     expect(emptyDumpTables).not.toHaveBeenCalled()

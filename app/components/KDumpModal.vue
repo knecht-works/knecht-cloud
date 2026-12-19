@@ -28,20 +28,19 @@ async function run() {
     />
     <template #footer>
       <span
-        v-if="flow?.canEmpty"
-        class="me-auto text-sm tabular-nums text-muted"
-      >{{ flow.summary }}</span>
-      <span
-        v-else-if="flow?.importing"
+        v-if="flow?.importing && !flow.selected.length"
         class="me-auto text-sm text-muted"
       >The import goes on if you close this.</span>
+      <span
+        v-else-if="flow?.canEmpty"
+        class="me-auto text-sm tabular-nums text-muted"
+      >{{ flow.summary }}</span>
       <UButton
-        v-if="flow?.canEmpty"
+        v-if="flow?.canEmpty && flow.selected.length"
         size="lg"
         color="primary"
         label="Empty tables"
         :loading="flow.emptying"
-        :disabled="!flow.selected.length"
         @click="run"
       />
       <UButton

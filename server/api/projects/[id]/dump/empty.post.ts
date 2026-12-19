@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
   const project = requireProject(id)
   const dump = currentDumpFile(project)
   if (!dump || !tables) throw createError({ statusCode: 404, statusMessage: 'This project has no database dump.' })
-  if (project.dbBase?.state === 'building') {
+  if (project.dbBase?.state === 'building' && project.dbBase.replacing) {
     throw createError({ statusCode: 409, statusMessage: 'The base database is already building.' })
   }
 
