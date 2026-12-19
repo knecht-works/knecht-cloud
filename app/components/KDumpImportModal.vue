@@ -91,6 +91,8 @@ async function run() {
       :tables="tables"
       :has-tables="hasTables"
       :load-error="loadError"
+      :import-error="importError"
+      :replaces="!isCurrent && target && currentDump ? currentDump.name : null"
       :disabled="importing"
       @pick="pick"
       @remove="remove"
@@ -98,19 +100,13 @@ async function run() {
     />
     <template #footer>
       <span
-        v-if="importError"
-        role="alert"
-        class="me-auto min-w-0 wrap-break-word text-xs"
-        :style="{ color: 'var(--status-error)' }"
-      >{{ importError }}</span>
-      <span
-        v-else-if="tables && hasTables"
+        v-if="tables && hasTables"
         class="me-auto text-sm tabular-nums text-muted"
       >{{ summary }}</span>
       <UButton
         size="lg"
         color="primary"
-        :label="isCurrent ? 'Empty tables' : 'Import'"
+        :label="isCurrent ? 'Empty tables' : currentDump ? 'Replace dump' : 'Import'"
         :loading="importing"
         :disabled="!tables || (isCurrent && !selected.length)"
         @click="run"

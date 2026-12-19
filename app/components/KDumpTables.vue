@@ -2,7 +2,6 @@
 import { computed, reactive, ref } from 'vue'
 import { formatBytes } from '#shared/utils/bytes'
 import { DUMP_TABLE_GROUPS, type DumpTable, type DumpTables } from '#shared/utils/dump-tables'
-import KAlertBanner from '~/components/KAlertBanner.vue'
 import { UCheckbox, UIcon, UInput } from '#components'
 
 const props = defineProps<{ tables: DumpTables }>()
@@ -72,13 +71,6 @@ const shown = (section: Section) => section.pick === 'single' ? section.tables.s
     >
       No tables found in this dump.
     </p>
-    <KAlertBanner
-      v-if="!tables.complete"
-      tone="warning"
-      icon="i-lucide-triangle-alert"
-    >
-      The dump could not be read to its end. Tables may be missing.
-    </KAlertBanner>
     <UInput
       v-if="totalTables > 15"
       v-model="filter"
@@ -93,7 +85,7 @@ const shown = (section: Section) => section.pick === 'single' ? section.tables.s
       v-if="query && !visibleSections.length"
       class="text-sm text-muted"
     >
-      No tables match "{{ filter.trim() }}".
+      No matching tables.
     </p>
     <section
       v-for="section in visibleSections"

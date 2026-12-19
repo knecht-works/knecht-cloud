@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import type { DumpTables } from '#shared/utils/dump-tables'
 import type { DumpProgress } from '~/composables/useProjectDump'
+import KAlertBanner from '~/components/KAlertBanner.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
 import KDumpTables from '~/components/KDumpTables.vue'
 import KIconButton from '~/components/KIconButton.vue'
@@ -22,6 +23,8 @@ defineProps<{
   tables: DumpTables | null
   hasTables: boolean
   loadError: string | null
+  importError?: string | null
+  replaces?: string | null
   disabled?: boolean
 }>()
 
@@ -42,7 +45,10 @@ function onPick() {
 <template>
   <div class="flex flex-1 flex-col space-y-4">
     <template v-if="fileName && !progress">
-      <UFormField label="Database dump">
+      <UFormField
+        label="Database dump"
+        :help="replaces ? `Replaces ${replaces} on import.` : undefined"
+      >
         <KInset
           flush
           class="flex h-9 items-center gap-2 ps-3 pe-1"
@@ -71,6 +77,45 @@ function onPick() {
           />
         </KInset>
       </UFormField>
+      <KAlertBanner
+        v-if="loadError"
+        role="alert"
+        icon="i-lucide-triangle-alert"
+        class="wrap-break-word"
+      >
+        {{ loadError }}
+        <template #actions>
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="subtle"
+            label="Choose another file"
+            @click="emit('remove')"
+          />
+        </template>
+      </KAlertBanner>
+      <KAlertBanner
+        v-else-if="tables && !tables.complete"
+        tone="warning"
+        icon="i-lucide-triangle-alert"
+      >
+        {{ hasTables
+          ? 'The dump could not be read to its end. Tables may be missing.'
+          : 'The dump could not be read to its end. No tables were found, so nothing can be emptied.' }}
+        <template
+          v-if="!hasTables"
+          #actions
+        >
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="subtle"
+            label="Choose another file"
+            :disabled="disabled"
+            @click="emit('remove')"
+          />
+        </template>
+      </KAlertBanner>
       <div
         v-if="tables && hasTables"
         class="flex flex-col gap-3"
@@ -82,7 +127,7 @@ function onPick() {
           <p class="mt-0.5 text-xs text-muted">
             {{ mode === 'current'
               ? 'Checked tables are emptied in the active dump, while their structure stays.'
-              : 'Checked tables are emptied before import, while their structure stays.' }}
+              : 'Checked tables are imported empty. Their structure stays.' }}
           </p>
         </div>
         <KDumpTables
@@ -91,23 +136,23 @@ function onPick() {
         />
       </div>
       <p
-        v-else-if="tables"
+        v-else-if="tables?.complete"
         class="text-sm text-muted"
       >
-        No tables found in this dump. It will be imported as-is.
-      </p>
-      <p
-        v-else-if="loadError"
-        role="alert"
-        class="text-xs"
-        :style="{ color: 'var(--status-error)' }"
-      >
-        {{ loadError }}
+        {{ mode === 'current' ? 'No tables found in this dump.' : 'No tables found in this dump. It will be imported as-is.' }}
       </p>
       <KSpinner
-        v-else
+        v-else-if="!tables && !loadError"
         class="mx-auto my-8 size-5 text-dimmed"
       />
+      <KAlertBanner
+        v-if="importError"
+        role="alert"
+        icon="i-lucide-triangle-alert"
+        class="wrap-break-word"
+      >
+        {{ importError }}
+      </KAlertBanner>
     </template>
     <UFormField
       v-else
@@ -127,22 +172,30 @@ function onPick() {
         :uploading="uploading"
         @cancel="emit('cancel')"
       />
-      <template v-else>
-        <UButton
-          :label="uploadError ? 'Choose another dump' : 'Choose dump'"
-          variant="subtle"
-          color="neutral"
-          @click="input?.click()"
-        />
-        <p
-          v-if="uploadError"
-          role="alert"
-          class="mt-2 wrap-break-word text-xs"
-          :style="{ color: 'var(--status-error)' }"
-        >
-          {{ pickedFileName ? `${pickedFileName}: ${uploadError}` : uploadError }}
-        </p>
-      </template>
+      <KAlertBanner
+        v-else-if="uploadError"
+        role="alert"
+        icon="i-lucide-triangle-alert"
+        class="wrap-break-word"
+      >
+        {{ pickedFileName ? `${pickedFileName}: ${uploadError}` : uploadError }}
+        <template #actions>
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="subtle"
+            label="Choose another file"
+            @click="input?.click()"
+          />
+        </template>
+      </KAlertBanner>
+      <UButton
+        v-else
+        label="Choose dump"
+        variant="subtle"
+        color="neutral"
+        @click="input?.click()"
+      />
     </UFormField>
   </div>
 </template>

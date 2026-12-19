@@ -427,6 +427,7 @@ watch(open, (isOpen) => {
           :tables="dumpTables"
           :has-tables="dumpHasTables"
           :load-error="dumpTablesError"
+          :import-error="dumpImportError"
           :disabled="startingImport"
           @pick="pickDump"
           @remove="discardDump"
@@ -492,13 +493,7 @@ watch(open, (isOpen) => {
       />
       <template v-else-if="step === 'database'">
         <span
-          v-if="dumpImportError"
-          role="alert"
-          class="me-auto min-w-0 wrap-break-word text-xs"
-          :style="{ color: 'var(--status-error)' }"
-        >{{ dumpImportError }}</span>
-        <span
-          v-else-if="waitingDump && dumpTables && dumpHasTables"
+          v-if="waitingDump && dumpTables && dumpHasTables"
           class="me-auto text-sm tabular-nums text-muted"
         >{{ dumpSummary }}</span>
         <UButton
