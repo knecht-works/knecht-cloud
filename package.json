@@ -32,7 +32,8 @@
     "dev:vm:light": "limactl shell knecht-dev-light -- bash scripts/vm-dev.sh",
     "dev:vm:marketing": "limactl shell knecht-dev -- bash -c 'KNECHT_DB_PATH=$HOME/.knecht-dev/.data/marketing.db KNECHT_GC=off bash scripts/vm-dev.sh'",
     "preview:docker": "docker compose up -d --build",
-    "dev:tunnel": "cloudflared tunnel run knecht-dev"
+    "dev:tunnel": "cloudflared tunnel run knecht-dev",
+    "devbox": "bash scripts/devbox-open.sh"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.82",
