@@ -85,13 +85,11 @@ describe('the tables a stack\'s own tools strip', () => {
 
   it('are preselected, unlike what the heuristic finds', () => {
     const result = classifyTables('drupal', scan(table('sessions'), table('webform_submission'), table('comment_field_data', ['cid', 'mail'])))
-    expect(result.hasList).toBe(true)
     expect(preselectedTables(result)).toEqual(['webform_submission', 'sessions'])
   })
 
   it('are unknown for WordPress, which still keeps its account tables', () => {
     const result = classifyTables('wordpress', scan(table('wp_usermeta'), table('wp_users', ['ID', 'user_pass']), table('wp_comments', ['comment_author_email'])))
-    expect(result.hasList).toBe(false)
     expect(result.accounts.map(t => t.name)).toEqual(['wp_usermeta', 'wp_users'])
     expect(preselectedTables(result)).toEqual([])
   })
@@ -106,7 +104,6 @@ describe('the heuristic for every other table', () => {
       table('password_reset_tokens', ['email', 'token']),
       table('settings', ['compass', 'passwordResetRequired']),
     ))
-    expect(result.hasList).toBe(false)
     expect(result.accounts).toEqual([
       { name: 'admins', bytes: 0, reason: 'column encrypted_password' },
       { name: 'members', bytes: 0, reason: 'column passwordHash' },
@@ -137,7 +134,7 @@ describe('the heuristic for every other table', () => {
   })
 
   it('passes on whether the dump was read to its end', () => {
-    expect(classifyTables(null, { tables: [], complete: false })).toEqual({ complete: false, hasList: false, groups: [], accounts: [], other: [] })
+    expect(classifyTables(null, { tables: [], complete: false })).toEqual({ complete: false, groups: [], accounts: [], other: [] })
   })
 })
 

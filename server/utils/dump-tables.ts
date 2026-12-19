@@ -170,10 +170,8 @@ export function classifyTables(framework: string | null, scan: { tables: (Classi
     list.push({ name: table.name, bytes: table.bytes, ...(reason && { reason }) })
   }
   const sorted = (group: Group) => (byGroup.get(group) ?? []).sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name))
-  const stack = stackOf(framework)
   return {
     complete: scan.complete,
-    hasList: !!stack && !!(stack.forms || stack.customers || stack.logs),
     groups: DUMP_TABLE_GROUPS.flatMap(({ id }: { id: DumpTableGroupId }) => byGroup.has(id) ? [{ id, tables: sorted(id) }] : []),
     accounts: sorted('accounts'),
     other: sorted('other'),

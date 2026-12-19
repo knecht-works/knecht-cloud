@@ -1,9 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { formatBytes } from '#shared/utils/bytes'
 import type { DumpUpload } from '#shared/utils/dump-tables'
 import { useDumpReview } from '~/composables/useDumpReview'
-import { frameworkMeta } from '~/utils/dashboard'
 import KDumpTables from '~/components/KDumpTables.vue'
 import KModal from '~/components/KModal.vue'
 import KSpinner from '~/components/KSpinner.vue'
@@ -13,17 +10,10 @@ const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
   projectId: number
   upload: DumpUpload | null
-  framework: string | null | undefined
 }>()
 const emit = defineEmits<{ imported: [project: unknown], discard: [] }>()
 
-const { tables, selected, tableCount, summary, loadError, importing, importError, startImport } = useDumpReview(() => props.projectId, () => props.upload)
-const stack = computed(() => props.framework ? frameworkMeta(props.framework).label : null)
-const description = computed(() => [
-  props.upload && formatBytes(props.upload.size),
-  tables.value && (tableCount.value === 1 ? '1 table' : `${tableCount.value} tables`),
-  stack.value,
-].filter(Boolean).join(' · '))
+const { tables, selected, summary, loadError, importing, importError, startImport } = useDumpReview(() => props.projectId, () => props.upload)
 
 async function run() {
   const project = await startImport()
@@ -35,14 +25,13 @@ async function run() {
   <KModal
     v-model:open="open"
     :title="`Import ${upload?.name ?? 'the dump'}`"
-    :description="description"
+    description="Checked tables are emptied."
     size="md"
   >
     <KDumpTables
       v-if="tables"
       v-model:selected="selected"
       :tables="tables"
-      :stack="stack"
     />
     <p
       v-else-if="loadError"

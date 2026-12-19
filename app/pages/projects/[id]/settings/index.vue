@@ -598,7 +598,6 @@ watch(bootCommands, () => {
       v-model:open="reviewingDump"
       :project-id="id"
       :upload="waitingDump"
-      :framework="project?.framework"
       @imported="dumpImportStarted"
       @discard="discardWaitingDump"
     />

@@ -14,7 +14,7 @@ import { useUploads } from '~/composables/useUploads'
 import { onLiveTopics } from '~/composables/useLiveTopics'
 import { parseEnvText } from '#shared/utils/env'
 import type { DumpUpload } from '#shared/utils/dump-tables'
-import { errMsg, frameworkMeta } from '~/utils/dashboard'
+import { errMsg } from '~/utils/dashboard'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
 import KDumpTables from '~/components/KDumpTables.vue'
@@ -152,7 +152,6 @@ function pickDump() {
 }
 const waitingDump = computed(() => dumpProgress.value ? null : project.value?.dbDumpUpload ?? null)
 const { tables: dumpTables, selected: tablesToEmpty, summary: dumpSummary, loadError: dumpTablesError, importing: startingImport, importError: dumpImportError, startImport } = useDumpReview(() => project.value?.id, waitingDump)
-const stack = computed(() => project.value?.framework ? frameworkMeta(project.value.framework).label : null)
 async function importDump() {
   const imported = await startImport()
   if (!imported) return
@@ -424,7 +423,6 @@ watch(open, (isOpen) => {
             v-if="waitingDump && dumpTables"
             v-model:selected="tablesToEmpty"
             :tables="dumpTables"
-            :stack="stack"
           />
           <UFormField
             v-else

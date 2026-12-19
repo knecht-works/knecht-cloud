@@ -5,17 +5,13 @@ import { DUMP_TABLE_GROUPS, type DumpTable, type DumpTables } from '#shared/util
 import KAlertBanner from '~/components/KAlertBanner.vue'
 import { UCheckbox, UIcon, UInput } from '#components'
 
-const props = defineProps<{
-  tables: DumpTables
-  stack: string | null
-}>()
+const props = defineProps<{ tables: DumpTables }>()
 const selected = defineModel<string[]>('selected', { required: true })
 
 interface Section {
   id: string
   label: string
   tables: DumpTable[]
-  note?: string
   // 'group' is picked as a whole, 'single' only table by table, 'locked' never.
   pick: 'group' | 'single' | 'locked'
 }
@@ -25,10 +21,9 @@ const sections = computed((): Section[] => [
     id: group.id,
     label: DUMP_TABLE_GROUPS.find(g => g.id === group.id)!.label,
     tables: group.tables,
-    note: group.id === 'maybe' ? 'Found by column names and the first rows. Knecht does not know whether the site works without them.' : undefined,
     pick: 'group' as const,
   })),
-  { id: 'accounts', label: 'Accounts', tables: props.tables.accounts, note: 'Kept so you can log in.', pick: 'locked' as const },
+  { id: 'accounts', label: 'Accounts', tables: props.tables.accounts, pick: 'locked' as const },
   { id: 'other', label: 'All other tables', tables: props.tables.other, pick: 'single' as const },
 ].filter(section => section.tables.length))
 
@@ -44,7 +39,7 @@ function setTables(names: string[], on: boolean) {
   selected.value = [...next]
 }
 
-const closed = reactive(new Set(['other']))
+const closed = reactive(new Set(['accounts', 'other']))
 function toggle(id: string) {
   if (!closed.delete(id)) closed.add(id)
 }
@@ -65,27 +60,14 @@ const shown = (section: Section) => section.pick === 'single' ? found.value.slic
       v-if="!sections.length"
       class="text-sm text-muted"
     >
-      Knecht found no tables in this dump, so there is nothing to empty. You can still import it as it is.
-    </p>
-    <p
-      v-else
-      class="text-sm text-muted"
-    >
-      Select the tables Knecht empties before it saves the database. The tables stay, only their rows are removed.
+      No tables found in this dump.
     </p>
     <KAlertBanner
       v-if="!tables.complete"
       tone="warning"
       icon="i-lucide-triangle-alert"
     >
-      Knecht could not read the dump to its end, so tables may be missing from this list.
-    </KAlertBanner>
-    <KAlertBanner
-      v-if="sections.length && !tables.hasList"
-      tone="neutral"
-      icon="i-lucide-info"
-    >
-      Knecht has no table list for {{ stack ?? 'this stack' }}, so nothing is selected for you.
+      The dump could not be read to its end. Tables may be missing.
     </KAlertBanner>
     <section
       v-for="section in sections"
@@ -94,16 +76,24 @@ const shown = (section: Section) => section.pick === 'single' ? found.value.slic
       <div class="flex min-h-7 items-center gap-2">
         <button
           type="button"
-          class="grid size-5 flex-none cursor-pointer place-items-center rounded-sm text-dimmed transition-colors hover:text-default"
+          class="flex flex-none cursor-pointer items-center gap-2 rounded-sm text-dimmed transition-colors hover:text-default"
           :aria-expanded="!closed.has(section.id)"
-          :aria-label="`Show or hide ${section.label}`"
+          :aria-label="section.pick === 'group' ? `Show or hide ${section.label}` : undefined"
           @click="toggle(section.id)"
         >
-          <UIcon
-            name="i-lucide-chevron-down"
-            class="size-4 transition-transform"
-            :class="closed.has(section.id) ? '-rotate-90' : ''"
-          />
+          <span class="grid size-5 place-items-center">
+            <UIcon
+              name="i-lucide-chevron-down"
+              class="size-4 transition-transform"
+              :class="closed.has(section.id) ? '-rotate-90' : ''"
+            />
+          </span>
+          <span
+            v-if="section.pick !== 'group'"
+            class="flex items-center gap-2 text-sm font-medium text-default"
+          >
+            {{ section.label }}
+          </span>
         </button>
         <UCheckbox
           v-if="section.pick === 'group'"
@@ -112,30 +102,27 @@ const shown = (section: Section) => section.pick === 'single' ? found.value.slic
           @update:model-value="setTables(section.tables.map(t => t.name), $event === true)"
         />
         <span
-          v-else
-          class="flex items-center gap-2 text-sm font-medium text-default"
+          v-if="section.pick === 'locked'"
+          class="ms-auto flex flex-none"
+          title="Always kept"
         >
           <UIcon
-            v-if="section.pick === 'locked'"
             name="i-lucide-lock"
             class="size-4 text-dimmed"
           />
-          {{ section.label }}
+          <span class="sr-only">Always kept</span>
         </span>
-        <span class="ms-auto flex-none text-xs tabular-nums text-muted">
-          {{ section.pick === 'locked' ? 'always kept' : `${pickedIn(section)} of ${section.tables.length}` }}
+        <span
+          v-else
+          class="ms-auto flex-none text-xs tabular-nums text-muted"
+        >
+          {{ pickedIn(section) }} of {{ section.tables.length }}
         </span>
       </div>
       <div
         v-if="!closed.has(section.id)"
-        class="ms-7 flex flex-col gap-1"
+        class="ms-13 flex flex-col gap-1"
       >
-        <p
-          v-if="section.note"
-          class="text-xs text-muted"
-        >
-          {{ section.note }}
-        </p>
         <UInput
           v-if="section.pick === 'single'"
           v-model="filter"
@@ -151,6 +138,7 @@ const shown = (section: Section) => section.pick === 'single' ? found.value.slic
             v-for="table in shown(section)"
             :key="table.name"
             class="flex min-h-7 items-center gap-2"
+            :title="table.reason"
           >
             <span
               v-if="section.pick === 'locked'"
@@ -164,10 +152,6 @@ const shown = (section: Section) => section.pick === 'single' ? found.value.slic
               :ui="{ label: 'font-normal' }"
               @update:model-value="setTables([table.name], $event === true)"
             />
-            <span
-              v-if="table.reason"
-              class="min-w-0 truncate text-xs text-dimmed"
-            >{{ table.reason }}</span>
             <span class="ms-auto flex-none text-xs tabular-nums text-muted">{{ formatBytes(table.bytes) }}</span>
           </li>
         </ul>
@@ -175,7 +159,7 @@ const shown = (section: Section) => section.pick === 'single' ? found.value.slic
           v-if="section.pick === 'single' && found.length > SHOWN"
           class="text-xs text-muted"
         >
-          And {{ found.length - SHOWN }} more. Filter the tables to find them.
+          {{ found.length - SHOWN }} more. Filter to find them.
         </p>
       </div>
     </section>

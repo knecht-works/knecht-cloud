@@ -16,8 +16,6 @@ export interface DumpTable {
 export interface DumpTables {
   /** False when the dump could not be read to its end, so tables may be missing. */
   complete: boolean
-  /** Whether Knecht knows which tables this stack's own tools strip. */
-  hasList: boolean
   groups: { id: DumpTableGroupId, tables: DumpTable[] }[]
   accounts: DumpTable[]
   other: DumpTable[]

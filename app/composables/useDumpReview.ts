@@ -57,5 +57,5 @@ export function useDumpReview(projectId: MaybeRefOrGetter<number | undefined>, u
     }
   }
 
-  return { tables, selected, tableCount: computed(() => all.value.length), summary, loadError, importing, importError, startImport }
+  return { tables, selected, summary, loadError, importing, importError, startImport }
 }
