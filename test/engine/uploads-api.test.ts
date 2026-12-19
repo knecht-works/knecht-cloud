@@ -94,7 +94,7 @@ describe('POST /api/projects/:id/dump', () => {
 describe('the check of an uploaded dump', () => {
   const MYSQL_DUMP = '-- MySQL dump 10.13  Distrib 8.0.40, for Linux (x86_64)\n--\n/*!40101 SET NAMES utf8mb4 */;\nCREATE TABLE t (id int);\n'
   const PG_DUMP = '--\n-- PostgreSQL database dump\n--\n\nSET statement_timeout = 0;\nCREATE TABLE t (id integer);\n'
-  const NOT_SQL = 'This file is not a plain SQL dump. Upload a plain SQL dump as .sql, .sql.gz or .zip.'
+  const NOT_SQL = 'Not a plain SQL dump. Use .sql, .sql.gz or .zip.'
   const zipOf = (files: Record<string, string>) => {
     const zip = new AdmZip()
     for (const [name, content] of Object.entries(files)) zip.addFile(name, Buffer.from(content))
@@ -116,14 +116,14 @@ describe('the check of an uploaded dump', () => {
   })
 
   it.each([
-    ['an empty file', '', 'The dump is empty. Upload a plain SQL dump as .sql, .sql.gz or .zip.'],
+    ['an empty file', '', 'The dump is empty.'],
     ['a bzip2 archive', Buffer.from('BZh91AY&SY\x00\x00\x00\x00', 'latin1'), NOT_SQL],
     ['a gzipped tar archive', gzipSync(Buffer.concat([Buffer.from('dump.sql'), Buffer.alloc(504)])), NOT_SQL],
-    ['a damaged gzip file', Buffer.concat([Buffer.from([0x1f, 0x8b, 0x08, 0x00]), Buffer.alloc(64, 0xff)]), expect.stringMatching(/^The gzip file cannot be read: /)],
-    ['a zip without a .sql file', zipOf({ 'notes.txt': 'nothing' }), 'The zip file holds no .sql dump.'],
-    ['a UTF-16 dump', Buffer.from(`\uFEFF${MYSQL_DUMP}`, 'utf16le'), 'The dump is encoded as UTF-16 (PowerShell writes that with ">"), which the database cannot read. Export it as UTF-8.'],
-    ['a PostgreSQL custom-format dump', Buffer.from('PGDMP\x01\x0e\x00\x04\x08', 'latin1'), 'This is a PostgreSQL dump in the custom format (pg_dump -Fc). Export it as plain SQL: pg_dump without -F, or pg_restore -f dump.sql.'],
-    ['a PostgreSQL dump for a MySQL project', PG_DUMP, 'This is a PostgreSQL dump, but the project\'s database is MySQL or MariaDB.'],
+    ['a damaged gzip file', Buffer.concat([Buffer.from([0x1f, 0x8b, 0x08, 0x00]), Buffer.alloc(64, 0xff)]), 'The gzip file is damaged.'],
+    ['a zip without a .sql file', zipOf({ 'notes.txt': 'nothing' }), 'The zip holds no .sql file.'],
+    ['a UTF-16 dump', Buffer.from(`\uFEFF${MYSQL_DUMP}`, 'utf16le'), 'The dump is UTF-16, as PowerShell\'s ">" writes it. Export it as UTF-8.'],
+    ['a PostgreSQL custom-format dump', Buffer.from('PGDMP\x01\x0e\x00\x04\x08', 'latin1'), 'A custom-format pg_dump. Export plain SQL: pg_dump without -F.'],
+    ['a PostgreSQL dump for a MySQL project', PG_DUMP, 'A PostgreSQL dump, but the project uses MySQL or MariaDB.'],
   ])('refuses %s with the reason', async (_name, body, reason) => {
     const project = makeProject()
     const res = await upload(dumpHandler, `/projects/${project.id}/x?name=dump.sql.gz`, body)
@@ -137,7 +137,7 @@ describe('the check of an uploaded dump', () => {
     const project = postgresProject()
     const refused = await upload(dumpHandler, `/projects/${project.id}/x?name=dump.sql`, MYSQL_DUMP)
     expect(refused.status).toBe(422)
-    expect(refused.json).toMatchObject({ statusMessage: 'This is a MySQL or MariaDB dump, but the project\'s database is PostgreSQL.' })
+    expect(refused.json).toMatchObject({ statusMessage: 'A MySQL or MariaDB dump, but the project uses PostgreSQL.' })
     expect((await upload(dumpHandler, `/projects/${project.id}/x?name=dump.sql`, PG_DUMP)).status).toBe(200)
   })
 

@@ -100,7 +100,7 @@ describe('sessionDbBase', () => {
     const project = projectWithDump()
     const dir = site()
     deleteProjectCascade(project.id, [])
-    await expect(sessionDbBase(project.id, dir, () => {})).rejects.toThrow('The project of this session no longer exists.')
+    await expect(sessionDbBase(project.id, dir, () => {})).rejects.toThrow('The project no longer exists.')
     expect(commands).not.toContain('ddev start -y')
   })
 
@@ -108,14 +108,14 @@ describe('sessionDbBase', () => {
     const project = projectWithDump()
     setProjectDbBase(project.id, ready)
     const pinned = checkout('name: site\ndatabase:\n  type: mariadb\n  version: "10.11"\n')
-    await expect(sessionDbBase(project.id, pinned, () => {})).rejects.toThrow('was imported into mariadb:11.8, but this branch uses mariadb:10.11')
+    await expect(sessionDbBase(project.id, pinned, () => {})).rejects.toThrow('This branch uses mariadb:10.11, but the dump was imported into mariadb:11.8.')
     expect(getProject(project.id)!.dbBase).toEqual(ready)
   })
 
   it('fails with the error of a failed import instead of importing again', async () => {
     const project = projectWithDump()
     setProjectDbBase(project.id, { state: 'failed', error: 'ERROR 1064 (42000) at line 3: You have an error in your SQL syntax' })
-    await expect(sessionDbBase(project.id, site(), () => {})).rejects.toThrow('The import of the project\'s database dump failed: ERROR 1064 (42000) at line 3')
+    await expect(sessionDbBase(project.id, site(), () => {})).rejects.toThrow('Dump import failed: ERROR 1064 (42000) at line 3')
     expect(commands).not.toContain('ddev start -y')
   })
 
@@ -139,13 +139,13 @@ describe('sessionDbBase', () => {
     const base = await sessionDbBase(project.id, site(), text => log.push(text))
     expect(getProject(project.id)!.dbBase).toMatchObject({ state: 'ready', volume: base.volume, database: 'mariadb:11.8' })
     expect(base.volume).not.toBe(ready.volume)
-    expect(log.join('')).toContain('Importing the project\'s database dump first')
+    expect(log.join('')).toContain('Importing the dump first')
   })
 
   it('fails with the error of the import it started', async () => {
     const project = projectWithDump()
     failing.add('ddev import-db')
-    await expect(sessionDbBase(project.id, site(), () => {})).rejects.toThrow('The import of the project\'s database dump failed: boom: the import broke')
+    await expect(sessionDbBase(project.id, site(), () => {})).rejects.toThrow('Dump import failed: boom: the import broke')
   })
 
   it('waits for an import that is already running instead of starting another', async () => {
@@ -265,7 +265,7 @@ describe('a running build', () => {
     zip.addFile('notes.txt', Buffer.from('nothing'))
     const project = projectWithDump('db.zip', zip.toBuffer())
     startDbBaseBuild(project.id)
-    expect(await settled(project.id)).toEqual({ state: 'failed', error: 'The zip file holds no .sql dump.' })
+    expect(await settled(project.id)).toEqual({ state: 'failed', error: 'The zip holds no .sql file.' })
   })
 
   it('fails when the dump breaks off mid-stream', async () => {
@@ -284,7 +284,7 @@ describe('a running build', () => {
   it('refuses a stored dump in a format it no longer reads before it starts a database', async () => {
     const project = projectWithDump('db.sql.bz2', Buffer.from('BZh91AY&SY\x00\x00\x00\x00', 'latin1'))
     startDbBaseBuild(project.id)
-    expect(await settled(project.id)).toEqual({ state: 'failed', error: 'This file is not a plain SQL dump. Upload a plain SQL dump as .sql, .sql.gz or .zip.' })
+    expect(await settled(project.id)).toEqual({ state: 'failed', error: 'Not a plain SQL dump. Use .sql, .sql.gz or .zip.' })
     expect(commands).not.toContain('ddev start -y')
   })
 
