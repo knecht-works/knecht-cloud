@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { attachmentsError, canSteerPrompt, CHAT_COMMANDS, CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
+import { canSteerPrompt, CHAT_COMMANDS, checkAttachments, CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
 import type { AgentCatalog } from '#shared/utils/agent-config'
 import type { EnvState } from '#shared/utils/run'
 import type { RunStatus } from '~/utils/dashboard'
@@ -185,7 +185,7 @@ watch(model, (v) => {
 })
 
 const files = ref<File[]>([])
-const attachmentError = computed(() => attachmentsError(files.value))
+const attachmentError = computed(() => checkAttachments(files.value)?.message ?? null)
 const fileInput = ref<HTMLInputElement | null>(null)
 function addFiles(list: Iterable<File>) {
   for (const file of list) {
