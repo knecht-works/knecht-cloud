@@ -50,7 +50,7 @@ vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/san
 
 const { archiveDbVolume, cloneDbBase, failInterruptedDbBases, restoreDbVolume, sessionDbBase, startDbBaseBuild, waitForDbBaseBuild, dropDbBase } = await import('#server/daemon/db-base')
 const { stepTimeout } = await import('#server/daemon/step-timeout')
-const { getProject, setProjectDbBase } = await import('#server/stores/projects')
+const { deleteProjectCascade, getProject, setProjectDbBase } = await import('#server/stores/projects')
 const { projectDumpDir } = await import('#server/utils/storage')
 
 function checkout(config: string): string {
@@ -94,6 +94,14 @@ describe('sessionDbBase', () => {
     setProjectDbBase(project.id, ready)
     const versionOnly = checkout('name: site\ndatabase:\n  version: "10.6"\n')
     expect(await sessionDbBase(project.id, versionOnly, () => {})).toEqual({ volume: ready.volume, database: 'mariadb:11.8' })
+  })
+
+  it('gives up when the project was disconnected meanwhile', async () => {
+    const project = projectWithDump()
+    const dir = site()
+    deleteProjectCascade(project.id, [])
+    await expect(sessionDbBase(project.id, dir, () => {})).rejects.toThrow('The project of this session no longer exists.')
+    expect(commands).not.toContain('ddev start -y')
   })
 
   it('refuses a session that pins another database version', async () => {
