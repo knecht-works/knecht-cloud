@@ -9,7 +9,7 @@ import { emitFollowup, emitItem } from '#server/utils/transcript'
 import { canSteerPrompt, CLEAR_COMMAND, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
 import { MODEL_NAME_RE } from '#shared/utils/ai'
 import { cancelledRunBlocksFollowups } from '#shared/utils/run'
-import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, saveAttachments, type UploadedFile } from '#server/utils/attachments'
+import { MAX_ATTACHMENTS, MAX_ATTACHMENTS_BYTES, saveAttachments } from '#server/utils/attachments'
 import { requireSession, updateSession } from '#server/stores/sessions'
 import { requireRun, sessionHasRunTitle } from '#server/stores/runs'
 import { createFollowup, updateFollowup } from '#server/stores/followups'
@@ -18,7 +18,7 @@ import { defineEventHandler, createError, readBody, getHeader, readFormData } fr
 import { requireIntParam, zodBadRequest } from '#server/utils/http'
 import { requireUserSession } from '#imports'
 
-const MAX_FOLLOWUP_BYTES = MAX_ATTACHMENTS * MAX_ATTACHMENT_BYTES + 1024 * 1024
+const MAX_FOLLOWUP_BYTES = MAX_ATTACHMENTS_BYTES + 1024 * 1024
 
 const bodySchema = z.object({
   prompt: z.string().trim().min(1),
@@ -39,8 +39,8 @@ export default defineEventHandler(async (event) => {
   if (files.length > MAX_ATTACHMENTS) {
     throw createError({ statusCode: 400, statusMessage: `At most ${MAX_ATTACHMENTS} files per message` })
   }
-  if (files.some(f => f.data.length > MAX_ATTACHMENT_BYTES)) {
-    throw createError({ statusCode: 400, statusMessage: `Each file must be ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB or smaller` })
+  if (files.reduce((sum, f) => sum + f.size, 0) > MAX_ATTACHMENTS_BYTES) {
+    throw createError({ statusCode: 413, statusMessage: `At most ${MAX_ATTACHMENTS_BYTES / 1024 / 1024} MB in total per message` })
   }
 
   if (cancelledRunBlocksFollowups(run)) {
@@ -109,7 +109,7 @@ export default defineEventHandler(async (event) => {
     requestedBy: user.login,
     objectId: run.objectId,
   })
-  const attachments = saveAttachments(inserted.id, files)
+  const attachments = await saveAttachments(inserted.id, files)
   const followup = attachments.length
     ? updateFollowup(inserted.id, { attachments })!
     : inserted
@@ -125,19 +125,19 @@ export default defineEventHandler(async (event) => {
 })
 
 // JSON from the dashboard's plain sends, multipart once files ride along.
-async function readFollowupBody(event: Parameters<typeof readBody>[0]): Promise<{ fields: Record<string, unknown>, files: UploadedFile[] }> {
+async function readFollowupBody(event: Parameters<typeof readBody>[0]): Promise<{ fields: Record<string, unknown>, files: File[] }> {
   if (!(getHeader(event, 'content-type') ?? '').startsWith('multipart/form-data')) {
     return { fields: (await readBody(event)) ?? {}, files: [] }
   }
   // Refused before reading: the form parser holds the whole request in memory.
   if (!(Number(getHeader(event, 'content-length')) <= MAX_FOLLOWUP_BYTES)) {
-    throw createError({ statusCode: 413, statusMessage: `At most ${MAX_ATTACHMENTS} files of ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB each per message` })
+    throw createError({ statusCode: 413, statusMessage: `At most ${MAX_ATTACHMENTS} files and ${MAX_ATTACHMENTS_BYTES / 1024 / 1024} MB in total per message` })
   }
   const fields: Record<string, unknown> = {}
-  const files: UploadedFile[] = []
+  const files: File[] = []
   for (const [name, value] of await readFormData(event)) {
     if (typeof value === 'string') fields[name] = value
-    else files.push({ filename: value.name, type: value.type, data: Buffer.from(await value.arrayBuffer()) })
+    else files.push(value)
   }
   return { fields, files }
 }
