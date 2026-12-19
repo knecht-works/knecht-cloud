@@ -20,6 +20,7 @@ export interface UploadRequest {
 
 // Module scope so an upload outlives the component that started it.
 const uploads = shallowReactive(new Map<string, Upload>())
+const failures = shallowReactive(new Map<string, string>())
 
 if (import.meta.client) {
   window.addEventListener('beforeunload', (e) => {
@@ -43,6 +44,7 @@ export function useUploads() {
   function start(request: UploadRequest, from = 0): void {
     const { key, url, file, to, quiet } = request
     if (uploads.has(key)) return
+    failures.delete(key)
     let xhr: XMLHttpRequest | undefined
     let cancelled = false
     let offset = from
@@ -123,9 +125,12 @@ export function useUploads() {
     promise
       .catch((e: UploadError | null) => {
         if (cancelled) return
+        const title = `Upload of ${file.name} failed`
+        const description = errMsg(e, '')
+        failures.set(key, description ? `${title}: ${description}` : title)
         toast.add({
-          title: `Upload of ${file.name} failed`,
-          description: errMsg(e, ''),
+          title,
+          description,
           color: 'error',
           duration: 0,
           actions: [{ label: 'Retry', onClick: () => start(request, e?.status === 409 ? 0 : offset) }],
@@ -139,6 +144,7 @@ export function useUploads() {
 
   return {
     find: (key: string) => uploads.get(key),
+    failure: (key: string) => failures.get(key),
     start: (request: UploadRequest) => start(request),
   }
 }
