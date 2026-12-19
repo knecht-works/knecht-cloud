@@ -15,6 +15,7 @@ const flow = useTemplateRef('flow')
     v-model:open="open"
     title="Database dump"
     size="md"
+    :min-height="460"
   >
     <KDumpFlow
       ref="flow"
