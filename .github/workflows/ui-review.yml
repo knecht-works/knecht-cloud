@@ -1,0 +1,133 @@
+name: UI review
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: ui-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ui-review:
+    # Fork PRs get no secrets; the guard makes that a skip instead of a failure.
+    if: github.event.label.name == 'ui-review' && github.event.pull_request.head.repo.full_name == github.repository
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      KNECHT_TEST_GITHUB_TOKEN: ${{ secrets.KNECHT_TEST_GITHUB_TOKEN }}
+      KNECHT_BASE_URL: http://lvh.me:3333
+      KNECHT_BASE_DOMAIN: lvh.me
+      UI_REVIEW_URL: http://lvh.me:3333
+      UI_REVIEW_BASE: origin/${{ github.base_ref }}
+      UI_REVIEW_OUT: ${{ github.workspace }}/.ui-review
+      SKILL_DIR: ${{ github.workspace }}/.agents/skills/ui-review
+      UI_REVIEW_MODEL: opencode/gpt-6.3-astra
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Require the secrets
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL }}
+        run: |
+          for v in KNECHT_TEST_GITHUB_TOKEN OPENCODE_API_KEY R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ENDPOINT R2_BUCKET R2_PUBLIC_URL; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Set $v (secret or repo variable) to run the UI review."
+              exit 1
+            fi
+          done
+
+      # Chromium does not use curl's --resolve, and some resolvers filter lvh.me.
+      - name: Resolve lvh.me locally
+        run: echo "127.0.0.1 lvh.me" | sudo tee -a /etc/hosts
+
+      - name: Install the review tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          npm --prefix "$SKILL_DIR/scripts" ci
+          npx --prefix "$SKILL_DIR/scripts" playwright install --with-deps chromium
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
+      - name: Start the dev container
+        run: bash scripts/ci-dev-server.sh
+
+      - name: Seed the review dataset
+        run: bash scripts/dev-compose.sh exec -T knecht npm run db:seed:ui-review
+
+      - name: Run the UI review
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          mkdir -p "$UI_REVIEW_OUT"
+          timeout 1800 opencode run --auto -m "$UI_REVIEW_MODEL" \
+            "Use the ui-review skill in $SKILL_DIR/SKILL.md (read it first, SKILL_DIR is $SKILL_DIR). UI_REVIEW_URL=$UI_REVIEW_URL UI_REVIEW_BASE=$UI_REVIEW_BASE UI_REVIEW_OUT=$UI_REVIEW_OUT. This is a non-interactive CI run: do not ask questions, do not post comments, finish with findings.json and summary.md written." \
+            < /dev/null 2>&1 | tee "$UI_REVIEW_OUT/agent.log"
+          if [ ! -s "$UI_REVIEW_OUT/summary.md" ]; then
+            echo "::error::The review did not write summary.md"
+            exit 1
+          fi
+
+      - name: Upload screenshots and video to R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL }}
+          R2_PREFIX: ui-review/pr-${{ github.event.pull_request.number }}/${{ github.run_id }}
+        run: node scripts/ci-ui-review-upload.mjs
+
+      - name: Post or update the review comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          MARKER: '<!-- ui-review -->'
+        run: |
+          body="$(printf '%s\n## UI review\n\nCommit %s\n\n' "$MARKER" "${SHA:0:7}"; cat "$UI_REVIEW_OUT/comment.md")"
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$MARKER\")) | .id" | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body"
+          else
+            gh pr comment "$PR" -R "$REPO" --body "$body"
+          fi
+
+      # The label is a one-shot trigger: removing it lets the next push be reviewed by adding it again.
+      - name: Remove the label
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr edit "${{ github.event.pull_request.number }}" -R "${{ github.repository }}" --remove-label ui-review || true
+
+      - name: Keep the raw output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-review
+          path: .ui-review
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+      - name: Dump the server log on failure
+        if: failure() || cancelled()
+        run: bash scripts/dev-compose.sh logs --tail 200 knecht
