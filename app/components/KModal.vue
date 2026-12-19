@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSlots } from 'vue'
 import { UModal } from '#components'
 
 const open = defineModel<boolean>('open', { required: true })
@@ -8,9 +9,12 @@ withDefaults(defineProps<{
   description?: string
   size?: 'sm' | 'md' | 'lg'
   minHeight?: number
+  fixedHeight?: boolean
 }>(), {
   size: 'sm',
 })
+
+const slots = useSlots()
 
 const WIDTH = { sm: 'max-w-lg', md: 'max-w-2xl', lg: 'max-w-4xl' }
 </script>
@@ -23,7 +27,7 @@ const WIDTH = { sm: 'max-w-lg', md: 'max-w-2xl', lg: 'max-w-4xl' }
     :ui="{
       content: WIDTH[size],
       header: 'flex-none',
-      body: 'border-b-0',
+      body: slots.footer ? 'border-b-0 pb-2 sm:pb-2' : 'border-b-0',
       footer: 'flex-none justify-end gap-2',
     }"
   >
@@ -52,7 +56,7 @@ const WIDTH = { sm: 'max-w-lg', md: 'max-w-2xl', lg: 'max-w-4xl' }
       <!-- Capped by the room left beside header, footer and margins, so a short screen does not scroll through empty space. -->
       <div
         class="flex flex-col"
-        :style="minHeight ? { minHeight: `min(${minHeight}px, calc(100dvh - 18rem))` } : undefined"
+        :style="minHeight ? { [fixedHeight ? 'height' : 'minHeight']: `min(${minHeight}px, calc(100dvh - 18rem))` } : undefined"
       >
         <slot />
       </div>
