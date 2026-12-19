@@ -127,7 +127,7 @@ export function useUploads() {
         if (cancelled) return
         const title = `Upload of ${file.name} failed`
         const description = errMsg(e, '')
-        failures.set(key, description ? `${title}: ${description}` : title)
+        failures.set(key, description || title)
         toast.add({
           title,
           description,

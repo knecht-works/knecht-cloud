@@ -110,10 +110,10 @@ export async function sessionDbBase(projectId: number, checkoutDir: string, log:
   while (true) {
     const project = getProject(projectId)
     // Without its row an import never shows as started, and this loop would start one after the other.
-    if (!project) throw new Error('The project of this session no longer exists.')
+    if (!project) throw new Error('The project no longer exists.')
     const base = project.dbBase
     if (base?.state === 'building' && running.has(base.builder)) {
-      log(`\n▶ Waiting for the import of the project's database dump to finish\n`)
+      log(`\n▶ Waiting for the dump import\n`)
       await untimed(() => waitForDbBaseBuild(projectId, signal))
       waited = true
       continue
@@ -125,15 +125,15 @@ export async function sessionDbBase(projectId: number, checkoutDir: string, log:
       // ddev refuses to start on a volume of another database type or version. A base the project itself
       // has moved on from is built again; a branch with a database of its own cannot start.
       else if (waited || await projectDatabase(project) !== database) {
-        throw new Error(`The project's database dump was imported into ${base.database}, but this branch uses ${database ?? 'no database'}. A session can only start on the database the dump was imported into.`)
+        throw new Error(`This branch uses ${database ?? 'no database'}, but the dump was imported into ${base.database}.`)
       }
       // Another boot may have started the rebuild during the lookup.
       const current = getProject(projectId)?.dbBase
       if (current?.state !== 'ready' || current.volume !== base.volume) continue
     }
-    if (base?.state === 'failed' && !(base.interrupted && !waited)) throw new Error(`The import of the project's database dump failed: ${base.error}`)
-    if (waited) throw new Error('The import of the project\'s database dump did not finish. Start it again in the project settings.')
-    log(`\n▶ Importing the project's database dump first: there is no imported database this session can copy\n`)
+    if (base?.state === 'failed' && !(base.interrupted && !waited)) throw new Error(`Dump import failed: ${base.error}`)
+    if (waited) throw new Error('The dump import did not finish. Restart it in the project settings.')
+    log(`\n▶ Importing the dump first\n`)
     startDbBaseBuild(projectId)
   }
 }

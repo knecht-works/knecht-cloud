@@ -24,7 +24,7 @@ vi.mock('#server/daemon/db-base', async importOriginal => ({
     dbVolumes.cloned.push(base.volume)
   },
   sessionDbBase: async () => {
-    if (!dbVolumes.base) throw new Error('The import of the project\'s database dump failed: boom')
+    if (!dbVolumes.base) throw new Error('Dump import failed: boom')
     return dbVolumes.base
   },
   restoreDbVolume: async (_sessionId: number, archive: string) => {
@@ -315,7 +315,7 @@ describe('ddev-start action', () => {
   it('fails the boot with the import\'s error instead of importing the dump itself', async () => {
     const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
     const session = freshSession(project)
-    await expect(bootStep(project, session.id, new AbortController().signal)).rejects.toThrow('The import of the project\'s database dump failed: boom')
+    await expect(bootStep(project, session.id, new AbortController().signal)).rejects.toThrow('Dump import failed: boom')
     expect(sandbox.ops(session.id)).not.toContain('start')
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'code' })
   })
@@ -604,7 +604,7 @@ describe('archive and restore', () => {
 
     await rehydrateEnv(session.id, text => log.push(text))
 
-    expect(log.join('')).toContain('database of this session was archived as db.sql.gz, which Knecht no longer restores')
+    expect(log.join('')).toContain('Archived db.sql.gz is no longer restored')
     expect(dbVolumes.cloned).toEqual(['knecht-base-1'])
   })
 
@@ -612,7 +612,7 @@ describe('archive and restore', () => {
     const { session } = stoppedCheckout('', makeProject({ dbDumpPath: '/uploads/project.sql.gz' }))
     db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
     await archiveEnv(session.id)
-    await expect(rehydrateEnv(session.id)).rejects.toThrow('The import of the project\'s database dump failed: boom')
+    await expect(rehydrateEnv(session.id)).rejects.toThrow('Dump import failed: boom')
     expect(sandbox.ops(session.id)).not.toContain('start')
   })
 
