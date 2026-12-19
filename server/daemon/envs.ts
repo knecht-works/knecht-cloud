@@ -8,7 +8,7 @@ import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
 import { partialArchive, removePartialArchives, sessionArchiveDir, sessionCheckoutDir } from '#server/utils/storage'
 import { configureSessionEnv } from '#server/daemon/ddev'
-import { archiveDbVolume, archivedDbVolume, cloneDbBase, projectHasDump, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
+import { archiveDbVolume, archivedDbVolume, cloneDbBase, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
 import { devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
 import { prepareSessionCheckout } from '#server/daemon/git'
 import { ensureWorkspaceUp, removeWorkspace, runOnCheckout } from '#server/daemon/workspace'
@@ -741,7 +741,7 @@ async function dbSource(sessionId: number, project: Project, log: (text: string)
   if (existsSync(join(archiveDir, 'db.sql.gz'))) {
     log(`Archived db.sql.gz is no longer restored, starting from ${project.dbDumpPath ? 'the project\'s database' : 'an empty database'}\n`)
   }
-  return { dbBase: projectHasDump(project.id) ? await sessionDbBase(project.id, sessionCheckoutDir(sessionId), log, signal) : null }
+  return { dbBase: project.dbDumpPath ? await sessionDbBase(project.id, sessionCheckoutDir(sessionId), log, signal) : null }
 }
 
 // After the session's row is deleted: what is still queued is refused, and the operation under way

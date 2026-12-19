@@ -28,19 +28,11 @@ curl -sSf -b "$JAR" "$BASE/api/github/repos" \
         code="$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -X PATCH -H 'content-type: application/json' -H "origin: $BASE" -d "$config" "$BASE/api/projects/$id")"
         status="$status, settings $code"
       fi
-      uploaded=""
       for dump in "$DUMPS/${name#*/}"/*; do
         [ -f "$dump" ] || continue
         code="$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/octet-stream' -H "origin: $BASE" --data-binary "@$dump" "$BASE/api/projects/$id/dump?name=$(basename "$dump")")"
         status="$status, dump $code"
-        [ "$code" = 200 ] && uploaded=1
       done
-      if [ -n "$uploaded" ]; then
-        # An upload waits until its import is asked for, and that only once Knecht has read the dump.
-        while [ "$(curl -s -b "$JAR" "$BASE/api/projects/$id/dump/upload" | jq -r .reading)" = true ]; do sleep 1; done
-        code="$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "origin: $BASE" -d '{"tables":[]}' "$BASE/api/projects/$id/dump/import")"
-        status="$status, import $code"
-      fi
       echo "$name: $status"
     done
 

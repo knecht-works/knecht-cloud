@@ -459,23 +459,12 @@ async function buildDbBase(projectId: number, builder: string): Promise<void> {
   if (!advanceProjectDbBase(projectId, builder, result) && result.state === 'ready') await removeVolumes([result.volume])
 }
 
-export interface WaitingDump {
+export interface DumpFile {
   path: string
   name: string
-  current?: boolean
 }
 
-// A first upload becomes the project's dump only once it is imported: a boot meanwhile has to wait for it too.
-export function projectHasDump(projectId: number): boolean {
-  const project = getProject(projectId)
-  return !!project?.dbDumpPath || importingUpload(project?.dbBase)
-}
-
-export function importingUpload(base: DbBase | null | undefined): boolean {
-  return base?.state === 'building' && !!base.replacing && base.replacing.sessionId === undefined
-}
-
-function uploadFailed(base: DbBase | null | undefined): base is SettledDbBase {
+function emptyingFailed(base: DbBase | null | undefined): base is SettledDbBase {
   return !!base && base.state !== 'building' && !!base.replaceFailed && base.replaceFailed.sessionId === undefined
 }
 
@@ -484,63 +473,50 @@ function withoutFailure(base: SettledDbBase): SettledDbBase | null {
   return base.state === 'failed' && base.interrupted ? null : { ...base, replaceFailed: undefined }
 }
 
-export function clearUploadFailure(projectId: number): void {
-  const base = getProject(projectId)?.dbBase
-  if (uploadFailed(base)) setProjectDbBase(projectId, withoutFailure(base))
-}
-
-// Until the import is done, the project keeps the base and the dump it had, and the upload stays where it waits:
-// a failure, a cancel or a restart of Knecht leaves all three as they were.
-export function importUpload(project: Project, upload: WaitingDump, tables: string[]): Project | undefined {
+// Until the emptied database is exported, the project keeps the base and the dump it had:
+// a failure, a cancel or a restart of Knecht leaves both as they were.
+export function emptyDumpTables(project: Project, dump: DumpFile, tables: string[]): Project | undefined {
   const base = project.dbBase
   if (base?.state === 'building') throw new Error('The base database is already building.')
-  const prior = uploadFailed(base) ? withoutFailure(base) : base
+  const prior = emptyingFailed(base) ? withoutFailure(base) : base
   const builder = `${DB_BASE_PREFIX}${project.id}-${Date.now().toString(36)}`
-  const replacing: DbBaseReplacement = { prior, ...(upload.current && { current: true }) }
-  const updated = setProjectDbBase(project.id, { state: 'building', builder, step: 'starting', replacing, emptying: tables.length || undefined })
-  running.set(builder, buildDbBaseFromUpload(project, builder, replacing, upload, tables))
+  const replacing: DbBaseReplacement = { prior }
+  const updated = setProjectDbBase(project.id, { state: 'building', builder, step: 'starting', replacing, emptying: tables.length })
+  running.set(builder, buildEmptiedDbBase(project, builder, replacing, dump, tables))
   return updated
 }
 
-function cleanedDumpName(upload: string): string {
-  return `${upload.replace(/(?:\.(?:sql|gz|zip))+$/i, '') || 'dump'}.sql.gz`
+function cleanedDumpName(name: string): string {
+  return `${name.replace(/(?:\.(?:sql|gz|zip))+$/i, '') || 'dump'}.sql.gz`
 }
 
-async function buildDbBaseFromUpload(project: Project, builder: string, replacing: DbBaseReplacement, upload: WaitingDump, tables: string[]): Promise<void> {
+async function buildEmptiedDbBase(project: Project, builder: string, replacing: DbBaseReplacement, current: DumpFile, tables: string[]): Promise<void> {
   const cancel = new AbortController()
   cancels.set(builder, cancel)
   const dir = join(dataDir(), 'db-bases', builder)
   const ddev = (args: string[]) => execa('ddev', args, { cwd: dir, env: DDEV_ENV, cancelSignal: cancel.signal })
-  const report = buildProgress(project.id, builder, { replacing, emptying: tables.length || undefined })
-  // A rebuild reads the project's dump again and knows nothing of the selection:
-  // with tables to empty, only the export of the emptied database may become that dump, never the upload.
-  const dump = join(projectDumpDir(project.id), tables.length ? cleanedDumpName(upload.name) : upload.name)
+  const report = buildProgress(project.id, builder, { replacing, emptying: tables.length })
+  // A rebuild reads the project's dump again and knows nothing of the selection: the export of the emptied database becomes that dump.
+  const dump = join(projectDumpDir(project.id), cleanedDumpName(current.name))
   const exporting = `${dump}.exporting`
   let volume: string | undefined
   try {
     const database = await projectDatabase(project)
     if (!database) throw new Error('The project has no database type to import the dump into')
     volume = dbVolume(builder, database)
-    await importIntoBuilder(project, database, upload.path, { name: builder, dir, ddev }, report)
-    if (tables.length) {
-      report('emptying')
-      await emptyTables(builder, database, tables, cancel.signal)
-    }
-    report(tables.length ? 'exporting' : 'finishing')
+    await importIntoBuilder(project, database, current.path, { name: builder, dir, ddev }, report)
+    report('emptying')
+    await emptyTables(builder, database, tables, cancel.signal)
+    report('exporting')
     if (!database.startsWith('postgres:')) await analyzeTables(builder)
-    if (tables.length) await ddev(['export-db', `--file=${exporting}`])
+    await ddev(['export-db', `--file=${exporting}`])
     await execa('docker', ['stop', '--time', '3600', `ddev-${builder}-db`])
     await ddev(['stop', '--unlist', builder])
     cancel.signal.throwIfAborted()
-    renameSync(tables.length ? exporting : upload.path, dump)
+    renameSync(exporting, dump)
     const ready: DbBase = { state: 'ready', volume, database, builtAt: new Date().toISOString() }
     if (!advanceProjectDbBase(project.id, builder, ready, { path: dump, sessionId: null })) throw new Error('Another import replaced this one.')
-    if (upload.current) {
-      if (upload.path !== dump) rmSync(upload.path, { force: true })
-    }
-    else {
-      rmSync(dirname(upload.path), { recursive: true, force: true })
-    }
+    if (current.path !== dump) rmSync(current.path, { force: true })
     if (replacing.prior?.state === 'ready') void removeVolumes([replacing.prior.volume])
   }
   catch (e) {

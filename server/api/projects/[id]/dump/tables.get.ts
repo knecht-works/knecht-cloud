@@ -1,5 +1,5 @@
 import { requireProject } from '#server/stores/projects'
-import { currentDumpTables } from '#server/utils/dump-upload'
+import { currentDumpTables } from '#server/utils/current-dump'
 import { defineEventHandler, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
 

@@ -65,12 +65,6 @@ const shown = (section: Section) => section.pick === 'single' ? section.tables.s
 
 <template>
   <div class="flex flex-col gap-4">
-    <p
-      v-if="!sections.length"
-      class="text-sm text-muted"
-    >
-      No tables found in this dump.
-    </p>
     <UInput
       v-if="totalTables > 15"
       v-model="filter"

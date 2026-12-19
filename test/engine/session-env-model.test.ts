@@ -34,7 +34,6 @@ vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/w
 vi.mock('#server/daemon/db-base', () => ({
   archiveDbVolume: async () => {},
   archivedDbVolume: () => null,
-  projectHasDump: () => false,
   readyDbBase: async () => null,
 }))
 vi.mock('#server/daemon/ddev', () => ({ configureSessionEnv: async () => ({ warnings: [], devServerPort: null }) }))

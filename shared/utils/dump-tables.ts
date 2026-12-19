@@ -17,9 +17,3 @@ export interface DumpTables {
   groups: { id: DumpTableGroupId, tables: DumpTable[] }[]
   other: DumpTable[]
 }
-
-export interface DumpUpload {
-  name: string
-  size: number
-  reading: boolean
-}

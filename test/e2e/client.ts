@@ -117,33 +117,3 @@ export async function connectFixture(client: E2eClient, fullName: string): Promi
   const project = await expectJson<{ id: number, urlMode: UrlMode }>(created)
   return { projectId: project.id, own: true, defaultBranch, urlMode: project.urlMode }
 }
-
-export interface UploadedDump {
-  name: string
-  reading: boolean
-  tables: { other: { name: string }[], groups: { id: string, tables: { name: string }[] }[] } | null
-}
-
-/** An uploaded dump only waits: this sends it and answers once Knecht has read its tables. */
-export async function uploadDump(client: E2eClient, projectId: number, file: string, body: BodyInit): Promise<UploadedDump> {
-  await expectJson(await client.fetch(`/api/projects/${projectId}/dump?name=${encodeURIComponent(file)}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/octet-stream' },
-    body,
-  }))
-  const deadline = Date.now() + 60_000
-  while (true) {
-    const upload = await expectJson<UploadedDump>(await client.fetch(`/api/projects/${projectId}/dump/upload`))
-    if (!upload.reading) return upload
-    if (Date.now() > deadline) throw new Error(`Knecht is still reading ${file} after a minute`)
-    await new Promise(r => setTimeout(r, 500))
-  }
-}
-
-export async function importUploadedDump(client: E2eClient, projectId: number, tables: string[] = []): Promise<void> {
-  await expectJson(await client.fetch(`/api/projects/${projectId}/dump/import`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ tables }),
-  }))
-}
