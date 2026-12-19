@@ -108,7 +108,10 @@ export async function sessionDbBase(projectId: number, checkoutDir: string, log:
   const database = await sessionDatabase(checkoutDir)
   let waited = false
   while (true) {
-    const base = getProject(projectId)?.dbBase
+    const project = getProject(projectId)
+    // Without its row an import never shows as started, and this loop would start one after the other.
+    if (!project) throw new Error('The project of this session no longer exists.')
+    const base = project.dbBase
     if (base?.state === 'building' && running.has(base.builder)) {
       log(`\n▶ Waiting for the import of the project's database dump to finish\n`)
       await untimed(() => waitForDbBaseBuild(projectId, signal))
@@ -121,7 +124,7 @@ export async function sessionDbBase(projectId: number, checkoutDir: string, log:
       }
       // ddev refuses to start on a volume of another database type or version. A base the project itself
       // has moved on from is built again; a branch with a database of its own cannot start.
-      else if (waited || await projectDatabase(getProject(projectId)!) !== database) {
+      else if (waited || await projectDatabase(project) !== database) {
         throw new Error(`The project's database dump was imported into ${base.database}, but this branch uses ${database ?? 'no database'}. A session can only start on the database the dump was imported into.`)
       }
       // Another boot may have started the rebuild during the lookup.
