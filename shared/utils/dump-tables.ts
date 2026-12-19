@@ -22,6 +22,5 @@ export interface DumpTables {
 
 /** The size of a table's rows: formatBytes rounds anything below 1 KB up to 1 KB. */
 export function formatRowBytes(bytes: number): string {
-  if (!bytes) return 'Empty'
-  return bytes < 1024 ? '< 1 KB' : formatBytes(bytes)
+  return bytes < 1024 ? '0 KB' : formatBytes(bytes)
 }

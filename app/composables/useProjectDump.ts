@@ -80,7 +80,7 @@ export function useProjectDump<T extends DumpProject>(
     }
     // The whole dump is sent before the database has run its last statements.
     if (base.percent >= 100) {
-      return { step: importing, label: 'Importing into the database', percent: 100, detail: 'The dump is read. The database is running its last statements.', short: '100%' }
+      return { step: importing, label: 'Importing into the database', percent: 100, detail: 'Finishing the import', short: 'Finishing' }
     }
     return { step: importing, label: 'Importing into the database', percent: base.percent, detail: `Reading the dump into the database: ${base.percent}% done${timeLeft(base.percent, base.importingSince)}`, short: `${base.percent}%${timeLeft(base.percent, base.importingSince)}` }
   })

@@ -150,7 +150,7 @@ describe('classifyTables', () => {
 })
 
 describe('formatRowBytes', () => {
-  it('tells an empty table and one below 1 KB apart', () => {
-    expect([0, 343, 2048].map(formatRowBytes)).toEqual(['Empty', '< 1 KB', '2 KB'])
+  it('shows a table below 1 KB as 0 KB', () => {
+    expect([0, 343, 2048].map(formatRowBytes)).toEqual(['0 KB', '0 KB', '2 KB'])
   })
 })

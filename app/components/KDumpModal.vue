@@ -19,25 +19,38 @@ async function run() {
     v-model:open="open"
     title="Database dump"
     size="md"
-    :min-height="460"
+    :min-height="620"
   >
     <KDumpFlow
       ref="flow"
       v-model:project="project"
       :active="open"
     />
-    <template
-      v-if="flow?.canEmpty"
-      #footer
-    >
-      <span class="me-auto text-sm tabular-nums text-muted">{{ flow.summary }}</span>
+    <template #footer>
+      <span
+        v-if="flow?.canEmpty"
+        class="me-auto text-sm tabular-nums text-muted"
+      >{{ flow.summary }}</span>
+      <span
+        v-else-if="flow?.importing"
+        class="me-auto text-sm text-muted"
+      >The import goes on if you close this.</span>
       <UButton
+        v-if="flow?.canEmpty"
         size="lg"
         color="primary"
         label="Empty tables"
         :loading="flow.emptying"
         :disabled="!flow.selected.length"
         @click="run"
+      />
+      <UButton
+        v-else
+        size="lg"
+        color="neutral"
+        variant="subtle"
+        label="Close"
+        @click="open = false"
       />
     </template>
   </KModal>

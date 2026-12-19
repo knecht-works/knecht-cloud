@@ -40,6 +40,7 @@ async function run(): Promise<boolean> {
 
 defineExpose({
   hasDump: computed(() => !!dump.value || !!progress.value),
+  importing: computed(() => !!progress.value && !emptyingTables.value),
   canEmpty: computed(() => !!editable.value && !!tables.value && hasTables.value),
   summary,
   selected,
@@ -57,19 +58,12 @@ defineExpose({
       accept=".sql,.gz,.zip"
       @change="pick"
     >
-    <template v-if="progress">
-      <KDumpProgress
-        :progress="progress"
-        :uploading="!!upload"
-        @cancel="cancel"
-      />
-      <p
-        v-if="!emptyingTables"
-        class="text-xs text-muted"
-      >
-        The import continues if you leave. Once it is done, you can empty tables of the dump.
-      </p>
-    </template>
+    <KDumpProgress
+      v-if="progress"
+      :progress="progress"
+      :uploading="!!upload"
+      @cancel="cancel"
+    />
     <template v-else>
       <KAlertBanner
         v-if="uploadError"

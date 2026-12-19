@@ -450,6 +450,10 @@ watch(open, (isOpen) => {
           v-if="dumpFlow?.canEmpty"
           class="me-auto text-sm tabular-nums text-muted"
         >{{ dumpFlow.summary }}</span>
+        <span
+          v-else-if="dumpFlow?.importing"
+          class="me-auto text-sm text-muted"
+        >The import goes on if you continue.</span>
         <UButton
           size="lg"
           color="neutral"
