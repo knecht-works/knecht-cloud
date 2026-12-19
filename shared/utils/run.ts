@@ -20,7 +20,7 @@ export function cancellable(operation: EnvTransition | null): boolean {
   return !!operation && CANCELLABLE.includes(operation)
 }
 
-export type EnvAction = 'terminal' | 'ide' | 'stop' | 'archive' | 'reboot' | 'restore' | 'startPreview' | 'bootPreview' | 'cancel'
+export type EnvAction = 'terminal' | 'ide' | 'stop' | 'archive' | 'reboot' | 'restore' | 'startPreview' | 'bootPreview' | 'replaceDbBase' | 'cancel'
 
 export interface EnvActionInput {
   envState: EnvState
@@ -53,6 +53,7 @@ export function envActions(input: EnvActionInput): EnvAction[] {
   if (envState === 'archived' && !working) actions.push('restore')
   if (!hasEnv && !previewLost && !working) actions.push('startPreview')
   if (envState === 'up' && previewLost && !working) actions.push('bootPreview')
+  if (input.previewReady && envState !== 'down' && !working) actions.push('replaceDbBase')
   return actions
 }
 

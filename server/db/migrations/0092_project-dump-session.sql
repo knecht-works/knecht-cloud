@@ -1,0 +1,1 @@
+ALTER TABLE `projects` ADD `db_dump_session_id` integer;

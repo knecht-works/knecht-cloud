@@ -255,9 +255,15 @@ async function reapStaleBuilders(): Promise<string[]> {
   return removed
 }
 
+// A replacement puts its old base back when it fails, also after a restart of Knecht.
+export function keptDbBaseVolumes(base: DbBase | null): string[] {
+  const kept = base?.state === 'building' ? base.replacing?.prior : base
+  return kept?.state === 'ready' ? [kept.volume] : []
+}
+
 // A volume still copied into a booting session refuses removal and is retried on the next run.
 async function reapOrphanDbBases(projects: { dbBase: DbBase | null }[]): Promise<string[]> {
-  const keep = new Set(projects.flatMap(p => p.dbBase?.state === 'ready' ? [p.dbBase.volume] : []))
+  const keep = new Set(projects.flatMap(p => keptDbBaseVolumes(p.dbBase)))
   let volumes: string[]
   try {
     const { stdout } = await execa('docker', ['volume', 'ls', '-q', '--filter', `name=${DB_BASE_PREFIX}`])
