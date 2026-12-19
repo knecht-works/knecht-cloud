@@ -10,6 +10,7 @@ import { createBranchAction } from '#server/workflows/actions/create-branch'
 import { createCommitAction } from '#server/workflows/actions/create-commit'
 import { createPrAction } from '#server/workflows/actions/create-pr'
 import { commentPrAction } from '#server/workflows/actions/comment-pr'
+import { replaceDbBaseAction } from '#server/workflows/actions/replace-db-base'
 
 export type { ActionDef, ActionRuntime, RegisteredAction } from '#server/workflows/actions/types'
 export { ActionError } from '#server/workflows/actions/types'
@@ -25,6 +26,7 @@ export const ACTIONS: RegisteredAction[] = [
   createCommitAction,
   createPrAction,
   commentPrAction,
+  replaceDbBaseAction,
 ]
 
 const BY_TYPE = new Map(ACTIONS.map(a => [a.type, a]))
