@@ -127,7 +127,7 @@ watch(step, () => {
 const canOpenStep = (i: number) => !project.value && i !== stepIndex.value && i <= reachedIndex.value
 const stepComplete = (i: number) => step.value === 'done' || (i !== stepIndex.value && i < reachedIndex.value)
 
-const { uploadKey, uploadUrl, settingsPath, upload: dumpUpload, progress: dumpProgress, uploaded: dumpUploaded } = useProjectDump(project)
+const { uploadKey, uploadUrl, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, uploaded: dumpUploaded } = useProjectDump(project)
 const { start: startUpload } = useUploads()
 // The finished upload carries the started import, so the progress goes on without a gap.
 watch(dumpUpload, (started) => {
@@ -138,6 +138,7 @@ onLiveTopics(() => project.value ? [liveTopics.project(project.value.id)] : [], 
 })
 const doneText = computed(() => {
   if (dumpProgress.value) return null
+  if (dumpUploadError.value) return `The project was created without the database dump. ${dumpUploadError.value}`
   if (project.value?.dbBase?.state === 'failed') return 'The database import failed. Open the project settings to see why and retry it.'
   return 'Test the boot now to see the live preview, or open the project to look around first.'
 })
