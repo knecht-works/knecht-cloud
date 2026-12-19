@@ -314,7 +314,7 @@ watch(bootCommands, () => {
                 :upload-key="dumpUploadKey"
                 :url="dumpUploadUrl"
                 :to="settingsPath"
-                accept=".sql,.gz,.sql.gz,.zip,.bz2,.xz,.tar,.mysql"
+                accept=".sql,.gz,.zip"
                 quiet
                 tooltip="Replace dump"
                 aria-label="Replace dump"
@@ -354,7 +354,7 @@ watch(bootCommands, () => {
             :upload-key="dumpUploadKey"
             :url="dumpUploadUrl"
             :to="settingsPath"
-            accept=".sql,.gz,.sql.gz,.zip,.bz2,.xz,.tar,.mysql"
+            accept=".sql,.gz,.zip"
             quiet
             label="Upload dump"
             variant="subtle"
