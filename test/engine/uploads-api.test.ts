@@ -1,8 +1,8 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { join } from 'node:path'
 import AdmZip from 'adm-zip'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EventHandler } from 'h3'
 import { callRoute } from '../helpers/routes'
 import { makeProject } from '../helpers/db'
@@ -13,11 +13,19 @@ vi.mock('node:fs/promises', async (original) => {
   return { ...fs, statfs: async (path: string) => ({ ...await fs.statfs(path), bavail: Math.floor(freeBytes / 4096), bsize: 4096 }) }
 })
 vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
+const emptyDumpTables = vi.fn()
+vi.mock('#server/daemon/db-base', async original => ({ ...await original<typeof import('#server/daemon/db-base')>(), emptyDumpTables }))
 
-const { requireProject, updateProjectConfig } = await import('#server/stores/projects')
+const { requireProject, setProjectDbBase, updateProjectConfig } = await import('#server/stores/projects')
 const { projectDumpDir, projectSharedDir } = await import('#server/utils/storage')
 const dumpHandler = (await import('#server/api/projects/[id]/dump.post')).default
+const tablesHandler = (await import('#server/api/projects/[id]/dump/tables.get')).default
+const emptyHandler = (await import('#server/api/projects/[id]/dump/empty.post')).default
 const sharedHandler = (await import('#server/api/projects/[id]/shared.post')).default
+
+beforeEach(() => {
+  emptyDumpTables.mockReset()
+})
 
 function upload(handler: EventHandler, path: string, body: string | Uint8Array | ReadableStream, headers: Record<string, string> = {}) {
   return callRoute(handler, { route: '/projects/:id/x', path, body, headers: { 'content-type': 'application/octet-stream', ...headers } })
@@ -147,6 +155,92 @@ describe('the check of an uploaded dump', () => {
     await upload(dumpHandler, path, MYSQL_DUMP)
     expect((await upload(dumpHandler, path, Buffer.from('PGDMP\x01\x0e\x00', 'latin1'))).status).toBe(422)
     expect(readFileSync(requireProject(project.id).dbDumpPath!, 'utf8')).toBe(MYSQL_DUMP)
+  })
+})
+
+describe('the tables of the dump in use', () => {
+  const DUMP = [
+    'CREATE TABLE `entries` (`id` int NOT NULL, `title` varchar(255));',
+    'INSERT INTO `entries` VALUES (1,\'Home\');',
+    'CREATE TABLE `sessions` (`id` varchar(255) NOT NULL);',
+    'CREATE TABLE `subscribers` (`id` int NOT NULL, `email` varchar(255));',
+    'CREATE TABLE `members` (`id` int NOT NULL, `password_hash` varchar(255));',
+    '',
+  ].join('\n')
+  const at = (projectId: number) => ({ route: '/projects/:id/x', path: `/projects/${projectId}/x` })
+  const empty = (projectId: number, tables: string[]) => callRoute(emptyHandler, { ...at(projectId), body: { tables } })
+
+  function projectWithDump() {
+    const project = makeProject()
+    const file = join(projectDumpDir(project.id), 'site.sql')
+    mkdirSync(projectDumpDir(project.id), { recursive: true })
+    writeFileSync(file, DUMP)
+    updateProjectConfig(project.id, { dbDumpPath: file })
+    return { project, file }
+  }
+
+  it('are listed, sorted by what they hold', async () => {
+    const { project } = projectWithDump()
+    const res = await callRoute(tablesHandler, { ...at(project.id), method: 'GET' })
+    expect(res.status).toBe(200)
+    expect(res.json).toMatchObject({ name: 'site.sql', size: DUMP.length, tables: { complete: true } })
+    const { tables } = res.json as { tables: { groups: { id: string, tables: { name: string, reason?: string }[] }[], other: { name: string }[] } }
+    expect(tables.groups).toMatchObject([
+      { id: 'ephemeral', tables: [{ name: 'sessions' }] },
+      { id: 'personal', tables: [{ name: 'members', reason: 'column password_hash' }, { name: 'subscribers', reason: 'column email' }] },
+    ])
+    expect(tables.other.map(t => t.name)).toEqual(['entries'])
+  })
+
+  it('are read again once the dump changed', async () => {
+    const { project, file } = projectWithDump()
+    await callRoute(tablesHandler, { ...at(project.id), method: 'GET' })
+    writeFileSync(file, 'CREATE TABLE `pages` (`id` int);\n')
+    const res = await callRoute(tablesHandler, { ...at(project.id), method: 'GET' })
+    expect((res.json as { tables: { other: { name: string }[] } }).tables.other.map(t => t.name)).toEqual(['pages'])
+  })
+
+  it('are emptied, each named once', async () => {
+    const { project, file } = projectWithDump()
+    const res = await empty(project.id, ['subscribers', 'entries', 'subscribers'])
+    expect(res.status).toBe(200)
+    expect(emptyDumpTables).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: project.id }),
+      expect.objectContaining({ name: 'site.sql', path: file }),
+      ['subscribers', 'entries'],
+    )
+  })
+
+  it.each([
+    ['no table', [], 400, 'Select at least one table to empty.'],
+    ['a table the dump does not have', ['entries', 'ghost'], 422, 'ghost is not a table of this dump.'],
+  ])('are not emptied with %s selected', async (_case, tables, status, statusMessage) => {
+    const { project } = projectWithDump()
+    const res = await empty(project.id, tables)
+    expect(res.status).toBe(status)
+    expect(res.json).toMatchObject({ statusMessage })
+    expect(emptyDumpTables).not.toHaveBeenCalled()
+  })
+
+  it('are emptied while the dump is still imported as it is', async () => {
+    const { project } = projectWithDump()
+    setProjectDbBase(project.id, { state: 'building', builder: 'knecht-base-x', step: 'importing' })
+    expect((await empty(project.id, ['entries'])).status).toBe(200)
+    expect(emptyDumpTables).toHaveBeenCalledOnce()
+  })
+
+  it('are not emptied while a session database is copied', async () => {
+    const { project } = projectWithDump()
+    setProjectDbBase(project.id, { state: 'building', builder: 'knecht-base-x', step: 'copying', replacing: { sessionId: 1, prior: null } })
+    const res = await empty(project.id, ['entries'])
+    expect(res.status).toBe(409)
+    expect(emptyDumpTables).not.toHaveBeenCalled()
+  })
+
+  it('are not found for a project without a dump', async () => {
+    const project = makeProject()
+    expect((await callRoute(tablesHandler, { ...at(project.id), method: 'GET' })).status).toBe(404)
+    expect((await empty(project.id, ['entries'])).status).toBe(404)
   })
 })
 

@@ -15,10 +15,12 @@ import KSaveStatus from '~/components/KSaveStatus.vue'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KPanel from '~/components/KPanel.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
+import KDumpModal from '~/components/KDumpModal.vue'
 import KUploadButton from '~/components/KUploadButton.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KSettingRow from '~/components/KSettingRow.vue'
 import KIconButton from '~/components/KIconButton.vue'
+import KInset from '~/components/KInset.vue'
 import KLink from '~/components/KLink.vue'
 import KSegmented from '~/components/KSegmented.vue'
 import { UIcon, UInput, USelectMenu, UButton } from '#components'
@@ -133,7 +135,7 @@ async function setUrlMode(mode: 'env' | 'rewrite') {
   }
 }
 
-const { dumpName, uploadKey: dumpUploadKey, uploadUrl: dumpUploadUrl, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, uploaded: dumpUploaded, remove: removeDump, rebuildBase, cancel: cancelDump } = useProjectDump(project)
+const { dumpName, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, failure: dumpFailure, uploaded: dumpUploaded, remove: removeDump, rebuildBase, cancel: cancelDump } = useProjectDump(project)
 const startingBase = ref(false)
 async function startBase() {
   startingBase.value = true
@@ -147,10 +149,11 @@ watch(dumpUpload, (started) => {
 const dumpState = computed(() => {
   const base = project.value?.dbBase
   if (!base) return { text: 'Not imported yet', action: 'Import' }
-  if (base.state !== 'building' && base.replaceFailed) return { text: `Copying the database of a session failed: ${base.replaceFailed.error}`, failed: true, session: base.replaceFailed.sessionId, action: base.state === 'failed' ? 'Import' : undefined }
-  if (base.state === 'failed') return { text: `Import failed: ${base.error}`, failed: true, action: 'Retry' }
-  return null
+  if (base.state === 'building' || !dumpFailure.value) return null
+  if (base.replaceFailed) return { text: dumpFailure.value, failed: true, session: base.replaceFailed.sessionId, action: base.state === 'failed' ? 'Import' : undefined }
+  return { text: dumpFailure.value, failed: true, action: 'Retry' }
 })
+const dumpModalOpen = ref(false)
 const confirmRemoveDump = ref(false)
 const removingDump = ref(false)
 async function confirmDumpRemoval() {
@@ -300,9 +303,10 @@ watch(bootCommands, () => {
               :uploading="!!dumpUpload"
               @cancel="cancelDump"
             />
-            <div
+            <KInset
               v-else
-              class="flex h-6 items-center gap-2"
+              flush
+              class="flex h-9 items-center gap-2 ps-3 pe-1"
             >
               <UIcon
                 name="i-lucide-database"
@@ -311,20 +315,13 @@ watch(bootCommands, () => {
               <span class="flex-1 truncate text-xs text-muted">{{ dumpName }}</span>
               <span
                 v-if="project?.dbDumpSize"
-                class="flex-none text-xs text-dimmed"
+                class="flex-none text-xs tabular-nums text-dimmed"
               >{{ formatBytes(project.dbDumpSize) }}</span>
-              <KUploadButton
-                :upload-key="dumpUploadKey"
-                :url="dumpUploadUrl"
-                :to="settingsPath"
-                accept=".sql,.gz,.zip"
-                quiet
-                tooltip="Replace dump"
-                aria-label="Replace dump"
-                icon="i-lucide-refresh-cw"
+              <KIconButton
                 size="xs"
-                color="neutral"
-                variant="ghost"
+                icon="i-lucide-pencil"
+                label="Edit dump"
+                @click="dumpModalOpen = true"
               />
               <KIconButton
                 size="xs"
@@ -332,7 +329,7 @@ watch(bootCommands, () => {
                 label="Remove dump"
                 @click="confirmRemoveDump = true"
               />
-            </div>
+            </KInset>
             <p
               v-if="!dumpProgress && project?.dbDumpSession"
               class="mt-1 text-xs text-muted"
@@ -375,18 +372,18 @@ watch(bootCommands, () => {
               />
             </div>
           </div>
-          <KUploadButton
+          <div
             v-else
-            :upload-key="dumpUploadKey"
-            :url="dumpUploadUrl"
-            :to="settingsPath"
-            accept=".sql,.gz,.zip"
-            quiet
-            label="Upload dump"
-            variant="subtle"
-            color="neutral"
-            size="sm"
-          />
+            class="flex @2xl:justify-end"
+          >
+            <UButton
+              label="Upload dump"
+              variant="subtle"
+              color="neutral"
+              size="sm"
+              @click="dumpModalOpen = true"
+            />
+          </div>
           <p
             v-if="!dumpName && !dumpProgress && dumpState?.session"
             class="mt-1 wrap-break-word text-xs"
@@ -398,7 +395,7 @@ watch(bootCommands, () => {
             </KLink>
           </p>
           <p
-            v-if="dumpUploadError"
+            v-if="dumpUploadError && !dumpModalOpen"
             class="mt-1 wrap-break-word text-xs"
             :style="{ color: 'var(--status-error)' }"
           >
@@ -541,6 +538,11 @@ watch(bootCommands, () => {
         />
       </div>
     </KPanel>
+
+    <KDumpModal
+      v-model:open="dumpModalOpen"
+      v-model:project="project"
+    />
 
     <KConfirmModal
       v-model:open="confirmRemoveDump"
