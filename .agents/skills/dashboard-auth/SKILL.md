@@ -28,7 +28,7 @@ Use the app's cookie domain as the host: `KNECHT_BASE_DOMAIN` (e.g. `lvh.me:3333
 
 ```bash
 set -a; . ./.env 2>/dev/null; set +a
-HOST="${KNECHT_BASE_DOMAIN:-localhost}:3333"
+HOST="${KNECHT_BASE_DOMAIN:-localhost}:${KNECHT_DEV_PORT:-3333}"
 
 # 1. Seed a session into a cookie jar.
 curl -s -c /tmp/knecht-jar.txt "http://$HOST/_test/login?secret=$KNECHT_TEST_AUTH"
