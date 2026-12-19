@@ -416,18 +416,22 @@ watch(bootCommands, () => {
               />
             </div>
           </div>
-          <KUploadButton
+          <div
             v-else
-            :upload-key="dumpUploadKey"
-            :url="dumpUploadUrl"
-            :to="settingsPath"
-            accept=".sql,.gz,.zip"
-            quiet
-            label="Upload dump"
-            variant="subtle"
-            color="neutral"
-            size="sm"
-          />
+            class="flex @2xl:justify-end"
+          >
+            <KUploadButton
+              :upload-key="dumpUploadKey"
+              :url="dumpUploadUrl"
+              :to="settingsPath"
+              accept=".sql,.gz,.zip"
+              quiet
+              label="Upload dump"
+              variant="subtle"
+              color="neutral"
+              size="sm"
+            />
+          </div>
           <p
             v-if="!dumpName && !dumpProgress && !waitingDump && dumpState?.session"
             class="mt-1 wrap-break-word text-xs"

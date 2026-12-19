@@ -47,11 +47,16 @@ function toggle(id: string) {
 const filter = ref('')
 // A dump of a multisite holds thousands of tables: more rows than a browser draws without a pause.
 const SHOWN = 200
-const found = computed(() => {
-  const query = filter.value.trim().toLowerCase()
-  return query ? props.tables.other.filter(t => t.name.toLowerCase().includes(query)) : props.tables.other
+const totalTables = computed(() => sections.value.reduce((sum, section) => sum + section.tables.length, 0))
+const query = computed(() => filter.value.trim().toLowerCase())
+const visibleSections = computed(() => {
+  if (!query.value) return sections.value
+  return sections.value
+    .map(section => ({ ...section, tables: section.tables.filter(t => t.name.toLowerCase().includes(query.value)) }))
+    .filter(section => section.tables.length)
 })
-const shown = (section: Section) => section.pick === 'single' ? found.value.slice(0, SHOWN) : section.tables
+const isOpen = (section: Section) => !!query.value || !closed.has(section.id)
+const shown = (section: Section) => section.pick === 'single' ? section.tables.slice(0, SHOWN) : section.tables
 </script>
 
 <template>
@@ -69,15 +74,31 @@ const shown = (section: Section) => section.pick === 'single' ? found.value.slic
     >
       The dump could not be read to its end. Tables may be missing.
     </KAlertBanner>
+    <UInput
+      v-if="totalTables > 15"
+      v-model="filter"
+      type="search"
+      size="sm"
+      icon="i-lucide-search"
+      placeholder="Filter tables"
+      aria-label="Filter tables"
+      class="w-full"
+    />
+    <p
+      v-if="query && !visibleSections.length"
+      class="text-sm text-muted"
+    >
+      No tables match "{{ filter.trim() }}".
+    </p>
     <section
-      v-for="section in sections"
+      v-for="section in visibleSections"
       :key="section.id"
     >
       <div class="flex min-h-7 items-center gap-2">
         <button
           type="button"
           class="flex flex-none cursor-pointer items-center gap-2 rounded-sm text-dimmed transition-colors hover:text-default"
-          :aria-expanded="!closed.has(section.id)"
+          :aria-expanded="isOpen(section)"
           :aria-label="section.pick === 'group' ? `Show or hide ${section.label}` : undefined"
           @click="toggle(section.id)"
         >
@@ -85,7 +106,7 @@ const shown = (section: Section) => section.pick === 'single' ? found.value.slic
             <UIcon
               name="i-lucide-chevron-down"
               class="size-4 transition-transform"
-              :class="closed.has(section.id) ? '-rotate-90' : ''"
+              :class="isOpen(section) ? '' : '-rotate-90'"
             />
           </span>
           <span
@@ -120,19 +141,9 @@ const shown = (section: Section) => section.pick === 'single' ? found.value.slic
         </span>
       </div>
       <div
-        v-if="!closed.has(section.id)"
+        v-if="isOpen(section)"
         class="ms-13 flex flex-col gap-1"
       >
-        <UInput
-          v-if="section.pick === 'single'"
-          v-model="filter"
-          type="search"
-          size="sm"
-          icon="i-lucide-search"
-          placeholder="Filter tables"
-          aria-label="Filter tables"
-          class="w-full"
-        />
         <ul>
           <li
             v-for="table in shown(section)"
@@ -156,10 +167,10 @@ const shown = (section: Section) => section.pick === 'single' ? found.value.slic
           </li>
         </ul>
         <p
-          v-if="section.pick === 'single' && found.length > SHOWN"
+          v-if="section.pick === 'single' && section.tables.length > SHOWN"
           class="text-xs text-muted"
         >
-          {{ found.length - SHOWN }} more. Filter to find them.
+          {{ section.tables.length - SHOWN }} more. Filter to find them.
         </p>
       </div>
     </section>

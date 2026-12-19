@@ -60,7 +60,7 @@ export function useProjectDump<T extends { id: number, dbDumpPath: string | null
     }
     if (base.step === 'exporting') {
       return fromUpload
-        ? { step: '5/5', label: 'Saving the cleaned database', percent: 0, detail: 'Replacing the uploaded dump with the cleaned one, so every new environment starts without this data', short: '' }
+        ? { step: '5/5', label: 'Saving the cleaned database', percent: 0, detail: 'Replacing the dump with the cleaned copy', short: '' }
         : { step: '2/2', label: 'Exporting the dump', percent: 0, detail: 'Writing the copy as the dump of this project', short: '' }
     }
     // An uploaded dump counts its upload and its reading, a dump imported again starts at the import.
