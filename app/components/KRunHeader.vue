@@ -4,10 +4,12 @@ import { useToastError } from '~/composables/useToastError'
 import { computed, ref } from 'vue'
 import { useRunServices } from '~/composables/useRuns'
 import { useRunRetry } from '~/composables/useRunRetry'
-import { $fetch } from '#imports'
+import { $fetch, useToast } from '#imports'
+import { errMsg } from '~/utils/dashboard'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KIconButton from '~/components/KIconButton.vue'
-import { UDropdownMenu } from '#components'
+import KModal from '~/components/KModal.vue'
+import { UButton, UDropdownMenu } from '#components'
 
 const props = defineProps<{
   runId: number
@@ -26,6 +28,7 @@ const emit = defineEmits<{
   started: [runId: number]
 }>()
 
+const toast = useToast()
 const toastError = useToastError()
 
 const can = (action: SessionAction) => props.actions.includes(action)
@@ -50,6 +53,29 @@ async function remove() {
   catch (e) {
     deleting.value = false
     toastError('Delete failed', e)
+  }
+}
+
+const confirmDbBase = ref(false)
+const replacingDbBase = ref(false)
+const dbBaseError = ref('')
+function askDbBase() {
+  dbBaseError.value = ''
+  confirmDbBase.value = true
+}
+async function replaceDbBase() {
+  replacingDbBase.value = true
+  dbBaseError.value = ''
+  try {
+    await $fetch(`/api/sessions/${props.sessionId}/db-base`, { method: 'POST' })
+    confirmDbBase.value = false
+    toast.add({ title: 'Copying the database', description: 'The project settings show the progress.' })
+  }
+  catch (e) {
+    dbBaseError.value = errMsg(e, 'The database could not be copied.')
+  }
+  finally {
+    replacingDbBase.value = false
   }
 }
 
@@ -168,6 +194,9 @@ const menuItems = computed(() => {
   const preview = can('startPreview') && props.primaryAction !== 'startPreview'
     ? [{ label: 'Start preview', icon: 'i-lucide-monitor-play', disabled: startingPreview.value, onSelect: startPreview }]
     : []
+  const dbBase = can('replaceDbBase')
+    ? [{ label: 'Use database for new sessions', icon: 'i-lucide-database', onSelect: askDbBase }]
+    : []
   const remove = [{
     label: 'Delete session',
     icon: 'i-lucide-trash-2',
@@ -177,7 +206,7 @@ const menuItems = computed(() => {
   const run = can('resume')
     ? [{ label: 'Resume from the failed step', icon: 'i-lucide-step-forward', disabled: retrying.value || !!props.busy, onSelect: retry }]
     : []
-  return [run, [...preview, ...lifecycle, ...remove]].filter(group => group.length)
+  return [run, [...preview, ...lifecycle, ...dbBase, ...remove]].filter(group => group.length)
 })
 
 interface PinnedAction {
@@ -252,5 +281,34 @@ const pinned = computed<PinnedAction[]>(() => [
       :loading="deleting"
       @confirm="remove"
     />
+    <KModal
+      v-model:open="confirmDbBase"
+      title="Use this database for new sessions"
+      description="It replaces the project's database dump. This cannot be undone."
+    >
+      <div class="space-y-2 text-sm text-muted">
+        <p>Every new session of this project starts from a copy of this session's database, with everything that was changed in it.</p>
+        <p>If the branch of this session is not merged yet, new sessions get a database that is ahead of their code until it is.</p>
+        <p v-if="can('terminal')">
+          The database of this session pauses while it is copied.
+        </p>
+        <p
+          v-if="dbBaseError"
+          class="wrap-break-word"
+          :style="{ color: 'var(--status-error)' }"
+        >
+          {{ dbBaseError }}
+        </p>
+      </div>
+      <template #footer>
+        <UButton
+          size="lg"
+          color="error"
+          label="Replace the dump"
+          :loading="replacingDbBase"
+          @click="replaceDbBase"
+        />
+      </template>
+    </KModal>
   </div>
 </template>
