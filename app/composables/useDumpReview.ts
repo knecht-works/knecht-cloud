@@ -2,7 +2,7 @@ import type { MaybeRefOrGetter } from 'vue'
 import { computed, ref, shallowRef, toValue, watch } from 'vue'
 import { $fetch } from '#imports'
 import { formatBytes } from '#shared/utils/bytes'
-import { preselectedTables, type DumpTables } from '#shared/utils/dump-tables'
+import type { DumpTables } from '#shared/utils/dump-tables'
 import { errMsg } from '~/utils/dashboard'
 
 export type DumpReviewTarget
@@ -39,14 +39,13 @@ export function useDumpReview(
       const found = (await $fetch<{ tables: DumpTables | null }>(url)).tables
       if (read.value !== key || !found) return
       tables.value = found
-      selected.value = current.source === 'current' ? [] : preselectedTables(found)
     }
     catch (e) {
       if (read.value === key) loadError.value = errMsg(e, 'Could not load the tables of the dump.')
     }
   }, { immediate: true })
 
-  const all = computed(() => tables.value ? [...tables.value.groups.flatMap(g => g.tables), ...tables.value.accounts, ...tables.value.other] : [])
+  const all = computed(() => tables.value ? [...tables.value.groups.flatMap(g => g.tables), ...tables.value.other] : [])
   const hasTables = computed(() => all.value.length > 0)
   const summary = computed(() => {
     const picked = new Set(selected.value)

@@ -131,20 +131,20 @@ describe('import of a database dump', () => {
     })
   })
 
-  it('refuses to empty a table that holds accounts', async () => {
+  it('refuses to empty a table that is not in the dump', async () => {
     await setDatabase('mysql:8.4')
     const dump = 'CREATE TABLE `entries` (`id` int NOT NULL);\nCREATE TABLE `members` (`id` int NOT NULL, `password_hash` varchar(255));\n'
-    const upload = await uploadDump(client, projectId, 'accounts.sql', dump)
-    expect(upload.tables?.accounts.map(t => t.name)).toEqual(['members'])
+    const upload = await uploadDump(client, projectId, 'members.sql', dump)
+    expect(upload.tables?.groups).toMatchObject([{ id: 'personal', tables: [{ name: 'members' }] }])
     const before = await project()
     const res = await client.fetch(`/api/projects/${projectId}/dump/import`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ tables: ['entries', 'members'] }),
+      body: JSON.stringify({ tables: ['entries', 'ghost'] }),
     })
     expect(res.status).toBe(422)
-    expect(await res.json()).toMatchObject({ statusMessage: 'members holds accounts and is never emptied.' })
-    expect(await project()).toMatchObject({ dbDumpPath: before.dbDumpPath, dbBase: before.dbBase, dbDumpUpload: { name: 'accounts.sql' } })
+    expect(await res.json()).toMatchObject({ statusMessage: 'ghost is not a table of this dump.' })
+    expect(await project()).toMatchObject({ dbDumpPath: before.dbDumpPath, dbBase: before.dbBase, dbDumpUpload: { name: 'members.sql' } })
   })
 
   it('puts the base and the dump back when the import is cancelled, and keeps the upload', { timeout: IMPORT_DEADLINE_MS + 60_000 }, async () => {

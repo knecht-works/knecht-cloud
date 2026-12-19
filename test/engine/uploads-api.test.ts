@@ -168,10 +168,9 @@ describe('an uploaded dump that waits for its import', () => {
   const DUMP = [
     'CREATE TABLE `entries` (`id` int NOT NULL, `title` varchar(255));',
     'INSERT INTO `entries` VALUES (1,\'Home\');',
+    'CREATE TABLE `sessions` (`id` varchar(255) NOT NULL, `payload` text);',
     'CREATE TABLE `subscribers` (`id` int NOT NULL, `email` varchar(255));',
     'CREATE TABLE `members` (`id` int NOT NULL, `password_hash` varchar(255));',
-    'CREATE TABLE `wp_users` (`ID` int NOT NULL, `user_login` varchar(60));',
-    'CREATE TABLE `wp_usermeta` (`umeta_id` int NOT NULL, `meta_value` longtext);',
     '',
   ].join('\n')
   const ready = { state: 'ready', volume: 'knecht-base-1-old-mariadb', database: 'mariadb:11.8', builtAt: '2026-11-13T00:00:00.000Z' } as const
@@ -181,12 +180,12 @@ describe('an uploaded dump that waits for its import', () => {
     return vi.waitFor(async () => {
       const res = await callRoute(uploadGetHandler, { ...at(projectId), method: 'GET' })
       expect(res.json).toMatchObject({ reading: false })
-      return res.json as { name: string, size: number, tables: { accounts: { name: string }[], other: { name: string }[], groups: { id: string, tables: { name: string, reason?: string }[] }[] } }
+      return res.json as { name: string, size: number, tables: { other: { name: string }[], groups: { id: string, tables: { name: string, reason?: string }[] }[] } }
     })
   }
 
   async function waitingProject() {
-    const project = makeProject({ framework: 'wordpress' })
+    const project = makeProject()
     await upload(dumpHandler, `/projects/${project.id}/x?name=site.sql`, DUMP)
     await tablesOf(project.id)
     return project
@@ -202,12 +201,14 @@ describe('an uploaded dump that waits for its import', () => {
   })
 
   it('lists its tables once it is read, sorted by what they hold', async () => {
-    const project = makeProject({ framework: 'wordpress' })
+    const project = makeProject()
     await upload(dumpHandler, `/projects/${project.id}/x?name=site.sql`, DUMP)
     const read = await tablesOf(project.id)
     expect(read).toMatchObject({ name: 'site.sql', size: DUMP.length, tables: { complete: true } })
-    expect(read.tables.accounts.map(t => t.name).sort()).toEqual(['members', 'wp_usermeta', 'wp_users'])
-    expect(read.tables.groups).toMatchObject([{ id: 'maybe', tables: [{ name: 'subscribers', reason: 'column email' }] }])
+    expect(read.tables.groups).toMatchObject([
+      { id: 'ephemeral', tables: [{ name: 'sessions' }] },
+      { id: 'personal', tables: [{ name: 'members', reason: 'column password_hash' }, { name: 'subscribers', reason: 'column email' }] },
+    ])
     expect(read.tables.other.map(t => t.name)).toEqual(['entries'])
   })
 
@@ -256,15 +257,11 @@ describe('an uploaded dump that waits for its import', () => {
     )
   })
 
-  it.each([
-    ['a table that holds accounts by a column', 'members', 'members holds accounts and is never emptied.'],
-    ['an account table of the stack', 'wp_users', 'wp_users holds accounts and is never emptied.'],
-    ['a table the dump does not have', 'ghost', 'ghost is not a table of this dump.'],
-  ])('refuses to empty %s', async (_case, table, reason) => {
+  it('refuses to empty a table the dump does not have', async () => {
     const project = await waitingProject()
-    const res = await callRoute(importHandler, { ...at(project.id), body: { tables: ['entries', table] } })
+    const res = await callRoute(importHandler, { ...at(project.id), body: { tables: ['entries', 'ghost'] } })
     expect(res.status).toBe(422)
-    expect(res.json).toMatchObject({ statusMessage: reason })
+    expect(res.json).toMatchObject({ statusMessage: 'ghost is not a table of this dump.' })
     expect(importUpload).not.toHaveBeenCalled()
   })
 
@@ -304,15 +301,14 @@ describe('editing the dump already in use', () => {
   const DUMP = [
     'CREATE TABLE `entries` (`id` int NOT NULL, `title` varchar(255));',
     'INSERT INTO `entries` VALUES (1,\'Home\');',
+    'CREATE TABLE `sessions` (`id` varchar(255) NOT NULL);',
     'CREATE TABLE `subscribers` (`id` int NOT NULL, `email` varchar(255));',
-    'CREATE TABLE `wp_users` (`ID` int NOT NULL, `user_login` varchar(60));',
-    'CREATE TABLE `wp_usermeta` (`umeta_id` int NOT NULL, `meta_value` longtext);',
     '',
   ].join('\n')
   const at = (projectId: number) => ({ route: '/projects/:id/x', path: `/projects/${projectId}/x` })
 
   function projectWithActiveDump() {
-    const project = makeProject({ framework: 'wordpress', dbDumpPath: 'site.sql' })
+    const project = makeProject({ dbDumpPath: 'site.sql' })
     const file = join(projectDumpDir(project.id), 'site.sql')
     mkdirSync(projectDumpDir(project.id), { recursive: true })
     writeFileSync(file, DUMP)
@@ -327,16 +323,18 @@ describe('editing the dump already in use', () => {
     const res = await callRoute(tablesGetHandler, { ...at(project.id), method: 'GET' })
     expect(res.status).toBe(200)
     expect(res.json).toMatchObject({ name: 'site.sql', size: DUMP.length, tables: { complete: true } })
-    const body = res.json as { tables: { accounts: { name: string }[], groups: { id: string, tables: { name: string }[] }[], other: { name: string }[] } }
-    expect(body.tables.accounts.map(t => t.name).sort()).toEqual(['wp_usermeta', 'wp_users'])
-    expect(body.tables.groups).toMatchObject([{ id: 'maybe', tables: [{ name: 'subscribers' }] }])
+    const body = res.json as { tables: { groups: { id: string, tables: { name: string }[] }[], other: { name: string }[] } }
+    expect(body.tables.groups).toMatchObject([
+      { id: 'ephemeral', tables: [{ name: 'sessions' }] },
+      { id: 'personal', tables: [{ name: 'subscribers' }] },
+    ])
     expect(body.tables.other.map(t => t.name)).toEqual(['entries'])
   })
 
-  it('empties selected tables on the active dump and refuses empty selections or accounts', async () => {
+  it('empties selected tables on the active dump and refuses empty or unknown selections', async () => {
     const { project, file } = projectWithActiveDump()
     expect((await callRoute(importHandler, { ...at(project.id), body: { tables: [], source: 'current' } })).status).toBe(400)
-    expect((await callRoute(importHandler, { ...at(project.id), body: { tables: ['wp_users'], source: 'current' } })).status).toBe(422)
+    expect((await callRoute(importHandler, { ...at(project.id), body: { tables: ['ghost'], source: 'current' } })).status).toBe(422)
 
     const res = await callRoute(importHandler, { ...at(project.id), body: { tables: ['subscribers'], source: 'current' } })
     expect(res.status).toBe(200)

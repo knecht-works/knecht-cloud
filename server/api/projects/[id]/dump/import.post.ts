@@ -39,8 +39,6 @@ export default defineEventHandler(async (event) => {
   }
   if (!tables) throw createError({ statusCode: 404, statusMessage: 'Could not read the tables of the dump.' })
 
-  const account = selected.find(name => tables.accounts.some(t => t.name === name))
-  if (account) throw createError({ statusCode: 422, statusMessage: `${account} holds accounts and is never emptied.` })
   const known = new Set([...tables.groups.flatMap(g => g.tables), ...tables.other].map(t => t.name))
   const unknown = selected.find(name => !known.has(name))
   if (unknown) throw createError({ statusCode: 422, statusMessage: `${unknown} is not a table of this dump.` })

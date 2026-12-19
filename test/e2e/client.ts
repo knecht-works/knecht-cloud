@@ -121,7 +121,7 @@ export async function connectFixture(client: E2eClient, fullName: string): Promi
 export interface UploadedDump {
   name: string
   reading: boolean
-  tables: { accounts: { name: string }[], other: { name: string }[], groups: { id: string, tables: { name: string }[] }[] } | null
+  tables: { other: { name: string }[], groups: { id: string, tables: { name: string }[] }[] } | null
 }
 
 /** An uploaded dump only waits: this sends it and answers once Knecht has read its tables. */

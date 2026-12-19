@@ -92,7 +92,7 @@ export function uploadState(project: Project): DumpUpload | null {
 
 export function uploadTables(project: Project): DumpTables | null {
   const scan = storedScan(project.id)
-  return scan && classifyTables(project.framework, scan)
+  return scan && classifyTables(scan)
 }
 
 export function currentDumpFile(project: Project): (WaitingDump & { size: number }) | null {
@@ -114,5 +114,5 @@ export async function currentDumpTables(project: Project): Promise<{ name: strin
     ? cached.scan
     : await scanDump(dump.path, projectUsesPostgres(project) ? 'postgres' : 'mysql')
   if (cached?.key !== key) currentScans.set(project.id, { key, scan })
-  return { name: dump.name, size: dump.size, tables: classifyTables(project.framework, scan) }
+  return { name: dump.name, size: dump.size, tables: classifyTables(scan) }
 }

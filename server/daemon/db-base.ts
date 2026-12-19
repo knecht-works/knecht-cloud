@@ -13,7 +13,6 @@ import { advanceProjectDbBase, getProject, listBuildingDbBases, setProjectDbBase
 import { getSessionRow } from '#server/stores/sessions'
 import { ddevErrorLine } from '#server/utils/ddev-error'
 import { dumpFormat, dumpRejection, zipSqlEntry } from '#server/utils/dump'
-import { accountTables } from '#server/utils/dump-tables'
 import { dataDir, partialArchive, projectDumpDir, sessionArchiveDir, sessionSandboxName } from '#server/utils/storage'
 import { freeHostPorts, readDdevConfig } from '#server/daemon/ddev'
 import { DDEV_ENV, ddevDefaultDatabase, ddevWebImage } from '#server/daemon/sandbox'
@@ -519,7 +518,7 @@ async function buildDbBaseFromUpload(project: Project, builder: string, replacin
     await importIntoBuilder(project, database, upload.path, { name: builder, dir, ddev }, report)
     if (tables.length) {
       report('emptying')
-      await emptyTables(builder, database, project.framework, tables, cancel.signal)
+      await emptyTables(builder, database, tables, cancel.signal)
     }
     report(tables.length ? 'exporting' : 'finishing')
     if (!database.startsWith('postgres:')) await analyzeTables(builder)
@@ -553,47 +552,39 @@ async function buildDbBaseFromUpload(project: Project, builder: string, replacin
   }
 }
 
-const MYSQL_TABLES = `SELECT HEX(t.TABLE_NAME), HEX(COALESCE(c.COLUMN_NAME, ''))
-FROM information_schema.TABLES t
-LEFT JOIN information_schema.COLUMNS c ON c.TABLE_SCHEMA = t.TABLE_SCHEMA AND c.TABLE_NAME = t.TABLE_NAME
-WHERE t.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'BASE TABLE';
+const MYSQL_TABLES = `SELECT HEX(TABLE_NAME)
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE';
 `
 
-const POSTGRES_TABLES = `SELECT encode(convert_to(t.table_schema, 'UTF8'), 'hex'), encode(convert_to(t.table_name, 'UTF8'), 'hex'), encode(convert_to(COALESCE(c.column_name, ''), 'UTF8'), 'hex')
-FROM information_schema.tables t
-LEFT JOIN information_schema.columns c ON c.table_schema = t.table_schema AND c.table_name = t.table_name
-WHERE t.table_type = 'BASE TABLE' AND t.table_schema NOT IN ('pg_catalog', 'information_schema');
+const POSTGRES_TABLES = `SELECT encode(convert_to(table_schema, 'UTF8'), 'hex'), encode(convert_to(table_name, 'UTF8'), 'hex')
+FROM information_schema.tables
+WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema');
 `
 
 interface DatabaseTable {
   name: string
   quoted: string
-  columns: string[]
 }
 
 // Named as the scan of a dump names them: a PostgreSQL table outside the public schema carries its schema.
 function databaseTables(stdout: string, postgres: boolean): DatabaseTable[] {
-  const tables = new Map<string, DatabaseTable>()
-  for (const line of stdout.split('\n').filter(Boolean)) {
+  return stdout.split('\n').filter(Boolean).map((line) => {
     const fields = line.split('\t').map(hex => Buffer.from(hex, 'hex').toString())
-    const column = fields.pop()
     const table = fields.pop()!
     const schema = fields.pop()
     const quoted = postgres
       ? `"${schema!.replaceAll('"', '""')}"."${table.replaceAll('"', '""')}"`
       : `\`${table.replaceAll('`', '``')}\``
-    let entry = tables.get(quoted)
-    if (!entry) tables.set(quoted, entry = { name: schema && schema !== 'public' ? `${schema}.${table}` : table, quoted, columns: [] })
-    if (column) entry.columns.push(column)
-  }
-  return [...tables.values()]
+    return { name: schema && schema !== 'public' ? `${schema}.${table}` : table, quoted }
+  })
 }
 
 // In the running database, so no table but the selected ones loses a row: TRUNCATE ... CASCADE and a DELETE that
 // fires ON DELETE CASCADE would empty tables nobody selected. PostgreSQL refuses a plain TRUNCATE of a referenced
 // table, so its rows are deleted with the foreign key triggers off. VACUUM FULL then writes the table and its
 // indexes anew: a plain VACUUM leaves the index pages, and with them the values of the deleted rows, in the volume.
-async function emptyTables(builder: string, database: string, framework: string | null, selected: string[], cancelSignal: AbortSignal): Promise<void> {
+async function emptyTables(builder: string, database: string, selected: string[], cancelSignal: AbortSignal): Promise<void> {
   const postgres = database.startsWith('postgres:')
   const client = postgres
     ? ['-e', 'PGPASSWORD=db', `ddev-${builder}-db`, 'psql', '-U', 'db', '-d', 'db', '-v', 'ON_ERROR_STOP=1', '-qAt', '-F', '\t']
@@ -601,13 +592,11 @@ async function emptyTables(builder: string, database: string, framework: string 
   const sql = async (script: string) => (await execa('docker', ['exec', '-i', ...client], { input: script, cancelSignal })).stdout
 
   const existing = databaseTables(await sql(postgres ? POSTGRES_TABLES : MYSQL_TABLES), postgres)
-  const accounts = accountTables(framework, existing)
   const targets = selected.map((name) => {
     const sameName = existing.filter(t => t.name.toLowerCase() === name.toLowerCase())
     // A server with lower_case_table_names stores the tables of a dump under lower-case names.
     const table = sameName.find(t => t.name === name) ?? (sameName.length === 1 ? sameName[0] : undefined)
     if (!table) throw new Error(`${name} is not a table of the imported database.`)
-    if (accounts.has(table.name)) throw new Error(`${table.name} holds accounts and is never emptied.`)
     return table
   })
 

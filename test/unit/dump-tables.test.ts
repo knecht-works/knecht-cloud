@@ -1,146 +1,149 @@
 import { describe, expect, it } from 'vitest'
-import { accountTables, classifyTables } from '#server/utils/dump-tables'
-import { preselectedTables } from '#shared/utils/dump-tables'
+import { classifyTables } from '#server/utils/dump-tables'
 
 const table = (name: string, columns: string[] = ['id'], bytes = 0, emails = false) => ({ name, columns, bytes, emails })
 const scan = (...tables: ReturnType<typeof table>[]) => ({ tables, complete: true })
 
-function grouped(framework: string | null, ...tables: ReturnType<typeof table>[]) {
-  const result = classifyTables(framework, scan(...tables))
+function grouped(...tables: ReturnType<typeof table>[]) {
+  const result = classifyTables(scan(...tables))
   return {
     ...Object.fromEntries(result.groups.map(g => [g.id, g.tables.map(t => t.name)])),
-    accounts: result.accounts.map(t => t.name),
     other: result.other.map(t => t.name),
   }
 }
 
-describe('the tables a stack\'s own tools strip', () => {
-  it('are found behind a configured table prefix', () => {
-    expect(grouped('craftcms',
-      table('craft_elements_sites'),
-      table('craft_sessions'),
-      table('craft_users', ['id', 'password']),
-      table('craft_userpermissions_users'),
-      table('craft_commerce_orders', ['id', 'email']),
-      table('craft_entries'),
-      table('sessions'),
-    )).toEqual({
-      customers: ['craft_commerce_orders'],
-      logs: ['craft_sessions'],
-      accounts: ['craft_userpermissions_users', 'craft_users'],
-      other: ['craft_elements_sites', 'craft_entries', 'sessions'],
-    })
-  })
-
-  it('follow the patterns of n98-magerun2 for Magento', () => {
-    expect(grouped('magento2',
-      table('core_config_data'),
-      table('customer_entity', ['entity_id', 'email', 'password_hash']),
-      table('customer_entity_varchar'),
-      table('customer_group'),
-      table('sales_order_item'),
-      table('sequence_order_1'),
-      table('quote_address', ['email']),
-      table('report_viewed_product_index'),
-      table('email_contact'),
-      table('admin_user', ['user_id', 'password']),
-      table('authorization_role'),
+describe('classifyTables', () => {
+  it('groups caches, queues, sessions and logs by table name without false positives', () => {
+    expect(grouped(
+      table('cache'),
+      table('cache_locks'),
+      table('craft_sessions', ['id', 'ip_address']),
+      table('phpsessions'),
+      table('failed_jobs'),
+      table('job_batches'),
+      table('message_queue_stats'),
+      table('messenger_messages'),
+      table('watchdog'),
+      table('activity_log', ['id', 'ip']),
+      table('public.sessions'),
       table('catalog_product_entity'),
+      table('blog_posts'),
+      table('changelog'),
+      table('templates'),
+      table('entries'),
     )).toEqual({
-      customers: ['customer_entity', 'customer_entity_varchar', 'quote_address', 'sales_order_item', 'sequence_order_1'],
-      logs: ['email_contact', 'report_viewed_product_index'],
-      accounts: ['admin_user', 'authorization_role'],
-      other: ['catalog_product_entity', 'core_config_data', 'customer_group'],
+      ephemeral: [
+        'activity_log',
+        'cache',
+        'cache_locks',
+        'craft_sessions',
+        'failed_jobs',
+        'job_batches',
+        'message_queue_stats',
+        'messenger_messages',
+        'phpsessions',
+        'public.sessions',
+        'watchdog',
+      ],
+      other: ['blog_posts', 'catalog_product_entity', 'changelog', 'entries', 'templates'],
     })
   })
 
-  it('cover Shopware, where the customer table goes although it holds passwords', () => {
-    expect(grouped('shopware6',
-      table('customer', ['id', 'email', 'password']),
-      table('order_customer', ['email']),
-      table('cart'),
-      table('log_entry'),
-      table('user', ['id', 'password']),
-      table('product'),
-    )).toEqual({ customers: ['customer', 'order_customer'], logs: ['cart', 'log_entry'], accounts: ['user'], other: ['product'] })
-  })
-
-  it('cover Drupal in every version ddev names', () => {
-    for (const framework of ['drupal', 'drupal11', 'drupal7']) {
-      expect(grouped(framework,
-        table('users_field_data', ['uid', 'mail', 'pass']),
-        table('user__roles'),
-        table('webform_submission_data'),
-        table('cache_render'),
-        table('watchdog'),
-        table('node'),
-      ), framework).toEqual({
-        forms: ['webform_submission_data'],
-        logs: ['cache_render', 'watchdog'],
-        accounts: ['user__roles', 'users_field_data'],
-        other: ['node'],
-      })
-    }
-  })
-
-  it('are preselected, unlike what the heuristic finds', () => {
-    const result = classifyTables('drupal', scan(table('sessions'), table('webform_submission'), table('comment_field_data', ['cid', 'mail'])))
-    expect(preselectedTables(result)).toEqual(['webform_submission', 'sessions'])
-  })
-
-  it('are unknown for WordPress, which still keeps its account tables', () => {
-    const result = classifyTables('wordpress', scan(table('wp_usermeta'), table('wp_users', ['ID', 'user_pass']), table('wp_comments', ['comment_author_email'])))
-    expect(result.accounts.map(t => t.name)).toEqual(['wp_usermeta', 'wp_users'])
-    expect(preselectedTables(result)).toEqual([])
-  })
-})
-
-describe('the heuristic for every other table', () => {
-  it('keeps any table with a password column as accounts and says which column', () => {
-    const result = classifyTables('laravel', scan(
-      table('users', ['id', 'email', 'password']),
-      table('members', ['id', 'passwordHash']),
-      table('admins', ['id', 'encrypted_password']),
+  it('knows what drush, n98-magerun and Craft leave out of a dump', () => {
+    expect(grouped(
+      table('cachetags'),
+      table('semaphore'),
+      table('flood'),
+      table('batch'),
+      table('key_value_expire'),
+      table('accesslog'),
+      table('lock_keys'),
+      table('customer_visitor'),
       table('password_reset_tokens', ['email', 'token']),
-      table('settings', ['compass', 'passwordResetRequired']),
-    ))
-    expect(result.accounts).toEqual([
-      { name: 'admins', bytes: 0, reason: 'column encrypted_password' },
-      { name: 'members', bytes: 0, reason: 'column passwordHash' },
-      { name: 'users', bytes: 0, reason: 'column password' },
-    ])
-    expect(result.groups).toEqual([{ id: 'maybe', tables: [{ name: 'password_reset_tokens', bytes: 0, reason: 'column email' }] }])
-    expect(result.other.map(t => t.name)).toEqual(['settings'])
+      table('catalog_product_index_price_idx'),
+      table('craft_resourcepaths'),
+      table('craft_assetindexdata'),
+      table('craft_imagetransformindex'),
+      table('craft_templatecaches'),
+      table('block_content'),
+      table('key_value'),
+      table('sales_order_status_history'),
+    )).toEqual({
+      ephemeral: [
+        'accesslog',
+        'batch',
+        'cachetags',
+        'catalog_product_index_price_idx',
+        'craft_assetindexdata',
+        'craft_imagetransformindex',
+        'craft_resourcepaths',
+        'craft_templatecaches',
+        'customer_visitor',
+        'flood',
+        'key_value_expire',
+        'lock_keys',
+        'password_reset_tokens',
+        'semaphore',
+      ],
+      other: ['block_content', 'key_value', 'sales_order_status_history'],
+    })
   })
 
-  it('names the columns or the rows that look like personal data, the largest table first', () => {
-    const result = classifyTables(null, scan(
+  it('finds personal columns in English and German, but not their look-alikes', () => {
+    const personal = [
+      'username', 'nickname', 'fname', 'gender', 'nationality', 'phone_no', 'cellphone', 'tel', 'ipv6', 'po_box',
+      'bic', 'bank_account', 'cc_last_4', 'cc_number_enc', 'credit_card_number', 'cvv', 'ssn', 'social_security_number',
+      'passport_number', 'national_id', 'taxvat', 'vat_id', 'tax_number',
+      'Vorname', 'Nachname', 'Straße', 'strasse', 'hausnummer', 'PLZ', 'adresse', 'telefonnummer', 'handy', 'mobil_nr',
+      'geburtsdatum', 'geschlecht', 'steuernummer', 'ust_id',
+    ]
+    const harmless = ['hotel', 'public', 'is_mobile', 'product_name', 'store_name', 'block', 'automobil', 'sport']
+    const result = classifyTables(scan(...[...personal, ...harmless].map(column => table(`t_${column}`, [column]))))
+    expect(result.groups[0]!.tables.map(t => t.name).sort()).toEqual(personal.map(c => `t_${c}`).sort())
+    expect(result.other.map(t => t.name).sort()).toEqual(harmless.map(c => `t_${c}`).sort())
+  })
+
+  it('groups tables with personal or password columns or email rows, largest first', () => {
+    const result = classifyTables(scan(
       table('newsletter', ['id', 'email'], 10),
       table('orders', ['id', 'billing_email', 'ipAddress', 'firstName', 'last_name', 'street'], 500),
+      table('members', ['id', 'passwordHash'], 200),
+      table('admins', ['id', 'encrypted_password'], 150),
       table('activity', ['id', 'remote_addr', 'zip', 'is_mobile', 'email_template_id'], 40),
       table('searchindex', ['keywords'], 300, true),
+      table('settings', ['compass', 'passwordResetRequired'], 50),
       table('pages', ['id', 'title', 'body'], 900),
     ))
     expect(result.groups).toEqual([{
-      id: 'maybe',
+      id: 'personal',
       tables: [
         { name: 'orders', bytes: 500, reason: 'columns billing_email, ipAddress, firstName' },
         { name: 'searchindex', bytes: 300, reason: 'rows look like email addresses' },
+        { name: 'members', bytes: 200, reason: 'column passwordHash' },
+        { name: 'admins', bytes: 150, reason: 'column encrypted_password' },
         { name: 'activity', bytes: 40, reason: 'columns remote_addr, zip' },
         { name: 'newsletter', bytes: 10, reason: 'column email' },
       ],
     }])
-    expect(result.other).toEqual([{ name: 'pages', bytes: 900 }])
+    expect(result.other).toEqual([
+      { name: 'pages', bytes: 900 },
+      { name: 'settings', bytes: 50 },
+    ])
+  })
+
+  it('keeps ephemeral tables before personal data in group order', () => {
+    const result = classifyTables(scan(
+      table('users', ['id', 'email', 'password']),
+      table('sessions', ['id', 'ip_address']),
+      table('posts'),
+    ))
+    expect(result.groups.map(g => g.id)).toEqual(['ephemeral', 'personal'])
+    expect(result.groups[0]!.tables.map(t => t.name)).toEqual(['sessions'])
+    expect(result.groups[1]!.tables.map(t => t.name)).toEqual(['users'])
+    expect(result.other.map(t => t.name)).toEqual(['posts'])
   })
 
   it('passes on whether the dump was read to its end', () => {
-    expect(classifyTables(null, { tables: [], complete: false })).toEqual({ complete: false, groups: [], accounts: [], other: [] })
-  })
-})
-
-describe('accountTables', () => {
-  it('names the stack\'s account tables and those with a password column', () => {
-    const tables = [table('wp_usermeta'), table('wp_users', ['user_pass']), table('wp_posts'), table('members', ['pwd'])]
-    expect([...accountTables('wordpress', tables)].sort()).toEqual(['members', 'wp_usermeta', 'wp_users'])
+    expect(classifyTables({ tables: [], complete: false })).toEqual({ complete: false, groups: [], other: [] })
   })
 })

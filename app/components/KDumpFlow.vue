@@ -71,7 +71,7 @@ function onPick() {
           <p class="mt-0.5 text-xs text-muted">
             {{ mode === 'current'
               ? 'Select additional tables to empty, or remove the dump above to upload a new one.'
-              : 'Checked tables are emptied before import, while their structure stays. Adjust the selection below.' }}
+              : 'Checked tables are emptied before import, while their structure stays.' }}
           </p>
         </div>
         <KDumpTables

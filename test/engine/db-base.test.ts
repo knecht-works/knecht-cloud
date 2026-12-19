@@ -18,12 +18,9 @@ const sqlScripts: string[] = []
 const stillFilled = new Set<string>()
 let dbTables: Record<string, string[]> = {}
 const hex = (text: string) => Buffer.from(text).toString('hex')
-// The tables of the builder's database as the db client prints them: hex fields, one line per column.
+// The tables of the builder's database as the db client prints them: hex fields, one line per table.
 function listedTables(postgres: boolean): string {
-  return Object.entries(dbTables).flatMap(([name, columns]) => {
-    const table = postgres ? name.split('.').map(hex) : [hex(name)]
-    return (columns.length ? columns : ['']).map(column => [...table, hex(column)].join('\t'))
-  }).join('\n')
+  return Object.keys(dbTables).map(name => (postgres ? name.split('.').map(hex) : [hex(name)]).join('\t')).join('\n')
 }
 interface RunOptions { cwd?: string, cancelSignal?: AbortSignal, input?: string }
 async function run(file: string, args: string[], options?: RunOptions) {
@@ -574,12 +571,10 @@ describe('importUpload', () => {
   it.each([
     ['still has rows after it was emptied', () => stillFilled.add('`entries`'), ['entries'], 'entries still has rows after it was emptied.'],
     ['is not in the database', () => {}, ['ghost'], 'ghost is not a table of the imported database.'],
-    ['holds accounts, even if the reading of the dump missed that', () => {}, ['members'], 'members holds accounts and is never emptied.'],
-    ['belongs to the accounts of the stack', () => {}, ['wp_usermeta'], 'wp_usermeta holds accounts and is never emptied.'],
   ] as const)('fails when a selected table %s, and keeps the dump, the base and the upload', async (_case, arrange, tables, error) => {
-    const project = projectWithBase({ framework: 'wordpress' })
+    const project = projectWithBase()
     const upload = waiting(project.id)
-    dbTables = { entries: ['id'], members: ['id', 'password_hash'], wp_usermeta: ['umeta_id'] }
+    dbTables = { entries: ['id'] }
     arrange()
     importUpload(project, upload, [...tables])
     expect(await settled(project.id)).toEqual({ ...ready, replaceFailed: { error } })
@@ -590,14 +585,6 @@ describe('importUpload', () => {
     expect(commands.some(c => c.startsWith('ddev export-db'))).toBe(false)
     expect(commands).not.toContain(`docker volume rm -f ${ready.volume}`)
     expect(commands.some(c => c.startsWith('ddev delete --omit-snapshot -y knecht-base-'))).toBe(true)
-  })
-
-  it('does not empty a table before it knows that none of them holds accounts', async () => {
-    const project = projectWithBase()
-    dbTables = { entries: ['id'], users: ['id', 'password'] }
-    importUpload(project, waiting(project.id), ['entries', 'users'])
-    await settled(project.id)
-    expect(sqlScripts).toHaveLength(1)
   })
 
   it('records why the import failed for a project that had no dump, and keeps the upload', async () => {

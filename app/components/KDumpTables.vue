@@ -12,8 +12,8 @@ interface Section {
   id: string
   label: string
   tables: DumpTable[]
-  // 'group' is picked as a whole, 'single' only table by table, 'locked' never.
-  pick: 'group' | 'single' | 'locked'
+  // 'group' is picked as a whole, 'single' only table by table.
+  pick: 'group' | 'single'
 }
 
 const sections = computed((): Section[] => [
@@ -23,7 +23,6 @@ const sections = computed((): Section[] => [
     tables: group.tables,
     pick: 'group' as const,
   })),
-  { id: 'accounts', label: 'Accounts', tables: props.tables.accounts, pick: 'locked' as const },
   { id: 'other', label: 'All other tables', tables: props.tables.other, pick: 'single' as const },
 ].filter(section => section.tables.length))
 
@@ -39,7 +38,7 @@ function setTables(names: string[], on: boolean) {
   selected.value = [...next]
 }
 
-const closed = reactive(new Set(['accounts', 'other']))
+const closed = reactive(new Set(['other']))
 function toggle(id: string) {
   if (!closed.delete(id)) closed.add(id)
 }
@@ -122,21 +121,7 @@ const shown = (section: Section) => section.pick === 'single' ? section.tables.s
           :label="section.label"
           @update:model-value="setTables(section.tables.map(t => t.name), $event === true)"
         />
-        <span
-          v-if="section.pick === 'locked'"
-          class="ms-auto flex flex-none"
-          title="Always kept"
-        >
-          <UIcon
-            name="i-lucide-lock"
-            class="size-4 text-dimmed"
-          />
-          <span class="sr-only">Always kept</span>
-        </span>
-        <span
-          v-else
-          class="ms-auto flex-none text-xs tabular-nums text-muted"
-        >
+        <span class="ms-auto flex-none text-xs tabular-nums text-muted">
           {{ pickedIn(section) }} of {{ section.tables.length }}
         </span>
       </div>
@@ -151,12 +136,7 @@ const shown = (section: Section) => section.pick === 'single' ? section.tables.s
             class="flex min-h-7 items-center gap-2"
             :title="table.reason"
           >
-            <span
-              v-if="section.pick === 'locked'"
-              class="min-w-0 truncate text-sm text-default"
-            >{{ table.name }}</span>
             <UCheckbox
-              v-else
               :model-value="picked.has(table.name)"
               :label="table.name"
               class="min-w-0"
