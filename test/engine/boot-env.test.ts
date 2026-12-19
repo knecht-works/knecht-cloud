@@ -312,6 +312,14 @@ describe('ddev-start action', () => {
     expect(sandbox.commands(session.id).filter(c => c.startsWith('ddev import-db'))).toEqual([])
   })
 
+  it('waits for the import of a first upload instead of booting without a database', async () => {
+    dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
+    const project = makeProject({ dbBase: { state: 'building', builder: 'knecht-base-x', step: 'importing', replacing: { prior: null } } })
+    const session = freshSession(project)
+    await bootStep(project, session.id, new AbortController().signal)
+    expect(dbVolumes.cloned).toEqual(['knecht-base-1'])
+  })
+
   it('fails the boot with the import\'s error instead of importing the dump itself', async () => {
     const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
     const session = freshSession(project)

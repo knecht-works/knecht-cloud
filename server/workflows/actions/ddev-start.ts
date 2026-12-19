@@ -5,7 +5,7 @@ import { sessionPreviewUrl } from '#server/utils/preview-target'
 import { readDdevConfig } from '#server/daemon/ddev'
 import { waitForDevServer } from '#server/daemon/dev-server'
 import { bootSessionEnv } from '#server/daemon/envs'
-import { sessionDbBase } from '#server/daemon/db-base'
+import { projectHasDump, sessionDbBase } from '#server/daemon/db-base'
 import { defineAction, type ActionRuntime } from '#server/workflows/actions/types'
 import { getSessionRow } from '#server/stores/sessions'
 
@@ -36,11 +36,12 @@ export const ddevStartAction = defineAction({
       return previewOutputs(rt)
     }
     const hasDb = readDdevConfig(rt.checkoutDir)?.hasDb ?? true
-    if (!hasDb && rt.project.dbDumpPath) {
+    const hasDump = projectHasDump(rt.project.id)
+    if (!hasDb && hasDump) {
       throw new Error('A database dump is configured, but this environment has no database container. Remove the dump or give the environment a database.')
     }
     await bootSessionEnv(rt.sessionId, async () => ({
-      dbBase: rt.project.dbDumpPath ? await sessionDbBase(rt.project.id, rt.checkoutDir, rt.log, rt.signal) : null,
+      dbBase: hasDump ? await sessionDbBase(rt.project.id, rt.checkoutDir, rt.log, rt.signal) : null,
       projectCommands: rt.project.bootCommands,
       stepCommands: step.commands,
       log: rt.log,

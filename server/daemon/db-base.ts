@@ -465,6 +465,12 @@ export interface WaitingDump {
   current?: boolean
 }
 
+// A first upload becomes the project's dump only once it is imported: a boot meanwhile has to wait for it too.
+export function projectHasDump(projectId: number): boolean {
+  const project = getProject(projectId)
+  return !!project?.dbDumpPath || importingUpload(project?.dbBase)
+}
+
 export function importingUpload(base: DbBase | null | undefined): boolean {
   return base?.state === 'building' && !!base.replacing && base.replacing.sessionId === undefined
 }
