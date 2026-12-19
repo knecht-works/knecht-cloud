@@ -31,6 +31,13 @@ if ! node --version 2>/dev/null | grep -q '^v24'; then
   curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - >/dev/null
   sudo apt-get install -y -qq nodejs >/dev/null
 fi
+# The Go helpers in cmd/ build with golang:1.25 in the Dockerfile.
+GO_VERSION=1.25.14
+if ! go version 2>/dev/null | grep -q "go$GO_VERSION "; then
+  sudo rm -rf /usr/local/go
+  curl -fsSL "https://go.dev/dl/go$GO_VERSION.linux-$(dpkg --print-architecture).tar.gz" | sudo tar -C /usr/local -xz
+  sudo ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
+fi
 id -nG | grep -qw docker || sudo usermod -aG docker "$USER"
 echo 'fs.inotify.max_user_watches = 1048576' | sudo tee /etc/sysctl.d/90-knecht.conf >/dev/null
 sudo sysctl -q -p /etc/sysctl.d/90-knecht.conf
