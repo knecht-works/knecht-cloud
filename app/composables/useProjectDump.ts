@@ -13,7 +13,7 @@ interface DbBaseState {
   percent?: number
   importingSince?: string
   emptying?: number
-  replacing?: { sessionId?: number }
+  replacing?: { sessionId?: number, current?: true }
 }
 
 export interface DumpProgress {
@@ -34,9 +34,10 @@ export function useProjectDump<T extends { id: number, dbDumpPath: string | null
   const uploadUrl = (file: File) => `/api/projects/${project.value?.id}/dump?name=${encodeURIComponent(file.name)}`
   const settingsPath = computed(() => `/projects/${project.value?.id}/settings`)
   const now = useNow()
-  const { find: findUpload, failure } = useUploads()
+  const { find: findUpload, failure, clearFailure } = useUploads()
   const upload = computed(() => findUpload(uploadKey.value))
   const uploadError = computed(() => failure(uploadKey.value))
+  const clearUploadError = () => clearFailure(uploadKey.value)
 
   const progress = computed((): DumpProgress | null => {
     if (upload.value) {
@@ -50,21 +51,22 @@ export function useProjectDump<T extends { id: number, dbDumpPath: string | null
         ? { step: '2/4', label: 'Reading the dump', percent: 0, detail: 'Finding the tables and what they hold', short: '' }
         : null
     }
-    const fromUpload = !!base.replacing && base.replacing.sessionId === undefined
+    const fromCurrent = !!base.replacing?.current
+    const fromUpload = !!base.replacing && base.replacing.sessionId === undefined && !fromCurrent
     if (base.step === 'copying') {
       return { step: '1/2', label: 'Copying the session database', percent: 0, detail: 'New environments wait for the copy', short: '' }
     }
     if (base.step === 'emptying') {
       const tables = base.emptying === 1 ? '1 table' : `${base.emptying} tables`
-      return { step: '4/5', label: `Emptying ${tables}`, percent: 0, detail: 'Removing the rows of the tables you selected', short: '' }
+      return { step: fromCurrent ? '2/3' : '4/5', label: `Emptying ${tables}`, percent: 0, detail: 'Removing the rows of the tables you selected', short: '' }
     }
     if (base.step === 'exporting') {
-      return fromUpload
-        ? { step: '5/5', label: 'Saving the cleaned database', percent: 0, detail: 'Replacing the dump with the cleaned copy', short: '' }
+      return fromUpload || fromCurrent
+        ? { step: fromCurrent ? '3/3' : '5/5', label: 'Saving the cleaned database', percent: 0, detail: 'Replacing the dump with the cleaned copy', short: '' }
         : { step: '2/2', label: 'Exporting the dump', percent: 0, detail: 'Writing the copy as the dump of this project', short: '' }
     }
-    // An uploaded dump counts its upload and its reading, a dump imported again starts at the import.
-    const [importing, saving] = fromUpload ? [base.emptying ? '3/5' : '3/4', '4/4'] : ['1/2', '2/2']
+    // An uploaded dump counts its upload and its reading; editing the current dump starts at the import.
+    const [importing, saving] = fromCurrent ? ['1/3', '3/3'] : fromUpload ? [base.emptying ? '3/5' : '3/4', '4/4'] : ['1/2', '2/2']
     if (base.step === 'starting') {
       return { step: importing, label: 'Importing into the database', percent: 0, detail: 'Starting a fresh database for the import', short: '' }
     }
@@ -134,5 +136,5 @@ export function useProjectDump<T extends { id: number, dbDumpPath: string | null
     else void discard()
   }
 
-  return { dumpName, uploadKey, uploadUrl, settingsPath, upload, uploadError, progress, building, uploaded, remove, rebuildBase, cancel, discard }
+  return { dumpName, uploadKey, uploadUrl, settingsPath, upload, uploadError, clearUploadError, progress, building, uploaded, remove, rebuildBase, cancel, discard }
 }

@@ -2,10 +2,17 @@ import type { MaybeRefOrGetter } from 'vue'
 import { computed, ref, shallowRef, toValue, watch } from 'vue'
 import { $fetch } from '#imports'
 import { formatBytes } from '#shared/utils/bytes'
-import { preselectedTables, type DumpTables, type DumpUpload } from '#shared/utils/dump-tables'
+import { preselectedTables, type DumpTables } from '#shared/utils/dump-tables'
 import { errMsg } from '~/utils/dashboard'
 
-export function useDumpReview(projectId: MaybeRefOrGetter<number | undefined>, upload: MaybeRefOrGetter<DumpUpload | null | undefined>) {
+export type DumpReviewTarget
+  = | { source: 'upload', name: string, size: number, reading: boolean }
+    | { source: 'current', name: string, size?: number | null }
+
+export function useDumpReview(
+  projectId: MaybeRefOrGetter<number | undefined>,
+  target: MaybeRefOrGetter<DumpReviewTarget | null | undefined>,
+) {
   const tables = shallowRef<DumpTables | null>(null)
   const selected = ref<string[]>([])
   const loadError = ref<string | null>(null)
@@ -13,8 +20,10 @@ export function useDumpReview(projectId: MaybeRefOrGetter<number | undefined>, u
   const importError = ref<string | null>(null)
 
   const read = computed(() => {
-    const waiting = toValue(upload)
-    return waiting && !waiting.reading ? `${toValue(projectId)}/${waiting.name}/${waiting.size}` : null
+    const current = toValue(target)
+    if (!current) return null
+    if (current.source === 'upload' && current.reading) return null
+    return `${toValue(projectId)}/${current.source}/${current.name}/${current.size ?? ''}`
   })
   watch(read, async (key) => {
     tables.value = null
@@ -22,11 +31,15 @@ export function useDumpReview(projectId: MaybeRefOrGetter<number | undefined>, u
     loadError.value = null
     importError.value = null
     if (!key) return
+    const current = toValue(target)!
+    const url = current.source === 'current'
+      ? `/api/projects/${toValue(projectId)}/dump/tables`
+      : `/api/projects/${toValue(projectId)}/dump/upload`
     try {
-      const found = (await $fetch<{ tables: DumpTables | null }>(`/api/projects/${toValue(projectId)}/dump/upload`)).tables
+      const found = (await $fetch<{ tables: DumpTables | null }>(url)).tables
       if (read.value !== key || !found) return
       tables.value = found
-      selected.value = preselectedTables(found)
+      selected.value = current.source === 'current' ? [] : preselectedTables(found)
     }
     catch (e) {
       if (read.value === key) loadError.value = errMsg(e, 'Could not load the tables of the dump.')
@@ -34,6 +47,7 @@ export function useDumpReview(projectId: MaybeRefOrGetter<number | undefined>, u
   }, { immediate: true })
 
   const all = computed(() => tables.value ? [...tables.value.groups.flatMap(g => g.tables), ...tables.value.accounts, ...tables.value.other] : [])
+  const hasTables = computed(() => all.value.length > 0)
   const summary = computed(() => {
     const picked = new Set(selected.value)
     if (!picked.size) return 'Nothing will be emptied'
@@ -43,10 +57,17 @@ export function useDumpReview(projectId: MaybeRefOrGetter<number | undefined>, u
 
   /** The project as the server answers it, or null when the import did not start: importError says why. */
   async function startImport(): Promise<unknown> {
+    const current = toValue(target)
+    if (!current) return null
     importing.value = true
     importError.value = null
     try {
-      return await $fetch(`/api/projects/${toValue(projectId)}/dump/import`, { method: 'POST', body: { tables: selected.value } })
+      return await $fetch(`/api/projects/${toValue(projectId)}/dump/import`, {
+        method: 'POST',
+        body: current.source === 'current'
+          ? { tables: selected.value, source: 'current' }
+          : { tables: selected.value },
+      })
     }
     catch (e) {
       importError.value = errMsg(e, 'Failed to start the import.')
@@ -57,5 +78,5 @@ export function useDumpReview(projectId: MaybeRefOrGetter<number | undefined>, u
     }
   }
 
-  return { tables, selected, summary, loadError, importing, importError, startImport }
+  return { tables, hasTables, selected, summary, loadError, importing, importError, startImport }
 }

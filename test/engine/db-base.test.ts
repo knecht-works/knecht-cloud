@@ -655,6 +655,18 @@ describe('importUpload', () => {
     expect(base.volume).toBe((getProject(project.id)!.dbBase as { volume: string }).volume)
   })
 
+  it('replaces the active dump in place when emptying tables on the current dump', async () => {
+    const project = projectWithDump('site.sql.gz', gzipSync('CREATE TABLE entries (id int);\n'))
+    setProjectDbBase(project.id, ready)
+    dbTables = { entries: ['id'] }
+    const active = join(projectDumpDir(project.id), 'site.sql.gz')
+    importUpload(getProject(project.id)!, { path: active, name: 'site.sql.gz', current: true }, ['entries'])
+    expect(await settled(project.id)).toMatchObject({ state: 'ready' })
+    expect(existsSync(active)).toBe(true)
+    expect(readFileSync(active, 'utf8')).toBe('dump')
+    expect(getProject(project.id)!.dbDumpPath).toBe(active)
+  })
+
   it('is refused while another import runs, and so is the copy of a session database', async () => {
     const project = projectWithBase()
     const upload = waiting(project.id)

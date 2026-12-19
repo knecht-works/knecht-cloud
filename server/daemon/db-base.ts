@@ -463,6 +463,7 @@ async function buildDbBase(projectId: number, builder: string): Promise<void> {
 export interface WaitingDump {
   path: string
   name: string
+  current?: boolean
 }
 
 export function importingUpload(base: DbBase | null | undefined): boolean {
@@ -490,7 +491,7 @@ export function importUpload(project: Project, upload: WaitingDump, tables: stri
   if (base?.state === 'building') throw new Error('The base database is already building.')
   const prior = uploadFailed(base) ? withoutFailure(base) : base
   const builder = `${DB_BASE_PREFIX}${project.id}-${Date.now().toString(36)}`
-  const replacing = { prior }
+  const replacing: DbBaseReplacement = { prior, ...(upload.current && { current: true }) }
   const updated = setProjectDbBase(project.id, { state: 'building', builder, step: 'starting', replacing, emptying: tables.length || undefined })
   running.set(builder, buildDbBaseFromUpload(project, builder, replacing, upload, tables))
   return updated
@@ -529,7 +530,12 @@ async function buildDbBaseFromUpload(project: Project, builder: string, replacin
     renameSync(tables.length ? exporting : upload.path, dump)
     const ready: DbBase = { state: 'ready', volume, database, builtAt: new Date().toISOString() }
     if (!advanceProjectDbBase(project.id, builder, ready, { path: dump, sessionId: null })) throw new Error('Another import replaced this one.')
-    rmSync(dirname(upload.path), { recursive: true, force: true })
+    if (upload.current) {
+      if (upload.path !== dump) rmSync(upload.path, { force: true })
+    }
+    else {
+      rmSync(dirname(upload.path), { recursive: true, force: true })
+    }
     if (replacing.prior?.state === 'ready') void removeVolumes([replacing.prior.volume])
   }
   catch (e) {

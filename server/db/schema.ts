@@ -27,8 +27,9 @@ export type SettledDbBase = { replaceFailed?: { sessionId?: number, error: strin
 )
 
 export interface DbBaseReplacement {
-  /** The session whose database becomes the base. Without one, it is the uploaded dump that waits for its import. */
+  /** The session whose database becomes the base. Without one, it is the uploaded dump (or current dump when current is true). */
   sessionId?: number
+  current?: true
   prior: SettledDbBase | null
 }
 

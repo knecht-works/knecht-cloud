@@ -19,6 +19,7 @@ vi.mock('#server/daemon/db-base', async original => ({ ...await original<typeof 
 const { requireProject, setProjectDbBase, updateProjectConfig } = await import('#server/stores/projects')
 const { projectDumpDir, projectSharedDir } = await import('#server/utils/storage')
 const dumpHandler = (await import('#server/api/projects/[id]/dump.post')).default
+const tablesGetHandler = (await import('#server/api/projects/[id]/dump/tables.get')).default
 const uploadGetHandler = (await import('#server/api/projects/[id]/dump/upload.get')).default
 const uploadDeleteHandler = (await import('#server/api/projects/[id]/dump/upload.delete')).default
 const importHandler = (await import('#server/api/projects/[id]/dump/import.post')).default
@@ -296,6 +297,54 @@ describe('an uploaded dump that waits for its import', () => {
     setProjectDbBase(project.id, { ...ready, replaceFailed: { error: 'boom' } })
     await act(project.id)
     expect(requireProject(project.id).dbBase).toEqual(ready)
+  })
+})
+
+describe('editing the dump already in use', () => {
+  const DUMP = [
+    'CREATE TABLE `entries` (`id` int NOT NULL, `title` varchar(255));',
+    'INSERT INTO `entries` VALUES (1,\'Home\');',
+    'CREATE TABLE `subscribers` (`id` int NOT NULL, `email` varchar(255));',
+    'CREATE TABLE `wp_users` (`ID` int NOT NULL, `user_login` varchar(60));',
+    'CREATE TABLE `wp_usermeta` (`umeta_id` int NOT NULL, `meta_value` longtext);',
+    '',
+  ].join('\n')
+  const at = (projectId: number) => ({ route: '/projects/:id/x', path: `/projects/${projectId}/x` })
+
+  function projectWithActiveDump() {
+    const project = makeProject({ framework: 'wordpress', dbDumpPath: 'site.sql' })
+    const file = join(projectDumpDir(project.id), 'site.sql')
+    mkdirSync(projectDumpDir(project.id), { recursive: true })
+    writeFileSync(file, DUMP)
+    return { project, file }
+  }
+
+  it('lists the tables of the active dump, and returns 404 when there is none', async () => {
+    const empty = makeProject()
+    expect((await callRoute(tablesGetHandler, { ...at(empty.id), method: 'GET' })).status).toBe(404)
+
+    const { project } = projectWithActiveDump()
+    const res = await callRoute(tablesGetHandler, { ...at(project.id), method: 'GET' })
+    expect(res.status).toBe(200)
+    expect(res.json).toMatchObject({ name: 'site.sql', size: DUMP.length, tables: { complete: true } })
+    const body = res.json as { tables: { accounts: { name: string }[], groups: { id: string, tables: { name: string }[] }[], other: { name: string }[] } }
+    expect(body.tables.accounts.map(t => t.name).sort()).toEqual(['wp_usermeta', 'wp_users'])
+    expect(body.tables.groups).toMatchObject([{ id: 'maybe', tables: [{ name: 'subscribers' }] }])
+    expect(body.tables.other.map(t => t.name)).toEqual(['entries'])
+  })
+
+  it('empties selected tables on the active dump and refuses empty selections or accounts', async () => {
+    const { project, file } = projectWithActiveDump()
+    expect((await callRoute(importHandler, { ...at(project.id), body: { tables: [], source: 'current' } })).status).toBe(400)
+    expect((await callRoute(importHandler, { ...at(project.id), body: { tables: ['wp_users'], source: 'current' } })).status).toBe(422)
+
+    const res = await callRoute(importHandler, { ...at(project.id), body: { tables: ['subscribers'], source: 'current' } })
+    expect(res.status).toBe(200)
+    expect(importUpload).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: project.id }),
+      expect.objectContaining({ name: 'site.sql', path: file, current: true }),
+      ['subscribers'],
+    )
   })
 })
 

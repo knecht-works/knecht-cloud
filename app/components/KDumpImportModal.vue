@@ -1,21 +1,70 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { DumpUpload } from '#shared/utils/dump-tables'
-import { useDumpReview } from '~/composables/useDumpReview'
-import KDumpTables from '~/components/KDumpTables.vue'
+import type { DumpProgress } from '~/composables/useProjectDump'
+import { useDumpReview, type DumpReviewTarget } from '~/composables/useDumpReview'
+import { useUploads } from '~/composables/useUploads'
+import KDumpFlow from '~/components/KDumpFlow.vue'
 import KModal from '~/components/KModal.vue'
-import KSpinner from '~/components/KSpinner.vue'
 import { UButton } from '#components'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
   projectId: number
-  upload: DumpUpload | null
+  mode: 'upload' | 'edit'
+  currentDump: { name: string, size: number | null } | null
+  waitingUpload: DumpUpload | null
+  uploadKey: string
+  uploadUrl: (file: File) => string
+  settingsPath: string
+  progress: DumpProgress | null
+  uploading: boolean
+  uploadError?: string | null
 }>()
-const emit = defineEmits<{ imported: [project: unknown], discard: [] }>()
+const emit = defineEmits<{
+  imported: [project: unknown]
+  discard: []
+  cancel: []
+}>()
 
-const { tables, selected, summary, loadError, importing, importError, startImport } = useDumpReview(() => props.projectId, () => props.upload)
-const hasTables = computed(() => !!tables.value && (tables.value.groups.some(g => g.tables.length) || tables.value.accounts.length > 0 || tables.value.other.length > 0))
+const { start: startUpload } = useUploads()
+const replacingCurrent = ref(false)
+const pickedFileName = ref('')
+
+watch(open, (isOpen) => {
+  if (!isOpen) {
+    replacingCurrent.value = false
+    pickedFileName.value = ''
+  }
+})
+
+const target = computed((): DumpReviewTarget | null => {
+  if (props.progress) return null
+  if (props.waitingUpload) return { source: 'upload', ...props.waitingUpload }
+  if (props.mode === 'edit' && props.currentDump && !replacingCurrent.value) {
+    return { source: 'current', name: props.currentDump.name, size: props.currentDump.size }
+  }
+  return null
+})
+
+const { tables, hasTables, selected, summary, loadError, importing, importError, startImport } = useDumpReview(() => props.projectId, target)
+
+const isCurrent = computed(() => target.value?.source === 'current')
+
+function pick(file: File) {
+  pickedFileName.value = file.name
+  startUpload({ key: props.uploadKey, url: props.uploadUrl(file), file, to: props.settingsPath, quiet: true })
+}
+
+function remove() {
+  if (props.waitingUpload) {
+    if (props.mode === 'edit') replacingCurrent.value = true
+    emit('discard')
+  }
+  else if (props.mode === 'edit') {
+    replacingCurrent.value = true
+  }
+}
 
 async function run() {
   const project = await startImport()
@@ -26,32 +75,26 @@ async function run() {
 <template>
   <KModal
     v-model:open="open"
-    :title="`Import ${upload?.name ?? 'the dump'}`"
-    :description="tables && !hasTables ? 'No tables found in this dump.' : 'Checked tables are emptied.'"
+    :title="isCurrent ? 'Edit database dump' : 'Import database dump'"
+    :description="isCurrent ? 'Empty additional tables or replace the current dump.' : 'Upload a dump, choose tables to empty, and import it.'"
     size="md"
+    :min-height="360"
   >
-    <KDumpTables
-      v-if="tables && hasTables"
+    <KDumpFlow
       v-model:selected="selected"
+      :file-name="target?.name ?? null"
+      :mode="target?.source ?? 'upload'"
+      :progress="progress"
+      :uploading="uploading"
+      :upload-error="uploadError"
+      :picked-file-name="pickedFileName"
       :tables="tables"
-    />
-    <p
-      v-else-if="tables"
-      class="text-sm text-muted"
-    >
-      The dump will be imported as-is without emptying any tables.
-    </p>
-    <p
-      v-else-if="loadError"
-      role="alert"
-      class="text-sm"
-      :style="{ color: 'var(--status-error)' }"
-    >
-      {{ loadError }}
-    </p>
-    <KSpinner
-      v-else
-      class="mx-auto my-8 size-5 text-dimmed"
+      :has-tables="hasTables"
+      :load-error="loadError"
+      :disabled="importing"
+      @pick="pick"
+      @remove="remove"
+      @cancel="emit('cancel')"
     />
     <template #footer>
       <span
@@ -61,23 +104,15 @@ async function run() {
         :style="{ color: 'var(--status-error)' }"
       >{{ importError }}</span>
       <span
-        v-else-if="hasTables"
+        v-else-if="tables && hasTables"
         class="me-auto text-sm tabular-nums text-muted"
       >{{ summary }}</span>
       <UButton
         size="lg"
-        color="neutral"
-        variant="subtle"
-        label="Discard"
-        :disabled="importing"
-        @click="emit('discard')"
-      />
-      <UButton
-        size="lg"
         color="primary"
-        label="Import"
+        :label="isCurrent ? 'Empty tables' : 'Import'"
         :loading="importing"
-        :disabled="!tables"
+        :disabled="!tables || (isCurrent && !selected.length)"
         @click="run"
       />
     </template>

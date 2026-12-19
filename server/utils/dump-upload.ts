@@ -1,18 +1,19 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { Project } from '#server/db/schema'
 import type { DumpTables, DumpUpload } from '#shared/utils/dump-tables'
 import { projectUsesPostgres, type WaitingDump } from '#server/daemon/db-base'
 import { projectChanged } from '#server/stores/projects'
 import { scanDump, type DumpScan } from '#server/utils/dump-scan'
 import { classifyTables } from '#server/utils/dump-tables'
-import { dataDir } from '#server/utils/storage'
+import { dataDir, projectDumpDir } from '#server/utils/storage'
 
 // A leading dot never survives sanitizeFilename, so no upload can take this name.
 const SCAN_FILE = '.tables.json'
 
 const reading = new Map<number, AbortController>()
 const scans = new Map<number, DumpScan>()
+const currentScans = new Map<number, { key: string, scan: DumpScan }>()
 
 // A folder of its own: the garbage collection only removes loose files next to the dump in use.
 function waitingDir(projectId: number): string {
@@ -92,4 +93,26 @@ export function uploadState(project: Project): DumpUpload | null {
 export function uploadTables(project: Project): DumpTables | null {
   const scan = storedScan(project.id)
   return scan && classifyTables(project.framework, scan)
+}
+
+export function currentDumpFile(project: Project): (WaitingDump & { size: number }) | null {
+  if (!project.dbDumpPath) return null
+  const name = basename(project.dbDumpPath)
+  const path = join(projectDumpDir(project.id), name)
+  const stat = statSync(path, { throwIfNoEntry: false })
+  if (!stat?.isFile()) return null
+  return { path, name, size: stat.size, current: true }
+}
+
+export async function currentDumpTables(project: Project): Promise<{ name: string, size: number, tables: DumpTables } | null> {
+  const dump = currentDumpFile(project)
+  if (!dump) return null
+  const stat = statSync(dump.path)
+  const key = `${dump.path}:${stat.mtimeMs}:${stat.size}`
+  const cached = currentScans.get(project.id)
+  const scan = cached?.key === key
+    ? cached.scan
+    : await scanDump(dump.path, projectUsesPostgres(project) ? 'postgres' : 'mysql')
+  if (cached?.key !== key) currentScans.set(project.id, { key, scan })
+  return { name: dump.name, size: dump.size, tables: classifyTables(project.framework, scan) }
 }

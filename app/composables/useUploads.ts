@@ -147,6 +147,7 @@ export function useUploads() {
   return {
     find: (key: string) => uploads.get(key),
     failure: (key: string) => failures.get(key),
+    clearFailure: (key: string) => { failures.delete(key) },
     start: (request: UploadRequest) => start(request),
   }
 }

@@ -16,12 +16,9 @@ import { parseEnvText } from '#shared/utils/env'
 import type { DumpUpload } from '#shared/utils/dump-tables'
 import { errMsg } from '~/utils/dashboard'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
+import KDumpFlow from '~/components/KDumpFlow.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
-import KDumpTables from '~/components/KDumpTables.vue'
-import KIconButton from '~/components/KIconButton.vue'
-import KInset from '~/components/KInset.vue'
 import KModal from '~/components/KModal.vue'
-import KSpinner from '~/components/KSpinner.vue'
 import KAlertBanner from '~/components/KAlertBanner.vue'
 import { UIcon, USelectMenu, UFormField, UButton, UInput } from '#components'
 
@@ -143,17 +140,14 @@ const { start: startUpload } = useUploads()
 watch(dumpUpload, (started) => {
   started?.promise.then(dumpUploaded, () => {})
 })
-const dumpInput = ref<HTMLInputElement>()
 const dumpFileName = ref('')
-function pickDump() {
-  const file = dumpInput.value?.files?.[0]
-  if (dumpInput.value) dumpInput.value.value = ''
-  if (!file) return
+function pickDump(file: File) {
   dumpFileName.value = file.name
   startUpload({ key: uploadKey.value, url: uploadUrl(file), file, to: settingsPath.value, quiet: true })
 }
 const waitingDump = computed(() => dumpProgress.value ? null : project.value?.dbDumpUpload ?? null)
-const { tables: dumpTables, selected: tablesToEmpty, summary: dumpSummary, loadError: dumpTablesError, importing: startingImport, importError: dumpImportError, startImport } = useDumpReview(() => project.value?.id, waitingDump)
+const dumpTarget = computed(() => waitingDump.value ? { source: 'upload' as const, ...waitingDump.value } : null)
+const { tables: dumpTables, hasTables: dumpHasTables, selected: tablesToEmpty, summary: dumpSummary, loadError: dumpTablesError, importing: startingImport, importError: dumpImportError, startImport } = useDumpReview(() => project.value?.id, dumpTarget)
 async function importDump() {
   const imported = await startImport()
   if (!imported) return
@@ -417,96 +411,22 @@ watch(open, (isOpen) => {
           </KAlertBanner>
         </div>
 
-        <div
+        <KDumpFlow
           v-else-if="step === 'database'"
-          class="flex flex-1 flex-col space-y-4"
-        >
-          <template v-if="waitingDump">
-            <UFormField label="Database dump">
-              <KInset
-                flush
-                class="flex h-9 items-center gap-2 ps-3 pe-1"
-              >
-                <UIcon
-                  name="i-lucide-database"
-                  class="size-4 flex-none text-primary"
-                />
-                <span class="flex-1 truncate text-xs text-muted">{{ waitingDump.name }}</span>
-                <KIconButton
-                  size="xs"
-                  icon="i-lucide-x"
-                  label="Remove dump"
-                  :disabled="startingImport"
-                  @click="discardDump"
-                />
-              </KInset>
-            </UFormField>
-            <div
-              v-if="dumpTables"
-              class="flex flex-col gap-3"
-            >
-              <div>
-                <p class="text-sm font-medium text-highlighted">
-                  Tables to empty
-                </p>
-                <p class="mt-0.5 text-xs text-muted">
-                  Checked tables are emptied before import, while their structure stays. Adjust the selection below.
-                </p>
-              </div>
-              <KDumpTables
-                v-model:selected="tablesToEmpty"
-                :tables="dumpTables"
-              />
-            </div>
-            <p
-              v-else-if="dumpTablesError"
-              role="alert"
-              class="text-xs"
-              :style="{ color: 'var(--status-error)' }"
-            >
-              {{ dumpTablesError }}
-            </p>
-            <KSpinner
-              v-else
-              class="mx-auto my-8 size-5 text-dimmed"
-            />
-          </template>
-          <UFormField
-            v-else
-            label="Database dump"
-            help="Start the environment with your existing data."
-          >
-            <input
-              ref="dumpInput"
-              type="file"
-              class="hidden"
-              accept=".sql,.gz,.zip"
-              @change="pickDump"
-            >
-            <KDumpProgress
-              v-if="dumpProgress"
-              :progress="dumpProgress"
-              :uploading="!dumpBuilding"
-              @cancel="cancelDump"
-            />
-            <template v-else>
-              <UButton
-                :label="dumpUploadError ? 'Choose another dump' : 'Choose dump'"
-                variant="subtle"
-                color="neutral"
-                @click="dumpInput?.click()"
-              />
-              <p
-                v-if="dumpUploadError"
-                role="alert"
-                class="mt-2 wrap-break-word text-xs"
-                :style="{ color: 'var(--status-error)' }"
-              >
-                {{ dumpFileName }}: {{ dumpUploadError }}
-              </p>
-            </template>
-          </UFormField>
-        </div>
+          v-model:selected="tablesToEmpty"
+          :file-name="waitingDump?.name ?? null"
+          :progress="dumpProgress"
+          :uploading="!dumpBuilding"
+          :upload-error="dumpUploadError"
+          :picked-file-name="dumpFileName"
+          :tables="dumpTables"
+          :has-tables="dumpHasTables"
+          :load-error="dumpTablesError"
+          :disabled="startingImport"
+          @pick="pickDump"
+          @remove="discardDump"
+          @cancel="cancelDump"
+        />
 
         <div
           v-else
@@ -573,7 +493,7 @@ watch(open, (isOpen) => {
           :style="{ color: 'var(--status-error)' }"
         >{{ dumpImportError }}</span>
         <span
-          v-else-if="waitingDump && dumpTables"
+          v-else-if="waitingDump && dumpTables && dumpHasTables"
           class="me-auto text-sm tabular-nums text-muted"
         >{{ dumpSummary }}</span>
         <UButton

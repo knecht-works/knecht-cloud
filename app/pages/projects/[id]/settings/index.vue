@@ -134,31 +134,30 @@ async function setUrlMode(mode: 'env' | 'rewrite') {
   }
 }
 
-const { dumpName, uploadKey: dumpUploadKey, uploadUrl: dumpUploadUrl, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, building: dumpBuilding, uploaded: dumpUploaded, remove: removeDump, rebuildBase, cancel: cancelDump, discard: discardDump } = useProjectDump(project)
+const { dumpName, uploadKey: dumpUploadKey, uploadUrl: dumpUploadUrl, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, clearUploadError: clearDumpUploadError, progress: dumpProgress, building: dumpBuilding, uploaded: dumpUploaded, remove: removeDump, rebuildBase, cancel: cancelDump, discard: discardDump } = useProjectDump(project)
 const startingBase = ref(false)
 async function startBase() {
   startingBase.value = true
   await rebuildBase()
   startingBase.value = false
 }
-// The bar replaces the upload buttons, so nothing else takes the new project from the finished upload.
 watch(dumpUpload, (started) => {
   started?.promise.then(dumpUploaded, () => {})
 })
 const waitingDump = computed(() => dumpProgress.value ? null : project.value?.dbDumpUpload ?? null)
-const reviewingDump = ref(false)
-watch(() => project.value?.dbDumpUpload?.reading, (reading, was) => {
-  if (was && reading === false) reviewingDump.value = true
-})
-watch(waitingDump, (waiting) => {
-  if (!waiting) reviewingDump.value = false
-})
+const dumpModalOpen = ref(false)
+const dumpModalMode = ref<'upload' | 'edit'>('upload')
+const currentDump = computed(() => dumpName.value ? { name: dumpName.value, size: project.value?.dbDumpSize ?? null } : null)
+function openDumpModal(mode: 'upload' | 'edit') {
+  clearDumpUploadError()
+  dumpModalMode.value = mode
+  dumpModalOpen.value = true
+}
 function dumpImportStarted(result: unknown) {
-  reviewingDump.value = false
+  dumpModalOpen.value = false
   dumpUploaded(result)
 }
 async function discardWaitingDump() {
-  reviewingDump.value = false
   await discardDump()
 }
 const dumpImportFailure = computed(() => {
@@ -169,6 +168,7 @@ const dumpState = computed(() => {
   const base = project.value?.dbBase
   if (!base) return { text: 'Not imported yet', action: 'Import' }
   if (base.state !== 'building' && base.replaceFailed?.sessionId !== undefined) return { text: `Copying the database of a session failed: ${base.replaceFailed.error}`, failed: true, session: base.replaceFailed.sessionId, action: base.state === 'failed' ? 'Import' : undefined }
+  if (base.state !== 'building' && base.replaceFailed) return { text: `Import failed: ${base.replaceFailed.error}`, failed: true }
   if (base.state === 'failed') return { text: `Import failed: ${base.error}`, failed: true, action: 'Retry' }
   return null
 })
@@ -342,7 +342,7 @@ watch(bootCommands, () => {
                 size="xs"
                 color="primary"
                 label="Review and import"
-                @click="reviewingDump = true"
+                @click="openDumpModal('upload')"
               />
             </div>
           </div>
@@ -354,18 +354,11 @@ watch(bootCommands, () => {
               :name="dumpName"
               :size="project?.dbDumpSize"
             >
-              <KUploadButton
-                :upload-key="dumpUploadKey"
-                :url="dumpUploadUrl"
-                :to="settingsPath"
-                accept=".sql,.gz,.zip"
-                quiet
-                tooltip="Replace dump"
-                aria-label="Replace dump"
-                icon="i-lucide-refresh-cw"
+              <KIconButton
                 size="xs"
-                color="neutral"
-                variant="ghost"
+                icon="i-lucide-pencil"
+                label="Edit dump"
+                @click="openDumpModal('edit')"
               />
               <KIconButton
                 size="xs"
@@ -420,16 +413,12 @@ watch(bootCommands, () => {
             v-else
             class="flex @2xl:justify-end"
           >
-            <KUploadButton
-              :upload-key="dumpUploadKey"
-              :url="dumpUploadUrl"
-              :to="settingsPath"
-              accept=".sql,.gz,.zip"
-              quiet
+            <UButton
               label="Upload dump"
               variant="subtle"
               color="neutral"
               size="sm"
+              @click="openDumpModal('upload')"
             />
           </div>
           <p
@@ -443,7 +432,7 @@ watch(bootCommands, () => {
             </KLink>
           </p>
           <p
-            v-if="dumpUploadError"
+            v-if="dumpUploadError && !dumpModalOpen"
             class="mt-1 wrap-break-word text-xs"
             :style="{ color: 'var(--status-error)' }"
           >
@@ -588,11 +577,20 @@ watch(bootCommands, () => {
     </KPanel>
 
     <KDumpImportModal
-      v-model:open="reviewingDump"
+      v-model:open="dumpModalOpen"
       :project-id="id"
-      :upload="waitingDump"
+      :mode="dumpModalMode"
+      :current-dump="currentDump"
+      :waiting-upload="waitingDump"
+      :upload-key="dumpUploadKey"
+      :upload-url="dumpUploadUrl"
+      :settings-path="settingsPath"
+      :progress="dumpProgress"
+      :uploading="!dumpBuilding"
+      :upload-error="dumpUploadError"
       @imported="dumpImportStarted"
       @discard="discardWaitingDump"
+      @cancel="cancelDump"
     />
 
     <KConfirmModal
