@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { gzipSync } from 'node:zlib'
@@ -14,7 +14,19 @@ const builderMysqlDir: Record<string, string>[] = []
 let importGate: Promise<void> | null = null
 let exportGate: Promise<void> | null = null
 const imported: string[] = []
-async function run(file: string, args: string[], options?: { cwd?: string, cancelSignal?: AbortSignal }) {
+const sqlScripts: string[] = []
+const stillFilled = new Set<string>()
+let dbTables: Record<string, string[]> = {}
+const hex = (text: string) => Buffer.from(text).toString('hex')
+// The tables of the builder's database as the db client prints them: hex fields, one line per column.
+function listedTables(postgres: boolean): string {
+  return Object.entries(dbTables).flatMap(([name, columns]) => {
+    const table = postgres ? name.split('.').map(hex) : [hex(name)]
+    return (columns.length ? columns : ['']).map(column => [...table, hex(column)].join('\t'))
+  }).join('\n')
+}
+interface RunOptions { cwd?: string, cancelSignal?: AbortSignal, input?: string }
+async function run(file: string, args: string[], options?: RunOptions) {
   const line = [file, ...args].join(' ')
   commands.push(line)
   const packed = args.indexOf('-czf')
@@ -24,14 +36,21 @@ async function run(file: string, args: string[], options?: { cwd?: string, cance
   }
   const gate = args[0] === 'import-db' ? importGate : args[0] === 'export-db' ? exportGate : null
   if (gate) {
+    options?.cancelSignal?.throwIfAborted()
     await Promise.race([gate, new Promise((_, reject) => options?.cancelSignal?.addEventListener('abort', () => reject(new Error('cancelled'))))])
   }
   if (line === 'ddev start -y' && options?.cwd) {
     const dir = join(options.cwd, '.ddev', 'mysql')
-    builderMysqlDir.push(Object.fromEntries(readdirSync(dir).map(name => [name, readFileSync(join(dir, name), 'utf8')])))
+    if (existsSync(dir)) builderMysqlDir.push(Object.fromEntries(readdirSync(dir).map(name => [name, readFileSync(join(dir, name), 'utf8')])))
   }
   if (failing.has(line) || failing.has(`${file} ${args[0]}`) || (args[0] === 'volume' && args[1] === 'inspect' && missingVolumes.has(args[2]!))) {
     throw Object.assign(new Error(`${line} failed`), { stderr: 'Error: boom: the import broke\nUsage:\n  ddev import-db [project] [flags]\n\nGlobal Flags:\n      --skip-hooks    If true, any hook normally run by the command will be skipped.' })
+  }
+  if (args[0] === 'exec' && options?.input) {
+    sqlScripts.push(options.input)
+    if (options.input.includes('information_schema')) return { stdout: listedTables(args.includes('psql')) }
+    const checks = [...options.input.matchAll(/SELECT (\d+), CASE WHEN EXISTS \(SELECT 1 FROM (.+?)\)/g)]
+    return { stdout: checks.map(([, index, table]) => `${index}\t${stillFilled.has(table!) ? 1 : 0}`).join('\n') }
   }
   const exported = args.find(a => a.startsWith('--file='))
   if (args[0] === 'export-db' && exported) writeFileSync(exported.slice('--file='.length), 'dump')
@@ -41,7 +60,7 @@ async function run(file: string, args: string[], options?: { cwd?: string, cance
   return { stdout: '' }
 }
 vi.mock('execa', () => ({
-  execa: (file: string, args: string[], options?: { cwd?: string, cancelSignal?: AbortSignal }) => Object.assign(run(file, args, options), {
+  execa: (file: string, args: string[], options?: RunOptions) => Object.assign(run(file, args, options), {
     stdin: new Writable({
       write(chunk: Buffer, _encoding, done) {
         imported.push(chunk.toString())
@@ -56,10 +75,10 @@ vi.mock('#server/git', () => ({
 }))
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
-const { archiveDbVolume, cancelDbBaseBuild, cloneDbBase, failInterruptedDbBases, replaceDbBaseWithSession, restoreDbVolume, sessionDbBase, startDbBaseBuild, waitForDbBaseBuild, dropDbBase } = await import('#server/daemon/db-base')
+const { archiveDbVolume, cancelDbBaseBuild, cloneDbBase, failInterruptedDbBases, importUpload, replaceDbBaseWithSession, restoreDbVolume, sessionDbBase, startDbBaseBuild, waitForDbBaseBuild, dropDbBase } = await import('#server/daemon/db-base')
 const { keptDbBaseVolumes } = await import('#server/daemon/gc')
 const { stepTimeout } = await import('#server/daemon/step-timeout')
-const { deleteProjectCascade, getProject, setProjectDbBase } = await import('#server/stores/projects')
+const { deleteProjectCascade, getProject, setProjectDbBase, updateProjectConfig } = await import('#server/stores/projects')
 const { projectDumpDir, sessionArchiveDir } = await import('#server/utils/storage')
 
 function checkout(config: string): string {
@@ -88,6 +107,9 @@ beforeEach(() => {
   importGate = null
   exportGate = null
   imported.length = 0
+  sqlScripts.length = 0
+  stillFilled.clear()
+  dbTables = {}
 })
 
 describe('sessionDbBase', () => {
@@ -456,6 +478,193 @@ describe('replaceDbBaseWithSession', () => {
     await failInterruptedDbBases()
     expect(getProject(project.id)!.dbBase).toEqual({ ...ready, replaceFailed: { sessionId: session.id, error: 'Interrupted by a restart of Knecht' } })
     expect(commands).toContain('ddev delete --omit-snapshot -y knecht-base-gone')
+  })
+})
+
+describe('importUpload', () => {
+  const ready = { state: 'ready', volume: 'knecht-base-1-old-mariadb', database: 'mariadb:11.8', builtAt: '2026-11-13T00:00:00.000Z' } as const
+  const UPLOAD = gzipSync('CREATE TABLE entries (id int);')
+  const CHECK_ENTRIES = 'SELECT 0, CASE WHEN EXISTS (SELECT 1 FROM `entries`) THEN 1 ELSE 0 END;\n'
+
+  function projectWithBase(overrides: Parameters<typeof makeProject>[0] = {}) {
+    const project = projectWithDump()
+    updateProjectConfig(project.id, overrides)
+    setProjectDbBase(project.id, ready)
+    return getProject(project.id)!
+  }
+
+  function waiting(projectId: number, name = 'new.sql.gz') {
+    const dir = join(projectDumpDir(projectId), 'waiting')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, name), UPLOAD)
+    writeFileSync(join(dir, '.tables.json'), '{"tables":[],"complete":true}')
+    return { path: join(dir, name), name }
+  }
+
+  const builderOf = (projectId: number) => (getProject(projectId)!.dbBase as { volume: string }).volume.replace(/-(mariadb|postgres)$/, '')
+
+  it('makes the upload itself the dump when no table is selected', async () => {
+    const project = projectWithBase()
+    const upload = waiting(project.id)
+    importUpload(project, upload, [])
+    expect(await settled(project.id)).toMatchObject({ state: 'ready', database: 'mariadb:11.8' })
+    const after = getProject(project.id)!
+    expect(after.dbDumpPath).toBe(join(projectDumpDir(project.id), 'new.sql.gz'))
+    expect(readFileSync(after.dbDumpPath!)).toEqual(UPLOAD)
+    expect(existsSync(join(projectDumpDir(project.id), 'waiting'))).toBe(false)
+    expect(sqlScripts).toEqual([])
+    expect(commands.some(c => c.startsWith('ddev export-db'))).toBe(false)
+    await vi.waitFor(() => expect(commands).toContain(`docker volume rm -f ${ready.volume}`))
+  })
+
+  it('empties the selected tables in the database, checks them and makes the export the dump', async () => {
+    const project = projectWithBase()
+    const upload = waiting(project.id, 'backup.zip')
+    dbTables = { entries: ['id', 'title'], entry_meta: ['entry_id'], accounts: ['id', 'login'] }
+    let open = () => {}
+    exportGate = new Promise<void>(resolve => (open = resolve))
+    importUpload(project, upload, ['entries'])
+    await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toMatchObject({ step: 'exporting', emptying: 1, replacing: { prior: ready } }))
+    expect(getProject(project.id)!.dbDumpPath).toBe('/elsewhere/db.sql.gz')
+    expect(keptDbBaseVolumes(getProject(project.id)!.dbBase)).toEqual([ready.volume])
+    open()
+    expect(await settled(project.id)).toMatchObject({ state: 'ready' })
+
+    expect(sqlScripts[1]).toBe(`SET FOREIGN_KEY_CHECKS = 0;\nTRUNCATE TABLE \`entries\`;\n${CHECK_ENTRIES}`)
+    expect(sqlScripts).toHaveLength(2)
+    const after = getProject(project.id)!
+    const builder = builderOf(project.id)
+    expect(after.dbDumpPath).toBe(join(projectDumpDir(project.id), 'backup.sql.gz'))
+    expect(readFileSync(after.dbDumpPath!, 'utf8')).toBe('dump')
+    expect(after.dbDumpSessionId).toBeNull()
+    expect(readdirSync(projectDumpDir(project.id))).toEqual(['backup.sql.gz', 'db.sql.gz'])
+    const order = ['ddev import-db', `docker exec -i ddev-${builder}-db sh -c exec "$(command -v mariadb || command -v mysql)" -udb -pdb --batch --skip-column-names db`, `ddev export-db --file=${after.dbDumpPath}.exporting`, `docker stop --time 3600 ddev-${builder}-db`]
+    expect(order.map(c => commands.indexOf(c))).toEqual(order.map(c => commands.indexOf(c)).sort((a, b) => a - b))
+    expect(order.every(c => commands.includes(c))).toBe(true)
+    await vi.waitFor(() => expect(commands).toContain(`docker volume rm -f ${ready.volume}`))
+  })
+
+  it('deletes the rows on PostgreSQL with the foreign keys off, so no other table loses rows', async () => {
+    const project = projectWithBase({ ddevEnv: { webserver: null, phpVersion: null, dbType: 'postgres', dbVersion: '17', nodeVersion: null, packageManager: null } })
+    dbTables = { 'public.entries': ['id'], 'public.entry_meta': ['entry_id'], 'shop.Order "Items"': ['id'] }
+    importUpload(project, waiting(project.id), ['entries', 'shop.Order "Items"'])
+    expect(await settled(project.id)).toMatchObject({ state: 'ready', database: 'postgres:17' })
+    expect(sqlScripts[1]).toBe([
+      'SET session_replication_role = replica;',
+      'DELETE FROM "public"."entries";',
+      'DELETE FROM "shop"."Order ""Items""";',
+      'VACUUM FULL "public"."entries";',
+      'VACUUM FULL "shop"."Order ""Items""";',
+      'SELECT 0, CASE WHEN EXISTS (SELECT 1 FROM "public"."entries") THEN 1 ELSE 0 END',
+      'UNION ALL SELECT 1, CASE WHEN EXISTS (SELECT 1 FROM "shop"."Order ""Items""") THEN 1 ELSE 0 END;',
+      '',
+    ].join('\n'))
+    expect(sqlScripts.join('')).not.toMatch(/CASCADE|TRUNCATE/)
+    expect(commands.find(c => c.startsWith('docker exec -i'))).toBe(`docker exec -i -e PGPASSWORD=db ddev-${builderOf(project.id)}-db psql -U db -d db -v ON_ERROR_STOP=1 -qAt -F \t`)
+  })
+
+  it('finds a table the server stores under a lower-case name', async () => {
+    const project = projectWithBase()
+    dbTables = { entries: ['id'] }
+    importUpload(project, waiting(project.id), ['Entries'])
+    expect(await settled(project.id)).toMatchObject({ state: 'ready' })
+    expect(sqlScripts[1]).toContain('TRUNCATE TABLE `entries`;')
+  })
+
+  it.each([
+    ['still has rows after it was emptied', () => stillFilled.add('`entries`'), ['entries'], 'entries still has rows after it was emptied.'],
+    ['is not in the database', () => {}, ['ghost'], 'ghost is not a table of the imported database.'],
+    ['holds accounts, even if the reading of the dump missed that', () => {}, ['members'], 'members holds accounts and is never emptied.'],
+    ['belongs to the accounts of the stack', () => {}, ['wp_usermeta'], 'wp_usermeta holds accounts and is never emptied.'],
+  ] as const)('fails when a selected table %s, and keeps the dump, the base and the upload', async (_case, arrange, tables, error) => {
+    const project = projectWithBase({ framework: 'wordpress' })
+    const upload = waiting(project.id)
+    dbTables = { entries: ['id'], members: ['id', 'password_hash'], wp_usermeta: ['umeta_id'] }
+    arrange()
+    importUpload(project, upload, [...tables])
+    expect(await settled(project.id)).toEqual({ ...ready, replaceFailed: { error } })
+    const after = getProject(project.id)!
+    expect(after.dbDumpPath).toBe('/elsewhere/db.sql.gz')
+    expect(readdirSync(projectDumpDir(project.id))).toEqual(['db.sql.gz', 'waiting'])
+    expect(readFileSync(upload.path)).toEqual(UPLOAD)
+    expect(commands.some(c => c.startsWith('ddev export-db'))).toBe(false)
+    expect(commands).not.toContain(`docker volume rm -f ${ready.volume}`)
+    expect(commands.some(c => c.startsWith('ddev delete --omit-snapshot -y knecht-base-'))).toBe(true)
+  })
+
+  it('does not empty a table before it knows that none of them holds accounts', async () => {
+    const project = projectWithBase()
+    dbTables = { entries: ['id'], users: ['id', 'password'] }
+    importUpload(project, waiting(project.id), ['entries', 'users'])
+    await settled(project.id)
+    expect(sqlScripts).toHaveLength(1)
+  })
+
+  it('records why the import failed for a project that had no dump, and keeps the upload', async () => {
+    const project = makeProject({ ddevEnv: { webserver: null, phpVersion: null, dbType: null, dbVersion: null, nodeVersion: null, packageManager: null } })
+    const upload = waiting(project.id)
+    failing.add('ddev import-db')
+    importUpload(project, upload, [])
+    expect(await settled(project.id)).toEqual({ state: 'failed', error: 'boom: the import broke', interrupted: true, replaceFailed: { error: 'boom: the import broke' } })
+    expect(getProject(project.id)!.dbDumpPath).toBeNull()
+    expect(existsSync(upload.path)).toBe(true)
+  })
+
+  it('starts over from no base when the import before it failed the same way', async () => {
+    const project = makeProject({ ddevEnv: { webserver: null, phpVersion: null, dbType: null, dbVersion: null, nodeVersion: null, packageManager: null } })
+    setProjectDbBase(project.id, { state: 'failed', error: 'boom', interrupted: true, replaceFailed: { error: 'boom' } })
+    importGate = new Promise<void>(() => {})
+    importUpload(getProject(project.id)!, waiting(project.id), [])
+    expect(getProject(project.id)!.dbBase).toMatchObject({ state: 'building', replacing: { prior: null } })
+    cancelDbBaseBuild(project.id)
+    await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toBeNull())
+  })
+
+  it('puts the old base back when it is cancelled, and keeps the upload', async () => {
+    const project = projectWithBase()
+    const upload = waiting(project.id)
+    importGate = new Promise<void>(() => {})
+    importUpload(project, upload, ['entries'])
+    await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toMatchObject({ step: 'importing' }))
+    cancelDbBaseBuild(project.id)
+    expect(await settled(project.id)).toEqual(ready)
+    expect(getProject(project.id)!.dbDumpPath).toBe('/elsewhere/db.sql.gz')
+    expect(existsSync(upload.path)).toBe(true)
+  })
+
+  it('puts the old base back after a restart of Knecht, and says why', async () => {
+    const project = projectWithBase()
+    const upload = waiting(project.id)
+    setProjectDbBase(project.id, { state: 'building', builder: 'knecht-base-gone', step: 'emptying', emptying: 2, replacing: { prior: ready } })
+    await failInterruptedDbBases()
+    expect(getProject(project.id)!.dbBase).toEqual({ ...ready, replaceFailed: { error: 'Interrupted by a restart of Knecht' } })
+    expect(getProject(project.id)!.dbDumpPath).toBe('/elsewhere/db.sql.gz')
+    expect(existsSync(upload.path)).toBe(true)
+  })
+
+  it('makes a booting session wait and hands it the new base', async () => {
+    const project = projectWithBase()
+    let open = () => {}
+    importGate = new Promise<void>(resolve => (open = resolve))
+    importUpload(project, waiting(project.id), [])
+    const booting = sessionDbBase(project.id, checkout('name: site\n'), () => {})
+    await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toMatchObject({ step: 'importing' }))
+    open()
+    const base = await booting
+    expect(base.volume).not.toBe(ready.volume)
+    expect(base.volume).toBe((getProject(project.id)!.dbBase as { volume: string }).volume)
+  })
+
+  it('is refused while another import runs, and so is the copy of a session database', async () => {
+    const project = projectWithBase()
+    const upload = waiting(project.id)
+    importGate = new Promise<void>(() => {})
+    importUpload(project, upload, [])
+    expect(() => importUpload(getProject(project.id)!, upload, [])).toThrow('The base database is already building.')
+    const session = makeSession(project, { tier: 'preview', envState: 'stopped' })
+    expect(() => replaceDbBaseWithSession(session.id)).toThrow('The project is importing a dump.')
+    cancelDbBaseBuild(project.id)
+    await settled(project.id)
   })
 })
 

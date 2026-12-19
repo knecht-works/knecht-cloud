@@ -21,18 +21,19 @@ export interface DdevEnv {
   detected?: DetectedEnv
 }
 
-type SettledDbBase = { replaceFailed?: { sessionId: number, error: string } } & (
+export type SettledDbBase = { replaceFailed?: { sessionId?: number, error: string } } & (
   | { state: 'ready', volume: string, database: string, builtAt: string }
   | { state: 'failed', error: string, interrupted?: true }
 )
 
 export interface DbBaseReplacement {
-  sessionId: number
+  /** The session whose database becomes the base. Without one, it is the uploaded dump that waits for its import. */
+  sessionId?: number
   prior: SettledDbBase | null
 }
 
 export type DbBase
-  = | { state: 'building', builder: string, step?: 'starting' | 'importing' | 'finishing' | 'copying' | 'exporting', importingSince?: string, percent?: number, replacing?: DbBaseReplacement }
+  = | { state: 'building', builder: string, step?: 'starting' | 'importing' | 'emptying' | 'finishing' | 'copying' | 'exporting', importingSince?: string, percent?: number, emptying?: number, replacing?: DbBaseReplacement }
     | SettledDbBase
 
 export const projects = sqliteTable('projects', {

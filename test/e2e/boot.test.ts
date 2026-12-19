@@ -3,7 +3,7 @@ import { previewLabel } from '#shared/utils/preview-host'
 import type { DdevDatabase } from '#shared/utils/env-spec'
 import type { UrlMode } from '#server/daemon/ddev'
 import type { E2eClient, PreviewResponse } from './client'
-import { BASE_URL, connectFixture, expectJson, login, previewFetch } from './client'
+import { BASE_URL, connectFixture, expectJson, importUploadedDump, login, previewFetch, uploadDump } from './client'
 
 interface BootFixture {
   repo: string
@@ -229,12 +229,8 @@ for (const fixture of selected) {
         const seedUrl = `https://raw.githubusercontent.com/${fixture.repo}/${connected.defaultBranch}/${fixture.seedDbPath}`
         const seed = await fetch(seedUrl)
         if (!seed.ok) throw new Error(`Fetching the fixture seed at ${seedUrl} failed: ${seed.status}`)
-        const uploaded = await client.fetch(`/api/projects/${projectId}/dump?name=seed.sql.gz`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/octet-stream' },
-          body: await seed.arrayBuffer(),
-        })
-        expect(uploaded.ok).toBe(true)
+        await uploadDump(client, projectId, 'seed.sql.gz', await seed.arrayBuffer())
+        await importUploadedDump(client, projectId)
       }
 
       const imported = await expectJson<{ id: number }>(await client.fetch('/api/workflows/import', {

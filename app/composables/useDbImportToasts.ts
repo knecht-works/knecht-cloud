@@ -6,7 +6,7 @@ import { onScopeDispose } from 'vue'
 interface ProjectBase {
   id: number
   fullName: string
-  dbBase: { state: 'building' | 'ready' | 'failed', error?: string, volume?: string, replaceFailed?: { error: string }, replacing?: { prior: { volume?: string } | null } } | null
+  dbBase: { state: 'building' | 'ready' | 'failed', error?: string, volume?: string, replaceFailed?: { sessionId?: number, error: string }, replacing?: { prior: { volume?: string } | null } } | null
 }
 
 const building = new Map<number, { replacing: boolean, priorVolume?: string }>()
@@ -39,7 +39,7 @@ export function useDbImportToasts(): void {
       const to = `/projects/${project.id}/settings`
       const replaceFailed = project.dbBase?.replaceFailed
       if (replaceFailed) {
-        toast.add({ title: 'Copying the database of a session failed', description: `${project.fullName}: ${replaceFailed.error}`, color: 'error', onClick: () => navigateTo(to) })
+        toast.add({ title: replaceFailed.sessionId === undefined ? 'Database import failed' : 'Copying the database of a session failed', description: `${project.fullName}: ${replaceFailed.error}`, color: 'error', onClick: () => navigateTo(to) })
       }
       // A replacement that ends on the base it started from was cancelled: nothing was imported.
       else if (built.replacing && project.dbBase?.volume === built.priorVolume) {
