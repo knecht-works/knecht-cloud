@@ -3,7 +3,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { loginWithIdentity } from '#server/stores/members'
 import { startMemberSession } from '#server/utils/member-session'
-import { defineEventHandler, createError, getQuery } from 'h3'
+import { defineEventHandler, createError, getQuery, sendRedirect } from 'h3'
 
 export default defineEventHandler(async (event) => {
   if (!import.meta.dev) {
@@ -38,6 +38,8 @@ export default defineEventHandler(async (event) => {
 
   await startMemberSession(event, member)
 
+  // A fixed target, so the parameter can never redirect off the instance.
+  if (getQuery(event).redirect !== undefined) return sendRedirect(event, '/')
   return { ok: true, login: ghUser.login }
 })
 
