@@ -5,12 +5,13 @@ import { pipeline } from 'node:stream/promises'
 import { createGunzip } from 'node:zlib'
 import { execa } from 'execa'
 import { stringify } from 'yaml'
-import { openPromise as openZip, type Entry, type ZipFile } from 'yauzl'
+import { openPromise as openZip } from 'yauzl'
 import type { DbBase, Project } from '#server/db/schema'
 import { projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { gitProvider } from '#server/git'
 import { advanceProjectDbBase, getProject, listBuildingDbBases, setProjectDbBase } from '#server/stores/projects'
 import { ddevErrorLine } from '#server/utils/ddev-error'
+import { dumpFormat, dumpRejection, zipSqlEntry } from '#server/utils/dump'
 import { dataDir, partialArchive, projectDumpDir, sessionSandboxName } from '#server/utils/storage'
 import { freeHostPorts, readDdevConfig } from '#server/daemon/ddev'
 import { DDEV_ENV, ddevDefaultDatabase, ddevWebImage } from '#server/daemon/sandbox'
@@ -36,10 +37,6 @@ export interface ReadyDbBase {
   volume: string
   database: string
 }
-
-const PROGRESS_POLL_MS = 3000
-// For the formats only ddev can unpack. pv shows nothing without a terminal, but its read position is the same number.
-const IMPORT_POSITION = 'pid=$(pgrep -x pv) && echo "$(sed -n "s/^pos:[[:space:]]*//p" /proc/$pid/fdinfo/3) $(stat -Lc %s /proc/$pid/fd/3)"'
 
 const running = new Map<string, Promise<void>>()
 const cancels = new Map<string, AbortController>()
@@ -85,6 +82,13 @@ async function projectDatabase(project: Project): Promise<string | null> {
   if (!env.hasDb.value) return null
   if (env.source === 'generated') return env.database.value
   return databaseKey(project.ddevEnv?.dbType ?? null, project.ddevEnv?.dbVersion ?? null)
+}
+
+// Without ddev's default, which is never PostgreSQL: an upload is checked where ddev may not have started yet.
+export function projectUsesPostgres(project: Project): boolean {
+  const env = resolveEnv(projectDetectedEnv(project.ddevEnv), project)
+  const type = env.source === 'generated' ? env.database.value : project.ddevEnv?.dbType
+  return !!type?.startsWith('postgres')
 }
 
 export async function sessionDatabase(checkoutDir: string): Promise<string | null> {
@@ -225,18 +229,16 @@ function autocommitOn(): Transform {
   })
 }
 
-async function dumpStreams(file: string, onPercent: (percent: number) => void): Promise<[Readable, ...Transform[]] | null> {
-  const name = file.toLowerCase()
-  if (name.endsWith('.zip')) {
+async function dumpStreams(file: string, onPercent: (percent: number) => void): Promise<[Readable, ...Transform[]]> {
+  const format = await dumpFormat(file)
+  if (format === 'zip') {
     const zip = await openZip(file, { lazyEntries: true })
-    const entry = await sqlEntry(zip)
+    const entry = await zipSqlEntry(zip)
     const stream = await zip.openReadStreamPromise(entry)
     zip.close()
     return [stream, progress(entry.uncompressedSize, onPercent), autocommitOn()]
   }
-  const gzipped = name.endsWith('.gz') && !name.endsWith('.tar.gz')
-  if (!gzipped && !name.endsWith('.sql') && !name.endsWith('.mysql')) return null
-  return [createReadStream(file), progress(statSync(file).size, onPercent), ...(gzipped ? [createGunzip()] : []), autocommitOn()]
+  return [createReadStream(file), progress(statSync(file).size, onPercent), ...(format === 'gzip' ? [createGunzip()] : []), autocommitOn()]
 }
 
 function progress(total: number, onPercent: (percent: number) => void): Transform {
@@ -248,24 +250,6 @@ function progress(total: number, onPercent: (percent: number) => void): Transfor
       done(null, chunk)
     },
   })
-}
-
-function sqlEntry(zip: ZipFile): Promise<Entry> {
-  return new Promise((resolve, reject) => {
-    zip.on('entry', (entry: Entry) => {
-      if (/\.sql$/i.test(entry.fileName) && !entry.fileName.startsWith('__MACOSX/')) resolve(entry)
-      else zip.readEntry()
-    })
-    zip.on('end', () => reject(new Error('The zip file holds no .sql dump.')))
-    zip.on('error', reject)
-    zip.readEntry()
-  })
-}
-
-async function importPercent(builder: string): Promise<number | null> {
-  const { stdout } = await execa('docker', ['exec', `ddev-${builder}-db`, 'sh', '-c', IMPORT_POSITION], { reject: false })
-  const [read, total] = String(stdout ?? '').trim().split(' ').map(Number)
-  return read! >= 0 && total! > 0 ? Math.min(100, Math.floor(read! / total! * 100)) : null
 }
 
 async function buildDbBase(projectId: number, builder: string): Promise<void> {
@@ -288,33 +272,20 @@ async function buildDbBase(projectId: number, builder: string): Promise<void> {
     const database = project && await projectDatabase(project)
     if (!dump || !database) throw new Error('The project has no dump or no database type to build a base from')
     if (!existsSync(dump)) throw new Error('The dump file is gone from the server. Upload it again.')
+    const rejected = await dumpRejection(dump, database.startsWith('postgres:'))
+    if (rejected) throw new Error(rejected)
     // Settings like lower_case_table_names are fixed into the data files, so the base must be built under the repo's own.
     const repoConfig = database.startsWith('postgres:') ? {} : await gitProvider(project).readDir(project, '.ddev/mysql', project.defaultBranch)
     await writeBuilderConfig(dir, builder, database, repoConfig)
     await ddev(['start', '-y'])
     report('importing')
     const source = await dumpStreams(dump, read => report('importing', read))
-    if (source) {
-      const importing = ddev(['import-db'])
-      // A dump that breaks off mid-stream may still import cleanly, or fail on the cut statement: its own error is the real one.
-      // EPIPE only means the import quit first.
-      const [fed, imported] = await Promise.allSettled([pipeline([...source, importing.stdin!]), importing])
-      if (fed.status === 'rejected' && (fed.reason as NodeJS.ErrnoException).code !== 'EPIPE') throw fed.reason
-      if (imported.status === 'rejected') throw imported.reason
-    }
-    else {
-      let polling = true
-      const poll = setInterval(() => void importPercent(builder).then((read) => {
-        if (polling && read != null) report('importing', read)
-      }, () => {}), PROGRESS_POLL_MS)
-      try {
-        await ddev(['import-db', `--file=${dump}`])
-      }
-      finally {
-        polling = false
-        clearInterval(poll)
-      }
-    }
+    const importing = ddev(['import-db'])
+    // A dump that breaks off mid-stream may still import cleanly, or fail on the cut statement: its own error is the real one.
+    // EPIPE only means the import quit first.
+    const [fed, imported] = await Promise.allSettled([pipeline([...source, importing.stdin!]), importing])
+    if (fed.status === 'rejected' && (fed.reason as NodeJS.ErrnoException).code !== 'EPIPE') throw fed.reason
+    if (imported.status === 'rejected') throw imported.reason
     report('finishing')
     if (!database.startsWith('postgres:')) await analyzeTables(builder)
     // ddev stop gives the db 10s, too short to flush a large buffer pool: every clone would then start in crash recovery.

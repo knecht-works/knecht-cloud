@@ -11,12 +11,10 @@ const failing = new Set<string>()
 const missingVolumes = new Set<string>()
 const builderMysqlDir: Record<string, string>[] = []
 let importGate: Promise<void> | null = null
-let importPosition = ''
 const imported: string[] = []
 async function run(file: string, args: string[], options?: { cwd?: string, cancelSignal?: AbortSignal }) {
   const line = [file, ...args].join(' ')
   commands.push(line)
-  if (args[0] === 'exec') return { stdout: importPosition }
   const packed = args.indexOf('-czf')
   if (packed >= 0) {
     const toMount = args.find(a => a.endsWith(':/to'))!.slice(0, -':/to'.length)
@@ -78,7 +76,6 @@ beforeEach(() => {
   failing.clear()
   missingVolumes.clear()
   importGate = null
-  importPosition = ''
   imported.length = 0
 })
 
@@ -262,23 +259,18 @@ describe('a running build', () => {
     expect(await settled(project.id)).toMatchObject({ state: 'failed', error: 'unexpected end of file' })
   })
 
-  it('leaves formats it cannot stream to ddev and reads the progress from its import', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    try {
-      const project = projectWithDump('db.sql.bz2', '')
-      let open = () => {}
-      importGate = new Promise<void>(resolve => (open = resolve))
-      startDbBaseBuild(project.id)
-      await vi.waitFor(() => expect(commands).toContain(`ddev import-db --file=${join(projectDumpDir(project.id), 'db.sql.bz2')}`))
-      importPosition = '250 1000'
-      await vi.advanceTimersByTimeAsync(3000)
-      await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toMatchObject({ step: 'importing', percent: 25 }))
-      open()
-      expect(await settled(project.id)).toMatchObject({ state: 'ready' })
-    }
-    finally {
-      vi.useRealTimers()
-    }
+  it('reads the format from the content, whatever the file is called', async () => {
+    const project = projectWithDump('backup.sql', gzipSync('CREATE TABLE t;\n'))
+    startDbBaseBuild(project.id)
+    expect(await settled(project.id)).toMatchObject({ state: 'ready' })
+    expect(imported.join('')).toBe('CREATE TABLE t;\n')
+  })
+
+  it('refuses a stored dump in a format it no longer reads before it starts a database', async () => {
+    const project = projectWithDump('db.sql.bz2', Buffer.from('BZh91AY&SY\x00\x00\x00\x00', 'latin1'))
+    startDbBaseBuild(project.id)
+    expect(await settled(project.id)).toEqual({ state: 'failed', error: 'This file is not a plain SQL dump. Upload a plain SQL dump as .sql, .sql.gz or .zip.' })
+    expect(commands).not.toContain('ddev start -y')
   })
 
   it('is stopped and removed when its dump is removed', async () => {
