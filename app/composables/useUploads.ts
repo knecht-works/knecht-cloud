@@ -128,13 +128,14 @@ export function useUploads() {
         const title = `Upload of ${file.name} failed`
         const description = errMsg(e, '')
         failures.set(key, description || title)
+        // A 422 refuses the file itself, so sending it again cannot succeed.
+        const retry = e?.status !== 422
         toast.add({
           title,
           description,
           color: 'error',
-          duration: 0,
-          // A 422 refuses the file itself, so sending it again cannot succeed.
-          actions: e?.status === 422 ? undefined : [{ label: 'Retry', onClick: () => start(request, e?.status === 409 ? 0 : offset) }],
+          // The Retry resumes a large upload where it broke off, so its toast must not time out.
+          ...(retry && { duration: 0, actions: [{ label: 'Retry', onClick: () => start(request, e?.status === 409 ? 0 : offset) }] }),
         })
       })
       .finally(() => {
