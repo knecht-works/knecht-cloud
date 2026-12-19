@@ -28,3 +28,6 @@ internals
 *.pem
 audits
 public/__audit
+
+# ui-review skill output
+.ui-review

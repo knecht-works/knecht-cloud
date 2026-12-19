@@ -1,0 +1,9 @@
+{
+  "name": "ui-review-scripts",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "playwright": "1.65.2"
+  }
+}
