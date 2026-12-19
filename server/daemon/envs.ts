@@ -735,8 +735,12 @@ export async function reapExpiredArchives(): Promise<void> {
 }
 
 async function dbSource(sessionId: number, project: Project, log: (text: string) => void, signal: AbortSignal | undefined): Promise<Pick<BootPlan, 'dbBase' | 'dbArchive'>> {
-  const dbArchive = archivedDbVolume(sessionArchiveDir(sessionId))
+  const archiveDir = sessionArchiveDir(sessionId)
+  const dbArchive = archivedDbVolume(archiveDir)
   if (dbArchive) return { dbArchive }
+  if (existsSync(join(archiveDir, 'db.sql.gz'))) {
+    log(`The database of this session was archived as db.sql.gz, which Knecht no longer restores, so it starts from ${project.dbDumpPath ? 'the project\'s database' : 'an empty database'}\n`)
+  }
   return { dbBase: project.dbDumpPath ? await sessionDbBase(project.id, sessionCheckoutDir(sessionId), log, signal) : null }
 }
 
