@@ -45,6 +45,7 @@ export function useUploads() {
     const { key, url, file, to, quiet } = request
     if (uploads.has(key)) return
     failures.delete(key)
+    toast.remove(`upload-error:${key}`)
     let xhr: XMLHttpRequest | undefined
     let cancelled = false
     let offset = from
@@ -130,7 +131,9 @@ export function useUploads() {
         failures.set(key, description || title)
         // A 422 refuses the file itself, so sending it again cannot succeed.
         const retry = e?.status !== 422
+        if (quiet && !retry) return
         toast.add({
+          id: `upload-error:${key}`,
           title,
           description,
           color: 'error',

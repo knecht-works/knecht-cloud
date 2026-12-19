@@ -96,6 +96,12 @@ watch(devServerBody, ({ devServer: command, previewPort: port }) => {
 })
 
 const resolvedEnv = computed(() => resolveEnv(detectedEnv.value, { ...envOverrides.value, ...devServerBody.value }))
+const dumpDatabaseLabel = computed(() => {
+  const db = resolvedEnv.value.database.value
+  if (db) return db.startsWith('postgres:') ? 'PostgreSQL' : 'MySQL or MariaDB'
+  const dbType = project.value?.ddevEnv?.dbType
+  return dbType === 'postgres' ? 'PostgreSQL' : dbType ? 'MySQL or MariaDB' : undefined
+})
 
 const envText = ref(envVarsToText(project.value?.envVars ?? []))
 const { state: envVarsState, error: envVarsError, schedule: scheduleEnvVars } = useAutosave(async () => {
@@ -309,7 +315,7 @@ watch(bootCommands, () => {
         <KSettingRow
           v-if="resolvedEnv.hasDb.value"
           label="Database dump"
-          hint="Imported into every new environment."
+          :hint="waitingDump && !dumpName ? 'Import this dump to use it in new environments.' : 'Imported into every new environment.'"
         >
           <KDumpProgress
             v-if="dumpProgress"
@@ -340,7 +346,8 @@ watch(bootCommands, () => {
               >{{ dumpImportFailure ? `Import failed: ${dumpImportFailure}` : dumpName ? 'Replaces current dump on import' : 'Not imported yet' }}</span>
               <UButton
                 size="xs"
-                color="primary"
+                color="neutral"
+                variant="subtle"
                 label="Review and import"
                 @click="openDumpModal('upload')"
               />
@@ -580,6 +587,7 @@ watch(bootCommands, () => {
       v-model:open="dumpModalOpen"
       :project-id="id"
       :mode="dumpModalMode"
+      :database-label="dumpDatabaseLabel"
       :current-dump="currentDump"
       :waiting-upload="waitingDump"
       :upload-key="dumpUploadKey"

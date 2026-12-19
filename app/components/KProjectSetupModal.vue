@@ -126,6 +126,10 @@ const STEPS = computed((): { key: StepKey, label: string }[] => [
 ])
 const stepIndex = computed(() => STEPS.value.findIndex(s => s.key === step.value))
 const hasEnv = computed(() => !!(envText.value.trim() || database.value))
+const dumpDatabaseLabel = computed(() => {
+  const db = resolvedEnv.value.database.value
+  return db ? (db.startsWith('postgres:') ? 'PostgreSQL' : 'MySQL or MariaDB') : undefined
+})
 
 const reachedIndex = ref(0)
 watch(step, () => {
@@ -415,6 +419,7 @@ watch(open, (isOpen) => {
           v-else-if="step === 'database'"
           v-model:selected="tablesToEmpty"
           :file-name="waitingDump?.name ?? null"
+          :database-label="dumpDatabaseLabel"
           :progress="dumpProgress"
           :uploading="!dumpBuilding"
           :upload-error="dumpUploadError"

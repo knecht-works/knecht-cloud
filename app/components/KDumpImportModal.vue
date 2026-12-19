@@ -12,6 +12,7 @@ const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
   projectId: number
   mode: 'upload' | 'edit'
+  databaseLabel?: string
   currentDump: { name: string, size: number | null } | null
   waitingUpload: DumpUpload | null
   uploadKey: string
@@ -76,14 +77,13 @@ async function run() {
   <KModal
     v-model:open="open"
     :title="isCurrent ? 'Edit database dump' : 'Import database dump'"
-    :description="isCurrent ? 'Empty additional tables or replace the current dump.' : 'Upload a dump, choose tables to empty, and import it.'"
     size="md"
-    :min-height="360"
   >
     <KDumpFlow
       v-model:selected="selected"
       :file-name="target?.name ?? null"
       :mode="target?.source ?? 'upload'"
+      :database-label="databaseLabel"
       :progress="progress"
       :uploading="uploading"
       :upload-error="uploadError"

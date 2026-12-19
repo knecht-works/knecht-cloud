@@ -14,6 +14,7 @@ const selected = defineModel<string[]>('selected', { required: true })
 defineProps<{
   fileName: string | null
   mode?: 'upload' | 'current'
+  databaseLabel?: string
   progress: DumpProgress | null
   uploading: boolean
   uploadError?: string | null
@@ -51,7 +52,17 @@ function onPick() {
             class="size-4 flex-none text-primary"
           />
           <span class="flex-1 truncate text-xs text-muted">{{ fileName }}</span>
+          <UButton
+            v-if="mode === 'current'"
+            size="xs"
+            color="neutral"
+            variant="subtle"
+            label="Replace"
+            :disabled="disabled"
+            @click="emit('remove')"
+          />
           <KIconButton
+            v-else
             size="xs"
             icon="i-lucide-x"
             label="Remove dump"
@@ -70,7 +81,7 @@ function onPick() {
           </p>
           <p class="mt-0.5 text-xs text-muted">
             {{ mode === 'current'
-              ? 'Select additional tables to empty, or remove the dump above to upload a new one.'
+              ? 'Checked tables are emptied in the active dump, while their structure stays.'
               : 'Checked tables are emptied before import, while their structure stays.' }}
           </p>
         </div>
@@ -101,7 +112,7 @@ function onPick() {
     <UFormField
       v-else
       label="Database dump"
-      help="Start the environment with your existing data."
+      :help="databaseLabel ? `Choose a ${databaseLabel} dump (.sql, .sql.gz or .zip).` : 'Choose a .sql, .sql.gz or .zip dump.'"
     >
       <input
         ref="input"

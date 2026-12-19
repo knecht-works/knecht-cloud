@@ -36,6 +36,12 @@ function setTables(names: string[], on: boolean) {
     else next.delete(name)
   }
   selected.value = [...next]
+  if (on) {
+    const added = new Set(names)
+    for (const section of sections.value) {
+      if (section.tables.some(t => added.has(t.name))) closed.delete(section.id)
+    }
+  }
 }
 
 const closed = reactive(new Set(['other']))
@@ -139,8 +145,8 @@ const shown = (section: Section) => section.pick === 'single' ? section.tables.s
             <UCheckbox
               :model-value="picked.has(table.name)"
               :label="table.name"
-              class="min-w-0"
-              :ui="{ label: 'font-normal' }"
+              class="min-w-0 flex-1"
+              :ui="{ wrapper: 'min-w-0', label: 'font-normal truncate' }"
               @update:model-value="setTables([table.name], $event === true)"
             />
             <span class="ms-auto flex-none text-xs tabular-nums text-muted">{{ formatBytes(table.bytes) }}</span>
