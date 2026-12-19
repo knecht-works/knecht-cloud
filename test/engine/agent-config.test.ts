@@ -116,6 +116,10 @@ describe('agent config managed in Knecht', () => {
     const after = edited.json as AgentConfigView
     expect(after.revision).not.toBe(imported.revision)
     expect(after.files.find(f => f.path === 'AGENTS.md')?.content).toBe('# Rules v2\n')
+
+    const tooLarge = new FormData()
+    tooLarge.append('skills/big/SKILL.md', new Blob([new Uint8Array(7 * 1024 * 1024)]), 'f')
+    expect((await callRoute(importFolder, { form: tooLarge })).status).toBe(413)
   })
   it('refuses paths opencode would not read and deletes files', async () => {
     expect((await put({ path: 'plugins/x.ts', content: '' })).status).toBe(400)
