@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { canSteerPrompt, CHAT_COMMANDS, CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
+import { attachmentsError, canSteerPrompt, CHAT_COMMANDS, CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
 import type { AgentCatalog } from '#shared/utils/agent-config'
 import type { EnvState } from '#shared/utils/run'
 import type { RunStatus } from '~/utils/dashboard'
@@ -185,6 +185,7 @@ watch(model, (v) => {
 })
 
 const files = ref<File[]>([])
+const attachmentError = computed(() => attachmentsError(files.value))
 const fileInput = ref<HTMLInputElement | null>(null)
 function addFiles(list: Iterable<File>) {
   for (const file of list) {
@@ -245,14 +246,15 @@ async function submit(text: string) {
     return
   }
   const attached = value === CLEAR_COMMAND || value === COMPACT_COMMAND ? [] : files.value
+  if (attached.length && attachmentError.value) return
   prompt.value = ''
   files.value = []
   scrollToBottom()
   try {
     await send(value, model.value ? { model: model.value } : {}, attached, currentUser.value?.login ?? null)
   }
-  catch (e) {
-    toastError('Send failed', e)
+  catch {
+    // The failed turn shows its error above the message bubble.
   }
 }
 
@@ -559,6 +561,14 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
             {{ followupHint }}
           </template>
         </KAlertBanner>
+        <KAlertBanner
+          v-if="attachmentError"
+          icon="i-lucide-triangle-alert"
+          tone="error"
+          class="mb-3"
+        >
+          {{ attachmentError }}
+        </KAlertBanner>
         <!-- No autofocus (Nuxt UI defaults it on): stealing focus scrolls the page away from the preview above. -->
         <div
           class="relative"
@@ -659,7 +669,7 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
                   variant="solid"
                   size="sm"
                   :status="chatStatus"
-                  :disabled="promptDisabled || (chatStatus !== 'streaming' && !prompt.trim())"
+                  :disabled="promptDisabled || (chatStatus !== 'streaming' && (!prompt.trim() || Boolean(attachmentError)))"
                   @stop="stopTurn"
                 />
               </div>

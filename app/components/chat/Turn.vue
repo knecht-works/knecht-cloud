@@ -207,7 +207,7 @@ const userActions = computed(() => {
               Queued
             </span>
             <template v-if="failedSend">
-              <span style="color: var(--status-error)">Not sent</span>
+              <span style="color: var(--status-error)">{{ turn.error || 'Not sent' }}</span>
               <KIconButton
                 size="xs"
                 icon="i-lucide-rotate-ccw"
