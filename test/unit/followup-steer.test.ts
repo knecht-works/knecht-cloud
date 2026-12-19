@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canSteerPrompt } from '#shared/utils/followup'
+import { attachmentsError, canSteerPrompt, MAX_ATTACHMENTS, MAX_ATTACHMENTS_BYTES } from '#shared/utils/followup'
 
 describe('canSteerPrompt', () => {
   it('rejects empty prompts, attachments, /clear, /compact, and registered custom /commands', () => {
@@ -45,5 +45,14 @@ describe('canSteerPrompt', () => {
       runningModel: null,
       defaultModel: 'claude-sonnet-4-5',
     })).toBe(true)
+  })
+})
+
+describe('attachmentsError', () => {
+  it('allows up to 10 files and 100 MB in total, and explains why larger selections are blocked', () => {
+    expect(attachmentsError([])).toBeNull()
+    expect(attachmentsError(Array.from({ length: MAX_ATTACHMENTS }, () => ({ size: MAX_ATTACHMENTS_BYTES / MAX_ATTACHMENTS })))).toBeNull()
+    expect(attachmentsError(Array.from({ length: MAX_ATTACHMENTS + 1 }, () => ({ size: 1 })))).toContain('At most 10 files')
+    expect(attachmentsError([{ size: MAX_ATTACHMENTS_BYTES + 1 }])).toContain('At most 100 MB')
   })
 })

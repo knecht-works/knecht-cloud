@@ -4,8 +4,6 @@ import { join } from 'node:path'
 import type { Attachment } from '#server/db/schema'
 import { dataDir, sanitizeFilename } from '#server/utils/storage'
 
-export const MAX_ATTACHMENTS = 10
-export const MAX_ATTACHMENTS_BYTES = 100 * 1024 * 1024
 export const SANDBOX_ATTACHMENTS_DIR = '/tmp/knecht-attachments'
 
 export function followupAttachmentsDir(followupId: number): string {
