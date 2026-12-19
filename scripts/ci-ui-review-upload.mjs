@@ -15,9 +15,15 @@ if (!existsSync(summaryPath)) {
   process.exit(1)
 }
 
-const bucket = process.env.R2_BUCKET || ''
-const endpoint = process.env.R2_ENDPOINT || ''
-const publicUrl = (process.env.R2_PUBLIC_URL || '').replace(/\/+$/, '')
+// Secrets pasted into the GitHub form often keep a trailing newline.
+const bucket = (process.env.R2_BUCKET || '').trim()
+const endpoint = (process.env.R2_ENDPOINT || '').trim()
+const publicUrl = (process.env.R2_PUBLIC_URL || '').trim().replace(/\/+$/, '')
+const awsEnv = {
+  ...process.env,
+  AWS_ACCESS_KEY_ID: (process.env.AWS_ACCESS_KEY_ID || '').trim(),
+  AWS_SECRET_ACCESS_KEY: (process.env.AWS_SECRET_ACCESS_KEY || '').trim(),
+}
 const prefix = (process.env.R2_PREFIX || 'ui-review').replace(/^\/+|\/+$/g, '')
 
 if (!dryRun && (!bucket || !endpoint || !publicUrl)) {
@@ -53,7 +59,7 @@ const rewritten = summary.replace(/(!?\[[^\]]*\]\()([^)\s]+)([^)]*\))/g, (full, 
       const type = contentTypes[extname(abs).toLowerCase()]
       if (type) args.push('--content-type', type)
       args.push(abs, `s3://${bucket}/${key}`)
-      execFileSync('aws', args, { stdio: 'inherit' })
+      execFileSync('aws', args, { stdio: 'inherit', env: awsEnv })
     }
     url = `${publicUrl || 'https://r2.example'}/${key.split('/').map(encodeURIComponent).join('/')}`
     uploaded.set(rel, url)
