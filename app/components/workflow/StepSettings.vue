@@ -21,7 +21,7 @@ const inputFields = computed(() => def.value.fields.filter(f => f.input !== 'mod
 const settingFields = computed(() => def.value.fields.filter(f => f.input === 'model' || f.input === 'switch'))
 
 const TABS = [{ key: 'inputs', label: 'Inputs' }, { key: 'settings', label: 'Settings' }] as const
-const tab = ref<typeof TABS[number]['key']>(inputFields.value.length || props.step.type === 'if' ? 'inputs' : 'settings')
+const tab = ref<typeof TABS[number]['key']>('inputs')
 const meta = computed(() => workflowStepMeta(props.step))
 
 const WIDTH = { 25: 'k-field-25', 50: 'k-field-50', 75: 'k-field-75' } as const

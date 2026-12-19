@@ -10,4 +10,5 @@ export const replaceDbBaseStep = defineStep({
   fields: [],
   outputs: [],
   make: () => ({ type: 'replace-db-base' }),
+  meta: () => ({ detail: 'Replaces the project\'s database dump with this session\'s database' }),
 })
