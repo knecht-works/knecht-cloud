@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { classifyTables } from '#server/utils/dump-tables'
+import { formatRowBytes } from '#shared/utils/dump-tables'
 
 const table = (name: string, columns: string[] = ['id'], bytes = 0, emails = false) => ({ name, columns, bytes, emails })
 const scan = (...tables: ReturnType<typeof table>[]) => ({ tables, complete: true })
@@ -145,5 +146,11 @@ describe('classifyTables', () => {
 
   it('passes on whether the dump was read to its end', () => {
     expect(classifyTables({ tables: [], complete: false })).toEqual({ complete: false, groups: [], other: [] })
+  })
+})
+
+describe('formatRowBytes', () => {
+  it('tells an empty table and one below 1 KB apart', () => {
+    expect([0, 343, 2048].map(formatRowBytes)).toEqual(['Empty', '< 1 KB', '2 KB'])
   })
 })

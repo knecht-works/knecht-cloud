@@ -1,3 +1,5 @@
+import { formatBytes } from '#shared/utils/bytes'
+
 export const DUMP_TABLE_GROUPS = [
   { id: 'ephemeral', label: 'Caches, queues and sessions' },
   { id: 'personal', label: 'Might contain personal data' },
@@ -16,4 +18,10 @@ export interface DumpTables {
   complete: boolean
   groups: { id: DumpTableGroupId, tables: DumpTable[] }[]
   other: DumpTable[]
+}
+
+/** The size of a table's rows: formatBytes rounds anything below 1 KB up to 1 KB. */
+export function formatRowBytes(bytes: number): string {
+  if (!bytes) return 'Empty'
+  return bytes < 1024 ? '< 1 KB' : formatBytes(bytes)
 }

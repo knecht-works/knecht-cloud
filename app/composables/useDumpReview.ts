@@ -1,8 +1,7 @@
 import type { MaybeRefOrGetter } from 'vue'
 import { computed, ref, shallowRef, toValue, watch } from 'vue'
 import { $fetch } from '#imports'
-import { formatBytes } from '#shared/utils/bytes'
-import type { DumpTables } from '#shared/utils/dump-tables'
+import { formatRowBytes, type DumpTables } from '#shared/utils/dump-tables'
 import { errMsg } from '~/utils/dashboard'
 
 /** The tables of a project's dump and which of them to empty. Reads them while `dump` names the dump. */
@@ -41,7 +40,8 @@ export function useDumpReview(
     const picked = new Set(selected.value)
     if (!picked.size) return 'Nothing will be emptied'
     const bytes = all.value.reduce((sum, table) => picked.has(table.name) ? sum + table.bytes : sum, 0)
-    return `${picked.size === 1 ? '1 table' : `${picked.size} tables`}, ${formatBytes(bytes)} will be emptied`
+    const count = picked.size === 1 ? '1 table' : `${picked.size} tables`
+    return bytes ? `${count}, ${formatRowBytes(bytes)} will be emptied` : `${count}, already empty`
   })
 
   /** The project as the server answers it, or null when emptying did not start: emptyError says why. */

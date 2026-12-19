@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { formatBytes } from '#shared/utils/bytes'
-import { DUMP_TABLE_GROUPS, type DumpTable, type DumpTables } from '#shared/utils/dump-tables'
+import { DUMP_TABLE_GROUPS, formatRowBytes, type DumpTable, type DumpTables } from '#shared/utils/dump-tables'
 import { UCheckbox, UIcon, UInput } from '#components'
 
 const props = defineProps<{ tables: DumpTables }>()
@@ -135,7 +134,7 @@ const shown = (section: Section) => section.pick === 'single' ? section.tables.s
               :ui="{ wrapper: 'min-w-0', label: 'font-normal truncate' }"
               @update:model-value="setTables([table.name], $event === true)"
             />
-            <span class="ms-auto flex-none text-xs tabular-nums text-muted">{{ formatBytes(table.bytes) }}</span>
+            <span class="ms-auto flex-none text-xs tabular-nums text-muted">{{ formatRowBytes(table.bytes) }}</span>
           </li>
         </ul>
         <p
