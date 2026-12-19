@@ -146,7 +146,6 @@ watch(dumpUpload, (started) => {
   started?.promise.then(dumpUploaded, () => {})
 })
 const waitingDump = computed(() => dumpProgress.value ? null : project.value?.dbDumpUpload ?? null)
-const dumpArriving = computed(() => !dumpBuilding.value && (!!dumpUpload.value || !!project.value?.dbDumpUpload))
 const reviewingDump = ref(false)
 watch(() => project.value?.dbDumpUpload?.reading, (reading, was) => {
   if (was && reading === false) reviewingDump.value = true
@@ -312,44 +311,71 @@ watch(bootCommands, () => {
           label="Database dump"
           hint="Imported into every new environment."
         >
+          <KDumpProgress
+            v-if="dumpProgress"
+            :progress="dumpProgress"
+            :uploading="!dumpBuilding"
+            @cancel="cancelDump"
+          />
           <div
-            v-if="dumpName && !dumpBuilding"
+            v-else-if="waitingDump"
+            class="w-full"
+          >
+            <KDumpFile
+              :name="waitingDump.name"
+              :size="waitingDump.size"
+            >
+              <KIconButton
+                size="xs"
+                icon="i-lucide-trash-2"
+                label="Discard upload"
+                @click="discardWaitingDump"
+              />
+            </KDumpFile>
+            <div class="mt-1 flex min-h-6 items-start gap-2">
+              <span
+                class="min-w-0 flex-1 self-center wrap-break-word text-xs"
+                :class="dumpImportFailure ? '' : 'text-muted'"
+                :style="dumpImportFailure ? { color: 'var(--status-error)' } : undefined"
+              >{{ dumpImportFailure ? `Import failed: ${dumpImportFailure}` : dumpName ? 'Replaces current dump on import' : 'Not imported yet' }}</span>
+              <UButton
+                size="xs"
+                color="primary"
+                label="Review and import"
+                @click="reviewingDump = true"
+              />
+            </div>
+          </div>
+          <div
+            v-else-if="dumpName"
             class="w-full"
           >
             <KDumpFile
               :name="dumpName"
               :size="project?.dbDumpSize"
             >
-              <template v-if="!dumpArriving">
-                <KUploadButton
-                  :upload-key="dumpUploadKey"
-                  :url="dumpUploadUrl"
-                  :to="settingsPath"
-                  accept=".sql,.gz,.zip"
-                  quiet
-                  tooltip="Replace dump"
-                  aria-label="Replace dump"
-                  icon="i-lucide-refresh-cw"
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                />
-                <KIconButton
-                  size="xs"
-                  icon="i-lucide-trash-2"
-                  label="Remove dump"
-                  @click="confirmRemoveDump = true"
-                />
-              </template>
+              <KUploadButton
+                :upload-key="dumpUploadKey"
+                :url="dumpUploadUrl"
+                :to="settingsPath"
+                accept=".sql,.gz,.zip"
+                quiet
+                tooltip="Replace dump"
+                aria-label="Replace dump"
+                icon="i-lucide-refresh-cw"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+              />
+              <KIconButton
+                size="xs"
+                icon="i-lucide-trash-2"
+                label="Remove dump"
+                @click="confirmRemoveDump = true"
+              />
             </KDumpFile>
             <p
-              v-if="dumpArriving"
-              class="mt-1 text-xs text-muted"
-            >
-              In use until the new dump is imported
-            </p>
-            <p
-              v-else-if="project?.dbDumpSession"
+              v-if="project?.dbDumpSession"
               class="mt-1 text-xs text-muted"
             >
               Copied from the database of
@@ -364,7 +390,7 @@ watch(bootCommands, () => {
               </template>
             </p>
             <div
-              v-if="!dumpArriving && dumpState"
+              v-if="dumpState"
               class="mt-1 flex min-h-6 items-start gap-2"
             >
               <span
@@ -391,7 +417,7 @@ watch(bootCommands, () => {
             </div>
           </div>
           <KUploadButton
-            v-else-if="!dumpProgress && !waitingDump"
+            v-else
             :upload-key="dumpUploadKey"
             :url="dumpUploadUrl"
             :to="settingsPath"
@@ -402,45 +428,8 @@ watch(bootCommands, () => {
             color="neutral"
             size="sm"
           />
-          <KDumpProgress
-            v-if="dumpProgress"
-            :class="dumpName && !dumpBuilding ? 'mt-3' : ''"
-            :progress="dumpProgress"
-            :uploading="!dumpBuilding"
-            @cancel="cancelDump"
-          />
-          <div
-            v-if="waitingDump"
-            class="w-full"
-            :class="dumpName ? 'mt-3' : ''"
-          >
-            <KDumpFile
-              :name="waitingDump.name"
-              :size="waitingDump.size"
-            >
-              <KIconButton
-                size="xs"
-                icon="i-lucide-trash-2"
-                label="Discard upload"
-                @click="discardWaitingDump"
-              />
-            </KDumpFile>
-            <div class="mt-1 flex min-h-6 items-start gap-2">
-              <span
-                class="min-w-0 flex-1 self-center wrap-break-word text-xs"
-                :class="dumpImportFailure ? '' : 'text-muted'"
-                :style="dumpImportFailure ? { color: 'var(--status-error)' } : undefined"
-              >{{ dumpImportFailure ? `Import failed: ${dumpImportFailure}` : 'Not imported yet' }}</span>
-              <UButton
-                size="xs"
-                color="primary"
-                label="Review and import"
-                @click="reviewingDump = true"
-              />
-            </div>
-          </div>
           <p
-            v-if="!dumpName && !dumpProgress && dumpState?.session"
+            v-if="!dumpName && !dumpProgress && !waitingDump && dumpState?.session"
             class="mt-1 wrap-break-word text-xs"
             :style="{ color: 'var(--status-error)' }"
           >

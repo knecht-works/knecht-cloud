@@ -18,6 +18,8 @@ import { errMsg } from '~/utils/dashboard'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
 import KDumpTables from '~/components/KDumpTables.vue'
+import KIconButton from '~/components/KIconButton.vue'
+import KInset from '~/components/KInset.vue'
 import KModal from '~/components/KModal.vue'
 import KSpinner from '~/components/KSpinner.vue'
 import KAlertBanner from '~/components/KAlertBanner.vue'
@@ -135,7 +137,7 @@ watch(step, () => {
 const canOpenStep = (i: number) => !project.value && i !== stepIndex.value && i <= reachedIndex.value
 const stepComplete = (i: number) => step.value === 'done' || (i !== stepIndex.value && i < reachedIndex.value)
 
-const { uploadKey, uploadUrl, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, building: dumpBuilding, uploaded: dumpUploaded, cancel: cancelDump } = useProjectDump(project)
+const { uploadKey, uploadUrl, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, building: dumpBuilding, uploaded: dumpUploaded, cancel: cancelDump, discard: discardDump } = useProjectDump(project)
 const { start: startUpload } = useUploads()
 // The finished upload carries the reading that follows, so the progress goes on without a gap.
 watch(dumpUpload, (started) => {
@@ -417,13 +419,58 @@ watch(open, (isOpen) => {
 
         <div
           v-else-if="step === 'database'"
-          class="flex flex-1 flex-col"
+          class="flex flex-1 flex-col space-y-4"
         >
-          <KDumpTables
-            v-if="waitingDump && dumpTables"
-            v-model:selected="tablesToEmpty"
-            :tables="dumpTables"
-          />
+          <template v-if="waitingDump">
+            <UFormField label="Database dump">
+              <KInset
+                flush
+                class="flex h-9 items-center gap-2 ps-3 pe-1"
+              >
+                <UIcon
+                  name="i-lucide-database"
+                  class="size-4 flex-none text-primary"
+                />
+                <span class="flex-1 truncate text-xs text-muted">{{ waitingDump.name }}</span>
+                <KIconButton
+                  size="xs"
+                  icon="i-lucide-x"
+                  label="Remove dump"
+                  :disabled="startingImport"
+                  @click="discardDump"
+                />
+              </KInset>
+            </UFormField>
+            <div
+              v-if="dumpTables"
+              class="flex flex-col gap-3"
+            >
+              <div>
+                <p class="text-sm font-medium text-highlighted">
+                  Tables to empty
+                </p>
+                <p class="mt-0.5 text-xs text-muted">
+                  Checked tables are emptied before import, while their structure stays. Adjust the selection below.
+                </p>
+              </div>
+              <KDumpTables
+                v-model:selected="tablesToEmpty"
+                :tables="dumpTables"
+              />
+            </div>
+            <p
+              v-else-if="dumpTablesError"
+              role="alert"
+              class="text-xs"
+              :style="{ color: 'var(--status-error)' }"
+            >
+              {{ dumpTablesError }}
+            </p>
+            <KSpinner
+              v-else
+              class="mx-auto my-8 size-5 text-dimmed"
+            />
+          </template>
           <UFormField
             v-else
             label="Database dump"
@@ -441,18 +488,6 @@ watch(open, (isOpen) => {
               :progress="dumpProgress"
               :uploading="!dumpBuilding"
               @cancel="cancelDump"
-            />
-            <p
-              v-else-if="waitingDump && dumpTablesError"
-              role="alert"
-              class="text-xs"
-              :style="{ color: 'var(--status-error)' }"
-            >
-              {{ dumpTablesError }}
-            </p>
-            <KSpinner
-              v-else-if="waitingDump"
-              class="size-5 text-dimmed"
             />
             <template v-else>
               <UButton
