@@ -57,6 +57,8 @@ done
 
 echo "== T3 Code (connect it afterwards with: t3 connect)"
 command -v t3 >/dev/null || npx -y t3 install
+# Chrome's sandbox for the browser of T3 (Ubuntu 24.04 restricts user namespaces), its libraries and fonts.
+t3 browser setup
 
 echo "== browser for screenshots"
 # The version the run sandboxes use (server/utils/agent-browser.ts).
