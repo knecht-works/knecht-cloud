@@ -48,8 +48,8 @@ jobs:
       - name: Start the dev container
         run: bash scripts/ci-dev-server.sh
 
-      # The boot e2e needs the ddev substrate and runs in its own job below.
-      - run: bash scripts/dev-compose.sh exec -T -e KNECHT_E2E_BASE_URL=http://lvh.me:3333 knecht npm run test:e2e -- --exclude test/e2e/boot.test.ts
+      # The boot and dump import e2e need the ddev substrate and run in their own jobs below.
+      - run: bash scripts/dev-compose.sh exec -T -e KNECHT_E2E_BASE_URL=http://lvh.me:3333 knecht npm run test:e2e -- --exclude test/e2e/boot.test.ts --exclude test/e2e/dump-import.test.ts
 
       # failure() alone would skip this when the job dies of timeout-minutes
       # (that surfaces as a cancellation), the case that needs the log most.
@@ -63,14 +63,21 @@ jobs:
   # One matrix job per fixture repo (test/e2e/boot.test.ts FIXTURES, selected
   # via KNECHT_E2E_FIXTURE): the boots run in parallel on their own runners,
   # and a failing CMS names itself in the check list.
+  # The dump import e2e (test/e2e/dump-import.test.ts) needs the same substrate and
+  # rides along as one more job: real dumps through the upload into real databases,
+  # so a ddev bump (DDEV_VERSION in the Dockerfile) is checked against them too.
   boot-fixture:
-    name: boot (${{ matrix.fixture }})
+    name: ${{ matrix.test }} (${{ matrix.fixture }})
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         fixture: [php, craftcms, kirby, drupal10, drupal11, laravel, typo3, wordpress, no-ddev]
+        test: [boot]
+        include:
+          - test: dump-import
+            fixture: no-ddev
     # Provisioning plus one boot (composer install and a vite build for the
     # CMS fixtures) fits comfortably; a wedged boot still dies.
     timeout-minutes: 30
@@ -104,7 +111,7 @@ jobs:
       - name: Start the dev container
         run: bash scripts/ci-dev-server.sh
 
-      - run: bash scripts/dev-compose.sh exec -T -e KNECHT_E2E_BASE_URL=http://lvh.me:3333 -e KNECHT_E2E_FIXTURE="$KNECHT_E2E_FIXTURE" knecht npm run test:e2e -- boot
+      - run: bash scripts/dev-compose.sh exec -T -e KNECHT_E2E_BASE_URL=http://lvh.me:3333 -e KNECHT_E2E_FIXTURE="$KNECHT_E2E_FIXTURE" knecht npm run test:e2e -- ${{ matrix.test }}
 
       # failure() alone would skip this when the job dies of timeout-minutes
       # (that surfaces as a cancellation), the likeliest way a sandbox boot
