@@ -8,7 +8,7 @@ import { useUploads } from '~/composables/useUploads'
 
 interface DbBaseState {
   state: 'building' | 'ready' | 'failed'
-  step?: 'starting' | 'importing' | 'finishing'
+  step?: 'starting' | 'importing' | 'finishing' | 'copying' | 'exporting'
   percent?: number
   importingSince?: string
 }
@@ -43,6 +43,12 @@ export function useProjectDump<T extends { id: number, dbDumpPath: string | null
     }
     const base = project.value?.dbBase
     if (base?.state !== 'building') return null
+    if (base.step === 'copying') {
+      return { step: '1/2', label: 'Copying the session database', percent: 0, detail: 'New environments wait for the copy', short: '' }
+    }
+    if (base.step === 'exporting') {
+      return { step: '2/2', label: 'Exporting the dump', percent: 0, detail: 'Writing the copy as the dump of this project', short: '' }
+    }
     if (base.step === 'starting') {
       return { step: '2/3', label: 'Importing into the database', percent: 0, detail: 'Starting a fresh database for the import', short: '' }
     }

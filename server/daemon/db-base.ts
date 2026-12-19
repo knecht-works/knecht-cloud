@@ -6,15 +6,17 @@ import { createGunzip } from 'node:zlib'
 import { execa } from 'execa'
 import { stringify } from 'yaml'
 import { openPromise as openZip } from 'yauzl'
-import type { DbBase, Project } from '#server/db/schema'
+import type { DbBase, DbBaseReplacement, Project } from '#server/db/schema'
 import { projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { gitProvider } from '#server/git'
 import { advanceProjectDbBase, getProject, listBuildingDbBases, setProjectDbBase } from '#server/stores/projects'
+import { getSessionRow } from '#server/stores/sessions'
 import { ddevErrorLine } from '#server/utils/ddev-error'
 import { dumpFormat, dumpRejection, zipSqlEntry } from '#server/utils/dump'
-import { dataDir, partialArchive, projectDumpDir, sessionSandboxName } from '#server/utils/storage'
+import { dataDir, partialArchive, projectDumpDir, sessionArchiveDir, sessionSandboxName } from '#server/utils/storage'
 import { freeHostPorts, readDdevConfig } from '#server/daemon/ddev'
 import { DDEV_ENV, ddevDefaultDatabase, ddevWebImage } from '#server/daemon/sandbox'
+import { inMailbox } from '#server/daemon/session-env'
 import { untimed } from '#server/daemon/step-timeout'
 
 export const DB_BASE_PREFIX = 'knecht-base-'
@@ -139,29 +141,40 @@ export async function sessionDbBase(projectId: number, checkoutDir: string, log:
 }
 
 // ddev takes a db volume that already exists as is. The label is the one ddev gives its own.
-async function freshSessionDbVolume(sessionId: number, kind: DbVolumeKind): Promise<string> {
-  const name = sessionSandboxName(sessionId)
-  const volume = `${name}-${kind}`
+async function freshDbVolume(ddevName: string, kind: DbVolumeKind): Promise<string> {
+  const volume = `${ddevName}-${kind}`
   await execa('docker', ['volume', 'rm', '-f', volume])
-  await execa('docker', ['volume', 'create', '--label', `com.docker.compose.project=ddev-${name}`, volume])
+  await execa('docker', ['volume', 'create', '--label', `com.docker.compose.project=ddev-${ddevName}`, volume])
   return volume
 }
 
-async function runAsRoot(entrypoint: string, mounts: string[], args: string[]): Promise<void> {
-  await execa('docker', [
+async function runAsRoot(entrypoint: string, mounts: string[], args: string[]): Promise<string> {
+  const { stdout } = await execa('docker', [
     'run', '--rm', '--user', '0:0', '--entrypoint', entrypoint,
     ...mounts.flatMap(m => ['-v', m]),
     await ddevWebImage(), ...args,
   ])
+  return stdout
+}
+
+function copyVolume(from: string, to: string): Promise<string> {
+  return runAsRoot('cp', [`${from}:/from:ro`, `${to}:/to`], ['-a', '--reflink=auto', '/from/.', '/to/'])
+}
+
+function unpackVolume(archive: string, volume: string): Promise<string> {
+  return runAsRoot('tar', [`${dirname(archive)}:/from:ro`, `${volume}:/to`], ['-xzf', `/from/${basename(archive)}`, '-C', '/to'])
 }
 
 export async function cloneDbBase(sessionId: number, base: ReadyDbBase): Promise<void> {
-  const volume = await freshSessionDbVolume(sessionId, volumeKind(base.database))
-  await runAsRoot('cp', [`${base.volume}:/from:ro`, `${volume}:/to`], ['-a', '--reflink=auto', '/from/.', '/to/'])
+  await copyVolume(base.volume, await freshDbVolume(sessionSandboxName(sessionId), volumeKind(base.database)))
 }
 
 function dbArchiveName(kind: DbVolumeKind): string {
   return `db-${kind}.tar.gz`
+}
+
+function archivedKind(archive: string): DbVolumeKind | undefined {
+  return DB_VOLUME_KINDS.find(kind => basename(archive) === dbArchiveName(kind))
 }
 
 export function archivedDbVolume(archiveDir: string): string | null {
@@ -183,10 +196,9 @@ export async function archiveDbVolume(sessionId: number, archiveDir: string): Pr
 }
 
 export async function restoreDbVolume(sessionId: number, archive: string): Promise<void> {
-  const kind = DB_VOLUME_KINDS.find(k => basename(archive) === dbArchiveName(k))
+  const kind = archivedKind(archive)
   if (!kind) throw new Error(`Not a database volume archive: ${archive}`)
-  const volume = await freshSessionDbVolume(sessionId, kind)
-  await runAsRoot('tar', [`${dirname(archive)}:/from:ro`, `${volume}:/to`], ['-xzf', `/from/${basename(archive)}`, '-C', '/to'])
+  await unpackVolume(archive, await freshDbVolume(sessionSandboxName(sessionId), kind))
 }
 
 export function startDbBaseBuild(projectId: number): Project | undefined {
@@ -204,9 +216,130 @@ export function dropDbBase(projectId: number): void {
   retire(prior)
 }
 
+// A cancelled replacement puts the old base back; an import has none to go back to.
+export function cancelDbBaseBuild(projectId: number): void {
+  const base = getProject(projectId)?.dbBase
+  if (base?.state === 'building' && base.replacing) cancels.get(base.builder)?.abort()
+  else dropDbBase(projectId)
+}
+
 function retire(prior: DbBase | null | undefined): void {
   if (prior?.state === 'ready') void removeVolumes([prior.volume])
   if (prior?.state === 'building') cancels.get(prior.builder)?.abort()
+}
+
+// Until the copy is exported, the project keeps the base and the dump it had: a session that boots meanwhile waits,
+// and a failure puts the old base back.
+export function replaceDbBaseWithSession(sessionId: number, log: (text: string) => void = () => {}, signal?: AbortSignal): Promise<void> {
+  const session = getSessionRow(sessionId)
+  const project = session && getProject(session.projectId)
+  if (!project) throw new Error('Session or project not found')
+  const prior = project.dbBase
+  if (prior?.state === 'building') throw new Error(`${prior.replacing ? 'The database of a session is already being copied' : 'The project is importing a dump'}. Try again once that is done.`)
+  const builder = `${DB_BASE_PREFIX}${project.id}-${Date.now().toString(36)}`
+  const replacing = { sessionId, prior }
+  setProjectDbBase(project.id, { state: 'building', builder, step: 'copying', replacing })
+  const build = buildDbBaseFromSession(project, builder, replacing, log)
+  signal?.addEventListener('abort', () => cancels.get(builder)?.abort(), { once: true })
+  running.set(builder, build.catch(() => {}))
+  return build
+}
+
+// Without a base to go back to, the failure is the state. As an interrupted one it lets a boot import the project's dump as before.
+function replacementFailed({ sessionId, prior }: DbBaseReplacement, error: string): DbBase {
+  return { ...(prior ?? { state: 'failed', error, interrupted: true }), replaceFailed: { sessionId, error } }
+}
+
+async function buildDbBaseFromSession(project: Project, builder: string, replacing: DbBaseReplacement, log: (text: string) => void): Promise<void> {
+  const { sessionId, prior } = replacing
+  const cancel = new AbortController()
+  cancels.set(builder, cancel)
+  const dir = join(dataDir(), 'db-bases', builder)
+  const ddev = (args: string[]) => execa('ddev', args, { cwd: dir, env: DDEV_ENV, cancelSignal: cancel.signal })
+  const dump = join(projectDumpDir(project.id), `session-${sessionId}-${builder.split('-').pop()}.sql.gz`)
+  const exporting = `${dump}.exporting`
+  let volume: string | undefined
+  try {
+    log(`\n▶ Copying the database of the session\n`)
+    volume = await copySessionDbVolume(sessionId, builder)
+    cancel.signal.throwIfAborted()
+    const database = await volumeDatabase(volume)
+    const repoConfig = database.startsWith('postgres:') ? {} : await gitProvider(project).readDir(project, '.ddev/mysql', project.defaultBranch)
+    await writeBuilderConfig(dir, builder, database, repoConfig)
+    advanceProjectDbBase(project.id, builder, { state: 'building', builder, step: 'exporting', replacing })
+    log(`\n▶ Exporting it as the project's dump (${database})\n`)
+    await ddev(['start', '-y'])
+    await ddev(['export-db', `--file=${exporting}`])
+    await execa('docker', ['stop', '--time', '3600', `ddev-${builder}-db`])
+    await ddev(['stop', '--unlist', builder])
+    renameSync(exporting, dump)
+    const ready: DbBase = { state: 'ready', volume, database, builtAt: new Date().toISOString() }
+    if (!advanceProjectDbBase(project.id, builder, ready, { path: dump, sessionId })) throw new Error('Another import replaced this one.')
+    if (prior?.state === 'ready') void removeVolumes([prior.volume])
+  }
+  catch (e) {
+    await execa('ddev', ['delete', '--omit-snapshot', '-y', builder], { cwd: dir, env: DDEV_ENV }).catch(() => {})
+    if (volume) await removeVolumes([volume])
+    rmSync(exporting, { force: true })
+    rmSync(dump, { force: true })
+    if (cancel.signal.aborted) {
+      advanceProjectDbBase(project.id, builder, prior && { ...prior, replaceFailed: undefined })
+      throw new Error('Cancelled', { cause: e })
+    }
+    const error = failureLine(e)
+    advanceProjectDbBase(project.id, builder, replacementFailed(replacing, error))
+    throw new Error(error, { cause: e })
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+    await removeVolumes([`ddev-${builder}-snapshots`])
+    running.delete(builder)
+    cancels.delete(builder)
+  }
+}
+
+// The files are only whole while the database is down, so a running one pauses for the copy.
+function copySessionDbVolume(sessionId: number, builder: string): Promise<string> {
+  return inMailbox(sessionId, null, async () => {
+    const archive = getSessionRow(sessionId)?.envState === 'archived' ? archivedDbVolume(sessionArchiveDir(sessionId)) : null
+    if (archive) {
+      const volume = await freshDbVolume(builder, archivedKind(archive)!)
+      await unpackVolume(archive, volume)
+      return volume
+    }
+    const name = sessionSandboxName(sessionId)
+    const kind = (await Promise.all(DB_VOLUME_KINDS.map(async k => await volumeExists(`${name}-${k}`) ? k : null))).find(k => !!k)
+    if (!kind) throw new Error('This session has no database.')
+    const volume = await freshDbVolume(builder, kind)
+    const db = `ddev-${name}-db`
+    const up = await execa('docker', ['inspect', '-f', '{{.State.Running}}', db]).then(r => r.stdout.trim() === 'true', () => false)
+    if (up) await execa('docker', ['stop', '--time', '3600', db])
+    try {
+      await copyVolume(`${name}-${kind}`, volume)
+    }
+    finally {
+      if (up) await startDbContainer(db)
+    }
+    return volume
+  })
+}
+
+// Back to accepting connections before the session's next command runs against it.
+async function startDbContainer(container: string): Promise<void> {
+  await execa('docker', ['start', container])
+  for (let waited = 0; waited < 120; waited++) {
+    const { stdout } = await execa('docker', ['inspect', '-f', '{{.State.Health.Status}}', container])
+    if (stdout.trim() === 'healthy') return
+    await new Promise(resolve => setTimeout(resolve, 1000))
+  }
+}
+
+// ddev's own record in the volume: the session's branch may pin another database than the project.
+async function volumeDatabase(volume: string): Promise<string> {
+  const record = await runAsRoot('sh', [`${volume}:/db:ro`], ['-c', 'cat /db/db_mariadb_version.txt 2>/dev/null || echo "postgres_$(cat "$(find /db -maxdepth 3 -name PG_VERSION | head -1)")"'])
+  const [type, version] = record.trim().split('_')
+  if (!type || !version) throw new Error('The database volume does not say which database it holds.')
+  return `${type}:${version}`
 }
 
 // Streamed straight into the import: ddev would first copy the whole dump next to the project.
@@ -359,10 +492,11 @@ async function removeVolumes(volumes: string[]): Promise<void> {
 
 // A build is never running at startup: its ddev project and volumes are leftovers.
 export async function failInterruptedDbBases(): Promise<void> {
-  for (const { id, builder } of listBuildingDbBases()) {
+  const error = 'Interrupted by a restart of Knecht'
+  for (const { id, builder, replacing } of listBuildingDbBases()) {
     if (running.has(builder)) continue
     await execa('ddev', ['delete', '--omit-snapshot', '-y', builder], { env: DDEV_ENV }).catch(() => {})
     rmSync(join(dataDir(), 'db-bases', builder), { recursive: true, force: true })
-    advanceProjectDbBase(id, builder, { state: 'failed', error: 'Interrupted by a restart of Knecht', interrupted: true })
+    advanceProjectDbBase(id, builder, replacing ? replacementFailed(replacing, error) : { state: 'failed', error, interrupted: true })
   }
 }

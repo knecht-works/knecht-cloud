@@ -6,10 +6,10 @@ import { onScopeDispose } from 'vue'
 interface ProjectBase {
   id: number
   fullName: string
-  dbBase: { state: 'building' | 'ready' | 'failed', error?: string } | null
+  dbBase: { state: 'building' | 'ready' | 'failed', error?: string, volume?: string, replaceFailed?: { error: string }, replacing?: { prior: { volume?: string } | null } } | null
 }
 
-const building = new Set<number>()
+const building = new Map<number, { replacing: boolean, priorVolume?: string }>()
 let watching = false
 
 // Only a build seen running in this tab reports its end, so a reload never repeats old results.
@@ -29,15 +29,26 @@ export function useDbImportToasts(): void {
     for (const project of projects) {
       const state = project.dbBase?.state
       if (state === 'building') {
-        building.add(project.id)
+        const replacing = project.dbBase?.replacing
+        building.set(project.id, { replacing: !!replacing, priorVolume: replacing?.prior?.volume })
         continue
       }
-      if (!building.delete(project.id)) continue
+      const built = building.get(project.id)
+      if (!built) continue
+      building.delete(project.id)
       const to = `/projects/${project.id}/settings`
-      if (state === 'ready') {
+      const replaceFailed = project.dbBase?.replaceFailed
+      if (replaceFailed) {
+        toast.add({ title: 'Copying the database of a session failed', description: `${project.fullName}: ${replaceFailed.error}`, color: 'error', onClick: () => navigateTo(to) })
+      }
+      // A replacement that ends on the base it started from was cancelled: nothing was imported.
+      else if (built.replacing && project.dbBase?.volume === built.priorVolume) {
+        continue
+      }
+      else if (state === 'ready') {
         toast.add({ title: 'Database imported', description: project.fullName, color: 'success', onClick: () => navigateTo(to) })
       }
-      if (state === 'failed') {
+      else if (state === 'failed') {
         toast.add({
           title: 'Database import failed',
           description: `${project.fullName}: ${project.dbBase?.error}`,
