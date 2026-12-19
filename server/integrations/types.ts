@@ -59,6 +59,8 @@ export interface TriggerMatch {
   actor?: CommentAuthor | null
   // Null when the tool sends one delivery per action; see `objectVersion`.
   version: string | null
+  // The event is about work a session already did: without that session there is nothing to run in.
+  existingSessionOnly?: boolean
 }
 
 export interface LinkTarget {
