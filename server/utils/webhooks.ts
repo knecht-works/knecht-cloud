@@ -70,6 +70,7 @@ export async function handleWebhook(integration: Integration, event: H3Event) {
         object: match.object,
         version: match.version,
         actor: match.actor,
+        existingSessionOnly: match.existingSessionOnly,
       }))
     }
     console.log(`${integration.id} webhook: ${delivery.summary} from ${project.fullName} → ${runIds.length ? `run(s) ${runIds.join(', ')}` : 'no trigger matched'}`)

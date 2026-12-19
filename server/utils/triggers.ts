@@ -2,7 +2,7 @@ import type { Session, Trigger } from '#server/db/schema'
 import { dispatchRuns } from '#server/daemon/dispatcher'
 import { isGithubAppConfigured } from '#server/utils/github-credentials'
 import { emptyInputs, type TriggerInputs } from '#server/utils/inputs'
-import { resolveObjectSession, type SessionObject } from '#server/utils/sessions'
+import { existingObjectSession, resolveObjectSession, type SessionObject } from '#server/utils/sessions'
 import type { IntegrationId, TrackerId, TriggerSource } from '#shared/utils/integrations'
 import type { TriggerSegment } from '#shared/utils/trigger-form'
 import { getTriggerSource } from '#server/utils/trigger-sources'
@@ -72,6 +72,7 @@ export interface FireOverrides {
   session?: Session
   version?: string | null
   actor?: { id: string, name: string } | null
+  existingSessionOnly?: boolean
 }
 
 // A pull request run works on the pull request's head branch.
@@ -90,9 +91,13 @@ export function fireTrigger(t: Trigger, opts: FireOverrides = {}): number[] {
   for (const project of projects) {
     // Without an object every fire opens a new session, so the version is looked up per project, before one exists.
     if (opts.version && !opts.object && workflowRanOnProjectVersion(workflow.id, project.id, opts.version)) continue
-    const { session, objectId } = opts.session
+    const resolved = opts.session
       ? { session: opts.session, objectId: null }
-      : resolveObjectSession(project, opts.object ?? null, opts.branch ?? null, opts.base ?? t.branch)
+      : opts.existingSessionOnly
+        ? existingObjectSession(project, opts.object ?? null, opts.branch ?? null)
+        : resolveObjectSession(project, opts.object ?? null, opts.branch ?? null, opts.base ?? t.branch)
+    if (!resolved) continue
+    const { session, objectId } = resolved
     // One action reaches us as several deliveries of the same object version (see `objectVersion`),
     // and several triggers of one workflow can match the same version.
     if (opts.version && workflowRanOnVersion(workflow.id, session.id, objectId, opts.version)) continue

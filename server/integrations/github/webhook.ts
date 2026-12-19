@@ -12,6 +12,7 @@ export interface GithubPayload {
   sender?: { login?: string }
   pull_request?: GithubSubject & {
     draft?: boolean
+    merged?: boolean
     head?: { ref?: string, repo?: { full_name?: string } | null }
     base?: { ref?: string }
   }
@@ -68,6 +69,7 @@ function pullRequestFires(c: TriggerConfig, payload: GithubPayload): boolean {
   if (action === 'ready_for_review') return !!triggerEvent(c, 'ready_for_review')
   if (action === 'synchronize') return !!triggerEvent(c, 'pushed')
   if (action === 'labeled') return labelFires(c, payload)
+  if (action === 'closed') return !!payload.pull_request?.merged && !!triggerEvent(c, 'merged')
   return false
 }
 
@@ -102,6 +104,7 @@ export function matchGithubEvent(c: TriggerConfig, event: string, payload: Githu
       inputs: subjectInputs(event, pr),
       object: githubObject('pull_request', pr),
       version: objectVersion(pr?.updated_at),
+      existingSessionOnly: payload.action === 'closed',
     }
   }
 

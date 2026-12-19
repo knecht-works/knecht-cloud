@@ -25,6 +25,7 @@ export const gitTriggerForm: TriggerFormDef = [
       { type: 'opened', label: 'Opened', summary: 'opened', default: true },
       { type: 'ready_for_review', label: 'Ready for review', summary: 'ready for review' },
       { type: 'pushed', label: 'New commits pushed', summary: 'pushed', hint: 'Starts a run on every push to the pull request, force pushes included.' },
+      { type: 'merged', label: 'Merged', summary: 'merged', hint: 'Runs in the session that worked on the pull request. A pull request without a session starts no run.' },
       labeledEvent(LABELS_URL),
     ],
     filters: [
