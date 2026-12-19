@@ -27,8 +27,9 @@ const upload = computed(() => find(props.uploadKey))
 const progress = computed(() => upload.value?.total ? upload.value.loaded / upload.value.total : 0)
 const input = ref<HTMLInputElement>()
 
-watch(() => upload.value?.promise, (promise) => {
-  promise?.then(result => emit('uploaded', result), () => {})
+// Not the promise itself: Vue reports a rejected promise a watch source returns as an unhandled error.
+watch(upload, (started) => {
+  started?.promise.then(result => emit('uploaded', result), () => {})
 }, { immediate: true })
 
 function pick() {
