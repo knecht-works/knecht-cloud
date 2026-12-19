@@ -133,7 +133,8 @@ export function useUploads() {
           description,
           color: 'error',
           duration: 0,
-          actions: [{ label: 'Retry', onClick: () => start(request, e?.status === 409 ? 0 : offset) }],
+          // A 422 refuses the file itself, so sending it again cannot succeed.
+          actions: e?.status === 422 ? undefined : [{ label: 'Retry', onClick: () => start(request, e?.status === 409 ? 0 : offset) }],
         })
       })
       .finally(() => {
