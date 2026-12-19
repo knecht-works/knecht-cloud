@@ -139,8 +139,8 @@ async function startBase() {
   startingBase.value = false
 }
 // The bar replaces the upload buttons, so nothing else takes the new project from the finished upload.
-watch(() => dumpUpload.value?.promise, (promise) => {
-  promise?.then(dumpUploaded, () => {})
+watch(dumpUpload, (started) => {
+  started?.promise.then(dumpUploaded, () => {})
 })
 const dumpState = computed(() => {
   const base = project.value?.dbBase

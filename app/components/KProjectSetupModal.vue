@@ -130,8 +130,8 @@ const stepComplete = (i: number) => step.value === 'done' || (i !== stepIndex.va
 const { uploadKey, uploadUrl, settingsPath, upload: dumpUpload, progress: dumpProgress, uploaded: dumpUploaded } = useProjectDump(project)
 const { start: startUpload } = useUploads()
 // The finished upload carries the started import, so the progress goes on without a gap.
-watch(() => dumpUpload.value?.promise, (promise) => {
-  promise?.then(dumpUploaded, () => {})
+watch(dumpUpload, (started) => {
+  started?.promise.then(dumpUploaded, () => {})
 })
 onLiveTopics(() => project.value ? [liveTopics.project(project.value.id)] : [], async () => {
   if (project.value) project.value = await $fetch<ProjectRow>(`/api/projects/${project.value.id}`)
