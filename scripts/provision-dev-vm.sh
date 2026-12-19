@@ -19,7 +19,7 @@ export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
 
 echo "== packages"
 sudo apt-get update -qq
-sudo apt-get install -y -qq git acl jq sqlite3 curl ca-certificates >/dev/null
+sudo apt-get install -y -qq git acl jq sqlite3 curl ca-certificates ffmpeg >/dev/null
 if ! command -v gh >/dev/null; then
   sudo install -d -m 755 /etc/apt/keyrings
   curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null
