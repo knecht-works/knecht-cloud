@@ -73,7 +73,7 @@ export function setProjectDbBase(id: number, dbBase: DbBase | null): Project | u
 }
 
 // False when a newer build or a removed dump has replaced this one.
-export function advanceProjectDbBase(id: number, builder: string, dbBase: DbBase | null, dump?: { path: string, sessionId: number }): boolean {
+export function advanceProjectDbBase(id: number, builder: string, dbBase: DbBase | null, dump?: { path: string, sessionId: number | null }): boolean {
   const updated = db.update(schema.projects)
     .set({ dbBase, ...(dump ? { dbDumpPath: dump.path, dbDumpSessionId: dump.sessionId } : {}) })
     .where(and(eq(schema.projects.id, id), sql`json_extract(${schema.projects.dbBase}, '$.builder') = ${builder}`))
