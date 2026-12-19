@@ -71,10 +71,11 @@ function dbVolume(ddevName: string, database: string): string {
   return `${ddevName}-${volumeKind(database)}`
 }
 
-// Null when a type or version alone is pinned: ddev's default for that type is not worth guessing.
+// As ddev reads it: without a type it runs its default, whatever version is named, and a type
+// without a version is a config it refuses to start.
 async function databaseKey(type: string | null, version: string | null): Promise<string | null> {
-  if (!type && !version) return ddevDefaultDatabase()
-  return type && version ? `${type}:${version}` : null
+  if (!type) return ddevDefaultDatabase()
+  return version ? `${type}:${version}` : null
 }
 
 async function projectDatabase(project: Project): Promise<string | null> {
