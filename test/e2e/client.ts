@@ -1,6 +1,7 @@
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { previewHostname } from '#shared/utils/preview-host'
+import type { UrlMode } from '#server/daemon/ddev'
 
 export const BASE_URL = (process.env.KNECHT_E2E_BASE_URL ?? 'http://lvh.me:3333').replace(/\/+$/, '')
 
@@ -82,4 +83,37 @@ export function previewFetch(
 export async function expectJson<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(`${res.url} -> ${res.status}: ${await res.text()}`)
   return await res.json() as T
+}
+
+interface RepoData {
+  repoProvider: string
+  repoId: string
+  owner: string
+  name: string
+  fullName: string
+  private: boolean
+  defaultBranch: string
+}
+
+export async function connectFixture(client: E2eClient, fullName: string): Promise<{ projectId: number, own: boolean, defaultBranch: string, urlMode?: UrlMode }> {
+  const repos = await expectJson<RepoData[]>(await client.fetch('/api/github/repos'))
+  const repo = repos.find(r => r.fullName === fullName)
+  if (!repo) {
+    throw new Error(`The instance's GitHub App is not installed on ${fullName}; install it on the fixture repo.`)
+  }
+
+  const { repoProvider, repoId, owner, name, defaultBranch } = repo
+  const created = await client.fetch('/api/projects', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ repoProvider, repoId, owner, name, fullName, defaultBranch, private: repo.private }),
+  })
+  if (created.status === 409) {
+    const projects = await expectJson<{ id: number, fullName: string }[]>(await client.fetch('/api/projects'))
+    const existing = projects.find(p => p.fullName === fullName)?.id
+    if (!existing) throw new Error(`Project create for ${fullName} conflicted but the project is not listed`)
+    return { projectId: existing, own: false, defaultBranch }
+  }
+  const project = await expectJson<{ id: number, urlMode: UrlMode }>(created)
+  return { projectId: project.id, own: true, defaultBranch, urlMode: project.urlMode }
 }

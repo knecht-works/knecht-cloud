@@ -3,7 +3,7 @@ import { previewLabel } from '#shared/utils/preview-host'
 import type { DdevDatabase } from '#shared/utils/env-spec'
 import type { UrlMode } from '#server/daemon/ddev'
 import type { E2eClient, PreviewResponse } from './client'
-import { BASE_URL, expectJson, login, previewFetch } from './client'
+import { BASE_URL, connectFixture, expectJson, login, previewFetch } from './client'
 
 interface BootFixture {
   repo: string
@@ -153,16 +153,6 @@ function envList(vars: Record<string, string>): { key: string, value: string }[]
   return Object.entries(vars).map(([key, value]) => ({ key, value }))
 }
 
-interface RepoData {
-  repoProvider: string
-  repoId: string
-  owner: string
-  name: string
-  fullName: string
-  private: boolean
-  defaultBranch: string
-}
-
 interface RunRow {
   id: number
   sessionId: number
@@ -187,29 +177,6 @@ async function pollUntilFinished(client: E2eClient, runId: number, deadlineMs: n
     }
     await new Promise(r => setTimeout(r, 5000))
   }
-}
-
-async function connectFixture(client: E2eClient, fullName: string): Promise<{ projectId: number, own: boolean, defaultBranch: string, urlMode?: UrlMode }> {
-  const repos = await expectJson<RepoData[]>(await client.fetch('/api/github/repos'))
-  const repo = repos.find(r => r.fullName === fullName)
-  if (!repo) {
-    throw new Error(`The instance's GitHub App is not installed on ${fullName}; install it on the fixture repo.`)
-  }
-
-  const { repoProvider, repoId, owner, name, defaultBranch } = repo
-  const created = await client.fetch('/api/projects', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ repoProvider, repoId, owner, name, fullName, defaultBranch, private: repo.private }),
-  })
-  if (created.status === 409) {
-    const projects = await expectJson<{ id: number, fullName: string }[]>(await client.fetch('/api/projects'))
-    const existing = projects.find(p => p.fullName === fullName)?.id
-    if (!existing) throw new Error(`Project create for ${fullName} conflicted but the project is not listed`)
-    return { projectId: existing, own: false, defaultBranch }
-  }
-  const project = await expectJson<{ id: number, urlMode: UrlMode }>(created)
-  return { projectId: project.id, own: true, defaultBranch, urlMode: project.urlMode }
 }
 
 function previewFailure(origin: string, res: PreviewResponse): string {
