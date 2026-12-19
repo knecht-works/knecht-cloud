@@ -50,7 +50,8 @@ vi.mock('#server/git', () => ({
 }))
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
-const { archiveDbVolume, cloneDbBase, readyDbBase, restoreDbVolume, startDbBaseBuild, waitForDbBaseBuild, dropDbBase } = await import('#server/daemon/db-base')
+const { archiveDbVolume, cloneDbBase, failInterruptedDbBases, restoreDbVolume, sessionDbBase, startDbBaseBuild, waitForDbBaseBuild, dropDbBase } = await import('#server/daemon/db-base')
+const { stepTimeout } = await import('#server/daemon/step-timeout')
 const { getProject, setProjectDbBase } = await import('#server/stores/projects')
 const { projectDumpDir } = await import('#server/utils/storage')
 
@@ -81,19 +82,99 @@ beforeEach(() => {
   imported.length = 0
 })
 
-describe('readyDbBase', () => {
+describe('sessionDbBase', () => {
   const ready = { state: 'ready', volume: 'knecht-base-1-x-mariadb', database: 'mariadb:11.8', builtAt: '2026-11-13T00:00:00.000Z' } as const
+  const site = () => checkout('name: site\n')
 
   it('hands out the base to a session on the same database', async () => {
     const project = makeProject()
     setProjectDbBase(project.id, ready)
-    expect(await readyDbBase(project.id, checkout('name: site\n'))).toEqual({ volume: ready.volume, database: 'mariadb:11.8' })
+    expect(await sessionDbBase(project.id, site(), () => {})).toEqual({ volume: ready.volume, database: 'mariadb:11.8' })
   })
 
-  it('keeps the base from a session that pins another database version', async () => {
-    const project = makeProject()
+  it('refuses a session that pins another database version', async () => {
+    const project = projectWithDump()
     setProjectDbBase(project.id, ready)
-    expect(await readyDbBase(project.id, checkout('name: site\ndatabase:\n  type: mariadb\n  version: "10.11"\n'))).toBeNull()
+    const pinned = checkout('name: site\ndatabase:\n  type: mariadb\n  version: "10.11"\n')
+    await expect(sessionDbBase(project.id, pinned, () => {})).rejects.toThrow('was imported into mariadb:11.8, but this branch uses mariadb:10.11')
+    expect(getProject(project.id)!.dbBase).toEqual(ready)
+  })
+
+  it('fails with the error of a failed import instead of importing again', async () => {
+    const project = projectWithDump()
+    setProjectDbBase(project.id, { state: 'failed', error: 'ERROR 1064 (42000) at line 3: You have an error in your SQL syntax' })
+    await expect(sessionDbBase(project.id, site(), () => {})).rejects.toThrow('The import of the project\'s database dump failed: ERROR 1064 (42000) at line 3')
+    expect(commands).not.toContain('ddev start -y')
+  })
+
+  it.each([
+    ['was never imported', () => {}],
+    ['was interrupted by a restart', async (projectId: number) => {
+      setProjectDbBase(projectId, { state: 'building', builder: 'knecht-base-gone', step: 'importing' })
+      await failInterruptedDbBases()
+    }],
+    ['lost its volume', (projectId: number) => {
+      setProjectDbBase(projectId, ready)
+      missingVolumes.add(ready.volume)
+    }],
+    ['holds a database version the project has moved on from', (projectId: number) => {
+      setProjectDbBase(projectId, { ...ready, database: 'mariadb:10.6' })
+    }],
+  ])('imports the dump again and waits for it when the base %s', async (_name, arrange) => {
+    const project = projectWithDump()
+    await arrange(project.id)
+    const log: string[] = []
+    const base = await sessionDbBase(project.id, site(), text => log.push(text))
+    expect(getProject(project.id)!.dbBase).toMatchObject({ state: 'ready', volume: base.volume, database: 'mariadb:11.8' })
+    expect(base.volume).not.toBe(ready.volume)
+    expect(log.join('')).toContain('Importing the project\'s database dump first')
+  })
+
+  it('fails with the error of the import it started', async () => {
+    const project = projectWithDump()
+    failing.add('ddev import-db')
+    await expect(sessionDbBase(project.id, site(), () => {})).rejects.toThrow('The import of the project\'s database dump failed: boom: the import broke')
+  })
+
+  it('waits for an import that is already running instead of starting another', async () => {
+    const project = projectWithDump()
+    let open = () => {}
+    importGate = new Promise<void>(resolve => (open = resolve))
+    const builder = (startDbBaseBuild(project.id)!.dbBase as { builder: string }).builder
+    const waiting = sessionDbBase(project.id, site(), () => {})
+    await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toMatchObject({ step: 'importing' }))
+    open()
+    expect((await waiting).volume).toBe(`${builder}-mariadb`)
+    expect(commands.filter(c => c === 'ddev start -y')).toHaveLength(1)
+  })
+
+  it('does not count the wait for the import against the step that boots the session', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const project = projectWithDump()
+      let open = () => {}
+      importGate = new Promise<void>(resolve => (open = resolve))
+      const timeout = stepTimeout(60)
+      const booting = timeout.run(() => sessionDbBase(project.id, site(), () => {}, timeout.signal))
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(timeout.signal.aborted).toBe(false)
+      open()
+      await expect(booting).resolves.toMatchObject({ database: 'mariadb:11.8' })
+      timeout.clear()
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives up when the import it waited for is cancelled', async () => {
+    const project = projectWithDump()
+    importGate = new Promise<void>(() => {})
+    startDbBaseBuild(project.id)
+    const waiting = sessionDbBase(project.id, site(), () => {})
+    await vi.waitFor(() => expect(getProject(project.id)!.dbBase).toMatchObject({ step: 'importing' }))
+    dropDbBase(project.id)
+    await expect(waiting).rejects.toThrow('did not finish')
   })
 })
 

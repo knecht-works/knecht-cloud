@@ -14,6 +14,7 @@ import { ddevErrorLine } from '#server/utils/ddev-error'
 import { dataDir, partialArchive, projectDumpDir, sessionSandboxName } from '#server/utils/storage'
 import { freeHostPorts, readDdevConfig } from '#server/daemon/ddev'
 import { DDEV_ENV, ddevDefaultDatabase, ddevWebImage } from '#server/daemon/sandbox'
+import { untimed } from '#server/daemon/step-timeout'
 
 export const DB_BASE_PREFIX = 'knecht-base-'
 
@@ -47,7 +48,6 @@ export function dbBaseBuilding(volume: string): boolean {
   return [...running.keys()].some(builder => volume.includes(builder))
 }
 
-// A boot that imported the dump next to a running build would do the same work twice, on the same disk.
 export async function waitForDbBaseBuild(projectId: number, signal?: AbortSignal): Promise<void> {
   const base = getProject(projectId)?.dbBase
   const build = base?.state === 'building' ? running.get(base.builder) : undefined
@@ -93,13 +93,41 @@ export async function sessionDatabase(checkoutDir: string): Promise<string | nul
   return databaseKey(cfg.dbType, cfg.dbVersion)
 }
 
-// ddev refuses to start on a volume of another database type or version.
-export async function readyDbBase(projectId: number, checkoutDir: string): Promise<ReadyDbBase | null> {
-  const base = getProject(projectId)?.dbBase
-  if (base?.state !== 'ready') return null
-  if (base.database !== await sessionDatabase(checkoutDir).catch(() => null)) return null
-  const exists = await execa('docker', ['volume', 'inspect', base.volume]).then(() => true, () => false)
-  return exists ? { volume: base.volume, database: base.database } : null
+function volumeExists(volume: string): Promise<boolean> {
+  return execa('docker', ['volume', 'inspect', volume]).then(() => true, () => false)
+}
+
+// The only way a session gets the project's data. A base that is missing without a failed import
+// behind it is built again, and the boot waits for it.
+export async function sessionDbBase(projectId: number, checkoutDir: string, log: (text: string) => void, signal?: AbortSignal): Promise<ReadyDbBase> {
+  const database = await sessionDatabase(checkoutDir)
+  let waited = false
+  while (true) {
+    const base = getProject(projectId)?.dbBase
+    if (base?.state === 'building' && running.has(base.builder)) {
+      log(`\n▶ Waiting for the import of the project's database dump to finish\n`)
+      await untimed(() => waitForDbBaseBuild(projectId, signal))
+      waited = true
+      continue
+    }
+    if (base?.state === 'ready') {
+      if (base.database === database) {
+        if (await volumeExists(base.volume)) return { volume: base.volume, database: base.database }
+      }
+      // ddev refuses to start on a volume of another database type or version. A base the project itself
+      // has moved on from is built again; a branch with a database of its own cannot start.
+      else if (waited || await projectDatabase(getProject(projectId)!) !== database) {
+        throw new Error(`The project's database dump was imported into ${base.database}, but this branch uses ${database ?? 'no database'}. A session can only start on the database the dump was imported into.`)
+      }
+      // Another boot may have started the rebuild during the lookup.
+      const current = getProject(projectId)?.dbBase
+      if (current?.state !== 'ready' || current.volume !== base.volume) continue
+    }
+    if (base?.state === 'failed' && !(base.interrupted && !waited)) throw new Error(`The import of the project's database dump failed: ${base.error}`)
+    if (waited) throw new Error('The import of the project\'s database dump did not finish. Start it again in the project settings.')
+    log(`\n▶ Importing the project's database dump first: there is no imported database this session can copy\n`)
+    startDbBaseBuild(projectId)
+  }
 }
 
 // ddev takes a db volume that already exists as is. The label is the one ddev gives its own.
@@ -137,7 +165,7 @@ export function archivedDbVolume(archiveDir: string): string | null {
 export async function archiveDbVolume(sessionId: number, archiveDir: string): Promise<void> {
   for (const kind of DB_VOLUME_KINDS) {
     const volume = `${sessionSandboxName(sessionId)}-${kind}`
-    if (!await execa('docker', ['volume', 'inspect', volume]).then(() => true, () => false)) continue
+    if (!await volumeExists(volume)) continue
     const file = dbArchiveName(kind)
     const partial = partialArchive(archiveDir, file)
     await runAsRoot('tar', [`${volume}:/from:ro`, `${archiveDir}:/to`], ['-czf', `/to/${basename(partial)}`, '-C', '/from', '.'])
@@ -360,6 +388,6 @@ export async function failInterruptedDbBases(): Promise<void> {
     if (running.has(builder)) continue
     await execa('ddev', ['delete', '--omit-snapshot', '-y', builder], { env: DDEV_ENV }).catch(() => {})
     rmSync(join(dataDir(), 'db-bases', builder), { recursive: true, force: true })
-    advanceProjectDbBase(id, builder, { state: 'failed', error: 'Interrupted by a restart of Knecht' })
+    advanceProjectDbBase(id, builder, { state: 'failed', error: 'Interrupted by a restart of Knecht', interrupted: true })
   }
 }
