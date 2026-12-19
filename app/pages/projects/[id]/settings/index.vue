@@ -2,6 +2,7 @@
 import { DDEV_DATABASE_GROUPS, DDEV_PHP_VERSIONS, ENV_DEFAULTS, NODE_LTS_MAJORS, PACKAGE_MANAGERS, type EnvSpec, type DdevDatabase, type PackageManagerName, formatDatabase, formatPackageManager, projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { formatBytes } from '#shared/utils/bytes'
 import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
+import { sessionWorkspacePath } from '#shared/utils/routes'
 import { useToastError } from '~/composables/useToastError'
 import { useRoute, $fetch } from '#imports'
 import { useProject } from '~/composables/useProjects'
@@ -18,6 +19,7 @@ import KUploadButton from '~/components/KUploadButton.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KSettingRow from '~/components/KSettingRow.vue'
 import KIconButton from '~/components/KIconButton.vue'
+import KLink from '~/components/KLink.vue'
 import KSegmented from '~/components/KSegmented.vue'
 import { UIcon, UInput, USelectMenu, UButton } from '#components'
 
@@ -131,7 +133,7 @@ async function setUrlMode(mode: 'env' | 'rewrite') {
   }
 }
 
-const { dumpName, uploadKey: dumpUploadKey, uploadUrl: dumpUploadUrl, settingsPath, upload: dumpUpload, progress: dumpProgress, uploaded: dumpUploaded, remove: removeDump, rebuildBase, cancel: cancelDump } = useProjectDump(project)
+const { dumpName, uploadKey: dumpUploadKey, uploadUrl: dumpUploadUrl, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, uploaded: dumpUploaded, remove: removeDump, rebuildBase, cancel: cancelDump } = useProjectDump(project)
 const startingBase = ref(false)
 async function startBase() {
   startingBase.value = true
@@ -139,12 +141,13 @@ async function startBase() {
   startingBase.value = false
 }
 // The bar replaces the upload buttons, so nothing else takes the new project from the finished upload.
-watch(() => dumpUpload.value?.promise, (promise) => {
-  promise?.then(dumpUploaded, () => {})
+watch(dumpUpload, (started) => {
+  started?.promise.then(dumpUploaded, () => {})
 })
 const dumpState = computed(() => {
   const base = project.value?.dbBase
   if (!base) return { text: 'Not imported yet', action: 'Import' }
+  if (base.state !== 'building' && base.replaceFailed) return { text: `Copying the database of a session failed: ${base.replaceFailed.error}`, failed: true, session: base.replaceFailed.sessionId, action: base.state === 'failed' ? 'Import' : undefined }
   if (base.state === 'failed') return { text: `Import failed: ${base.error}`, failed: true, action: 'Retry' }
   return null
 })
@@ -314,7 +317,7 @@ watch(bootCommands, () => {
                 :upload-key="dumpUploadKey"
                 :url="dumpUploadUrl"
                 :to="settingsPath"
-                accept=".sql,.gz,.sql.gz,.zip,.bz2,.xz,.tar,.mysql"
+                accept=".sql,.gz,.zip"
                 quiet
                 tooltip="Replace dump"
                 aria-label="Replace dump"
@@ -330,6 +333,21 @@ watch(bootCommands, () => {
                 @click="confirmRemoveDump = true"
               />
             </div>
+            <p
+              v-if="!dumpProgress && project?.dbDumpSession"
+              class="mt-1 text-xs text-muted"
+            >
+              Copied from the database of
+              <KLink
+                v-if="!project.dbDumpSession.deleted"
+                :to="sessionWorkspacePath(id, project.dbDumpSession.id)"
+              >
+                a session
+              </KLink>
+              <template v-else>
+                a deleted session
+              </template>
+            </p>
             <div
               v-if="!dumpProgress && dumpState"
               class="mt-1 flex min-h-6 items-start gap-2"
@@ -339,7 +357,15 @@ watch(bootCommands, () => {
                 :class="dumpState.failed ? '' : 'text-muted'"
                 :style="dumpState.failed ? { color: 'var(--status-error)' } : undefined"
               >{{ dumpState.text }}</span>
+              <KLink
+                v-if="dumpState.session"
+                :to="sessionWorkspacePath(id, dumpState.session)"
+                class="flex-none self-center text-xs"
+              >
+                Open session
+              </KLink>
               <UButton
+                v-if="dumpState.action"
                 size="xs"
                 color="neutral"
                 variant="subtle"
@@ -354,13 +380,30 @@ watch(bootCommands, () => {
             :upload-key="dumpUploadKey"
             :url="dumpUploadUrl"
             :to="settingsPath"
-            accept=".sql,.gz,.sql.gz,.zip,.bz2,.xz,.tar,.mysql"
+            accept=".sql,.gz,.zip"
             quiet
             label="Upload dump"
             variant="subtle"
             color="neutral"
             size="sm"
           />
+          <p
+            v-if="!dumpName && !dumpProgress && dumpState?.session"
+            class="mt-1 wrap-break-word text-xs"
+            :style="{ color: 'var(--status-error)' }"
+          >
+            {{ dumpState.text }}
+            <KLink :to="sessionWorkspacePath(id, dumpState.session)">
+              Open session
+            </KLink>
+          </p>
+          <p
+            v-if="dumpUploadError"
+            class="mt-1 wrap-break-word text-xs"
+            :style="{ color: 'var(--status-error)' }"
+          >
+            {{ dumpUploadError }}
+          </p>
         </KSettingRow>
         <KSettingRow
           label="Persistent folders"

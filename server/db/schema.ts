@@ -21,10 +21,19 @@ export interface DdevEnv {
   detected?: DetectedEnv
 }
 
+type SettledDbBase = { replaceFailed?: { sessionId: number, error: string } } & (
+  | { state: 'ready', volume: string, database: string, builtAt: string }
+  | { state: 'failed', error: string, interrupted?: true }
+)
+
+export interface DbBaseReplacement {
+  sessionId: number
+  prior: SettledDbBase | null
+}
+
 export type DbBase
-  = | { state: 'building', builder: string, step?: 'starting' | 'importing' | 'finishing', importingSince?: string, percent?: number }
-    | { state: 'ready', volume: string, database: string, builtAt: string }
-    | { state: 'failed', error: string }
+  = | { state: 'building', builder: string, step?: 'starting' | 'importing' | 'finishing' | 'copying' | 'exporting', importingSince?: string, percent?: number, replacing?: DbBaseReplacement }
+    | SettledDbBase
 
 export const projects = sqliteTable('projects', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -51,6 +60,7 @@ export const projects = sqliteTable('projects', {
     .notNull()
     .default('env'),
   dbDumpPath: text('db_dump_path'),
+  dbDumpSessionId: integer('db_dump_session_id'),
   dbImported: integer('db_imported', { mode: 'boolean' }).notNull().default(false),
   dbBase: text('db_base', { mode: 'json' }).$type<DbBase>(),
   sharedFolders: text('shared_folders', { mode: 'json' })

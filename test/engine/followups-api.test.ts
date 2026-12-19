@@ -121,6 +121,24 @@ describe('chat commands and options', () => {
     expect((await callRoute(attachmentHandler, { method: 'GET', route: '/followups/:id/attachments/:name', path: `/followups/${created.id}/attachments/other.txt` })).status).toBe(404)
   })
 
+  it('refuses more than 10 files and requests over 100 MB in total', async () => {
+    const run = liveRun('success')
+    const send = (files: File[]) => {
+      const form = new FormData()
+      form.set('prompt', 'look at this')
+      for (const file of files) form.append('files', file)
+      return callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${run.id}/followups`, form })
+    }
+    const sized = (mb: number, name = 'big.bin') => new File([new Uint8Array(Math.round(mb * 1024 * 1024))], name)
+
+    expect((await send(Array.from({ length: 11 }, (_, i) => new File(['x'], `${i}.txt`)))).status).toBe(400)
+    expect((await send(Array.from({ length: 10 }, (_, i) => new File(['x'], `${i}.txt`)))).status).toBe(200)
+    expect((await send([sized(100.5)])).status).toBe(413)
+    expect((await send([sized(51, 'a.bin'), sized(51, 'b.bin')])).status).toBe(413)
+    expect((await send([sized(25, 'a.bin'), sized(25, 'b.bin')])).status).toBe(200)
+    expect(db.select().from(schema.followups).where(eq(schema.followups.runId, run.id)).all()).toHaveLength(2)
+  })
+
   it('serves only images with their own type, everything else as a download', async () => {
     const run = liveRun('success')
     const form = new FormData()

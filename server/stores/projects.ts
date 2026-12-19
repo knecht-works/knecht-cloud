@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
-import type { DbBase, NewProject, Project } from '#server/db/schema'
+import type { DbBase, DbBaseReplacement, NewProject, Project } from '#server/db/schema'
 import { liveTopics } from '#shared/utils/live-topics'
 import type { RepoProvider } from '#shared/utils/integrations'
 import { emitTopics } from '#server/utils/live'
@@ -63,7 +63,7 @@ export function updateProjectConfig(id: number, patch: Partial<NewProject>): Pro
 }
 
 export function setProjectDump(id: number, dbDumpPath: string | null): Project | undefined {
-  return updateProjectConfig(id, { dbDumpPath, dbImported: false })
+  return updateProjectConfig(id, { dbDumpPath, dbDumpSessionId: null, dbImported: false })
 }
 
 export function setProjectDbBase(id: number, dbBase: DbBase | null): Project | undefined {
@@ -73,9 +73,9 @@ export function setProjectDbBase(id: number, dbBase: DbBase | null): Project | u
 }
 
 // False when a newer build or a removed dump has replaced this one.
-export function advanceProjectDbBase(id: number, builder: string, dbBase: DbBase): boolean {
+export function advanceProjectDbBase(id: number, builder: string, dbBase: DbBase | null, dump?: { path: string, sessionId: number }): boolean {
   const updated = db.update(schema.projects)
-    .set({ dbBase })
+    .set({ dbBase, ...(dump ? { dbDumpPath: dump.path, dbDumpSessionId: dump.sessionId } : {}) })
     .where(and(eq(schema.projects.id, id), sql`json_extract(${schema.projects.dbBase}, '$.builder') = ${builder}`))
     .returning({ id: schema.projects.id })
     .all()
@@ -83,8 +83,8 @@ export function advanceProjectDbBase(id: number, builder: string, dbBase: DbBase
   return updated.length > 0
 }
 
-export function listBuildingDbBases(): { id: number, builder: string }[] {
-  return listProjects().flatMap(p => p.dbBase?.state === 'building' ? [{ id: p.id, builder: p.dbBase.builder }] : [])
+export function listBuildingDbBases(): { id: number, builder: string, replacing?: DbBaseReplacement }[] {
+  return listProjects().flatMap(p => p.dbBase?.state === 'building' ? [{ id: p.id, builder: p.dbBase.builder, replacing: p.dbBase.replacing }] : [])
 }
 
 export function setProjectMeta(id: number, meta: ProjectMeta): void {

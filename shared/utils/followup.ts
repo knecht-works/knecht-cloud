@@ -1,4 +1,24 @@
 import { parseSlashCommand, referencedSkills } from './agent-config'
+import { formatBytes } from './bytes'
+
+export const MAX_ATTACHMENTS = 10
+export const MAX_ATTACHMENTS_BYTES = 100 * 1024 * 1024
+
+export interface AttachmentLimitError {
+  statusCode: 400 | 413
+  message: string
+}
+
+export function checkAttachments(files: readonly { size: number }[]): AttachmentLimitError | null {
+  if (files.length > MAX_ATTACHMENTS) {
+    return { statusCode: 400, message: `At most ${MAX_ATTACHMENTS} files per message (${files.length} attached).` }
+  }
+  const total = files.reduce((sum, f) => sum + f.size, 0)
+  if (total > MAX_ATTACHMENTS_BYTES) {
+    return { statusCode: 413, message: `At most ${MAX_ATTACHMENTS_BYTES / 1024 / 1024} MB in total per message (${formatBytes(total)} attached).` }
+  }
+  return null
+}
 
 export const PUBLISH_FOLLOWUP_PROMPT = [
   'Publish your work from this run:',

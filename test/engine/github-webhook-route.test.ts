@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { callRoute } from '../helpers/routes'
 import type { Project } from '#server/db/schema'
 import type { TriggerConfig } from '#shared/utils/trigger-form'
-import { makeMember, makeProject } from '../helpers/db'
+import { attachTestObject, getSessionRow, makeMember, makeProject, makeSession } from '../helpers/db'
 import { describeIntegrationWebhook, makeTrigger, runsOf, type WebhookRequest } from '../helpers/integration-webhook-suite'
 import { github as githubApp } from '../helpers/fakes/github'
 
@@ -39,6 +39,7 @@ function deliver(event: string, payload: object) {
 }
 
 const PR_PUSHED: TriggerConfig = { kind: 'pull_request', event: { type: 'pushed' }, conditions: [] }
+const PR_MERGED: TriggerConfig = { kind: 'pull_request', event: { type: 'merged' }, conditions: [] }
 
 function makeGithubTrigger(projectIds: number[], config: TriggerConfig = PR_PUSHED) {
   return makeTrigger('github', projectIds, config)
@@ -122,5 +123,57 @@ describe('github webhook route, vendor specifics', () => {
     onDefaultBranchPush.mockClear()
     await deliver('push', { ref: 'refs/heads/feature', repository: repo(project) })
     expect(onDefaultBranchPush).not.toHaveBeenCalled()
+  })
+
+  describe('a merged pull request', () => {
+    const closed = (project: Project, merged: boolean, head = 'feat') => ({
+      action: 'closed',
+      pull_request: { number: 7, title: 'Update Craft', html_url: 'https://x/pull/7', state: 'closed', merged, updated_at: '2026-12-19T10:00:00Z', head: { ref: head, repo: { full_name: project.fullName } }, base: { ref: 'main' } },
+      repository: repo(project),
+    })
+    const sessionCount = async (projectId: number) => (await import('#server/stores/sessions')).listSessionIds(projectId).length
+
+    it('runs in the session that holds the pull request, which stays closed', async () => {
+      const project = makeRepoProject()
+      const session = makeSession(project, { branch: 'feat' })
+      attachTestObject(session.id, { integration: 'github', kind: 'pull_request', key: '7' })
+      const trigger = makeGithubTrigger([project.id], PR_MERGED)
+      await deliver('pull_request', closed(project, true))
+      expect(runsOf(trigger.id)).toMatchObject([{ sessionId: session.id, branch: 'feat' }])
+      expect(getSessionRow(session.id).status).toBe('closed')
+    })
+
+    it('runs in the session that worked on the head branch when the pull request was opened elsewhere', async () => {
+      const project = makeRepoProject()
+      const session = makeSession(project, { branch: 'feat' })
+      const trigger = makeGithubTrigger([project.id], PR_MERGED)
+      await deliver('pull_request', closed(project, true))
+      expect(runsOf(trigger.id)).toMatchObject([{ sessionId: session.id }])
+    })
+
+    it('starts nothing and opens no session without a session of its own', async () => {
+      const project = makeRepoProject()
+      const trigger = makeGithubTrigger([project.id], PR_MERGED)
+      await deliver('pull_request', closed(project, true))
+      expect(runsOf(trigger.id)).toHaveLength(0)
+      expect(await sessionCount(project.id)).toBe(0)
+    })
+
+    it('starts nothing when the pull request was closed without a merge', async () => {
+      const project = makeRepoProject()
+      const session = makeSession(project, { branch: 'feat' })
+      attachTestObject(session.id, { integration: 'github', kind: 'pull_request', key: '7' })
+      const trigger = makeGithubTrigger([project.id], PR_MERGED)
+      await deliver('pull_request', closed(project, false))
+      expect(runsOf(trigger.id)).toHaveLength(0)
+    })
+
+    it('passes the base branch filter only for the branch it was merged into', async () => {
+      const project = makeRepoProject()
+      makeSession(project, { branch: 'feat' })
+      const trigger = makeGithubTrigger([project.id], { ...PR_MERGED, conditions: [{ field: 'base', op: 'is', values: ['develop'] }] })
+      await deliver('pull_request', closed(project, true))
+      expect(runsOf(trigger.id)).toHaveLength(0)
+    })
   })
 })

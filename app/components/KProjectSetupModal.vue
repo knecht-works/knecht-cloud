@@ -127,17 +127,18 @@ watch(step, () => {
 const canOpenStep = (i: number) => !project.value && i !== stepIndex.value && i <= reachedIndex.value
 const stepComplete = (i: number) => step.value === 'done' || (i !== stepIndex.value && i < reachedIndex.value)
 
-const { uploadKey, uploadUrl, settingsPath, upload: dumpUpload, progress: dumpProgress, uploaded: dumpUploaded } = useProjectDump(project)
+const { uploadKey, uploadUrl, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, uploaded: dumpUploaded } = useProjectDump(project)
 const { start: startUpload } = useUploads()
 // The finished upload carries the started import, so the progress goes on without a gap.
-watch(() => dumpUpload.value?.promise, (promise) => {
-  promise?.then(dumpUploaded, () => {})
+watch(dumpUpload, (started) => {
+  started?.promise.then(dumpUploaded, () => {})
 })
 onLiveTopics(() => project.value ? [liveTopics.project(project.value.id)] : [], async () => {
   if (project.value) project.value = await $fetch<ProjectRow>(`/api/projects/${project.value.id}`)
 })
 const doneText = computed(() => {
   if (dumpProgress.value) return null
+  if (dumpUploadError.value) return `Created without the dump. ${dumpUploadError.value}`
   if (project.value?.dbBase?.state === 'failed') return 'The database import failed. Open the project settings to see why and retry it.'
   return 'Test the boot now to see the live preview, or open the project to look around first.'
 })
@@ -349,7 +350,7 @@ watch(open, (isOpen) => {
               ref="dumpInput"
               type="file"
               class="hidden"
-              accept=".sql,.gz,.sql.gz,.zip,.bz2,.xz,.tar,.mysql"
+              accept=".sql,.gz,.zip"
               @change="pickDump"
             >
             <KInset

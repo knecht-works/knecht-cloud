@@ -1,7 +1,9 @@
+import { renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { setProjectDump, requireProject } from '#server/stores/projects'
-import { startDbBaseBuild } from '#server/daemon/db-base'
+import { projectUsesPostgres, startDbBaseBuild } from '#server/daemon/db-base'
+import { dumpRejection } from '#server/utils/dump'
 import { projectDumpDir, sanitizeFilename } from '#server/utils/storage'
 import { receiveUpload } from '#server/utils/upload'
 import { defineEventHandler, createError, getQuery } from 'h3'
@@ -20,7 +22,15 @@ export default defineEventHandler(async (event) => {
   }
 
   const filePath = join(projectDumpDir(id), sanitizeFilename(name))
-  if (!await receiveUpload(event, filePath)) return null
+  // Checked before it takes the name of the dump in use: a rejected upload must not replace that one.
+  const uploaded = `${filePath}.uploaded`
+  if (!await receiveUpload(event, uploaded)) return null
+  const rejected = await dumpRejection(uploaded, projectUsesPostgres(project))
+  if (rejected) {
+    rmSync(uploaded)
+    throw createError({ statusCode: 422, statusMessage: rejected })
+  }
+  renameSync(uploaded, filePath)
 
   setProjectDump(id, filePath)
   return startDbBaseBuild(id)

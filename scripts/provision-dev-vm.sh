@@ -19,7 +19,7 @@ export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
 
 echo "== packages"
 sudo apt-get update -qq
-sudo apt-get install -y -qq git acl jq sqlite3 curl ca-certificates >/dev/null
+sudo apt-get install -y -qq git acl jq sqlite3 curl ca-certificates ffmpeg >/dev/null
 if ! command -v gh >/dev/null; then
   sudo install -d -m 755 /etc/apt/keyrings
   curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null
@@ -30,6 +30,13 @@ fi
 if ! node --version 2>/dev/null | grep -q '^v24'; then
   curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - >/dev/null
   sudo apt-get install -y -qq nodejs >/dev/null
+fi
+# The Go helpers in cmd/ build with golang:1.25 in the Dockerfile.
+GO_VERSION=1.25.14
+if ! go version 2>/dev/null | grep -q "go$GO_VERSION "; then
+  sudo rm -rf /usr/local/go
+  curl -fsSL "https://go.dev/dl/go$GO_VERSION.linux-$(dpkg --print-architecture).tar.gz" | sudo tar -C /usr/local -xz
+  sudo ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
 fi
 id -nG | grep -qw docker || sudo usermod -aG docker "$USER"
 echo 'fs.inotify.max_user_watches = 1048576' | sudo tee /etc/sysctl.d/90-knecht.conf >/dev/null
@@ -50,6 +57,8 @@ done
 
 echo "== T3 Code (connect it afterwards with: t3 connect)"
 command -v t3 >/dev/null || npx -y t3 install
+# Chrome's sandbox for the browser of T3 (Ubuntu 24.04 restricts user namespaces), its libraries and fonts.
+t3 browser setup
 
 echo "== browser for screenshots"
 # The version the run sandboxes use (server/utils/agent-browser.ts).

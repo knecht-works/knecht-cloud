@@ -2,6 +2,7 @@ export const DEFAULT_STEP_TIMEOUT_SECONDS = 600
 export const STEP_TIMEOUT_DEFAULTS: Partial<Record<Step['type'], number>> = {
   'ai': 3600,
   'link-check': 1800,
+  'replace-db-base': 3600,
 }
 
 export function defaultStepTimeout(type: Step['type']): number {
@@ -48,6 +49,7 @@ export type Step = StepMeta & (
   | { type: 'create-commit', message: string }
   | { type: 'create-pr', title: string, body: string }
   | { type: 'comment-pr', body: string }
+  | { type: 'replace-db-base' }
 )
 
 export const COMPOSITE_CHILD_KEYS = {

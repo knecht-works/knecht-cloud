@@ -1,14 +1,14 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { execa } from 'execa'
 import ignore from 'ignore'
 import type { NewSession, Project } from '#server/db/schema'
 import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
 import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
-import { partialArchive, projectDumpDir, removePartialArchives, sessionArchiveDir, sessionCheckoutDir } from '#server/utils/storage'
+import { partialArchive, removePartialArchives, sessionArchiveDir, sessionCheckoutDir } from '#server/utils/storage'
 import { configureSessionEnv } from '#server/daemon/ddev'
-import { archiveDbVolume, archivedDbVolume, cloneDbBase, readyDbBase, restoreDbVolume, type ReadyDbBase } from '#server/daemon/db-base'
+import { archiveDbVolume, archivedDbVolume, cloneDbBase, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
 import { devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
 import { prepareSessionCheckout } from '#server/daemon/git'
 import { ensureWorkspaceUp, removeWorkspace, runOnCheckout } from '#server/daemon/workspace'
@@ -146,7 +146,6 @@ function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
 }
 
 export interface BootPlan {
-  dbFile: string | null
   dbBase?: ReadyDbBase | null
   dbArchive?: string | null
   projectCommands: string
@@ -196,11 +195,6 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     started = true
     const port = getSessionRow(sessionId)?.previewPort
     if (port != null) await stopDevServer(silentExec)
-    if (plan.dbFile) {
-      log(`\n▶ import-db (${basename(plan.dbFile)})\n`)
-      const code = await runExec(['ddev', 'import-db', `--file=${plan.dbFile}`])
-      if (code !== 0) throw new Error(`ddev import-db exited with code ${code}`)
-    }
     if (plan.projectCommands.trim()) log(`\nBoot commands (project settings):\n`)
     await runSetupCommands(plan.projectCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
     if (plan.stepCommands?.trim()) log(`\nAdditional setup commands (this workflow's boot step):\n`)
@@ -371,7 +365,7 @@ async function restore(sessionId: number, log: (text: string) => void, signal: A
   const bootStep = lastBootStep(sessionId)
   if (session.tier === 'preview' || bootStep) {
     await bootEnv(sessionId, {
-      ...await dbSource(sessionId, project),
+      ...await dbSource(sessionId, project, log, signal),
       projectCommands: bootStep ? project.bootCommands : '',
       stepCommands: bootStep?.commands,
     })
@@ -461,7 +455,7 @@ function rebootLostPreview(sessionId: number, log?: (text: string) => void): Pro
     const dir = sessionCheckoutDir(sessionId)
     if (existsSync(dir)) pinDevServerPort(sessionId, await configureEnv(dir, project, sessionId, session.urlMode ?? 'rewrite'))
     await bootEnv(sessionId, {
-      ...await dbSource(sessionId, project),
+      ...await dbSource(sessionId, project, log ?? (() => {}), operationSignal(sessionId)),
       projectCommands: project.bootCommands,
       stepCommands: lastBootStep(sessionId)?.commands,
       log,
@@ -707,7 +701,7 @@ async function snapshotDb(sessionId: number): Promise<void> {
     await archiveDbVolume(sessionId, sessionArchiveDir(sessionId))
   }
   catch {
-    // Restore falls back to the project's base or dump.
+    // Restore falls back to the project's base.
   }
 }
 
@@ -740,15 +734,14 @@ export async function reapExpiredArchives(): Promise<void> {
   }
 }
 
-async function dbSource(sessionId: number, project: Project): Promise<Pick<BootPlan, 'dbFile' | 'dbBase' | 'dbArchive'>> {
-  const dbArchive = archivedDbVolume(sessionArchiveDir(sessionId))
-  if (dbArchive) return { dbFile: null, dbArchive }
-  const archived = join(sessionArchiveDir(sessionId), 'db.sql.gz')
-  if (existsSync(archived)) return { dbFile: archived }
-  const dbBase = await readyDbBase(project.id, sessionCheckoutDir(sessionId))
-  if (dbBase) return { dbFile: null, dbBase }
-  const fallback = project.dbDumpPath && join(projectDumpDir(project.id), basename(project.dbDumpPath))
-  return { dbFile: fallback && existsSync(fallback) ? fallback : null }
+async function dbSource(sessionId: number, project: Project, log: (text: string) => void, signal: AbortSignal | undefined): Promise<Pick<BootPlan, 'dbBase' | 'dbArchive'>> {
+  const archiveDir = sessionArchiveDir(sessionId)
+  const dbArchive = archivedDbVolume(archiveDir)
+  if (dbArchive) return { dbArchive }
+  if (existsSync(join(archiveDir, 'db.sql.gz'))) {
+    log(`Archived db.sql.gz is no longer restored, starting from ${project.dbDumpPath ? 'the project\'s database' : 'an empty database'}\n`)
+  }
+  return { dbBase: project.dbDumpPath ? await sessionDbBase(project.id, sessionCheckoutDir(sessionId), log, signal) : null }
 }
 
 // After the session's row is deleted: what is still queued is refused, and the operation under way

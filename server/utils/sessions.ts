@@ -91,6 +91,14 @@ export function resolveObjectSession(project: Project, object: SessionObject | n
   return { session, objectId: object ? attachObject(session, object).id : null }
 }
 
+// Never opens a session and attaches nothing: a pull request that is closed by now must not reopen the session on its branch.
+export function existingObjectSession(project: Project, object: SessionObject | null, branch: string | null): ResolvedSession | null {
+  const row = object && findObjectRow(project.id, object)
+  if (row) return { session: requireSession(row.sessionId), objectId: row.id }
+  const working = object?.kind === 'pull_request' && branch ? findBranchSession(project, branch) : undefined
+  return working ? { session: working, objectId: null } : null
+}
+
 export function resolveSession(project: Project, object: SessionObject | null, branch: string | null): Session {
   return resolveObjectSession(project, object, branch).session
 }
