@@ -31,8 +31,9 @@ export function useProjectDump<T extends { id: number, dbDumpPath: string | null
   const uploadUrl = (file: File) => `/api/projects/${project.value?.id}/dump?name=${encodeURIComponent(file.name)}`
   const settingsPath = computed(() => `/projects/${project.value?.id}/settings`)
   const now = useNow()
-  const { find: findUpload } = useUploads()
+  const { find: findUpload, failure } = useUploads()
   const upload = computed(() => findUpload(uploadKey.value))
+  const uploadError = computed(() => failure(uploadKey.value))
 
   const progress = computed((): DumpProgress | null => {
     if (upload.value) {
@@ -99,5 +100,5 @@ export function useProjectDump<T extends { id: number, dbDumpPath: string | null
     else void cancelBase()
   }
 
-  return { dumpName, uploadKey, uploadUrl, settingsPath, upload, progress, uploaded, remove, rebuildBase, cancel }
+  return { dumpName, uploadKey, uploadUrl, settingsPath, upload, uploadError, progress, uploaded, remove, rebuildBase, cancel }
 }

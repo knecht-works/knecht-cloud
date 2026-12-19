@@ -131,7 +131,7 @@ async function setUrlMode(mode: 'env' | 'rewrite') {
   }
 }
 
-const { dumpName, uploadKey: dumpUploadKey, uploadUrl: dumpUploadUrl, settingsPath, upload: dumpUpload, progress: dumpProgress, uploaded: dumpUploaded, remove: removeDump, rebuildBase, cancel: cancelDump } = useProjectDump(project)
+const { dumpName, uploadKey: dumpUploadKey, uploadUrl: dumpUploadUrl, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, uploaded: dumpUploaded, remove: removeDump, rebuildBase, cancel: cancelDump } = useProjectDump(project)
 const startingBase = ref(false)
 async function startBase() {
   startingBase.value = true
@@ -361,6 +361,13 @@ watch(bootCommands, () => {
             color="neutral"
             size="sm"
           />
+          <p
+            v-if="dumpUploadError"
+            class="mt-1 wrap-break-word text-xs"
+            :style="{ color: 'var(--status-error)' }"
+          >
+            {{ dumpUploadError }}
+          </p>
         </KSettingRow>
         <KSettingRow
           label="Persistent folders"
