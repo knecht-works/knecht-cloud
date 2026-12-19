@@ -14,9 +14,11 @@ import { requireSession, updateSession } from '#server/stores/sessions'
 import { requireRun, sessionHasRunTitle } from '#server/stores/runs'
 import { createFollowup, updateFollowup } from '#server/stores/followups'
 import { createAgentItem } from '#server/stores/agent-items'
-import { defineEventHandler, createError, readBody, getHeader, readMultipartFormData } from 'h3'
+import { defineEventHandler, createError, readBody, getHeader, readFormData } from 'h3'
 import { requireIntParam, zodBadRequest } from '#server/utils/http'
 import { requireUserSession } from '#imports'
+
+const MAX_FOLLOWUP_BYTES = MAX_ATTACHMENTS * MAX_ATTACHMENT_BYTES + 1024 * 1024
 
 const bodySchema = z.object({
   prompt: z.string().trim().min(1),
@@ -127,11 +129,15 @@ async function readFollowupBody(event: Parameters<typeof readBody>[0]): Promise<
   if (!(getHeader(event, 'content-type') ?? '').startsWith('multipart/form-data')) {
     return { fields: (await readBody(event)) ?? {}, files: [] }
   }
+  // Refused before reading: the form parser holds the whole request in memory.
+  if (!(Number(getHeader(event, 'content-length')) <= MAX_FOLLOWUP_BYTES)) {
+    throw createError({ statusCode: 413, statusMessage: `At most ${MAX_ATTACHMENTS} files of ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB each per message` })
+  }
   const fields: Record<string, unknown> = {}
   const files: UploadedFile[] = []
-  for (const part of (await readMultipartFormData(event)) ?? []) {
-    if (part.filename) files.push({ filename: part.filename, type: part.type ?? '', data: part.data })
-    else if (part.name) fields[part.name] = part.data.toString()
+  for (const [name, value] of await readFormData(event)) {
+    if (typeof value === 'string') fields[name] = value
+    else files.push({ filename: value.name, type: value.type, data: Buffer.from(await value.arrayBuffer()) })
   }
   return { fields, files }
 }
