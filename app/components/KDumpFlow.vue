@@ -7,6 +7,7 @@ import { useUploads } from '~/composables/useUploads'
 import KAlertBanner from '~/components/KAlertBanner.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
 import KDumpTables from '~/components/KDumpTables.vue'
+import KIconButton from '~/components/KIconButton.vue'
 import KInset from '~/components/KInset.vue'
 import KSpinner from '~/components/KSpinner.vue'
 import { UButton, UIcon } from '#components'
@@ -91,11 +92,10 @@ defineExpose({
           v-if="dump.size"
           class="flex-none text-xs tabular-nums text-dimmed"
         >{{ formatBytes(dump.size) }}</span>
-        <UButton
+        <KIconButton
           size="xs"
-          color="neutral"
-          variant="subtle"
-          label="Replace"
+          icon="i-lucide-refresh-cw"
+          label="Replace dump"
           @click="input?.click()"
         />
       </KInset>
