@@ -47,6 +47,7 @@ steps:
       else:
         - bash:
             command: echo all good
+  - replace-db-base
   - create-branch:
       name: knecht/fix-{{ run.id }}
   - create-commit:
