@@ -1,13 +1,18 @@
-import { createError, defineEventHandler } from 'h3'
+import { z } from 'zod'
+import { createError, defineEventHandler, readBody } from 'h3'
 import { requireProject } from '#server/stores/projects'
 import { getSecurityPlan } from '#server/stores/security-plans'
-import { requireIntParam } from '#server/utils/http'
+import { requireIntParam, zodBadRequest } from '#server/utils/http'
 import { fixActions, projectChecks, securityInputs, securityTriggerOf } from '#server/utils/security'
 import { runSecurityTrigger } from '#server/utils/security-trigger'
 
-export default defineEventHandler((event) => {
+const bodySchema = z.object({ workflowId: z.number().int().optional() })
+
+export default defineEventHandler(async (event) => {
   const project = requireProject(requireIntParam(event))
-  const trigger = securityTriggerOf(project)
+  const result = bodySchema.safeParse(await readBody(event) ?? {})
+  if (!result.success) zodBadRequest(result.error, 'Invalid security run request')
+  const trigger = securityTriggerOf(project, result.data.workflowId)
   if (!trigger) throw createError({ statusCode: 409, statusMessage: 'No security workflow runs for this project' })
   const plan = getSecurityPlan(project.id)?.plan
   const checks = projectChecks(project)

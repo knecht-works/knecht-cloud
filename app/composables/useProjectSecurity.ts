@@ -33,8 +33,8 @@ export function useSecurityFix(id: number) {
     await navigateTo({ path: `/projects/${id}/sessions`, query: { run: String(runId) } })
   }, 'Could not start the fix')
 
-  const runWorkflow = () => run(async () => {
-    const { runId } = await $fetch(`/api/projects/${id}/security/run`, { method: 'POST' })
+  const runWorkflow = (workflowId: number) => run(async () => {
+    const { runId } = await $fetch(`/api/projects/${id}/security/run`, { method: 'POST', body: { workflowId } })
     await invalidate(liveTopics.runs)
     await navigateTo({ path: `/projects/${id}/sessions`, query: { run: String(runId) } })
   }, 'Could not run the workflow')
