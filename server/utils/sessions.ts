@@ -108,9 +108,14 @@ export function attachObject(session: Session, object: SessionObject): SessionOb
   const existing = findObjectRow(session.projectId, object)
   if (existing) return existing
   const row = insertObjectRow(session.id, session.projectId, object)
-  if (session.status === 'closed') updateSession(session.id, { status: 'open', closedAt: null })
+  if (session.status === 'closed') reopenSession(session)
   else sessionChanged(session.id)
   return row
+}
+
+// Work someone starts brings any session back, even one whose objects are all closed.
+export function reopenSession(session: Session): void {
+  if (session.status === 'closed') updateSession(session.id, { status: 'open', closedAt: null })
 }
 
 // A PR opened from a session belongs to its work; the webhook of the PR then finds this session.
@@ -137,8 +142,10 @@ export function setObjectlessSessionStatus(session: Session, status: 'open' | 'c
   return true
 }
 
+// Besides sessions without objects, one that work brought back after all its objects closed is closed by hand.
 export function markSessionDone(session: Session): boolean {
-  if (!setObjectlessSessionStatus(session, 'closed')) return false
+  if (listSessionObjectRows(session.id).some(r => r.status === 'open')) return false
+  if (session.status !== 'closed') updateSession(session.id, { status: 'closed', closedAt: new Date() })
   stopEnvIfDone(session.id)
   return true
 }

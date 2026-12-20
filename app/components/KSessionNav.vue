@@ -59,7 +59,8 @@ const rows = computed(() => props.groups.map((g) => {
     // Archived, stopped and closed are what almost every session ends as, so only the rest earn a badge.
     notable: status.dot !== 'neutral',
     closed: head.sessionStatus === 'closed',
-    manual: !g.objects.length,
+    // Reopen only for sessions without objects; Mark done also once all objects are closed, as work can bring such a session back.
+    toggles: head.sessionStatus === 'closed' ? !g.objects.length : g.objects.every(o => o.closed),
     ticket: ticket && { ...ticket, meta: sessionObjectMeta(ticket.integration, ticket.kind) },
     label: sessionLabel(g),
     branch: sessionBranch(g),
@@ -208,7 +209,7 @@ function enterRow(e: MouseEvent) {
             </div>
             <div
               class="flex flex-none items-center"
-              :class="r.manual ? 'group-focus-within:hidden group-hover:hidden' : ''"
+              :class="r.toggles ? 'group-focus-within:hidden group-hover:hidden' : ''"
             >
               <KStatusBadge
                 v-if="r.notable && r.group.sessionId !== selectedSessionId"
@@ -223,7 +224,7 @@ function enterRow(e: MouseEvent) {
               </UTooltip>
             </div>
             <KIconButton
-              v-if="r.manual"
+              v-if="r.toggles"
               size="xs"
               :icon="r.closed ? 'i-lucide-rotate-ccw' : 'i-lucide-check'"
               :label="r.closed ? 'Reopen' : 'Mark done'"
@@ -328,12 +329,12 @@ function enterRow(e: MouseEvent) {
             >{{ r.title }}</span>
             <div
               class="flex flex-none items-center gap-2.5"
-              :class="r.manual ? 'group-focus-within:hidden group-hover:hidden' : ''"
+              :class="r.toggles ? 'group-focus-within:hidden group-hover:hidden' : ''"
             >
               <span class="text-xs tabular-nums text-dimmed">{{ timeAgo(r.at).replace(' ago', '') }}</span>
             </div>
             <KIconButton
-              v-if="r.manual"
+              v-if="r.toggles"
               size="xs"
               icon="i-lucide-rotate-ccw"
               label="Reopen"
