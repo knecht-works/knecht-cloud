@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# CI runs this on every PR commit too, for agents that commit without local hooks.
+
+# A UTF-8 locale makes ${#subject} count characters, not bytes.
+export LC_ALL=C.UTF-8
+
+# `git commit -v` appends the diff below a scissors line; git strips it and the # lines afterwards.
+msg=$(sed '/^# -* >8 -*$/,$d' "$1" | grep -v '^#')
+subject=$(printf '%s\n' "$msg" | sed -n '1p')
+
+case "$subject" in
+  'Merge '* | 'Revert "'* | 'fixup! '* | 'squash! '* | 'amend! '* | 'Apply suggestion'*' from code review') exit 0 ;;
+esac
+
+errors=()
+if ! [[ "$subject" =~ ^(feat|fix|chore|refactor|test|docs|ci)(\([^\)]+\))?!?:\ [^\ ] ]]; then
+  errors+=("Subject must be '<type>: <subject>' with type feat, fix, chore, refactor, test, docs or ci (optionally scoped, '!' for breaking).")
+fi
+if [[ "$subject" =~ ^(feat|fix)[\(!:] ]] && [ "${#subject}" -ge 90 ]; then
+  errors+=("A feat/fix subject becomes a changelog line: ${#subject} characters, keep it under 90. Details go in the body.")
+fi
+if printf '%s\n' "$msg" | grep -qiE '^(co-authored-by:|[^[:alnum:]]*generated (with|by)).*(claude|anthropic|openai|chatgpt|codex|copilot|gemini|cursor|opencode|antigravity|devin|aider)'; then
+  errors+=("Remove the AI attribution (an AI Co-Authored-By trailer or a 'Generated with' line).")
+fi
+
+[ "${#errors[@]}" -eq 0 ] && exit 0
+
+echo "commit-msg: $subject" >&2
+printf '  - %s\n' "${errors[@]}" >&2
+echo "  Bypass in an emergency with git commit --no-verify." >&2
+exit 1
