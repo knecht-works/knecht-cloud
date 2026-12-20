@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Print the output of one of the session's containers, or the last boot's log.
+# The Knecht host reads it (server/routes/agent-bridge.post.ts).
+set -euo pipefail
+
+LIB=/usr/local/lib/knecht-bridge-lib
+[ -f "$LIB" ] || { echo "knecht-logs is not available: bridge lib not mounted" >&2; exit 1; }
+. "$LIB"
+
+usage() {
+  cat <<'EOF2'
+usage: knecht-logs [<source>] [--lines <n>|all]
+  <source>  web (default, includes the dev server), db or another service, boot (the last boot)
+  --lines   lines from the end, default 200
+EOF2
+  exit 2
+}
+
+source_name=""
+lines=200
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help) usage ;;
+    # --tail and -s are what `ddev logs` takes: the ddev shim passes its arguments on.
+    -n | --lines | --tail)
+      [ $# -ge 2 ] || usage
+      lines="$2"
+      shift 2
+      ;;
+    -s | --service)
+      [ $# -ge 2 ] || usage
+      source_name="$2"
+      shift 2
+      ;;
+    -*)
+      echo "knecht-logs: unknown option $1 (a log cannot be followed: read it again)" >&2
+      exit 2
+      ;;
+    *)
+      source_name="$1"
+      shift
+      ;;
+  esac
+done
+
+case "$lines" in
+  all) lines='"all"' ;;
+  '' | *[!0-9]*) usage ;;
+  # 08 is not a JSON number.
+  *) lines=$((10#$lines)) ;;
+esac
+
+[ -n "${KNECHT_BRIDGE_URL:-}" ] && [ -n "${KNECHT_BRIDGE_TOKEN:-}" ] && [ -n "${KNECHT_RUN_ID:-}" ] || {
+  echo "knecht-logs is not available in this run (bridge not configured)" >&2
+  exit 1
+}
+
+bridge_post "{\"op\":\"logs\",\"source\":$(json_escape "${source_name:-web}"),\"lines\":$lines}"

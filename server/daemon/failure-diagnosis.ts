@@ -3,7 +3,7 @@ import { defineAiFeature, runAiFeature } from '#server/utils/ai-feature'
 import { getRunView, setRunDiagnosis } from '#server/stores/runs'
 import { aiConnection } from '#server/utils/ai-connection'
 import { callTool, type ToolContext } from '#server/tools/registry'
-import { getRunLogTool, getRunTool, getStepLogTool } from '#server/tools/runs'
+import { getRunLogTool, getRunTool, getSessionLogsTool, getStepLogTool } from '#server/tools/runs'
 import { getWorkflowTool } from '#server/tools/workflows'
 import { isCompositeType, type Step } from '#shared/utils/workflow'
 
@@ -14,7 +14,7 @@ const diagnosis = defineAiFeature({
   id: 'failure-diagnosis',
   model: 'fast',
   instructions: DIAGNOSIS_INSTRUCTIONS,
-  tools: [getRunTool, getStepLogTool, getRunLogTool, getWorkflowTool],
+  tools: [getRunTool, getStepLogTool, getRunLogTool, getSessionLogsTool, getWorkflowTool],
   output: diagnosisSchema,
   maxSteps: 4,
 })

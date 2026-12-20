@@ -383,6 +383,7 @@ export function webVolumes(shared?: SharedFolderConfig): string[] {
     { host: join(tools, 'knecht-status'), dest: '/usr/local/bin/knecht-status' },
     { host: join(tools, 'knecht-object'), dest: '/usr/local/bin/knecht-object' },
     { host: join(tools, 'knecht-preview'), dest: '/usr/local/bin/knecht-preview' },
+    { host: join(tools, 'knecht-logs'), dest: '/usr/local/bin/knecht-logs' },
     { host: join(tools, 'knecht-forward'), dest: '/usr/local/bin/knecht-forward' },
     { host: join(tools, 'knecht-run'), dest: '/usr/local/bin/knecht-run' },
     { host: join(tools, 'knecht-bridge-lib'), dest: '/usr/local/lib/knecht-bridge-lib' },

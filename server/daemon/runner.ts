@@ -174,8 +174,12 @@ async function execRun(runId: number, project: Project): Promise<void> {
     if (dir) updateRun(runId, { endSha: await checkoutHead(dir) })
     log(cancelled ? `\n✗ Cancelled\n` : `\n✗ ${(e as Error).message}\n`)
     finishRun(runId, cancelled ? 'cancelled' : 'failed')
-    if (!cancelled && unattended) stopUnattendedEnv(session)
-    if (!cancelled) void diagnoseRunFailure(runId)
+    if (!cancelled) {
+      // The diagnosis reads the output of the env's containers, which the stop removes.
+      void diagnoseRunFailure(runId).finally(() => {
+        if (unattended && getSessionRow(session.id)) stopUnattendedEnv(session)
+      })
+    }
     const holder = await handBackObject(session, runId, project, log)
     if (!cancelled) await notifyRunFinished(runId, project, session, 'failed', log, holder)
     if (cancelled) stopCancelledEnv(session)

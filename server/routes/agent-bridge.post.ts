@@ -20,6 +20,7 @@ import { getWorkflowRow } from '#server/stores/workflows'
 import { getSessionRow, isBaseBranch, sessionBase, updateSession } from '#server/stores/sessions'
 import { createFollowup, getRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
 import { latestSessionRun, getRunningSessionRun, updateRun, appendRunLog } from '#server/stores/runs'
+import { logLinesSchema, readSessionLogs } from '#server/utils/session-logs'
 import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody } from 'h3'
 
 // POST /agent-bridge → what the in-sandbox agent can NOT do on its own.
@@ -41,6 +42,8 @@ import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody }
 //     its runs out (workflows.repliesEnabled). The bridge is where the
 //     boundary is enforced: a raw provider token could not be narrowed to
 //     "comment, label, transition, nothing else".
+//   - `logs` (knecht-logs): the output of the session's containers, which
+//     docker keeps on the host, and the last boot's log.
 //   - `preview` (knecht-preview): queues an agent follow-up that boots the
 //     session's preview and then continues the agent's work. The boot
 //     replaces the workspace the agent runs in, so it cannot happen mid-turn.
@@ -60,6 +63,7 @@ const bodySchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('status'), status: z.string().min(1), on: z.string().min(1).optional() }),
   z.object({ op: z.literal('context'), key: z.string().min(1).optional() }),
   z.object({ op: z.literal('preview'), task: z.string().optional() }),
+  z.object({ op: z.literal('logs'), source: z.string().min(1).default('web'), lines: logLinesSchema }),
 ])
 
 // Replies are plain text: the CLI prints the body verbatim to the agent, and
@@ -149,6 +153,15 @@ export default defineEventHandler(async (event) => {
         const did = await viaIntegration(() => moveToStatus(integration, project, object, body.status))
         log(`\nagent-status: ${did} on ${label}\n`)
         return reply(event, 200, `${did} on ${label}`)
+      }
+      case 'logs': {
+        const { text, sources } = await readSessionLogs(sessionId, body.source, body.lines)
+        if (text === null) {
+          throw new BridgeError(sources.length
+            ? `this session has no '${body.source}' log. It has: ${sources.join(', ')}`
+            : 'this session has no logs yet: it has not booted a preview')
+        }
+        return reply(event, 200, text || `the '${body.source}' log is empty`)
       }
       case 'preview': {
         if (session.tier === 'preview') return reply(event, 200, 'this session already has a preview: `ddev describe` shows it')

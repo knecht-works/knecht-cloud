@@ -42,6 +42,9 @@ vi.mock('#server/integrations/jira/api', async importOriginal => ({
   },
 }))
 
+const diagnosis = vi.hoisted(() => ({ pending: null as Promise<void> | null }))
+vi.mock('#server/daemon/failure-diagnosis', () => ({ diagnoseRunFailure: () => Promise.resolve(diagnosis.pending) }))
+
 const { startRun, cancelRun } = await import('#server/daemon/runner')
 const { jiraConnection } = await import('#server/integrations/jira/credentials')
 
@@ -241,6 +244,26 @@ describe('runner', () => {
     await sleep(100)
     expect(getRun(run.id).status).toBe('success')
     expect(getSessionRow(byHand.id).envState).toBe('up')
+  })
+
+  it('keeps the environment of a failed schedule run until the failure is diagnosed', async () => {
+    const workflow = db.insert(schema.workflows).values({ name: 'hourly', steps: [] }).returning().get()
+    const schedule = db.insert(schema.triggers).values({ source: 'schedule', cron: '*/15 * * * *', workflowId: workflow.id, projectIds: [] }).returning().get()
+    let diagnosed!: () => void
+    diagnosis.pending = new Promise((resolve) => {
+      diagnosed = resolve
+    })
+
+    try {
+      const { run } = await execute([{ type: 'bash', id: 'boom', command: 'exit 1' }], { trigger: 'schedule', triggerId: schedule.id })
+      await sleep(20)
+      expect(getSessionRow(run.sessionId).envState).toBe('up')
+      diagnosed()
+      await vi.waitFor(() => expect(getSessionRow(run.sessionId).envState).toBe('stopped'))
+    }
+    finally {
+      diagnosis.pending = null
+    }
   })
 
   it('applies a changed environment definition to a code session by dropping its workspace', async () => {
