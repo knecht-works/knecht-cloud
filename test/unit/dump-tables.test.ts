@@ -104,7 +104,7 @@ describe('classifyTables', () => {
     expect(result.other.map(t => t.name).sort()).toEqual(harmless.map(c => `t_${c}`).sort())
   })
 
-  it('groups tables with personal or password columns or email rows, largest first', () => {
+  it('groups tables with personal or password columns or email rows, by name', () => {
     const result = classifyTables(scan(
       table('newsletter', ['id', 'email'], 10),
       table('orders', ['id', 'billing_email', 'ipAddress', 'firstName', 'last_name', 'street'], 500),
@@ -132,15 +132,15 @@ describe('classifyTables', () => {
     ])
   })
 
-  it('keeps ephemeral tables before personal data in group order', () => {
+  it('keeps personal data before ephemeral tables in group order', () => {
     const result = classifyTables(scan(
-      table('users', ['id', 'email', 'password']),
       table('sessions', ['id', 'ip_address']),
+      table('users', ['id', 'email', 'password']),
       table('posts'),
     ))
-    expect(result.groups.map(g => g.id)).toEqual(['ephemeral', 'personal'])
-    expect(result.groups[0]!.tables.map(t => t.name)).toEqual(['sessions'])
-    expect(result.groups[1]!.tables.map(t => t.name)).toEqual(['users'])
+    expect(result.groups.map(g => g.id)).toEqual(['personal', 'ephemeral'])
+    expect(result.groups[0]!.tables.map(t => t.name)).toEqual(['users'])
+    expect(result.groups[1]!.tables.map(t => t.name)).toEqual(['sessions'])
     expect(result.other.map(t => t.name)).toEqual(['posts'])
   })
 

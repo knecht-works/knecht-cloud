@@ -121,7 +121,7 @@ export function classifyTables(scan: { tables: ScannedDumpTable[], complete: boo
     byGroup.set(group, list)
     list.push({ name: table.name, bytes: table.bytes, ...(reason && { reason }) })
   }
-  const sorted = (group: Group) => (byGroup.get(group) ?? []).sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name))
+  const sorted = (group: Group) => (byGroup.get(group) ?? []).sort((a, b) => a.name.localeCompare(b.name))
   return {
     complete: scan.complete,
     groups: DUMP_TABLE_GROUPS.flatMap(({ id }) => byGroup.has(id) ? [{ id, tables: sorted(id) }] : []),
