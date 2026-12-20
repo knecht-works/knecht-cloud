@@ -135,16 +135,4 @@ export default defineNuxtConfig({
       stylistic: true,
     },
   },
-
-  // Bundle only the icons referenced in source instead of shipping full @iconify-json/* sets into Nitro.
-  icon: {
-    provider: 'none',
-    serverBundle: false,
-    clientBundle: {
-      scan: {
-        globInclude: ['**/*.{vue,ts}'],
-        globExclude: ['node_modules', 'dist', 'build', 'coverage', 'test', 'tests', 'server', '.*'],
-      },
-    },
-  },
 })
