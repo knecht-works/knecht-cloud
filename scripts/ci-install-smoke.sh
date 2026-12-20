@@ -21,8 +21,19 @@ if [ -n "${SMOKE_TAKEN_UID:-}" ]; then
 fi
 
 echo "▶ Installing $FROM_REF"
-curl -fsSL "https://raw.githubusercontent.com/$REPO/$FROM_REF/scripts/install.sh" \
-  | KNECHT_DOMAIN=knecht.invalid KNECHT_REF="$FROM_REF" bash
+if ! curl -fsSL "https://raw.githubusercontent.com/$REPO/$FROM_REF/scripts/install.sh" \
+  | KNECHT_DOMAIN=knecht.invalid KNECHT_REF="$FROM_REF" bash; then
+  # Hosted runners sometimes hold port 443 for a moment, failing the installer's
+  # last step (`docker compose up`); anything else fails the retry too.
+  [ -f /opt/knecht/.env ] || exit 1
+  echo "::warning::Install failed; listeners on 80/443:"
+  ss -ltnp '( sport = :80 or sport = :443 )'
+  for i in $(seq 1 30); do
+    ss -Hltn '( sport = :80 or sport = :443 )' | grep -q . || break
+    sleep 2
+  done
+  docker compose --project-directory /opt/knecht up -d
+fi
 
 KNECHT_UID=$(sed -n 's/^KNECHT_UID=//p' /opt/knecht/.env)
 KNECHT_UID=${KNECHT_UID:-1000}
