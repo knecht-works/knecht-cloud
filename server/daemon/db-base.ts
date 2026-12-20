@@ -267,7 +267,9 @@ export function replaceDbBaseWithSession(sessionId: number, log: (text: string) 
 // boot imports the project's dump as before. After a failed emptying it is not: a boot must not import the rows the
 // user chose to remove.
 function replacementFailed({ sessionId, prior }: DbBaseReplacement, error: string): DbBase {
-  const base = !prior || failureOnly(prior) ? { state: 'failed' as const, error, ...(sessionId !== undefined && { interrupted: true as const }) } : prior
+  // A failure that refused boots keeps refusing them: only a copy that started from none, or from another failed copy, lets a boot import the dump.
+  const interrupted = sessionId !== undefined && (!prior || (prior.state === 'failed' && !!prior.interrupted))
+  const base = !prior || failureOnly(prior) ? { state: 'failed' as const, error, ...(interrupted && { interrupted: true as const }) } : prior
   return { ...base, replaceFailed: { sessionId, error } }
 }
 

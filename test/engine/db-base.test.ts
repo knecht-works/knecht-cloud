@@ -389,6 +389,8 @@ describe('replaceDbBaseWithSession', () => {
   it.each([
     ['never had a base', null, { state: 'failed', error: 'boom: the import broke', interrupted: true }],
     ['failed its import', { state: 'failed', error: 'ERROR 1064' }, { state: 'failed', error: 'ERROR 1064' }],
+    ['failed to empty tables without a base, so boots stay refused', { state: 'failed', error: 'boom', replaceFailed: { error: 'boom' } }, { state: 'failed', error: 'boom: the import broke' }],
+    ['failed an earlier copy without a base', { state: 'failed', error: 'old', interrupted: true, replaceFailed: { sessionId: 99, error: 'old' } }, { state: 'failed', error: 'boom: the import broke', interrupted: true }],
   ] as const)('records why it failed for a project that %s', async (_case, prior, kept) => {
     const project = projectWithDump()
     setProjectDbBase(project.id, prior)
@@ -728,6 +730,17 @@ describe('emptyDumpTables', () => {
     await expect(sessionDbBase(project.id, checkout('name: site\n'), () => {})).rejects.toThrow('Dump import failed: boom')
     expect(commands.filter(c => c === 'ddev import-db')).toHaveLength(imports)
     expect(getProject(project.id)!.dbBase).toEqual(failed)
+  })
+
+  it('refuses boots after an emptying fails without a base, even if a failed session copy came first', async () => {
+    const project = projectWithDump('site.sql.gz', DUMP)
+    const dump = { path: join(projectDumpDir(project.id), 'site.sql.gz'), name: 'site.sql.gz' }
+    setProjectDbBase(project.id, { state: 'failed', error: 'old', interrupted: true, replaceFailed: { sessionId: 99, error: 'old' } })
+    dbTables = { entries: ['id'] }
+    stillFilled.add('`entries`')
+    emptyDumpTables(getProject(project.id)!, dump, ['entries'])
+    const error = 'entries still has rows after it was emptied.'
+    expect(await settled(project.id)).toEqual({ state: 'failed', error, replaceFailed: { error } })
   })
 
   it('reports the new error when the retry of a failed emptying that left no base fails too', async () => {
