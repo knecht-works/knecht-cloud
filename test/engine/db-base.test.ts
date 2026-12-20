@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib'
 import AdmZip from 'adm-zip'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeProject, makeSession } from '../helpers/db'
+import { emptyingFailed } from '#shared/utils/dump-tables'
 
 const commands: string[] = []
 const failing = new Set<string>()
@@ -290,14 +291,14 @@ describe('startDbBaseBuild', () => {
     failing.add('ddev import-db')
     startDbBaseBuild(project.id)
     const builder = builderOf(project.id)
-    expect((await settled(project.id)).dbBuild).toEqual({ from: 'dump', state: 'failed', error: 'boom: the import broke' })
+    expect((await settled(project.id)).dbBuild).toEqual({ from: 'dump', state: 'failed', error: 'boom: the import broke', step: 'importing' })
     expect(commands).toContain(`ddev delete --omit-snapshot -y ${builder}`)
   })
 
   it('says so when the dump file is gone', async () => {
     const project = makeProject({ dbDumpPath: '/elsewhere/gone.sql', ddevEnv: { webserver: null, phpVersion: null, dbType: null, dbVersion: null, nodeVersion: null, packageManager: null } })
     startDbBaseBuild(project.id)
-    expect((await settled(project.id)).dbBuild).toEqual({ from: 'dump', state: 'failed', error: 'The dump file is gone from the server. Upload it again.' })
+    expect((await settled(project.id)).dbBuild).toEqual({ from: 'dump', state: 'failed', error: 'The dump file is gone from the server. Upload it again.', step: 'starting' })
   })
 
   it('drops the base of the dump it imports again right away', async () => {
@@ -527,7 +528,7 @@ describe('emptyDumpTables', () => {
     return { project, dump: join(projectDumpDir(project.id), 'site.sql.gz') }
   }
 
-  const failedEmptying = (error: string) => ({ from: 'dump', state: 'failed', error } as const)
+  const failedEmptying = (error: string) => ({ from: 'dump', state: 'failed', error, step: 'emptying' } as const)
 
   it('empties the selected tables in a copy of the base, checks them and makes the export the dump', async () => {
     const { project } = projectWithBase('backup.zip')
@@ -715,6 +716,17 @@ describe('emptyDumpTables', () => {
     await expect(sessionDbBase(project.id, site(), () => {})).rejects.toThrow(`Dump import failed: ${error}`)
     expect(readFileSync(dump)).toEqual(DUMP)
     expect(commands.some(c => c.startsWith('ddev delete --omit-snapshot -y knecht-base-'))).toBe(true)
+  })
+
+  it('fails the first import as an import, not an emptying, when the dump itself breaks after tables were chosen', async () => {
+    const { project } = projectWithoutBase()
+    failing.add('ddev import-db')
+    startDbBaseBuild(project.id)
+    emptyDumpTables(project.id, ['entries'])
+    const { dbBuild, dbEmptyTables } = await settled(project.id)
+    expect(dbBuild).toMatchObject({ state: 'failed', step: 'importing' })
+    expect(emptyingFailed(dbBuild)).toBe(false)
+    expect(dbEmptyTables).toEqual(['entries'])
   })
 
   it.each([

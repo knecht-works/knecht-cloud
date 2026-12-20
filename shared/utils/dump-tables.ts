@@ -20,6 +20,11 @@ export interface DumpTables {
   other: DumpTable[]
 }
 
+// The emptying ends with the export of the emptied database, so a failed export is part of it.
+export function emptyingFailed(build: { from: string, state: string, step?: string } | null | undefined): boolean {
+  return build?.from === 'dump' && build.state === 'failed' && (build.step === 'emptying' || build.step === 'exporting')
+}
+
 /** The size of a table's rows: a table with a few rows must not read like an empty one. */
 export function formatRowBytes(bytes: number): string {
   if (!bytes) return '0 KB'

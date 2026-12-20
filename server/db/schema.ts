@@ -34,7 +34,7 @@ export type DbBuildSource = { from: 'dump', first?: true } | { from: 'session', 
 
 export type DbBuild = DbBuildSource & (
   | { state: 'running', builder: string, step: DbBuildStep, importingSince?: string, percent?: number }
-  | { state: 'failed', error: string, interrupted?: true }
+  | { state: 'failed', error: string, step?: DbBuildStep, interrupted?: true }
 )
 
 export const projects = sqliteTable('projects', {

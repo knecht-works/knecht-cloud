@@ -8,7 +8,8 @@ import { ref, computed, useTemplateRef, watch, watchEffect } from 'vue'
 import { useFetch, navigateTo, $fetch } from '#imports'
 import { useBranchPicker } from '~/composables/useBranchPicker'
 import { useProjects } from '~/composables/useProjects'
-import { buildEmpties, useProjectDump, type DumpProject } from '~/composables/useProjectDump'
+import { useProjectDump, type DumpProject } from '~/composables/useProjectDump'
+import { emptyingFailed } from '#shared/utils/dump-tables'
 import { useUploads } from '~/composables/useUploads'
 import { showingDbImport } from '~/composables/useDbImportToasts'
 import { onLiveTopics } from '~/composables/useLiveTopics'
@@ -138,7 +139,7 @@ const doneText = computed(() => {
   if (dumpProgress.value) return null
   if (dumpUploadError.value) return `Created without the dump. ${dumpUploadError.value}`
   if (project.value?.dbBuild?.state === 'failed') {
-    return buildEmpties(project.value)
+    return emptyingFailed(project.value.dbBuild)
       ? 'Emptying the tables failed. Open the project settings to see why and try again.'
       : 'The database import failed. Open the project settings to see why and retry it.'
   }
