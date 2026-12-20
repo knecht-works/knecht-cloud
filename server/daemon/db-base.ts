@@ -235,7 +235,7 @@ export function cancelDbBaseBuild(projectId: number): void {
   }
   if (base?.state === 'building' && base.replacing) {
     cancels.get(base.builder)?.abort()
-    advanceProjectDbBase(projectId, base.builder, base.replacing.prior && { ...base.replacing.prior, replaceFailed: undefined })
+    advanceProjectDbBase(projectId, base.builder, restored(base.replacing.prior))
     return
   }
   dropDbBase(projectId)
@@ -267,7 +267,19 @@ export function replaceDbBaseWithSession(sessionId: number, log: (text: string) 
 // boot imports the project's dump as before. After a failed emptying it is not: a boot must not import the rows the
 // user chose to remove.
 function replacementFailed({ sessionId, prior }: DbBaseReplacement, error: string): DbBase {
-  return { ...(prior ?? { state: 'failed', error, ...(sessionId !== undefined && { interrupted: true }) }), replaceFailed: { sessionId, error } }
+  const base = !prior || failureOnly(prior) ? { state: 'failed' as const, error, ...(sessionId !== undefined && { interrupted: true as const }) } : prior
+  return { ...base, replaceFailed: { sessionId, error } }
+}
+
+// A failed replacement that left no base: the failure is all there is.
+function failureOnly(base: SettledDbBase): boolean {
+  return base.state === 'failed' && !!base.replaceFailed
+}
+
+// A cancel puts back the base the replacement started from. A failure-only one comes back whole, so a boot still
+// refuses it instead of importing the rows an emptying was meant to remove.
+function restored(prior: SettledDbBase | null): SettledDbBase | null {
+  return prior && (failureOnly(prior) ? prior : { ...prior, replaceFailed: undefined })
 }
 
 async function buildDbBaseFromSession(project: Project, builder: string, replacing: DbBaseReplacement & { sessionId: number }, log: (text: string) => void): Promise<void> {
@@ -303,7 +315,7 @@ async function buildDbBaseFromSession(project: Project, builder: string, replaci
     rmSync(exporting, { force: true })
     rmSync(dump, { force: true })
     if (cancel.signal.aborted) {
-      advanceProjectDbBase(project.id, builder, prior && { ...prior, replaceFailed: undefined })
+      advanceProjectDbBase(project.id, builder, restored(prior))
       throw new Error('Cancelled', { cause: e })
     }
     const error = failureLine(e)
@@ -519,11 +531,6 @@ function emptyingFailed(base: DbBase | null | undefined): base is SettledDbBase 
   return !!base && base.state !== 'building' && !!base.replaceFailed && base.replaceFailed.sessionId === undefined
 }
 
-// A failed emptying without a base to go back to has the failure as its whole state.
-function withoutFailure(base: SettledDbBase): SettledDbBase | null {
-  return base.state === 'failed' ? null : { ...base, replaceFailed: undefined }
-}
-
 // Until the emptied database is exported, the project keeps the base and the dump it had:
 // a failure, a cancel or a restart of Knecht leaves both as they were.
 export function emptyDumpTables(project: Project, dump: DumpFile, tables: string[]): Project | undefined {
@@ -535,7 +542,7 @@ export function emptyDumpTables(project: Project, dump: DumpFile, tables: string
     advanceProjectDbBase(project.id, base.builder, { ...base, replacing: job.replacing, emptying: tables.length })
     return getProject(project.id)
   }
-  const prior = emptyingFailed(base) ? withoutFailure(base) : base ?? null
+  const prior = emptyingFailed(base) && !failureOnly(base) ? { ...base, replaceFailed: undefined } : base ?? null
   const builder = `${DB_BASE_PREFIX}${project.id}-${Date.now().toString(36)}`
   const job: EmptyJob = { tables, dump, replacing: { prior } }
   emptyJobs.set(builder, job)
@@ -610,7 +617,7 @@ async function buildEmptiedDbBase(project: Project, builder: string, job: EmptyJ
     await execa('ddev', ['delete', '--omit-snapshot', '-y', builder], { cwd: dir, env: DDEV_ENV }).catch(() => {})
     if (volume) await removeVolumes([volume])
     rmSync(exportingPath(project.id, job, builder), { force: true })
-    advanceProjectDbBase(project.id, builder, cancel.signal.aborted ? prior && { ...prior, replaceFailed: undefined } : replacementFailed(job.replacing, failureLine(e)))
+    advanceProjectDbBase(project.id, builder, cancel.signal.aborted ? restored(prior) : replacementFailed(job.replacing, failureLine(e)))
   }
   finally {
     rmSync(dir, { recursive: true, force: true })
