@@ -246,20 +246,29 @@ describe('runner', () => {
     expect(getSessionRow(byHand.id).envState).toBe('up')
   })
 
-  it('keeps the environment of a failed schedule run until the failure is diagnosed', async () => {
+  it('keeps the environment of a failed unattended run until the failure is diagnosed', async () => {
+    const project = makeProject()
     const workflow = db.insert(schema.workflows).values({ name: 'hourly', steps: [] }).returning().get()
     const schedule = db.insert(schema.triggers).values({ source: 'schedule', cron: '*/15 * * * *', workflowId: workflow.id, projectIds: [] }).returning().get()
+    const merged = makeTrigger('github', [project.id], { kind: 'pull_request', event: { type: 'merged' }, conditions: [] })
+    const closed = makeSession(project, { status: 'closed' })
+    attachTestObject(closed.id, { integration: 'github', kind: 'pull_request', key: '11', status: 'closed' })
+    const steps: Step[] = [{ type: 'bash', id: 'boom', command: 'exit 1' }]
+    const runs = [
+      makeRun(project, steps, { trigger: 'schedule', triggerId: schedule.id }),
+      makeRun(project, steps, { sessionId: closed.id, trigger: 'github', triggerId: merged.id }),
+    ]
     let diagnosed!: () => void
     diagnosis.pending = new Promise((resolve) => {
       diagnosed = resolve
     })
 
     try {
-      const { run } = await execute([{ type: 'bash', id: 'boom', command: 'exit 1' }], { trigger: 'schedule', triggerId: schedule.id })
+      for (const run of runs) await startRun(run.id, project)
       await sleep(20)
-      expect(getSessionRow(run.sessionId).envState).toBe('up')
+      expect(runs.map(run => getSessionRow(run.sessionId).envState)).toEqual(['up', 'up'])
       diagnosed()
-      await vi.waitFor(() => expect(getSessionRow(run.sessionId).envState).toBe('stopped'))
+      await vi.waitFor(() => expect(runs.map(run => getSessionRow(run.sessionId).envState)).toEqual(['stopped', 'stopped']))
     }
     finally {
       diagnosis.pending = null
