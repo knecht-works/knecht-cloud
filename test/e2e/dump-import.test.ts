@@ -168,7 +168,7 @@ describe('import of a database dump', () => {
   // fails this test, and then the import has to end 'ready'.
   it('fails on a mariadb-dump 11 dump for MariaDB 10.4 with the database\'s own error', { timeout: IMPORT_DEADLINE_MS + 60_000 }, async () => {
     const row = await importDump('mariadb-dump-11.sql', fixture('mariadb-dump-11.sql'), 'mariadb:10.4')
-    expect(row.dbBuild).toEqual({ from: 'dump', state: 'failed', error: 'ERROR at line 1: Unknown command \'\\-\'.' })
+    expect(row.dbBuild).toEqual({ from: 'dump', state: 'failed', error: 'ERROR at line 1: Unknown command \'\\-\'.', step: 'importing' })
   })
 
   it('refuses a dump of the other database type on upload', async () => {
