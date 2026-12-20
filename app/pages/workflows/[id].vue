@@ -235,11 +235,6 @@ const togglingEnabled = ref(false)
 async function toggleEnabled() {
   if (!saved.value || togglingEnabled.value) return
   const turningOn = !saved.value.enabled
-  if (turningOn && !valid.value) {
-    submitted.value = true
-    issuesOpen.value = true
-    return
-  }
   togglingEnabled.value = true
   try {
     if (turningOn) await draftSave.flush()
@@ -812,16 +807,12 @@ const pr = computed(() => {
                   class="flex items-center justify-between gap-3 bg-(--status-orange-bg) px-4 py-2 text-sm"
                 >
                   <span class="tabular-nums text-(--status-orange)">Paused: triggers won’t fire</span>
-                  <UTooltip
-                    :text="valid ? 'Enable triggers' : 'Finish the step config first'"
-                  >
-                    <KToggle
-                      :active="false"
-                      :disabled="togglingEnabled"
-                      aria-label="Enable triggers"
-                      @toggle="toggleEnabled"
-                    />
-                  </UTooltip>
+                  <KToggle
+                    :active="false"
+                    :disabled="togglingEnabled"
+                    aria-label="Enable triggers"
+                    @toggle="toggleEnabled"
+                  />
                 </div>
 
                 <div
