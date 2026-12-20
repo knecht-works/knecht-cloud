@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import type { ProjectPlan } from '@knecht-works/bote'
-import { callRoute } from '../helpers/routes'
+import type { EventHandler } from 'h3'
+import { callRoute, type RouteCall } from '../helpers/routes'
 import { getRun, makeProject } from '../helpers/db'
 
 vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
@@ -34,7 +35,7 @@ function securityTrigger(projectId: number, workflow: Partial<typeof schema.work
   return { workflow: row, trigger }
 }
 
-const call = (handler: typeof fix, id: number, body?: unknown) => callRoute(handler, { route: '/projects/:id/security', path: `/projects/${id}/security`, body })
+const call = (handler: EventHandler, id: number, body?: RouteCall['body']) => callRoute(handler, { route: '/projects/:id/security', path: `/projects/${id}/security`, body })
 const runsOf = (projectId: number) => db.select().from(schema.runs).where(eq(schema.runs.projectId, projectId)).all()
 
 describe('POST /api/projects/:id/security/fix', () => {
