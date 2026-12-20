@@ -99,7 +99,7 @@ watch(form, () => {
       label="Share links"
       :hint="project
         ? 'How long a copied share link lets people in without a login. Empty uses the global default.'
-        : 'How long a copied share link lets people in without a login. Copying it again starts the time over. Empty means as long as possible: the live and stopped time together, so a stopped preview starts again in seconds when someone opens the link.'"
+        : 'How long a copied share link lets people in without a login. Copying it again restarts the time. Empty keeps it valid as long as the preview can wake up.'"
       :preset="preset('shareLinkHours')"
     >
       <KUnitInput

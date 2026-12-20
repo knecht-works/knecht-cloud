@@ -44,7 +44,6 @@ async function runGc() {
   <div>
     <KTopBar
       title="System"
-      sub="Host daemon, sandbox runtime and running containers."
     />
 
     <KHostResources />

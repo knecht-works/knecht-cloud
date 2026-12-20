@@ -29,8 +29,8 @@ const ENV_FIELDS: { key: EnvKey, label: string, unit: string, hint: string, auto
   { key: 'idleStopMinutes', label: 'Live → stopped', unit: 'min', hint: 'An unused live session still holds a container and server memory. After this long it\'s stopped. Opening it again takes seconds, nothing is lost.' },
   { key: 'previewRetentionDays', label: 'Stopped → archived', unit: 'days', hint: 'Checkout and containers are deleted, a small snapshot of the code changes (and a preview\'s database) is kept. Restoring a preview takes a few minutes. 0 never archives.' },
   { key: 'archiveRetentionDays', label: 'Archived → deleted', unit: 'days', hint: 'The archive is deleted for good. Only running the workflow again brings the run back. 0 never deletes.' },
-  { key: 'maxConcurrentRuns', label: 'Parallel runs', unit: 'runs', auto: 'maxConcurrentRuns', hint: 'How many workflow runs execute at once. Further runs wait in the queue. Each run reserves memory, so fewer runs leave room for more previews. Leave empty to let Knecht derive it from the server\'s memory.' },
-  { key: 'maxRunningPreviews', label: 'Running previews', unit: 'previews', auto: 'maxRunningPreviews', hint: 'How many previews stay live at once. At the limit, starting another stops the one unused the longest. It wakes on its next visit, nothing is lost. Leave empty to use the memory the runs leave free.' },
+  { key: 'maxConcurrentRuns', label: 'Parallel runs', unit: 'runs', auto: 'maxConcurrentRuns', hint: 'How many workflow runs execute at once. Further runs wait in the queue. Empty derives it from the server\'s memory.' },
+  { key: 'maxRunningPreviews', label: 'Running previews', unit: 'previews', auto: 'maxRunningPreviews', hint: 'How many previews stay live at once. Beyond that, the one unused the longest stops until its next visit. Empty uses the memory the runs leave free.' },
 ]
 
 function isEmpty(v: unknown): boolean {
