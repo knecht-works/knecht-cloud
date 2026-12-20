@@ -48,8 +48,6 @@ function toggle(id: string) {
 }
 
 const filter = ref('')
-// A dump of a multisite holds thousands of tables: more rows than a browser draws without a pause.
-const SHOWN = 200
 const totalTables = computed(() => sections.value.reduce((sum, section) => sum + section.tables.length, 0))
 const query = computed(() => filter.value.trim().toLowerCase())
 const visibleSections = computed(() => {
@@ -59,7 +57,6 @@ const visibleSections = computed(() => {
     .filter(section => section.tables.length)
 })
 const isOpen = (section: Section) => !!query.value || !closed.has(section.id)
-const shown = (section: Section) => section.pick === 'single' ? section.tables.slice(0, SHOWN) : section.tables
 </script>
 
 <template>
@@ -123,7 +120,7 @@ const shown = (section: Section) => section.pick === 'single' ? section.tables.s
         >
           <ul>
             <li
-              v-for="table in shown(section)"
+              v-for="table in section.tables"
               :key="table.name"
               class="flex min-h-7 items-center gap-2"
               :title="table.reason"
@@ -138,12 +135,6 @@ const shown = (section: Section) => section.pick === 'single' ? section.tables.s
               <span class="ms-auto flex-none text-xs tabular-nums text-muted">{{ formatRowBytes(table.bytes) }}</span>
             </li>
           </ul>
-          <p
-            v-if="section.pick === 'single' && section.tables.length > SHOWN"
-            class="text-xs text-muted"
-          >
-            {{ section.tables.length - SHOWN }} more. Filter to find them.
-          </p>
         </div>
       </section>
     </div>
