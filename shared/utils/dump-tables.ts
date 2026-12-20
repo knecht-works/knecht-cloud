@@ -1,8 +1,8 @@
 import { formatBytes } from '#shared/utils/bytes'
 
 export const DUMP_TABLE_GROUPS = [
-  { id: 'ephemeral', label: 'Caches, queues and sessions' },
   { id: 'personal', label: 'Might contain personal data' },
+  { id: 'ephemeral', label: 'Caches, queues and sessions' },
 ] as const
 
 export type DumpTableGroupId = typeof DUMP_TABLE_GROUPS[number]['id']
