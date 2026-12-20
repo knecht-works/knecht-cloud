@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, inArray, isNull } from 'drizzle-orm'
 import { db, schema, type Executor } from '#server/db'
 import { liveTopics } from '#shared/utils/live-topics'
 import { emitTopics } from '#server/utils/live'
-import { readRunLog } from '#server/stores/runs'
+import { getRun, readRunLog } from '#server/stores/runs'
 
 export type NewRunStep = typeof schema.runSteps.$inferInsert
 
@@ -21,6 +21,7 @@ export function listRunSteps(runId: number) {
       parentStepId: schema.runSteps.parentStepId,
       iteration: schema.runSteps.iteration,
       logStart: schema.runSteps.logStart,
+      replacedByRetry: schema.runSteps.replacedByRetry,
       startedAt: schema.runSteps.startedAt,
       finishedAt: schema.runSteps.finishedAt,
     })
@@ -39,6 +40,7 @@ export function listTopLevelWorkflowSteps(runId: number) {
       eq(schema.runSteps.runId, runId),
       isNull(schema.runSteps.parentStepId),
       eq(schema.runSteps.origin, 'workflow'),
+      eq(schema.runSteps.replacedByRetry, false),
     ))
     .orderBy(asc(schema.runSteps.id))
     .all()
@@ -48,17 +50,18 @@ export function listWorkflowStepOutputs(runId: number) {
   return db
     .select({ stepId: schema.runSteps.stepId, type: schema.runSteps.type, outputs: schema.runSteps.outputs })
     .from(schema.runSteps)
-    .where(and(eq(schema.runSteps.runId, runId), eq(schema.runSteps.origin, 'workflow')))
+    .where(and(eq(schema.runSteps.runId, runId), eq(schema.runSteps.origin, 'workflow'), eq(schema.runSteps.replacedByRetry, false)))
     .orderBy(asc(schema.runSteps.id))
     .all()
 }
 
-// A step's log runs from its logStart to the next step's, in bytes.
+// A step's log runs from its logStart to the next step's or retry's, in bytes.
 export function readStepLog(runId: number, stepRowId: number): string | undefined {
   const steps = listRunSteps(runId)
   const start = steps.find(s => s.id === stepRowId)?.logStart
   if (start === undefined || start === null) return undefined
-  const end = steps.map(s => s.logStart).filter((n): n is number => n !== null && n > start).sort((a, b) => a - b)[0]
+  const cuts = [...steps.map(s => s.logStart), ...(getRun(runId)?.retryLogStarts ?? [])]
+  const end = cuts.filter((n): n is number => n !== null && n > start).sort((a, b) => a - b)[0]
   return readRunLog(runId, start, end).text
 }
 
@@ -71,6 +74,7 @@ export function lastSuccessfulSessionStep(sessionId: number, type: string): { pa
       eq(schema.runs.sessionId, sessionId),
       eq(schema.runSteps.type, type),
       eq(schema.runSteps.status, 'success'),
+      eq(schema.runSteps.replacedByRetry, false),
     ))
     .orderBy(desc(schema.runSteps.id))
     .get()
@@ -105,12 +109,15 @@ export function failInterruptedSteps(error: string): void {
   emitTopics(...failed.map(r => liveTopics.run(r.runId)))
 }
 
-export function deleteWorkflowStepsFrom(runId: number, fromRowId: number): void {
-  db.delete(schema.runSteps)
+// Kept rather than deleted so the replaced attempt's log stays with its steps.
+export function replaceWorkflowStepsFrom(runId: number, fromRowId: number): void {
+  db.update(schema.runSteps)
+    .set({ replacedByRetry: true })
     .where(and(
       eq(schema.runSteps.runId, runId),
       gte(schema.runSteps.id, fromRowId),
       eq(schema.runSteps.origin, 'workflow'),
+      eq(schema.runSteps.replacedByRetry, false),
     ))
     .run()
   emitTopics(liveTopics.run(runId))

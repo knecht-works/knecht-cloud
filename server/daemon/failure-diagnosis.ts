@@ -26,7 +26,8 @@ export async function diagnoseRunFailure(runId: number): Promise<void> {
   if (!connection.aiKeyEnc || !connection.aiModel || !finishedAt) return
   setRunDiagnosis(runId, finishedAt, { state: 'pending' })
   try {
-    const run = await callTool(getRunTool, { runId }, SYSTEM)
+    const fullRun = await callTool(getRunTool, { runId }, SYSTEM)
+    const run = { ...fullRun, steps: fullRun.steps.filter(s => !s.replacedByRetry) }
     // A failed if/loop row only wraps its failed child, whose own row carries the log.
     const failed = run.steps.filter(s => s.status === 'failed' && !isCompositeType(s.type as Step['type']))
     const stepLogs = new Map(await Promise.all(failed.map(async s => [
