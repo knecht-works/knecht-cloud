@@ -800,10 +800,7 @@ const pr = computed(() => {
                     class="size-4 text-(--status-amber)"
                   />
                 </span>
-                <span
-                  class="my-1 w-0.5 flex-1 rounded-sm bg-(--border-default)"
-                  style="min-height: 16px"
-                />
+                <span class="my-1 w-0.5 flex-1 rounded-sm bg-(--border-default)" />
               </div>
 
               <div
