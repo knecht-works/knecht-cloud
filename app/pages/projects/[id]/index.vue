@@ -126,7 +126,7 @@ const workflowRows = computed(() => (workflowList.value ?? []).filter(workflowRu
   const shown = active.length ? active : own
   const trigger = shown.find(startsDirectly) ?? shown[0]
   const paused = !w.enabled || !active.length
-  const direct = !!trigger && startsDirectly(trigger) && !(paused && trigger.source === 'security')
+  const direct = !!trigger && startsDirectly(trigger) && !(trigger.source === 'security' && (paused || !security.value?.plan?.closable.length))
   return trigger ? [{ id: w.id, name: w.name, trigger, more: own.length - 1, direct, paused }] : []
 }).sort((a, b) => Number(b.direct) - Number(a.direct) || Number(a.paused) - Number(b.paused) || a.name.localeCompare(b.name)))
 
