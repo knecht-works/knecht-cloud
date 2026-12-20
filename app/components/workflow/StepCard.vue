@@ -128,7 +128,7 @@ function remove() {
       >
         <span
           v-if="editable"
-          class="flex-none cursor-grab text-dimmed transition-colors hover:text-muted active:cursor-grabbing"
+          class="flex flex-none cursor-grab text-dimmed transition-colors hover:text-muted active:cursor-grabbing"
           aria-label="Drag to reorder"
           @mousedown="armed = true"
           @mouseup="armed = false"
