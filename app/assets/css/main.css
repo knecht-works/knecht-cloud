@@ -280,6 +280,20 @@ html {
   color: var(--text-muted);
 }
 
+/* Trims the leading above a panel's first line of text, so the gap above it
+   matches the side padding. Flex and grid containers ignore text-box, hence the
+   three levels that reach the label inside a KSettingRow. A first line that holds
+   an image or a control would be cut off, so those blocks keep their leading. */
+@utility k-panel-body {
+  & > :first-child,
+  & > :first-child > :first-child,
+  & > :first-child > :first-child > :first-child {
+    &:not(:has(img, svg, button, input, select, textarea)) {
+      text-box: trim-start cap alphabetic;
+    }
+  }
+}
+
 /* The field box around a code editor (WorkflowCodeEditor paints no surface
    of its own): hairline ring at rest, primary ring while editing. */
 @utility k-code-box {
