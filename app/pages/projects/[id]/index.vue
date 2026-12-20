@@ -125,7 +125,10 @@ const workflowRows = computed(() => (workflowList.value ?? []).filter(workflowRu
   const active = own.filter(t => t.active)
   const shown = active.length ? active : own
   const trigger = shown.find(startsDirectly) ?? shown[0]
-  return trigger ? [{ id: w.id, name: w.name, trigger, more: own.length - 1, direct: startsDirectly(trigger), paused: !w.enabled || !active.length }] : []
+  const paused = !w.enabled || !active.length
+  // The security endpoint picks the project's active security trigger itself, so a paused row would start nothing or another workflow.
+  const direct = !!trigger && startsDirectly(trigger) && !(paused && trigger.source === 'security')
+  return trigger ? [{ id: w.id, name: w.name, trigger, more: own.length - 1, direct, paused }] : []
 }).sort((a, b) => Number(b.direct) - Number(a.direct) || Number(a.paused) - Number(b.paused) || a.name.localeCompare(b.name)))
 
 const { starting, start: startRun } = useStartRun(id, async (runId) => {
