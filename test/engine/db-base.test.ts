@@ -35,6 +35,9 @@ async function run(file: string, args: string[], options?: RunOptions) {
     const toMount = args.find(a => a.endsWith(':/to'))!.slice(0, -':/to'.length)
     writeFileSync(join(toMount, basename(args[packed + 1]!)), '')
   }
+  const exported = args.find(a => a.startsWith('--file='))
+  // ddev writes the export as it goes, so a cut off export leaves a partial file.
+  if (args[0] === 'export-db' && exported) writeFileSync(exported.slice('--file='.length), 'dump')
   const gate = args[0] === 'import-db' ? importGate : args[0] === 'export-db' ? exportGate : file === 'docker' && args[0] === 'stop' ? stopGate : null
   if (gate) {
     options?.cancelSignal?.throwIfAborted()
@@ -53,8 +56,6 @@ async function run(file: string, args: string[], options?: RunOptions) {
     const checks = [...options.input.matchAll(/SELECT (\d+), CASE WHEN EXISTS \(SELECT 1 FROM (.+?)\)/g)]
     return { stdout: checks.map(([, index, table]) => `${index}\t${stillFilled.has(table!) ? 1 : 0}`).join('\n') }
   }
-  const exported = args.find(a => a.startsWith('--file='))
-  if (args[0] === 'export-db' && exported) writeFileSync(exported.slice('--file='.length), 'dump')
   if (args[0] === 'inspect' && args[2] === '{{.State.Running}}') return { stdout: String(runningDbs.has(args[3]!)) }
   if (args[0] === 'inspect' && args[2] === '{{.State.Health.Status}}') return { stdout: health }
   if (args.includes('sh')) return { stdout: 'mysql_8.0\n' }
@@ -512,6 +513,20 @@ describe('replaceDbBaseWithSession', () => {
     expect(getProject(project.id)).toMatchObject({ dbBase: ready, dbBuild: { ...failedCopy(session.id, 'Interrupted by a restart of Knecht'), interrupted: true } })
     expect(commands).toContain('ddev delete --omit-snapshot -y knecht-base-gone')
   })
+
+  it('leaves nothing of an export a restart cut off in the project\'s dump folder', async () => {
+    const project = projectWithBase()
+    const session = makeSession(project, { tier: 'preview', envState: 'stopped' })
+    exportGate = new Promise<void>(() => {})
+    void replaceDbBaseWithSession(session.id, () => {}, new AbortController().signal).catch(() => {})
+    await vi.waitFor(() => expect(commands.some(c => c.startsWith('ddev export-db'))).toBe(true))
+
+    vi.resetModules()
+    const restarted = await import('#server/daemon/db-base')
+    await restarted.failInterruptedDbBases()
+    expect(getProject(project.id)!.dbBuild).toMatchObject({ state: 'failed', interrupted: true })
+    expect(readdirSync(projectDumpDir(project.id))).toEqual(['db.sql.gz'])
+  })
 })
 
 describe('emptyDumpTables', () => {
@@ -553,7 +568,7 @@ describe('emptyDumpTables', () => {
     const copy = commands.find(c => c.includes('--entrypoint cp'))!
     expect(copy).toContain(`-v ${ready.volume}:/from:ro -v ${builder}-mariadb:/to`)
     expect(commands).not.toContain('ddev import-db')
-    const order = [copy, 'ddev start -y', `docker exec -i ddev-${builder}-db sh -c exec "$(command -v mariadb || command -v mysql)" -udb -pdb --batch --skip-column-names db`, `ddev export-db --file=${join(projectDumpDir(project.id), `${builder}.exporting`)}`, `docker stop --time 3600 ddev-${builder}-db`]
+    const order = [copy, 'ddev start -y', `docker exec -i ddev-${builder}-db sh -c exec "$(command -v mariadb || command -v mysql)" -udb -pdb --batch --skip-column-names db`, commands.find(c => c.startsWith('ddev export-db'))!, `docker stop --time 3600 ddev-${builder}-db`]
     expect(order.map(c => commands.indexOf(c))).toEqual(order.map(c => commands.indexOf(c)).sort((a, b) => a - b))
     expect(order.every(c => commands.includes(c))).toBe(true)
     await vi.waitFor(() => expect(commands).toContain(`docker volume rm -f ${ready.volume}`))
@@ -681,7 +696,7 @@ describe('emptyDumpTables', () => {
     expect(commands.filter(c => c === 'ddev import-db')).toHaveLength(1)
     expect(commands.filter(c => c === 'ddev start -y')).toHaveLength(1)
     expect(commands.some(c => c.startsWith('ddev delete'))).toBe(false)
-    expect(commands.indexOf(`ddev export-db --file=${join(projectDumpDir(project.id), `${builder}.exporting`)}`)).toBeLessThan(commands.indexOf(`docker stop --time 3600 ddev-${builder}-db`))
+    expect(commands.findIndex(c => c.startsWith('ddev export-db'))).toBeLessThan(commands.indexOf(`docker stop --time 3600 ddev-${builder}-db`))
     expect(getProject(project.id)).toMatchObject({ dbDumpPath: dump, dbEmptyTables: null })
     expect(readFileSync(dump, 'utf8')).toBe('dump')
   })
