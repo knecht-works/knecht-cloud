@@ -56,6 +56,7 @@ const runListColumns = {
     select max(coalesce(f.finished_at, f.started_at, f.created_at)) from followups f where f.session_id = ${schema.runs.sessionId}
   ))`.mapWith(schema.runs.createdAt),
   failureDiagnosis: schema.runs.failureDiagnosis,
+  retryLogStarts: schema.runs.retryLogStarts,
   branch: schema.runs.branch,
   prUrl: schema.runs.prUrl,
 }
@@ -345,7 +346,8 @@ export function startQueuedRun(id: number): void {
 }
 
 export function requeueRun(id: number): void {
-  updateRun(id, { status: 'queued', finishedAt: null, failureDiagnosis: null })
+  const retryLogStarts = [...(getRun(id)?.retryLogStarts ?? []), runLogBytes(id)]
+  updateRun(id, { status: 'queued', finishedAt: null, failureDiagnosis: null, retryLogStarts })
 }
 
 export function finishRun(id: number, status: FinalStatus): void {

@@ -13,6 +13,7 @@ export interface SessionRun {
   kind: 'workflow' | 'mention'
   workflow: string
   status: RunStatus
+  retryLogStarts: number[]
   startedAt: string | number | Date | null
   finishedAt: string | number | Date | null
 }
@@ -50,6 +51,7 @@ export function useSessionLogs(sessionId: number, runs: () => SessionRun[], foll
         label: r.workflow,
         log: (streamed && streamedLog.value) || (loaded.get(r.id)?.log ?? ''),
         rows: runLogTimeline(steps, r.status),
+        retryStarts: r.retryLogStarts,
         live: streamed && (isLiveStatus(r.status) || followupActive()),
         status: r.status,
         startedAt: r.startedAt,

@@ -401,6 +401,7 @@ const testLogRuns = computed(() => activeRun.value
       label: meta.name,
       log: activeRunLog.value,
       rows: testTimeline.value,
+      retryStarts: activeRun.value.retryLogStarts,
       live: mode.value === 'running',
       status: activeRun.value.status,
       startedAt: activeRun.value.startedAt,

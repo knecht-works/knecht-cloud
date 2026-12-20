@@ -50,10 +50,6 @@ export function getSteps(runId: number) {
   return db.select().from(schema.runSteps).where(eq(schema.runSteps.runId, runId)).orderBy(asc(schema.runSteps.id)).all()
 }
 
-export function requeue(runId: number): void {
-  db.update(schema.runs).set({ status: 'queued' }).where(eq(schema.runs.id, runId)).run()
-}
-
 type TestObject = Pick<typeof schema.sessionObjects.$inferInsert, 'integration' | 'kind' | 'key' | 'url' | 'title' | 'status'>
 
 export function attachTestObject(sessionId: number, object: TestObject) {

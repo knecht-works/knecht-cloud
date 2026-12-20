@@ -24,6 +24,7 @@ export interface RunLogRow {
   iteration: number | null
   attempt: number
   logStart: number | null
+  replacedByRetry: boolean
   startedAt: string | number | Date | null
   finishedAt: string | number | Date | null
 }
@@ -33,6 +34,7 @@ export interface LogRun {
   label: string
   log: string
   rows: RunLogRow[]
+  retryStarts: number[]
   live: boolean
   status: RunStatus
   startedAt: string | number | Date | null
@@ -54,6 +56,7 @@ function trimEdges(text: string): string {
 interface LogSection {
   key: SectionKey
   row: RunLogRow | null
+  retry?: boolean
   text: string
 }
 
@@ -72,14 +75,14 @@ interface CachedRunSections {
 
 const sectionCache = new Map<number, CachedRunSections>()
 
-function runCutsKey(rows: RunLogRow[]): string {
-  return rows.map(r => `${r.id}:${r.logStart ?? 0}`).join(',')
+function runCutsKey(run: LogRun): string {
+  return `${run.rows.map(r => `${r.id}:${r.logStart ?? 0}`).join(',')}|${run.retryStarts.join(',')}`
 }
 
 // Clamped: the steps poll can deliver a row whose offset points past the log read in the same tick.
 function runSections(run: LogRun): LogSection[] {
-  if (!run.rows.length) return [{ key: preludeKey(run), row: null, text: run.log }]
-  const cutsKey = runCutsKey(run.rows)
+  if (!run.rows.length && !run.retryStarts.length) return [{ key: preludeKey(run), row: null, text: run.log }]
+  const cutsKey = runCutsKey(run)
   const cached = sectionCache.get(run.id)
   if (cached && cached.cutsKey === cutsKey) {
     if (cached.log === run.log) {
@@ -97,15 +100,17 @@ function runSections(run: LogRun): LogSection[] {
     }
   }
   const bytes = encoder.encode(run.log)
-  const clamped = run.rows.some(r => (r.logStart ?? 0) > bytes.length)
-  const cuts = run.rows
-    .map(r => ({ row: r, start: Math.min(r.logStart ?? 0, bytes.length) }))
-    .sort((a, b) => a.start - b.start || a.row.id - b.row.id)
+  const clamped = [...run.rows.map(r => r.logStart ?? 0), ...run.retryStarts].some(start => start > bytes.length)
+  const cuts = [
+    ...run.retryStarts.map(start => ({ key: `${run.id}:retry:${start}`, row: null, start: Math.min(start, bytes.length), order: -1 })),
+    ...run.rows.map(r => ({ key: `${run.id}:${r.id}`, row: r, start: Math.min(r.logStart ?? 0, bytes.length), order: r.id })),
+  ].sort((a, b) => a.start - b.start || a.order - b.order)
   const sections: LogSection[] = [
     { key: preludeKey(run), row: null, text: trimEdges(decoder.decode(bytes.subarray(0, cuts[0]!.start))) },
     ...cuts.map((cut, i) => ({
-      key: `${run.id}:${cut.row.id}`,
+      key: cut.key,
       row: cut.row,
+      retry: !cut.row,
       text: trimEdges(decoder.decode(bytes.subarray(cut.start, cuts[i + 1]?.start ?? bytes.length))),
     })),
   ]
@@ -132,14 +137,27 @@ const sections = computed(() => groups.value.flatMap(g => g.sections))
 const showRunHeaders = computed(() => props.runs.length > 1)
 const live = computed(() => props.runs.some(r => r.live))
 
-function preludeStatusMeta(run: LogRun) {
-  if (run.rows.length) return RUN_STATUS_META.success
-  if (run.live) return RUN_STATUS_META.running
-  return RUN_STATUS_META[run.status]
+function sectionStatusMeta(g: { run: LogRun, sections: LogSection[] }, seg: LogSection) {
+  if (seg.row) return seg.row.statusMeta
+  const next = g.sections[g.sections.indexOf(seg) + 1]
+  // Ended in a retry before any step: it failed or was cancelled, and the run no longer says which.
+  if (next?.retry) return RUN_STATUS_META.cancelled
+  if (next) return RUN_STATUS_META.success
+  if (g.run.live) return RUN_STATUS_META.running
+  return RUN_STATUS_META[g.run.status]
 }
 const now = useNow()
-function preludeDuration(run: LogRun) {
+// A retry records no start time, so its preparation shows none.
+function sectionDuration(run: LogRun, seg: LogSection) {
+  if (seg.row) return runDuration(seg.row.startedAt, seg.row.finishedAt, now.value)
+  if (seg.retry) return ''
   return runDuration(run.startedAt, run.rows[0]?.startedAt ?? run.finishedAt, now.value)
+}
+function sectionLabel(seg: LogSection) {
+  return seg.row?.label ?? (seg.retry ? 'Retry' : 'Preparation')
+}
+function sectionIcon(seg: LogSection) {
+  return seg.row?.icon ?? (seg.retry ? 'i-lucide-rotate-ccw' : 'i-lucide-container')
 }
 
 const { el: container, height: logHeight, startResize } = useResizableHeight(160)
@@ -152,6 +170,15 @@ function toggleCollapsed(key: SectionKey) {
   else next.add(key)
   collapsed.value = next
 }
+
+// Collapsed once when it shows up as replaced, so a user who opens it keeps it open.
+const seenReplaced = new Set<SectionKey>()
+watch(sections, (list) => {
+  const fresh = list.filter(s => s.row?.replacedByRetry && !seenReplaced.has(s.key)).map(s => s.key)
+  if (!fresh.length) return
+  for (const key of fresh) seenReplaced.add(key)
+  collapsed.value = new Set([...collapsed.value, ...fresh])
+}, { immediate: true })
 
 const activeKey = ref<SectionKey | null>(null)
 function updateActive() {
@@ -236,22 +263,22 @@ function jumpTo(key: SectionKey) {
             <span
               v-if="activeKey === seg.key"
               class="absolute inset-y-1 left-0 w-0.5 rounded-full"
-              :style="{ background: (seg.row?.statusMeta ?? preludeStatusMeta(g.run)).text }"
+              :style="{ background: sectionStatusMeta(g, seg).text }"
             />
             <span
               class="flex min-w-0 flex-1 items-center gap-2"
-              :class="seg.row?.status === 'running' ? 'text-highlighted' : 'text-muted'"
-              :style="seg.row?.status === 'failed' ? 'color: var(--status-error)' : undefined"
+              :class="seg.row?.status === 'running' ? 'text-highlighted' : seg.row?.replacedByRetry ? 'text-dimmed' : 'text-muted'"
+              :style="seg.row?.status === 'failed' && !seg.row.replacedByRetry ? 'color: var(--status-error)' : undefined"
             >
               <UIcon
-                :name="seg.row?.icon ?? 'i-lucide-container'"
+                :name="sectionIcon(seg)"
                 class="size-3.5 flex-none"
               />
-              <span class="min-w-0 truncate text-sm">{{ seg.row?.label ?? 'Preparation' }}</span>
+              <span class="min-w-0 truncate text-sm">{{ sectionLabel(seg) }}</span>
             </span>
-            <span class="text-xs tabular-nums text-dimmed">{{ seg.row ? runDuration(seg.row.startedAt, seg.row.finishedAt, now) : preludeDuration(g.run) }}</span>
+            <span class="text-xs tabular-nums text-dimmed">{{ sectionDuration(g.run, seg) }}</span>
             <KStatusDot
-              :color="(seg.row?.statusMeta ?? preludeStatusMeta(g.run)).dot"
+              :color="sectionStatusMeta(g, seg).dot"
               :size="5"
             />
           </button>
@@ -290,17 +317,17 @@ function jumpTo(key: SectionKey) {
             <span
               v-if="activeKey === seg.key"
               class="absolute inset-y-2.5 left-0 w-0.5 rounded-full"
-              :style="{ background: (seg.row?.statusMeta ?? preludeStatusMeta(g.run)).text }"
+              :style="{ background: sectionStatusMeta(g, seg).text }"
             />
             <KStepIcon
-              :icon="seg.row?.icon ?? 'i-lucide-container'"
+              :icon="sectionIcon(seg)"
               :size="30"
               :radius="7"
               :color="seg.row?.color ?? 'var(--text-dimmed)'"
             />
             <div class="min-w-0 flex-1">
               <div class="flex items-baseline gap-2">
-                <span class="truncate text-sm text-highlighted">{{ seg.row?.label ?? 'Preparation' }}</span>
+                <span class="truncate text-sm text-highlighted">{{ sectionLabel(seg) }}</span>
                 <span
                   v-if="seg.row"
                   class="text-xs tabular-nums text-dimmed"
@@ -313,6 +340,10 @@ function jumpTo(key: SectionKey) {
                   v-if="seg.row && seg.row.attempt > 1"
                   class="text-xs text-(--status-orange)"
                 >{{ seg.row.attempt }} attempts</span>
+                <span
+                  v-if="seg.row?.replacedByRetry"
+                  class="text-xs text-dimmed"
+                >replaced by retry</span>
               </div>
               <p
                 v-if="seg.row?.error"
@@ -323,9 +354,9 @@ function jumpTo(key: SectionKey) {
               </p>
             </div>
             <span class="flex flex-none items-center gap-2 lg:hidden">
-              <span class="text-xs tabular-nums text-dimmed">{{ seg.row ? runDuration(seg.row.startedAt, seg.row.finishedAt, now) : preludeDuration(g.run) }}</span>
+              <span class="text-xs tabular-nums text-dimmed">{{ sectionDuration(g.run, seg) }}</span>
               <KStatusDot
-                :color="(seg.row?.statusMeta ?? preludeStatusMeta(g.run)).dot"
+                :color="sectionStatusMeta(g, seg).dot"
                 :size="5"
               />
             </span>
