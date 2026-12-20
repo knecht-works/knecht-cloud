@@ -61,7 +61,7 @@ describe('workflow draft/publish lifecycle over the API', () => {
     expect(first.enabled).toBe(false)
   })
 
-  it('stores an incomplete save as a draft, which cannot run, export or enable automation', async () => {
+  it('stores an incomplete save as a draft, which cannot run or export but can be enabled', async () => {
     const wf = await createWorkflow({ name: `e2e-draft-${Date.now()}` })
 
     const patched = await patchWorkflow(wf.id, { draftSteps: [{ type: 'bash' }] })
@@ -84,7 +84,8 @@ describe('workflow draft/publish lifecycle over the API', () => {
     expect(exported.status).toBe(400)
 
     const enable = await patchWorkflow(wf.id, { enabled: true })
-    expect(enable.status).toBe(400)
+    expect(enable.status).toBe(200)
+    expect((await getWorkflow(wf.id)).enabled).toBe(true)
   })
 
   it('promotes a complete save to the live version on its own', async () => {
