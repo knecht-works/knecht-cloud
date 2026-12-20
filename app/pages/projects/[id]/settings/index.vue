@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { DDEV_DATABASE_GROUPS, DDEV_PHP_VERSIONS, ENV_DEFAULTS, NODE_LTS_MAJORS, PACKAGE_MANAGERS, type EnvSpec, type DdevDatabase, type PackageManagerName, formatDatabase, formatPackageManager, projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
-import { formatBytes } from '#shared/utils/bytes'
 import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
 import { sessionWorkspacePath } from '#shared/utils/routes'
 import { useToastError } from '~/composables/useToastError'
@@ -14,13 +13,13 @@ import { buildEmpties, useProjectDump } from '~/composables/useProjectDump'
 import KSaveStatus from '~/components/KSaveStatus.vue'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KPanel from '~/components/KPanel.vue'
+import KDumpFile from '~/components/KDumpFile.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
 import KDumpModal from '~/components/KDumpModal.vue'
 import KUploadButton from '~/components/KUploadButton.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KSettingRow from '~/components/KSettingRow.vue'
 import KIconButton from '~/components/KIconButton.vue'
-import KInset from '~/components/KInset.vue'
 import KLink from '~/components/KLink.vue'
 import KSegmented from '~/components/KSegmented.vue'
 import { UIcon, UInput, USelectMenu, UButton } from '#components'
@@ -305,20 +304,11 @@ watch(bootCommands, () => {
               :uploading="!!dumpUpload"
               @cancel="cancelDump"
             />
-            <KInset
+            <KDumpFile
               v-else
-              flush
-              class="flex h-9 items-center gap-2 ps-3 pe-1"
+              :name="dumpName!"
+              :size="project?.dbDumpSize"
             >
-              <UIcon
-                name="i-lucide-database"
-                class="size-4 flex-none text-dimmed"
-              />
-              <span class="flex-1 truncate text-xs text-muted">{{ dumpName }}</span>
-              <span
-                v-if="project?.dbDumpSize"
-                class="flex-none text-xs tabular-nums text-dimmed"
-              >{{ formatBytes(project.dbDumpSize) }}</span>
               <KIconButton
                 size="xs"
                 icon="i-lucide-pencil"
@@ -331,7 +321,7 @@ watch(bootCommands, () => {
                 label="Remove dump"
                 @click="confirmRemoveDump = true"
               />
-            </KInset>
+            </KDumpFile>
             <p
               v-if="!dumpProgress && project?.dbDumpSession"
               class="mt-1 text-xs text-muted"
