@@ -10,8 +10,6 @@ interface Section {
   id: string
   label: string
   tables: DumpTable[]
-  // 'group' is picked as a whole, 'single' only table by table.
-  pick: 'group' | 'single'
 }
 
 const sections = computed((): Section[] => [
@@ -19,9 +17,8 @@ const sections = computed((): Section[] => [
     id: group.id,
     label: DUMP_TABLE_GROUPS.find(g => g.id === group.id)!.label,
     tables: group.tables,
-    pick: 'group' as const,
   })),
-  { id: 'other', label: 'All other tables', tables: props.tables.other, pick: 'single' as const },
+  { id: 'other', label: 'All other tables', tables: props.tables.other },
 ].filter(section => section.tables.length))
 
 const picked = computed(() => new Set(selected.value))
@@ -87,7 +84,7 @@ const isOpen = (section: Section) => !!query.value || !closed.has(section.id)
             type="button"
             class="flex flex-none cursor-pointer items-center gap-2 rounded-sm text-dimmed transition-colors hover:text-default"
             :aria-expanded="isOpen(section)"
-            :aria-label="section.pick === 'group' ? `Show or hide ${section.label}` : undefined"
+            :aria-label="`Show or hide ${section.label}`"
             @click="toggle(section.id)"
           >
             <span class="grid size-5 place-items-center">
@@ -97,15 +94,8 @@ const isOpen = (section: Section) => !!query.value || !closed.has(section.id)
                 :class="isOpen(section) ? '' : '-rotate-90'"
               />
             </span>
-            <span
-              v-if="section.pick !== 'group'"
-              class="flex items-center gap-2 text-sm font-medium text-default"
-            >
-              {{ section.label }}
-            </span>
           </button>
           <UCheckbox
-            v-if="section.pick === 'group'"
             :model-value="pickedIn(section) === section.tables.length ? true : pickedIn(section) ? 'indeterminate' : false"
             :label="section.label"
             @update:model-value="setTables(section.tables.map(t => t.name), $event === true)"
