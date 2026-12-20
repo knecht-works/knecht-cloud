@@ -7,7 +7,7 @@ import { createContext } from '#server/workflows/context'
 import { getIntegration } from '#server/integrations'
 import { handBackObject, takeObject } from '#server/integrations/assignee'
 import { sessionCheckoutDir } from '#server/utils/storage'
-import { agentRepliedSince, taskBriefing, workObject, withSessionLinks } from '#server/utils/sessions'
+import { agentRepliedSince, reopenSession, taskBriefing, workObject, withSessionLinks } from '#server/utils/sessions'
 import { brokenPreviewLinks, withoutLinks } from '#server/utils/preview-links'
 import { transcriptSink } from '#server/utils/agent-items'
 import { emitFollowup, finishFollowup } from '#server/utils/transcript'
@@ -47,6 +47,8 @@ export async function startFollowup(followupId: number): Promise<void> {
       if (followup) finishFollowup(followupId, 'failed', 'Session or project no longer exists')
       return
     }
+
+    reopenSession(session)
 
     // The runner never touches a mention's run row, so its lifecycle is mirrored here.
     const mirrorsRun = followup.origin !== 'dashboard' && run.kind === 'mention'

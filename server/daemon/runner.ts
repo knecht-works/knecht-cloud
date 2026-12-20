@@ -9,7 +9,7 @@ import { runWorkspacePath } from '#shared/utils/routes'
 import { sessionSandboxName } from '#server/utils/storage'
 import { gitProvider } from '#server/git'
 import { dashboardOrigin } from '#server/utils/origin'
-import { agentRepliedSince, describeObject, setObjectlessSessionStatus, stopCancelledEnv, stopEnvIfDone, stopUnattendedEnv, workObject } from '#server/utils/sessions'
+import { agentRepliedSince, describeObject, reopenSession, setObjectlessSessionStatus, stopCancelledEnv, stopEnvIfDone, stopUnattendedEnv, workObject } from '#server/utils/sessions'
 import { getIntegration, type CommentAuthor } from '#server/integrations'
 import { handBackObject, takeObject } from '#server/integrations/assignee'
 import { addressee } from '#server/integrations/capabilities'
@@ -92,6 +92,7 @@ async function execRun(runId: number, project: Project): Promise<void> {
 
   const log = (text: string) => appendRunLog(runId, text)
   const unattended = isUnattended(run)
+  if (!unattended) reopenSession(session)
   await takeObject(session, runId, project, log)
 
   let dir: string | undefined
