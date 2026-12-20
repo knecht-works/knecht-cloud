@@ -186,8 +186,8 @@ describe('the tables of the dump in use', () => {
     expect(res.json).toMatchObject({ name: 'site.sql', size: DUMP.length, tables: { complete: true } })
     const { tables } = res.json as { tables: { groups: { id: string, tables: { name: string, reason?: string }[] }[], other: { name: string }[] } }
     expect(tables.groups).toMatchObject([
-      { id: 'ephemeral', tables: [{ name: 'sessions' }] },
       { id: 'personal', tables: [{ name: 'members', reason: 'column password_hash' }, { name: 'subscribers', reason: 'column email' }] },
+      { id: 'ephemeral', tables: [{ name: 'sessions' }] },
     ])
     expect(tables.other.map(t => t.name)).toEqual(['entries'])
   })
