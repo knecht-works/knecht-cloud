@@ -10,6 +10,7 @@ import KSecurityIssueList from '~/components/KSecurityIssueList.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import KTable from '~/components/KTable.vue'
 import KTableRow from '~/components/KTableRow.vue'
+import KTableTitle from '~/components/KTableTitle.vue'
 import { severityMeta } from '~/utils/dashboard'
 
 const props = defineProps<{
@@ -207,7 +208,7 @@ const COLUMNS = [
 
     <p
       v-if="updateHint"
-      class="mb-3 text-xs text-dimmed"
+      class="mb-3 text-sm text-dimmed"
     >
       {{ updateHint }}
     </p>
@@ -233,16 +234,17 @@ const COLUMNS = [
         :open="open.has(r.key)"
         @toggle="toggle(r.key)"
       >
-        <span class="min-w-0">
-          <span class="flex min-w-0 items-baseline gap-2">
-            <span class="truncate text-sm font-medium text-highlighted">{{ r.name }}</span>
-            <span
-              v-if="!r.target"
-              class="flex-none text-xs text-dimmed"
-            >{{ r.installed }}</span>
-          </span>
-          <span class="mt-0.5 block truncate text-xs text-dimmed">{{ r.shown[0]!.title }}<template v-if="r.shown.length > 1"> and {{ r.shown.length - 1 }} more</template></span>
-        </span>
+        <KTableTitle
+          :title="r.name"
+          :description="r.shown.length > 1 ? `${r.shown[0]!.title} and ${r.shown.length - 1} more` : r.shown[0]!.title"
+        >
+          <template
+            v-if="!r.target"
+            #meta
+          >
+            <span class="flex-none text-xs text-dimmed">{{ r.installed }}</span>
+          </template>
+        </KTableTitle>
         <span class="flex items-center gap-2">
           <KStatusBadge
             :meta="severityMeta(r.top!)"
@@ -266,7 +268,7 @@ const COLUMNS = [
           />
           <span
             v-if="r.note"
-            class="mt-0.5 block truncate text-xs text-dimmed"
+            class="block truncate text-sm text-muted"
             :title="r.note"
           >{{ r.note }}</span>
         </span>
@@ -274,11 +276,11 @@ const COLUMNS = [
         <template #expanded>
           <p
             v-if="r.packages.length > 3"
-            class="px-2.5 py-1.5 text-xs text-dimmed"
+            class="px-2.5 py-1.5 text-sm text-muted"
           >
             {{ r.packages.join(', ') }}
           </p>
-          <p class="px-2.5 py-1.5 text-xs text-dimmed @3xl:hidden">
+          <p class="px-2.5 py-1.5 text-sm text-muted @3xl:hidden">
             {{ [r.target ? `${r.installed} → ${r.target}` : 'Not fixable', r.note].filter(Boolean).join(' · ') }}
           </p>
           <KSecurityIssueList
@@ -287,7 +289,7 @@ const COLUMNS = [
           />
           <p
             v-if="r.hidden"
-            class="px-2.5 py-1.5 text-xs text-dimmed"
+            class="px-2.5 py-1.5 text-sm text-muted"
           >
             {{ r.hidden }} more {{ r.hidden === 1 ? 'issue' : 'issues' }} outside this filter.
           </p>

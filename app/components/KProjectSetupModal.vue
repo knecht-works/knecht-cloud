@@ -275,7 +275,7 @@ watch(open, (isOpen) => {
                 <span v-else>{{ i + 1 }}</span>
               </span>
               <span
-                class="text-xs transition-colors group-enabled:group-hover:text-default"
+                class="text-xs font-medium transition-colors group-enabled:group-hover:text-default"
                 :class="i === stepIndex ? 'text-default' : 'hidden text-dimmed sm:inline'"
               >{{ s.label }}</span>
             </button>
@@ -435,7 +435,7 @@ watch(open, (isOpen) => {
             </p>
             <p
               v-if="doneText"
-              class="mx-auto mt-1 max-w-80 text-xs text-muted"
+              class="mx-auto mt-1 max-w-80 text-sm text-muted"
             >
               {{ doneText }}
             </p>

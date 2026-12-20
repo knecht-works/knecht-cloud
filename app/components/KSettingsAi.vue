@@ -249,7 +249,7 @@ const status = computed(() => {
     </template>
     <p
       v-if="loadError"
-      class="text-xs text-error"
+      class="text-sm text-error"
     >
       Could not load the AI connection. Reload the page to try again.
     </p>

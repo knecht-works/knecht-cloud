@@ -73,7 +73,7 @@ async function copySshCommand() {
       #footer
     >
       <div class="flex w-full items-center justify-between gap-2">
-        <span class="text-xs text-dimmed">Prefer your own terminal?</span>
+        <span class="text-sm text-dimmed">Prefer your own terminal?</span>
         <UButton
           color="neutral"
           variant="subtle"

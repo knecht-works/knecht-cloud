@@ -173,7 +173,7 @@ async function remove() {
     accent="var(--status-orange)"
   >
     <div class="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 sm:mb-2">
-      <p class="max-w-2xl min-w-0 flex-[1_1_16rem] text-xs leading-relaxed text-balance text-muted">
+      <p class="max-w-4xl min-w-0 flex-[1_1_16rem] text-sm text-balance text-muted">
         <template v-if="projectId">
           Tools the agent gets in this project, on top of the servers from the global
           <KLink

@@ -63,7 +63,7 @@ defineExpose({ editor })
     <span
       v-if="props.placeholder && !model"
       aria-hidden="true"
-      class="k-mono pointer-events-none absolute left-2.5 top-(--code-pad) whitespace-pre-wrap text-xs text-dimmed"
+      class="k-mono pointer-events-none absolute left-2.5 top-(--code-pad) whitespace-pre-wrap text-sm text-dimmed"
     >{{ props.placeholder }}</span>
   </div>
 </template>
@@ -71,11 +71,11 @@ defineExpose({ editor })
 <style scoped>
 .k-code-editor {
   /* One line is as tall as a md input. */
-  --code-pad: calc((2.25rem - 1.4 * 12px) / 2);
+  --code-pad: calc((2.25rem - 1.4 * 14px) / 2);
 }
 .k-code-editor :deep(.prism-code-editor) {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 14px;
   min-height: calc(var(--code-min-lines) * 1.4em + 2 * var(--code-pad));
   max-height: var(--code-max-height);
   resize: vertical;
@@ -91,7 +91,7 @@ defineExpose({ editor })
 }
 .k-code-fallback {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.4;
   min-height: calc(var(--code-min-lines) * 1.4em + 2 * var(--code-pad));
   max-height: var(--code-max-height);

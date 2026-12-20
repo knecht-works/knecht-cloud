@@ -89,7 +89,7 @@ watch(sshTarget, () => {
         />
         <p
           v-if="fieldError"
-          class="mt-2 text-xs leading-normal text-error"
+          class="mt-2 text-sm text-error"
         >
           {{ fieldError }}
         </p>

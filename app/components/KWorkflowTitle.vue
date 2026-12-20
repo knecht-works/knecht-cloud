@@ -16,11 +16,11 @@ defineProps<{
       :radius="9"
     />
     <div class="min-w-0">
-      <div class="truncate text-sm font-medium leading-tight text-highlighted">
+      <div class="truncate text-sm font-medium text-highlighted">
         {{ name }}
       </div>
       <slot>
-        <div class="mt-1 truncate text-xs text-muted">
+        <div class="truncate text-sm text-muted">
           {{ stepCount }} {{ stepCount === 1 ? 'step' : 'steps' }}
         </div>
       </slot>

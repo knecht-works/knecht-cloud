@@ -16,7 +16,7 @@ const shown = computed(() => props.segments
       v-for="(segment, i) in shown"
       :key="i"
       :class="{
-        'k-code': segment.kind === 'value',
+        'k-code text-xs': segment.kind === 'value',
         'text-(--status-orange)': segment.kind === 'not',
       }"
     >{{ segment.text }}</span>

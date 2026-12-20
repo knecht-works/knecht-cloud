@@ -36,8 +36,8 @@ Use one of the following font sizes for:
 
 | Size | Used for |
 |---|---|
-| `text-xs` | Supporting text that explains or annotates something else |
-| `text-sm` | The default: everything that is read or clicked |
+| `text-xs` | Metadata beside something else: counts, sizes, dates, states, chips |
+| `text-sm` | The default: everything that is read or clicked, descriptions, help text and errors included |
 | `text-base` | A heading inside running text |
 | `text-lg` | A heading that names a section of a page |
 | `text-xl` | The title of a page |

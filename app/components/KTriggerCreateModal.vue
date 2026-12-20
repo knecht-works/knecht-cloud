@@ -275,13 +275,13 @@ watch(open, (isOpen) => {
             />
             <p
               v-else-if="source === 'manual'"
-              class="text-sm leading-normal text-muted"
+              class="text-sm text-muted"
             >
               Runs only when you start it: the Run button in the workflow's trigger list starts one run in every selected project.
             </p>
             <KInset
               v-else-if="integration && !integration.configured"
-              class="text-xs leading-normal text-muted"
+              class="text-sm text-muted"
             >
               {{ integration.name }} is not connected yet. Connect it in
               <KLink

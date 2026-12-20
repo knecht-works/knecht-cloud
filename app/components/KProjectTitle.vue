@@ -41,7 +41,7 @@ const fwLabel = computed(() => props.frameworkVersion ? `${fw.value.label} ${pro
       :radius="9"
     />
     <div class="min-w-0">
-      <div class="flex items-center gap-1.5 text-sm font-medium leading-tight text-highlighted">
+      <div class="flex items-center gap-1.5 text-sm font-medium text-highlighted">
         <UIcon
           v-if="private"
           name="i-lucide-lock"
@@ -49,7 +49,7 @@ const fwLabel = computed(() => props.frameworkVersion ? `${fw.value.label} ${pro
         />
         <span class="truncate">{{ parts.name }}</span>
       </div>
-      <div class="mt-1 truncate text-xs text-muted">
+      <div class="truncate text-sm text-muted">
         {{ parts.org }} · {{ fwLabel }}
       </div>
     </div>

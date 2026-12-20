@@ -37,7 +37,7 @@ defineProps<{
         </div>
         <div
           v-if="$slots.sub"
-          class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-muted"
+          class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 text-sm text-muted"
         >
           <slot name="sub" />
         </div>

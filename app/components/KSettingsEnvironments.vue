@@ -79,7 +79,7 @@ watch(form, () => {
         :error-text="saveError"
       />
     </template>
-    <p class="mb-2.5 max-w-3xl text-xs leading-relaxed text-muted">
+    <p class="mb-2.5 max-w-4xl text-sm text-muted">
       To free up the server, every session steps down a ladder when nobody uses it:
       <span class="k-code">live → stopped → archived → deleted</span>.
     </p>
@@ -103,7 +103,7 @@ watch(form, () => {
       />
       <p
         v-if="errors[f.key]"
-        class="mt-2 text-xs leading-normal text-error"
+        class="mt-2 text-sm text-error"
       >
         {{ errors[f.key] }}
       </p>

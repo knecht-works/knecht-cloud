@@ -66,7 +66,7 @@ onBeforeUnmount(() => observer?.disconnect())
         ref="text"
         class="min-w-0"
       >
-        <p class="max-w-[80ch] text-sm leading-relaxed text-default">
+        <p class="max-w-[80ch] text-sm text-default">
           {{ sessionStatusLine(run) }}
         </p>
       </div>

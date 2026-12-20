@@ -9,6 +9,7 @@ import KPanel from '~/components/KPanel.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import KTable from '~/components/KTable.vue'
 import KTableRow from '~/components/KTableRow.vue'
+import KTableTitle from '~/components/KTableTitle.vue'
 import KIconButton from '~/components/KIconButton.vue'
 import { UButton } from '#components'
 
@@ -129,13 +130,13 @@ async function runUpdate() {
 
       <div
         v-if="status === 'pending'"
-        class="text-xs text-dimmed"
+        class="text-sm text-dimmed"
       >
         Loading system info…
       </div>
       <div
         v-else-if="error"
-        class="text-xs text-error"
+        class="text-sm text-error"
       >
         {{ error.message }}
       </div>
@@ -257,13 +258,13 @@ async function runUpdate() {
       </div>
       <p
         v-if="updateError"
-        class="mb-3 text-xs text-error"
+        class="mb-3 text-sm text-error"
       >
         {{ updateError }}
       </p>
       <p
         v-if="updateStale"
-        class="mb-3 text-xs text-muted"
+        class="mb-3 text-sm text-muted"
       >
         Still updating. Check `docker logs knecht-updater` on the server.
       </p>
@@ -288,10 +289,11 @@ async function runUpdate() {
           :open="!!expanded[rel.tag]"
           @toggle="toggleRelease(rel.tag)"
         >
-          <span class="min-w-0">
-            <span class="block truncate text-sm font-medium tabular-nums text-highlighted">{{ rel.tag }}</span>
-            <span class="mt-0.5 block truncate text-xs text-dimmed">{{ rel.preview }}</span>
-          </span>
+          <KTableTitle
+            :title="rel.tag"
+            :description="rel.preview"
+            class="tabular-nums"
+          />
           <span class="hidden text-right text-sm tabular-nums text-muted @lg:block">{{ timeAgo(rel.publishedAt) }}</span>
           <span class="text-right text-sm tabular-nums text-default">{{ rel.changes }}</span>
           <template #expanded>
