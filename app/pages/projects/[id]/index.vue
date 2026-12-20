@@ -210,18 +210,14 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
           </div>
 
           <div class="relative flex min-w-0 flex-col">
-            <div class="mb-1 flex min-w-0 items-center gap-1.5 text-xs text-muted">
-              <span class="flex-none text-dimmed">Latest session</span>
-              <KStatusBadge
-                class="ml-auto"
-                :meta="sessionStatusMeta(latestGroup.runs)"
-              />
+            <div class="flex min-w-0 items-center gap-3">
+              <h2 class="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight text-highlighted">
+                <NuxtLink :to="sessionTo(latestGroup)">
+                  {{ sessionTitle(latestGroup) }}
+                </NuxtLink>
+              </h2>
+              <KStatusBadge :meta="sessionStatusMeta(latestGroup.runs)" />
             </div>
-            <h2 class="truncate text-xl font-semibold tracking-tight text-highlighted">
-              <NuxtLink :to="sessionTo(latestGroup)">
-                {{ sessionTitle(latestGroup) }}
-              </NuxtLink>
-            </h2>
             <p class="mt-2 max-w-[60ch] text-sm text-default">
               <KSpinner
                 v-if="latestDiagnosis?.state === 'pending'"
