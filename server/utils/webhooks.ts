@@ -4,12 +4,11 @@ import { createError, getHeader, readRawBody, type H3Event } from 'h3'
 import type { Integration } from '#server/integrations'
 import { onDefaultBranchPush } from '#server/utils/security'
 import { integrationRole, isTrackerId } from '#shared/utils/integrations'
-import { stopEnv } from '#server/daemon/envs'
 import { handleMention } from '#server/utils/mentions'
-import { sessionHasActiveWork, syncObjectStatus } from '#server/utils/sessions'
+import { stopEnvIfDone, syncObjectStatus } from '#server/utils/sessions'
 import { fireTrigger } from '#server/utils/triggers'
 import { listActiveTriggers } from '#server/stores/triggers'
-import { findObjectSession, getSessionRow } from '#server/stores/sessions'
+import { findObjectSession } from '#server/stores/sessions'
 import { ticketChanged } from '#server/utils/object-freshness'
 import { dataDir } from '#server/utils/storage'
 
@@ -76,14 +75,8 @@ export async function handleWebhook(integration: Integration, event: H3Event) {
     console.log(`${integration.id} webhook: ${delivery.summary} from ${project.fullName} → ${runIds.length ? `run(s) ${runIds.join(', ')}` : 'no trigger matched'}`)
   }
 
-  // After the triggers: a run the closing itself started keeps the environment.
-  // Only when the whole session closed: an open PR of the same work still needs its preview.
-  if (synced && synced.status === 'closed') {
-    const session = getSessionRow(synced.id)
-    if (session?.envState === 'up' && !sessionHasActiveWork(session.id)) {
-      void stopEnv(session.id).catch(e => console.error(`[envs] stopping the env of closed session ${session.id} failed:`, e))
-    }
-  }
+  // After the triggers: a run the closing itself started stops the environment when it ends.
+  if (synced) stopEnvIfDone(synced.id)
 
   return { ok: true, ...(outcome ? { outcome } : {}), runIds }
 }

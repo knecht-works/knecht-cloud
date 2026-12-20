@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { Project, Session } from '#server/db/schema'
+import type { Project, Run, Session } from '#server/db/schema'
 import { COMPOSITE_CHILD_KEYS, defaultStepTimeout, isComposite, isCompositeType, STEP_META_KEYS, type CompositeStep, type Step } from '#shared/utils/workflow'
 import { getWorkflow } from '#server/workflows'
 import { actionFor, type ActionError, type ActionRuntime, type RegisteredAction } from '#server/workflows/actions'
@@ -9,7 +9,7 @@ import { runWorkspacePath } from '#shared/utils/routes'
 import { sessionSandboxName } from '#server/utils/storage'
 import { gitProvider } from '#server/git'
 import { dashboardOrigin } from '#server/utils/origin'
-import { agentRepliedSince, describeObject, markSessionDone, stopCancelledEnv, stopUnattendedEnv, workObject } from '#server/utils/sessions'
+import { agentRepliedSince, describeObject, setObjectlessSessionStatus, stopCancelledEnv, stopEnvIfDone, stopUnattendedEnv, workObject } from '#server/utils/sessions'
 import { getIntegration, type CommentAuthor } from '#server/integrations'
 import { handBackObject, takeObject } from '#server/integrations/assignee'
 import { addressee } from '#server/integrations/capabilities'
@@ -52,7 +52,14 @@ export function startRun(runId: number, project: Project): Promise<void> {
   return execRun(runId, project).catch((e) => {
     appendRunLog(runId, `\nRunner crashed: ${(e as Error).message}\n`)
     finishRun(runId, 'failed')
+  }).finally(() => {
+    const run = getRun(runId)
+    if (run && isUnattended(run)) stopEnvIfDone(run.sessionId)
   })
+}
+
+function isUnattended(run: Run): boolean {
+  return !!run.triggerId && run.trigger !== 'manual'
 }
 
 async function execRun(runId: number, project: Project): Promise<void> {
@@ -84,7 +91,7 @@ async function execRun(runId: number, project: Project): Promise<void> {
   controllers.set(runId, controller)
 
   const log = (text: string) => appendRunLog(runId, text)
-  const unattended = !!run.triggerId && run.trigger !== 'manual'
+  const unattended = isUnattended(run)
   await takeObject(session, runId, project, log)
 
   let dir: string | undefined
@@ -156,7 +163,7 @@ async function execRun(runId: number, project: Project): Promise<void> {
     log(`\n✓ Done\n`)
     finishRun(runId, 'success')
     // Nobody asked for an unattended run's session, so nobody would mark it done. A failure stays open to be seen.
-    if (unattended) markSessionDone(session)
+    if (unattended) setObjectlessSessionStatus(session, 'closed')
     await notifyRunFinished(runId, project, session, 'success', log, await handBackObject(session, runId, project, log))
   }
   catch (e) {

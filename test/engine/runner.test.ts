@@ -12,6 +12,7 @@ import { readRunLog } from '#server/stores/runs'
 import { attachTestObject, getRun, getSessionRow, getSteps, makeProject, makeRun, makeSession, requeue } from '../helpers/db'
 import { sandbox } from '../helpers/fakes/sandbox'
 import { workspace } from '../helpers/fakes/workspace'
+import { makeTrigger } from '../helpers/integration-webhook-suite'
 
 vi.mock('#server/daemon/git', async (importOriginal) => {
   const actual = await importOriginal<typeof import('#server/daemon/git')>()
@@ -201,6 +202,28 @@ describe('runner', () => {
     const { run: byHand } = await execute([{ type: 'bash', id: 'boom', command: 'exit 1' }])
     expect(byHand.status).toBe('failed')
     expect(getSessionRow(byHand.sessionId).envState).toBe('up')
+  })
+
+  it('stops the environment after the run a merge started in the session it closed, but not after a run by hand', async () => {
+    const project = makeProject()
+    const merged = makeTrigger('github', [project.id], { kind: 'pull_request', event: { type: 'merged' }, conditions: [] })
+    const steps: Step[] = [{ type: 'bash', id: 'noop', command: 'true' }]
+    const mergedSession = (key: string) => {
+      const session = makeSession(project, { status: 'closed' })
+      attachTestObject(session.id, { integration: 'github', kind: 'pull_request', key, status: 'closed' })
+      return session
+    }
+
+    const byMerge = mergedSession('7')
+    await startRun(makeRun(project, steps, { sessionId: byMerge.id, trigger: 'github', triggerId: merged.id }).id, project)
+    await vi.waitFor(() => expect(getSessionRow(byMerge.id).envState).toBe('stopped'))
+
+    const byHand = mergedSession('8')
+    const run = makeRun(project, steps, { sessionId: byHand.id })
+    await startRun(run.id, project)
+    await sleep(100)
+    expect(getRun(run.id).status).toBe('success')
+    expect(getSessionRow(byHand.id).envState).toBe('up')
   })
 
   it('applies a changed environment definition to a code session by dropping its workspace', async () => {

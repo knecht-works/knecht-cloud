@@ -139,8 +139,14 @@ export function setObjectlessSessionStatus(session: Session, status: 'open' | 'c
 
 export function markSessionDone(session: Session): boolean {
   if (!setObjectlessSessionStatus(session, 'closed')) return false
-  stopUnusedEnv(session.id)
+  stopEnvIfDone(session.id)
   return true
+}
+
+// Called when a session closes and when an unattended run in it ends: whichever comes last stops the env.
+// Work started by hand, a run or a follow-up, leaves it to the idle stop: someone is still in the session.
+export function stopEnvIfDone(sessionId: number): void {
+  if (getSessionRow(sessionId)?.status === 'closed') stopUnusedEnv(sessionId)
 }
 
 // Nobody waits on an unattended run's env; a visit to its preview wakes it again.
