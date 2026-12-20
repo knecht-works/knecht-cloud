@@ -2,18 +2,13 @@ import { liveTopics } from '#shared/utils/live-topics'
 import { useToast, $fetch, navigateTo, onNuxtReady } from '#imports'
 import { onLiveTopics } from '~/composables/useLiveTopics'
 import { onScopeDispose } from 'vue'
+import { buildEmpties, type DumpProject } from '~/composables/useProjectDump'
 
-interface ProjectBase {
-  id: number
+interface ProjectBase extends DumpProject {
   fullName: string
-  dbBase: SettledBase & { replaceFailed?: { sessionId?: number, error: string }, replacing?: { sessionId?: number, prior: SettledBase | null } } | null
 }
 
-interface SettledBase { state: 'building' | 'ready' | 'failed', error?: string, volume?: string, builtAt?: string }
-
-const baseKey = (base: SettledBase | null | undefined) => base ? [base.state, base.volume, base.error, base.builtAt].join('|') : null
-
-const building = new Map<number, { replacing: boolean, emptying: boolean, prior: string | null }>()
+const building = new Map<number, { empties: boolean, builtAt: string | null }>()
 const inView = new Map<number, number>()
 let watching = false
 
@@ -42,10 +37,9 @@ export function useDbImportToasts(): void {
     const projects = await $fetch<ProjectBase[]>('/api/projects').catch(() => null)
     if (!projects) return
     for (const project of projects) {
-      const state = project.dbBase?.state
-      if (state === 'building') {
-        const replacing = project.dbBase?.replacing
-        building.set(project.id, { replacing: !!replacing, emptying: !!replacing && replacing.sessionId === undefined, prior: baseKey(replacing?.prior) })
+      const build = project.dbBuild
+      if (build?.state === 'running') {
+        building.set(project.id, { empties: buildEmpties(project), builtAt: project.dbBase?.builtAt ?? null })
         continue
       }
       const built = building.get(project.id)
@@ -53,25 +47,21 @@ export function useDbImportToasts(): void {
       building.delete(project.id)
       if (inView.has(project.id)) continue
       const to = `/projects/${project.id}/settings`
-      const replaceFailed = project.dbBase?.replaceFailed
-      if (replaceFailed) {
-        toast.add({ title: replaceFailed.sessionId === undefined ? 'Emptying the tables failed' : 'Copying the database of a session failed', description: `${project.fullName}: ${replaceFailed.error}`, color: 'error', onClick: () => navigateTo(to) })
+      if (build?.state === 'failed' && (build.from === 'session' || built.empties)) {
+        toast.add({ title: build.from === 'session' ? 'Copying the database of a session failed' : 'Emptying the tables failed', description: `${project.fullName}: ${build.error}`, color: 'error', onClick: () => navigateTo(to) })
       }
-      // A replacement that ends on the base it started from was cancelled: nothing was imported.
-      else if (built.replacing && built.prior !== null && baseKey(project.dbBase) === built.prior) {
-        continue
-      }
-      else if (state === 'ready') {
-        toast.add({ title: built.emptying ? 'Tables emptied' : 'Database imported', description: project.fullName, color: 'success', onClick: () => navigateTo(to) })
-      }
-      else if (state === 'failed') {
+      else if (build?.state === 'failed') {
         toast.add({
           title: 'Database import failed',
-          description: `${project.fullName}: ${project.dbBase?.error}`,
+          description: `${project.fullName}: ${build.error}`,
           color: 'error',
           duration: 0,
           actions: [{ label: 'Retry', onClick: () => void $fetch(`/api/projects/${project.id}/db-base`, { method: 'POST' }).catch(() => {}) }],
         })
+      }
+      // A build that ends without a new base was cancelled.
+      else if (project.dbBase && project.dbBase.builtAt !== built.builtAt) {
+        toast.add({ title: built.empties ? 'Tables emptied' : 'Database imported', description: project.fullName, color: 'success', onClick: () => navigateTo(to) })
       }
     }
   }

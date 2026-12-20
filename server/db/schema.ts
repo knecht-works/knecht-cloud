@@ -21,20 +21,21 @@ export interface DdevEnv {
   detected?: DetectedEnv
 }
 
-export type SettledDbBase = { replaceFailed?: { sessionId?: number, error: string } } & (
-  | { state: 'ready', volume: string, database: string, builtAt: string }
-  | { state: 'failed', error: string, interrupted?: true }
-)
-
-export interface DbBaseReplacement {
-  /** The session whose database becomes the base. Without one, tables of the project's dump are being emptied. */
-  sessionId?: number
-  prior: SettledDbBase | null
+export interface DbBase {
+  volume: string
+  database: string
+  builtAt: string
 }
 
-export type DbBase
-  = | { state: 'building', builder: string, step?: 'starting' | 'importing' | 'emptying' | 'finishing' | 'copying' | 'exporting', importingSince?: string, percent?: number, emptying?: number, replacing?: DbBaseReplacement }
-    | SettledDbBase
+export type DbBuildStep = 'starting' | 'copying' | 'importing' | 'emptying' | 'exporting' | 'finishing'
+
+/** `first`: the import of a dump just uploaded, which a cancel removes along with it. */
+export type DbBuildSource = { from: 'dump', first?: true } | { from: 'session', sessionId: number }
+
+export type DbBuild = DbBuildSource & (
+  | { state: 'running', builder: string, step: DbBuildStep, importingSince?: string, percent?: number }
+  | { state: 'failed', error: string, interrupted?: true }
+)
 
 export const projects = sqliteTable('projects', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -64,6 +65,9 @@ export const projects = sqliteTable('projects', {
   dbDumpSessionId: integer('db_dump_session_id'),
   dbImported: integer('db_imported', { mode: 'boolean' }).notNull().default(false),
   dbBase: text('db_base', { mode: 'json' }).$type<DbBase>(),
+  dbBuild: text('db_build', { mode: 'json' }).$type<DbBuild>(),
+  // Rows the dump in use still holds that no base built from it may keep.
+  dbEmptyTables: text('db_empty_tables', { mode: 'json' }).$type<string[]>(),
   sharedFolders: text('shared_folders', { mode: 'json' })
     .$type<string[]>()
     .notNull()

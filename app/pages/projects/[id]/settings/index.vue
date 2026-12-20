@@ -10,7 +10,7 @@ import { computed, ref, watch } from 'vue'
 import { frameworkMeta } from '~/utils/dashboard'
 import { useAutosave } from '~/composables/useAutosave'
 import { envVarsToText, parseEnvText } from '#shared/utils/env'
-import { useProjectDump } from '~/composables/useProjectDump'
+import { buildEmpties, useProjectDump } from '~/composables/useProjectDump'
 import KSaveStatus from '~/components/KSaveStatus.vue'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KPanel from '~/components/KPanel.vue'
@@ -147,10 +147,12 @@ watch(dumpUpload, (started) => {
   started?.promise.then(dumpUploaded, () => {})
 })
 const dumpState = computed(() => {
+  const build = project.value?.dbBuild
   const base = project.value?.dbBase
-  if (!base) return { text: 'Not imported yet', action: 'Import' }
-  if (base.state === 'building' || !dumpFailure.value) return null
-  if (base.replaceFailed) return { text: dumpFailure.value, failed: true, session: base.replaceFailed.sessionId, action: base.state === 'failed' ? 'Import' : undefined }
+  if (build?.state === 'running') return null
+  if (!dumpFailure.value) return base ? null : { text: 'Not imported yet', action: 'Import' }
+  const session = build?.from === 'session' ? build.sessionId : undefined
+  if (session !== undefined || buildEmpties(project.value)) return { text: dumpFailure.value, failed: true, session, action: base ? undefined : 'Import' }
   return { text: dumpFailure.value, failed: true, action: 'Retry' }
 })
 const dumpModalOpen = ref(false)

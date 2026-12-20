@@ -2,14 +2,14 @@ import { statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Project } from '#server/db/schema'
 import type { DumpTables } from '#shared/utils/dump-tables'
-import { projectUsesPostgres, type DumpFile } from '#server/daemon/db-base'
+import { projectUsesPostgres } from '#server/daemon/db-base'
 import { scanDump, type DumpScan } from '#server/utils/dump-scan'
 import { classifyTables } from '#server/utils/dump-tables'
 import { projectDumpDir } from '#server/utils/storage'
 
 const scans = new Map<number, { key: string, scan: DumpScan }>()
 
-export function currentDumpFile(project: Project): (DumpFile & { size: number }) | null {
+export function currentDumpFile(project: Project): { path: string, name: string, size: number } | null {
   if (!project.dbDumpPath) return null
   const name = basename(project.dbDumpPath)
   const path = join(projectDumpDir(project.id), name)

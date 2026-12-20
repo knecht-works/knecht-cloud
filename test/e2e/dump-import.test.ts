@@ -14,7 +14,8 @@ const IMPORT_DEADLINE_MS = 8 * 60_000
 interface ProjectRow {
   database: DdevDatabase | null
   dbDumpPath: string | null
-  dbBase: { state: 'building' | 'ready' | 'failed', database?: string, volume?: string, error?: string } | null
+  dbBase: { database: string, volume: string } | null
+  dbBuild: { state: 'running' | 'failed', error?: string } | null
 }
 
 // Made by the tools they are named after, from the same three rows; see test/fixtures/dumps/README.md.
@@ -51,24 +52,24 @@ describe('import of a database dump', () => {
     }))
   }
 
-  async function settled(what: string): Promise<ProjectRow & { dbBase: NonNullable<ProjectRow['dbBase']> }> {
+  async function settled(what: string): Promise<ProjectRow> {
     const deadline = Date.now() + IMPORT_DEADLINE_MS
     while (true) {
       const row = await project()
-      if (row.dbBase && row.dbBase.state !== 'building') return { ...row, dbBase: row.dbBase }
+      if (row.dbBuild?.state !== 'running') return row
       if (Date.now() > deadline) throw new Error(`${what} is still running after ${IMPORT_DEADLINE_MS / 60_000}min`)
       await new Promise(r => setTimeout(r, 3000))
     }
   }
 
-  async function importDump(file: string, body: Buffer | string, database: DdevDatabase): Promise<NonNullable<ProjectRow['dbBase']>> {
+  async function importDump(file: string, body: Buffer | string, database: DdevDatabase): Promise<ProjectRow> {
     await setDatabase(database)
     await expectJson(await client.fetch(`/api/projects/${projectId}/dump?name=${file}`, {
       method: 'POST',
       headers: { 'content-type': 'application/octet-stream' },
       body: typeof body === 'string' ? body : new Uint8Array(body),
     }))
-    return (await settled(`The import of ${file} into ${database}`)).dbBase
+    return settled(`The import of ${file} into ${database}`)
   }
 
   const emptyTables = (tables: string[]) => client.fetch(`/api/projects/${projectId}/dump/empty`, {
@@ -98,7 +99,7 @@ describe('import of a database dump', () => {
   })
 
   it.each(IMPORTS)('imports $dump into $database', { timeout: IMPORT_DEADLINE_MS + 60_000 }, async ({ file, body, database }) => {
-    expect(await importDump(file, body(), database)).toMatchObject({ state: 'ready', database })
+    expect(await importDump(file, body(), database)).toMatchObject({ dbBase: { database }, dbBuild: null })
   })
 
   // entry_meta references entries with ON DELETE CASCADE: emptying entries must not take its rows along.
@@ -110,10 +111,10 @@ describe('import of a database dump', () => {
     let row: ProjectRow
 
     it(`makes the export of the emptied ${database} database the dump of the project`, { timeout: 2 * IMPORT_DEADLINE_MS + 60_000 }, async () => {
-      expect(await importDump(file, fixture(file), database)).toMatchObject({ state: 'ready' })
+      expect(await importDump(file, fixture(file), database)).toMatchObject({ dbBase: { database }, dbBuild: null })
       await expectJson(await emptyTables(['entries']))
       row = await settled(`Emptying entries of ${file}`)
-      expect(row.dbBase).toMatchObject({ state: 'ready', database })
+      expect(row).toMatchObject({ dbBase: { database }, dbBuild: null })
       // The upload was plain SQL under this name; the export is gzipped and says so.
       expect(basename(row.dbDumpPath!)).toBe(`${file}.gz`)
     })
@@ -130,7 +131,7 @@ describe('import of a database dump', () => {
 
   it('lists the tables of the dump and refuses to empty one that is not in it', { timeout: IMPORT_DEADLINE_MS + 60_000 }, async () => {
     const dump = 'CREATE TABLE `entries` (`id` int NOT NULL);\nCREATE TABLE `members` (`id` int NOT NULL, `password_hash` varchar(255));\n'
-    expect(await importDump('members.sql', dump, 'mysql:8.4')).toMatchObject({ state: 'ready' })
+    expect(await importDump('members.sql', dump, 'mysql:8.4')).toMatchObject({ dbBuild: null })
     const found = await expectJson<{ tables: { groups: { id: string, tables: { name: string }[] }[] } }>(await client.fetch(`/api/projects/${projectId}/dump/tables`))
     expect(found.tables.groups).toMatchObject([{ id: 'personal', tables: [{ name: 'members' }] }])
     const before = await project()
@@ -147,15 +148,15 @@ describe('import of a database dump', () => {
       headers: { 'content-type': 'application/octet-stream' },
       body: new Uint8Array(fixture('mysqldump-8.sql')),
     }))
-    expect((await project()).dbBase).toMatchObject({ state: 'building' })
+    expect((await project()).dbBuild).toMatchObject({ state: 'running' })
     await expectJson(await emptyTables(['entries']))
     const row = await settled('Emptying entries during the import of mysqldump-8.sql')
-    expect(row.dbBase).toMatchObject({ state: 'ready', database: 'mysql:8.4' })
+    expect(row).toMatchObject({ dbBase: { database: 'mysql:8.4' }, dbBuild: null })
     expect(basename(row.dbDumpPath!)).toBe('mysqldump-8.sql.gz')
   })
 
-  it('puts the base and the dump back when emptying is cancelled', { timeout: IMPORT_DEADLINE_MS + 60_000 }, async () => {
-    expect(await importDump('mysqldump-8.sql', fixture('mysqldump-8.sql'), 'mysql:8.4')).toMatchObject({ state: 'ready' })
+  it('keeps the base and the dump when emptying is cancelled', { timeout: IMPORT_DEADLINE_MS + 60_000 }, async () => {
+    expect(await importDump('mysqldump-8.sql', fixture('mysqldump-8.sql'), 'mysql:8.4')).toMatchObject({ dbBuild: null })
     const before = await project()
     await expectJson(await emptyTables(['entries']))
     await expectJson(await client.fetch(`/api/projects/${projectId}/db-base`, { method: 'DELETE' }))
@@ -166,8 +167,8 @@ describe('import of a database dump', () => {
   // a client from before the sandbox mode stops at it. A ddev release that strips the line from stdin too
   // fails this test, and then the import has to end 'ready'.
   it('fails on a mariadb-dump 11 dump for MariaDB 10.4 with the database\'s own error', { timeout: IMPORT_DEADLINE_MS + 60_000 }, async () => {
-    const base = await importDump('mariadb-dump-11.sql', fixture('mariadb-dump-11.sql'), 'mariadb:10.4')
-    expect(base).toEqual({ state: 'failed', error: 'ERROR at line 1: Unknown command \'\\-\'.' })
+    const row = await importDump('mariadb-dump-11.sql', fixture('mariadb-dump-11.sql'), 'mariadb:10.4')
+    expect(row.dbBuild).toEqual({ from: 'dump', state: 'failed', error: 'ERROR at line 1: Unknown command \'\\-\'.' })
   })
 
   it('refuses a dump of the other database type on upload', async () => {
