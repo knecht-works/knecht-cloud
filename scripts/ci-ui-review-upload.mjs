@@ -4,8 +4,8 @@
 // Env: UI_REVIEW_OUT, R2_BUCKET, R2_ENDPOINT, R2_PUBLIC_URL, R2_PREFIX,
 //      AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { extname, relative, resolve } from 'node:path'
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { extname, isAbsolute, relative, resolve } from 'node:path'
 
 const dryRun = process.argv.includes('--dry-run')
 const outDir = resolve(process.env.UI_REVIEW_OUT || '.ui-review')
@@ -43,13 +43,18 @@ const contentTypes = {
 }
 
 const uploaded = new Map()
+const realOutDir = realpathSync(outDir)
 const summary = readFileSync(summaryPath, 'utf8')
 
 const rewritten = summary.replace(/(!?\[[^\]]*\]\()([^)\s]+)([^)]*\))/g, (full, open, target, rest) => {
   if (/^(?:https?:|mailto:|#|\/)/i.test(target)) return full
   const abs = resolve(outDir, target)
   const rel = relative(outDir, abs).replace(/\\/g, '/')
-  if (!rel || rel.startsWith('..') || !existsSync(abs) || !statSync(abs).isFile()) return full
+  if (!rel || rel.startsWith('..') || !existsSync(abs)) return full
+  // The review agent writes this folder, so a symlink in it must not publish a file from elsewhere on the runner.
+  const real = realpathSync(abs)
+  const realRel = relative(realOutDir, real)
+  if (realRel.startsWith('..') || isAbsolute(realRel) || !statSync(real).isFile()) return full
 
   let url = uploaded.get(rel)
   if (!url) {
@@ -58,7 +63,7 @@ const rewritten = summary.replace(/(!?\[[^\]]*\]\()([^)\s]+)([^)]*\))/g, (full, 
       const args = ['s3', 'cp', '--only-show-errors', '--endpoint-url', endpoint, '--cache-control', 'public, max-age=2592000']
       const type = contentTypes[extname(abs).toLowerCase()]
       if (type) args.push('--content-type', type)
-      args.push(abs, `s3://${bucket}/${key}`)
+      args.push(real, `s3://${bucket}/${key}`)
       execFileSync('aws', args, { stdio: 'inherit', env: awsEnv })
     }
     url = `${publicUrl || 'https://r2.example'}/${key.split('/').map(encodeURIComponent).join('/')}`
