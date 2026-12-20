@@ -2,7 +2,7 @@ import type { ConnectionFormDef } from '#shared/utils/connection-form'
 import { createConnectionStore } from '#server/integrations/connections'
 
 export const JIRA_CONNECTION_FORM: ConnectionFormDef = {
-  intro: 'Tickets start workflows and get Knecht\'s replies. Connect with an API token, ideally of a dedicated "Knecht" account, then link each project to its Jira project in the project settings.',
+  intro: 'Tickets start workflows and get Knecht\'s replies. Best with an API token of a dedicated Knecht account.',
   docs: { label: 'Create an API token', url: 'https://id.atlassian.com/manage-profile/security/api-tokens' },
   fields: [
     { key: 'siteUrl', label: 'Site URL', type: 'url', placeholder: 'https://acme.atlassian.net', required: 'Enter your Jira site URL.', invalid: 'Must be an https:// URL, e.g. https://acme.atlassian.net.' },

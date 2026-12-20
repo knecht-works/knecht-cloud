@@ -2,7 +2,7 @@ import type { ConnectionFormDef } from '#shared/utils/connection-form'
 import { createConnectionStore } from '#server/integrations/connections'
 
 export const LINEAR_CONNECTION_FORM: ConnectionFormDef = {
-  intro: 'Issues start workflows and get Knecht\'s replies. Connect with a personal API key (Settings → Security & access → Personal API keys), ideally of a dedicated "Knecht" account, then link each project to its Linear team in the project settings.',
+  intro: 'Issues start workflows and get Knecht\'s replies. Best with an API key of a dedicated Knecht account (Settings → Security & access → Personal API keys).',
   fields: [
     { key: 'apiKey', label: 'API key', type: 'secret', placeholder: 'lin_api_…', required: 'Paste an API key.', pattern: '^\\S+$', invalid: 'An API key has no spaces. Copy it again from Linear.' },
   ],
