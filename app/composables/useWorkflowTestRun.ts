@@ -12,6 +12,7 @@ export interface TestRunRow {
   id: number
   projectId: number
   status: RunStatus
+  retryLogStarts: number[]
   startedAt: string | number | null
   finishedAt: string | number | null
 }
@@ -29,6 +30,7 @@ export interface TestRunStepRow {
   parentStepId: string | null
   iteration: number | null
   logStart: number | null
+  replacedByRetry: boolean
   startedAt: string | number | null
   finishedAt: string | number | null
 }

@@ -254,6 +254,10 @@ export const runs = sqliteTable('runs', {
   startSha: text('start_sha'),
   endSha: text('end_sha'),
   log: text('log').notNull().default(''),
+  retryLogStarts: text('retry_log_starts', { mode: 'json' })
+    .$type<number[]>()
+    .notNull()
+    .default(sql`'[]'`),
   startedAt: integer('started_at', { mode: 'timestamp' }),
   finishedAt: integer('finished_at', { mode: 'timestamp' }),
   createdAt: integer('created_at', { mode: 'timestamp' })
@@ -291,6 +295,7 @@ export const runSteps = sqliteTable('run_steps', {
   attempt: integer('attempt').notNull().default(1),
   // Captured before the row is inserted so the step banner is the first thing at the offset.
   logStart: integer('log_start'),
+  replacedByRetry: integer('replaced_by_retry', { mode: 'boolean' }).notNull().default(false),
   parentStepId: text('parent_step_id'),
   iteration: integer('iteration'),
   startedAt: integer('started_at', { mode: 'timestamp' }),

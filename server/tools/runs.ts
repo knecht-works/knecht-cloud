@@ -33,7 +33,7 @@ export const listRunsTool = defineTool({
 
 export const getRunTool = defineTool({
   name: 'get_run',
-  description: 'Returns one run with its steps. Each step\'s id is what get_step_log takes. Header values and URL query values in step params are masked.',
+  description: 'Returns one run with its steps. Each step\'s id is what get_step_log takes. Steps with replacedByRetry are an earlier attempt that a retry ran again. Header values and URL query values in step params are masked.',
   scope: 'runs:read',
   input: z.object({ runId: z.number().int() }),
   run: ({ runId }) => {
@@ -59,6 +59,7 @@ export const getRunTool = defineTool({
         parentStepId: s.parentStepId,
         iteration: s.iteration,
         attempt: s.attempt,
+        replacedByRetry: s.replacedByRetry,
         status: s.status,
         error: s.error,
         params: s.params && maskSecrets(s.params),

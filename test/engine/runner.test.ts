@@ -8,8 +8,9 @@ import type { Step } from '#shared/utils/workflow'
 import { checkoutDirOf } from '../helpers/local-sandbox'
 import { eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
-import { readRunLog } from '#server/stores/runs'
-import { attachTestObject, getRun, getSessionRow, getSteps, makeProject, makeRun, makeSession, requeue } from '../helpers/db'
+import { readRunLog, requeueRun, runLogBytes } from '#server/stores/runs'
+import { readStepLog } from '#server/stores/run-steps'
+import { attachTestObject, getRun, getSessionRow, getSteps, makeProject, makeRun, makeSession } from '../helpers/db'
 import { sandbox } from '../helpers/fakes/sandbox'
 import { workspace } from '../helpers/fakes/workspace'
 import { makeTrigger } from '../helpers/integration-webhook-suite'
@@ -378,16 +379,47 @@ describe('runner', () => {
     await startRun(run.id, project)
     expect(getRun(run.id).status).toBe('failed')
 
-    requeue(run.id)
+    requeueRun(run.id)
     await startRun(run.id, project)
 
     expect(getRun(run.id).status).toBe('success')
     const steps = getSteps(run.id)
     expect(steps.filter(s => s.stepId === 'first')).toHaveLength(1)
     const flaky = steps.filter(s => s.stepId === 'flaky')
-    expect(flaky).toHaveLength(1)
-    expect(flaky[0]!.status).toBe('success')
-    expect(flaky[0]!.params?.command).toContain('echo replay=v1;')
+    expect(flaky.map(s => [s.status, s.replacedByRetry])).toEqual([['failed', true], ['success', false]])
+    expect(flaky[1]!.params?.command).toContain('echo replay=v1;')
+  })
+
+  it('keeps the log of a step a retry replaced with that step, apart from the retry', async () => {
+    const project = makeProject()
+    const run = makeRun(project, [
+      { type: 'bash', id: 'first', command: 'echo v1' },
+      { type: 'bash', id: 'flaky', command: 'test -f marker && echo second-try || { touch marker; echo first-try; exit 1; }' },
+    ])
+    await startRun(run.id, project)
+    requeueRun(run.id)
+    await startRun(run.id, project)
+
+    const [replaced, retried] = getSteps(run.id).filter(s => s.stepId === 'flaky')
+    const replacedLog = readStepLog(run.id, replaced!.id)!
+    expect(replacedLog).toMatch(/^first-try$/m)
+    expect(replacedLog).not.toContain('Retrying')
+    expect(readRunLog(run.id, getRun(run.id).retryLogStarts[0]!).text).toMatch(/^\n↻ Retrying from step 2\n/)
+    expect(readStepLog(run.id, retried!.id)).toMatch(/^second-try$/m)
+    expect(readStepLog(run.id, retried!.id)).not.toMatch(/^first-try$/m)
+  })
+
+  it('records where each retry began, also when the retry replaces no step', async () => {
+    const project = makeProject()
+    const run = makeRun(project, [{ type: 'bash', id: 'only', command: 'echo done' }])
+    await startRun(run.id, project)
+    const first = runLogBytes(run.id)
+    requeueRun(run.id)
+    await startRun(run.id, project)
+    requeueRun(run.id)
+
+    expect(getRun(run.id).retryLogStarts).toEqual([first, runLogBytes(run.id)])
+    expect(getSteps(run.id).some(s => s.replacedByRetry)).toBe(false)
   })
 
   it('runs again on the session checkout without the uncommitted changes of the failed attempt', async () => {

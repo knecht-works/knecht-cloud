@@ -63,6 +63,17 @@ describe('buildStatusMap', () => {
     expect(failed.get('child')).toEqual({ status: 'error', runs: 2 })
   })
 
+  it('shows a step a run retry ran again by its latest attempt', () => {
+    const map = buildStatusMap(loopTree(), { status: 'running' }, [
+      { ...row('lp', 'failed'), replacedByRetry: true },
+      { ...row('child', 'failed'), replacedByRetry: true },
+      row('lp', 'running'),
+      row('child', 'success'),
+    ])
+    expect(map.get('lp')).toEqual({ status: 'running' })
+    expect(map.get('child')).toEqual({ status: 'done', runs: 1 })
+  })
+
   it('skips a loop body that never ran and keeps it pending while the loop runs', () => {
     const zeroIterations = buildStatusMap(loopTree(), { status: 'running' }, [
       row('lp', 'success'),

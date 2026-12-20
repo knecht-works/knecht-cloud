@@ -11,6 +11,7 @@ export interface NodeStatus { status: StepStatus, runs?: number }
 export interface RunStepRowLike {
   stepId: string
   status: 'running' | 'success' | 'failed' | 'cancelled'
+  replacedByRetry?: boolean
 }
 
 export function buildStatusMap(
@@ -23,6 +24,7 @@ export function buildStatusMap(
 
   const byStep = new Map<string, RunStepRowLike[]>()
   for (const row of rows) {
+    if (row.replacedByRetry) continue
     const bucket = byStep.get(row.stepId)
     if (bucket) bucket.push(row)
     else byStep.set(row.stepId, [row])

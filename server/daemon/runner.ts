@@ -23,7 +23,7 @@ import { getSessionRow, updateSession, sessionBase, touchSessionPreview } from '
 import { appendRunLog, claimQueuedRun, finishRun, getRun, runLogBytes, updateRun } from '#server/stores/runs'
 import { diagnoseRunFailure } from '#server/daemon/failure-diagnosis'
 import { stepTimeout } from '#server/daemon/step-timeout'
-import { listTopLevelWorkflowSteps, listWorkflowStepOutputs, createRunStep, updateRunStep, deleteWorkflowStepsFrom, type NewRunStep } from '#server/stores/run-steps'
+import { listTopLevelWorkflowSteps, listWorkflowStepOutputs, createRunStep, updateRunStep, replaceWorkflowStepsFrom, type NewRunStep } from '#server/stores/run-steps'
 
 const MAX_OUTPUT_BYTES = 64 * 1024
 
@@ -99,7 +99,7 @@ async function execRun(runId: number, project: Project): Promise<void> {
   try {
     const resume = resumePoint(runId)
     if (resume.tailRowId !== null) {
-      deleteWorkflowStepsFrom(runId, resume.tailRowId)
+      replaceWorkflowStepsFrom(runId, resume.tailRowId)
     }
     if (resume.fromIndex > 0 || resume.tailRowId !== null) {
       log(`\n↻ Retrying from step ${resume.fromIndex + 1}\n`)
