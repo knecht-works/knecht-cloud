@@ -53,9 +53,20 @@ export function startRun(runId: number, project: Project): Promise<void> {
     appendRunLog(runId, `\nRunner crashed: ${(e as Error).message}\n`)
     finishRun(runId, 'failed')
   }).finally(() => {
-    const run = getRun(runId)
-    if (run && isUnattended(run)) stopEnvIfDone(run.sessionId)
+    void endRun(runId)
   })
+}
+
+// The diagnosis reads the output of the env's containers, which a stop removes: every stop at a run's end waits for it.
+async function endRun(runId: number): Promise<void> {
+  const run = getRun(runId)
+  if (!run) return
+  const failed = run.status === 'failed'
+  if (failed) await diagnoseRunFailure(runId)
+  const session = getSessionRow(run.sessionId)
+  if (!session || !isUnattended(run)) return
+  if (failed) stopUnattendedEnv(session)
+  stopEnvIfDone(session.id)
 }
 
 function isUnattended(run: Run): boolean {
@@ -174,12 +185,6 @@ async function execRun(runId: number, project: Project): Promise<void> {
     if (dir) updateRun(runId, { endSha: await checkoutHead(dir) })
     log(cancelled ? `\n✗ Cancelled\n` : `\n✗ ${(e as Error).message}\n`)
     finishRun(runId, cancelled ? 'cancelled' : 'failed')
-    if (!cancelled) {
-      // The diagnosis reads the output of the env's containers, which the stop removes.
-      void diagnoseRunFailure(runId).finally(() => {
-        if (unattended && getSessionRow(session.id)) stopUnattendedEnv(session)
-      })
-    }
     const holder = await handBackObject(session, runId, project, log)
     if (!cancelled) await notifyRunFinished(runId, project, session, 'failed', log, holder)
     if (cancelled) stopCancelledEnv(session)
