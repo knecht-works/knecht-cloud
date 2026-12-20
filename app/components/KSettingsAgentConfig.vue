@@ -92,10 +92,9 @@ const saveError = ref('')
       />
     </template>
 
-    <p class="mb-4 max-w-3xl text-xs leading-relaxed text-muted">
-      Rules, skills, commands and agents from opencode's global config folder (~/.config/opencode),
-      for every project. A project's own .opencode folder wins on the same name.
-      Model, MCP servers and plugins stay set in Knecht. The agent may do everything unless a permission in opencode.json denies it.
+    <p class="mb-4 max-w-4xl text-sm text-muted">
+      Rules, skills, commands and agents from ~/.config/opencode, for every project.
+      A project's own .opencode folder wins on the same name.
     </p>
 
     <div>
