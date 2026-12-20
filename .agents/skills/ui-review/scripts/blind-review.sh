@@ -50,7 +50,7 @@ DESIGN_NOTE=""
 [ "$HAS_DESIGN" = 1 ] && DESIGN_NOTE="First read DESIGN.md in this directory. "
 
 PROMPT="$(cat <<EOF
-You are a blind UI, design, text and UX reviewer for the Knecht dashboard. You have NO access to source code — judge ONLY what a developer who barely knows Knecht sees in the screenshots.
+You are a blind UI, design, text and UX reviewer for the Knecht dashboard. You have NO access to source code: judge ONLY what a developer who barely knows Knecht sees in the screenshots.
 
 Scope of this change: $SCOPE
 
