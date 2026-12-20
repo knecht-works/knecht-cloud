@@ -34,13 +34,7 @@ export default defineEventHandler(async (event) => {
     }
   }
   if (data.repliesEnabled !== undefined) patch.repliesEnabled = data.repliesEnabled
-  if (data.enabled !== undefined) {
-    // The list page relies on this message; the editor gates it client-side.
-    if (data.enabled && !(patch.publishedAt ?? row.publishedAt)) {
-      throw createError({ statusCode: 400, statusMessage: 'Finish the workflow before enabling automation' })
-    }
-    patch.enabled = data.enabled
-  }
+  if (data.enabled !== undefined) patch.enabled = data.enabled
 
   return updateWorkflow(id, patch)
 })
