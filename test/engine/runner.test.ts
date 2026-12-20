@@ -204,6 +204,22 @@ describe('runner', () => {
     expect(getSessionRow(byHand.sessionId).envState).toBe('up')
   })
 
+  it('brings a done session back with a run started by hand, even one whose pull request is closed, but not with a scheduled run', async () => {
+    const project = makeProject()
+    const workflow = db.insert(schema.workflows).values({ name: 'weekly', steps: [] }).returning().get()
+    const schedule = db.insert(schema.triggers).values({ source: 'schedule', cron: '*/15 * * * *', workflowId: workflow.id, projectIds: [] }).returning().get()
+    const steps: Step[] = [{ type: 'bash', id: 'boom', command: 'exit 1' }]
+
+    const scheduled = makeSession(project, { status: 'closed' })
+    await startRun(makeRun(project, steps, { sessionId: scheduled.id, trigger: 'schedule', triggerId: schedule.id }).id, project)
+    expect(getSessionRow(scheduled.id).status).toBe('closed')
+
+    const byHand = makeSession(project, { status: 'closed' })
+    attachTestObject(byHand.id, { integration: 'github', kind: 'pull_request', key: '9', status: 'closed' })
+    await startRun(makeRun(project, steps, { sessionId: byHand.id }).id, project)
+    expect(getSessionRow(byHand.id).status).toBe('open')
+  })
+
   it('stops the environment after the run a merge started in the session it closed, but not after a run by hand', async () => {
     const project = makeProject()
     const merged = makeTrigger('github', [project.id], { kind: 'pull_request', event: { type: 'merged' }, conditions: [] })

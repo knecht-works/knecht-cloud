@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { readRunLog } from '#server/stores/runs'
-import { attachTestObject, makeProject, makeRun } from '../helpers/db'
+import { attachTestObject, getSessionRow, makeProject, makeRun } from '../helpers/db'
 import { github } from '../helpers/fakes/github'
 
 vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
@@ -74,6 +74,22 @@ describe('follow-up hand-over', () => {
     const second = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'and again' }).returning().get()
     await startFollowup(second.id)
     expect(agent.messages.at(-1)).not.toContain('Hand-over')
+  })
+})
+
+describe('follow-up session status', () => {
+  it('brings a done session back, with or without a closed ticket', async () => {
+    const project = makeProject()
+    const done = makeRun(project, [], { status: 'success' })
+    db.update(schema.sessions).set({ status: 'closed' }).where(eq(schema.sessions.id, done.sessionId)).run()
+    await startFollowup(db.insert(schema.followups).values({ sessionId: done.sessionId, runId: done.id, prompt: 'one more thing' }).returning().get().id)
+    expect(getSessionRow(done.sessionId).status).toBe('open')
+
+    const { run, followup } = objectFollowup('dashboard')
+    db.update(schema.sessions).set({ status: 'closed' }).where(eq(schema.sessions.id, run.sessionId)).run()
+    db.update(schema.sessionObjects).set({ status: 'closed' }).where(eq(schema.sessionObjects.sessionId, run.sessionId)).run()
+    await startFollowup(followup.id)
+    expect(getSessionRow(run.sessionId).status).toBe('open')
   })
 })
 
