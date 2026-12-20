@@ -12,6 +12,7 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
+    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
