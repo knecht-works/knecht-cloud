@@ -391,24 +391,24 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
           v-else
           class="@container"
         >
-          <div class="k-scrollbar-slim max-h-80 overflow-y-auto py-4.25">
+          <div class="k-scrollbar-slim max-h-80 overflow-x-hidden overflow-y-auto">
             <!-- Sized from the panel, not the scroll area: a scrollbar that takes up width must not shift the rows. -->
-            <div class="ml-5 flex w-[calc(100cqw-2.5rem)] flex-col gap-3">
+            <div class="flex w-[100cqw] flex-col">
               <div
                 v-for="row in workflowRows"
                 :key="row.id"
-                class="flex items-center gap-3"
+                class="relative flex items-center gap-3 border-b border-muted px-5 py-3 transition-colors last:border-b-0 hover:bg-elevated"
                 :style="{ opacity: row.paused ? 0.55 : 1 }"
               >
                 <NuxtLink
                   :to="`/workflows/${row.id}`"
-                  class="group flex min-w-0 flex-1 items-center gap-3 text-left"
+                  class="flex min-w-0 flex-1 items-center gap-3 text-left after:absolute after:inset-0"
                 >
                   <KStepIcon
                     :icon="triggerMeta(row.trigger).icon"
                     :color="triggerMeta(row.trigger).color"
-                    :size="28"
-                    :radius="7"
+                    :size="34"
+                    :radius="8"
                   />
                   <span class="min-w-0 flex-1">
                     <span class="block truncate text-sm font-medium text-highlighted">
@@ -423,7 +423,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
                   v-if="row.direct"
                   icon="i-lucide-play"
                   size="xs"
-                  class="-mr-1"
+                  class="relative -mr-1"
                   :label="`Run ${row.name} now`"
                   :disabled="starting"
                   @click="startWorkflow(row)"
@@ -433,7 +433,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
                   :to="`/workflows/${row.id}`"
                   icon="i-lucide-arrow-right"
                   size="xs"
-                  class="-mr-1"
+                  class="relative -mr-1"
                   :label="`Open ${row.name}`"
                 />
               </div>
