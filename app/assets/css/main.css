@@ -280,10 +280,8 @@ html {
   color: var(--text-muted);
 }
 
-/* Trims the leading above a panel's first line of text, so the gap above it
-   matches the side padding. Flex and grid containers ignore text-box, hence the
-   three levels that reach the label inside a KSettingRow. A first line that holds
-   an image or a control would be cut off, so those blocks keep their leading. */
+/* Three levels reach the label inside a KSettingRow, since flex and grid ignore
+   text-box. Blocks with an image or a control keep their leading so they are not cut off. */
 @utility k-panel-body {
   & > :first-child,
   & > :first-child > :first-child,
