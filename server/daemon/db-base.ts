@@ -312,7 +312,6 @@ function runBuild(projectId: number, builder: string, source: DbBuildSource, wor
     catch (e) {
       await execa('ddev', ['delete', '--omit-snapshot', '-y', builder], { cwd: dir, env: DDEV_ENV }).catch(() => {})
       await removeVolumes(DB_VOLUME_KINDS.map(kind => `${builder}-${kind}`))
-      rmSync(exportingPath(projectId, builder), { force: true })
       if (cancel.signal.aborted) {
         advanceProjectDbBuild(projectId, builder, { dbBuild: null })
         throw new Error('Cancelled', { cause: e })
@@ -359,9 +358,9 @@ function buildProgress(projectId: number, builder: string) {
   }
 }
 
-// Per builder: a cancelled build still tearing down must not remove the export of the one after it.
-function exportingPath(projectId: number, builder: string): string {
-  return join(projectDumpDir(projectId), `${builder}.exporting`)
+// Inside the builder's folder: whatever removes a builder, even after a restart, removes its export with it.
+function exportPath(b: Builder): string {
+  return join(b.dir, 'export')
 }
 
 async function buildFromSession(projectId: number, sessionId: number, b: Builder, log: (text: string) => void): Promise<Built> {
@@ -374,7 +373,7 @@ async function buildFromSession(projectId: number, sessionId: number, b: Builder
   await startBuilder(project, database, b)
   b.report('exporting')
   log(`\n▶ Exporting it as the project's dump (${database})\n`)
-  const exported = exportingPath(projectId, b.name)
+  const exported = exportPath(b)
   await b.ddev(['export-db', `--file=${exported}`])
   await stopBuilder(b)
   const path = join(projectDumpDir(projectId), `session-${sessionId}-${b.name.split('-').pop()}.sql.gz`)
@@ -547,7 +546,7 @@ async function emptyChosenTables(projectId: number, database: string, b: Builder
   await emptyTables(b.name, database, tables, b.signal)
   b.report('exporting')
   if (!database.startsWith('postgres:')) await analyzeTables(b.name)
-  const exported = exportingPath(projectId, b.name)
+  const exported = exportPath(b)
   await b.ddev(['export-db', `--file=${exported}`])
   return { exported, path: join(projectDumpDir(projectId), cleanedDumpName(basename(project.dbDumpPath ?? 'dump'))), sessionId: null }
 }
