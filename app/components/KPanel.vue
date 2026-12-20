@@ -51,8 +51,8 @@ const open = ref(true)
     </component>
     <div
       v-show="open"
-      class="@container"
-      :style="{ padding: `${props.pad * 0.85}px ${props.pad}px` }"
+      class="k-panel-body @container"
+      :style="{ padding: `${props.pad}px ${props.pad}px ${props.pad * 0.85}px` }"
     >
       <slot />
     </div>
