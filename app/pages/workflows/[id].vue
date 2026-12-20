@@ -292,7 +292,7 @@ function addStep(type: WorkflowStep['type'], list: WorkflowStep[] = steps.value)
   openSteps.value.add(list.at(-1)!)
 }
 
-const { drag, startLibDrag, overList, overAt, performDrop, endDrag }
+const { startLibDrag, overList, overAt, performDrop, endDrag }
   = useWorkflowDnd(steps, openSteps, editable)
 
 interface DraftIssue { target?: WorkflowStep, pristine: boolean, text: string }
@@ -951,26 +951,21 @@ const pr = computed(() => {
             </div>
 
             <div
-              v-if="!steps.length"
+              v-if="editable && !steps.length"
               class="flex gap-3.5"
             >
-              <div class="flex w-7.5 flex-none justify-center">
-                <span class="grid size-7.5 place-items-center rounded-full border border-dashed border-default text-dimmed">
+              <div class="flex w-7.5 flex-none flex-col items-center">
+                <span class="grid size-7.5 flex-none place-items-center rounded-full border border-accented bg-default text-xs font-semibold text-muted">
                   <UIcon
                     name="i-lucide-plus"
                     class="size-4"
                   />
                 </span>
               </div>
-              <KEmptyState
-                icon="i-lucide-workflow"
-                action-label="Add first step"
-                class="flex-1 rounded-lg border border-dashed bg-default"
-                :class="drag?.kind === 'lib' ? 'border-primary' : 'border-default'"
-                @action="addStep('ddev-start')"
-              >
-                No steps yet. Add steps from the library on the right to build out the sequence.
-              </KEmptyState>
+              <WorkflowAddStep
+                :list="steps"
+                :depth="1"
+              />
             </div>
 
             <WorkflowStepList
