@@ -11,9 +11,9 @@ const props = withDefaults(defineProps<{
 <script lang="ts">
 // Left paddings match the cards or rows above, so the plus box starts where their content does.
 const LAYOUT = {
-  step: 'k-dashed rounded-lg pl-2.5',
-  nested: 'k-dashed rounded-md pl-2',
-  trigger: 'k-dashed rounded-lg pl-4',
+  step: 'k-dashed rounded-lg bg-base pl-2.5',
+  nested: 'k-dashed rounded-md bg-base pl-2',
+  trigger: 'k-dashed rounded-lg bg-base pl-4',
   row: 'pl-4',
 } as const
 </script>
