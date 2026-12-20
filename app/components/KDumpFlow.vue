@@ -6,12 +6,12 @@ import { useDumpReview } from '~/composables/useDumpReview'
 import { useUploads } from '~/composables/useUploads'
 import { showingDbImport } from '~/composables/useDbImportToasts'
 import KAlertBanner from '~/components/KAlertBanner.vue'
+import KDumpFile from '~/components/KDumpFile.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
 import KDumpTables from '~/components/KDumpTables.vue'
 import KIconButton from '~/components/KIconButton.vue'
-import KInset from '~/components/KInset.vue'
 import KSpinner from '~/components/KSpinner.vue'
-import { UButton, UIcon } from '#components'
+import { UButton } from '#components'
 
 const project = defineModel<T | null | undefined>('project', { required: true })
 const props = defineProps<{
@@ -115,27 +115,18 @@ defineExpose({
         >
           {{ uploadError }}
         </KAlertBanner>
-        <KInset
+        <KDumpFile
           v-if="dump"
-          flush
-          class="flex h-9 items-center gap-2 ps-3 pe-1"
+          :name="dump.name"
+          :size="dump.size"
         >
-          <UIcon
-            name="i-lucide-database"
-            class="size-4 flex-none text-dimmed"
-          />
-          <span class="flex-1 truncate text-xs text-muted">{{ dump.name }}</span>
-          <span
-            v-if="dump.size"
-            class="flex-none text-xs tabular-nums text-dimmed"
-          >{{ formatBytes(dump.size) }}</span>
           <KIconButton
             size="xs"
             icon="i-lucide-refresh-cw"
             label="Replace dump"
             @click="input?.click()"
           />
-        </KInset>
+        </KDumpFile>
         <div v-else>
           <UButton
             label="Choose dump"
