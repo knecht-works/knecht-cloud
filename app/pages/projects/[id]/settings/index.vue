@@ -88,10 +88,14 @@ const { state: devState, error: devError, schedule: scheduleDev, invalid: devInv
   await $fetch(`/api/projects/${id}`, { method: 'PATCH', body })
   if (project.value) project.value = { ...project.value, ...body }
 })
+const portError = computed(() => {
+  const port = devServerBody.value.previewPort
+  if (port !== null && (port < 1 || port > 65535)) return 'The port must be between 1 and 65535.'
+  if (port === PREVIEW_FORWARD_PORT) return `Port ${PREVIEW_FORWARD_PORT} is reserved for the preview.`
+  return ''
+})
 watch(devServerBody, ({ devServer: command, previewPort: port }) => {
-  if (command && port === null) return devInvalid('Add the port the dev server listens on')
-  if (port !== null && (port < 1 || port > 65535)) return devInvalid('The port must be between 1 and 65535')
-  if (port === PREVIEW_FORWARD_PORT) return devInvalid(`Port ${PREVIEW_FORWARD_PORT} is reserved for the preview`)
+  if (portError.value) return devInvalid('Not saved, check the value')
   if (command === (project.value?.devServer ?? null) && port === (project.value?.previewPort ?? null)) return
   scheduleDev()
 })
@@ -464,7 +468,7 @@ watch(bootCommands, () => {
         </KSettingRow>
         <KSettingRow label="Dev server">
           <template #hint>
-            Command and port, like <code class="k-code">npm run dev</code>. Previewed without a ddev config.
+            Leave the port empty for a watcher like <code class="k-code">mix watch</code>.
           </template>
           <div class="grid grid-cols-[1fr_5.5rem] items-start gap-2">
             <div class="k-code-box">
@@ -480,8 +484,22 @@ watch(bootCommands, () => {
               placeholder="Port"
               aria-label="Port"
               inputmode="numeric"
+              :color="portError ? 'error' : undefined"
+              :highlight="!!portError"
             />
           </div>
+          <p
+            v-if="portError"
+            class="mt-2 text-xs leading-normal text-error"
+          >
+            {{ portError }}
+          </p>
+          <p
+            v-else-if="envSource !== 'ddev' && devServerBody.devServer && devServerBody.previewPort === null"
+            class="mt-2 text-xs leading-normal text-(--status-orange)"
+          >
+            Without a port there is no preview.
+          </p>
         </KSettingRow>
         <KSettingRow
           v-if="envSource === 'ddev'"

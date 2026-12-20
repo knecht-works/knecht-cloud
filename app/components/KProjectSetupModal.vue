@@ -84,7 +84,6 @@ const previewPort = ref('')
 const previewPortNumber = computed(() => /^\d+$/.test(previewPort.value.trim()) ? Number(previewPort.value.trim()) : null)
 const commandsError = computed(() => {
   const port = previewPortNumber.value
-  if (devServer.value.trim() && port === null) return 'Add the port the dev server listens on'
   if (port !== null && (port < 1 || port > 65535)) return 'The port must be between 1 and 65535'
   if (port === PREVIEW_FORWARD_PORT) return `Port ${PREVIEW_FORWARD_PORT} is reserved for the preview`
   return undefined
@@ -372,9 +371,17 @@ watch(open, (isOpen) => {
           </UFormField>
           <UFormField
             label="Dev server"
-            help="Starts your dev server, for example for Vite hot reloading, on the port it listens on."
             :error="commandsError"
           >
+            <template #help>
+              <span
+                v-if="resolvedEnv.source !== 'ddev' && devServer.trim() && previewPortNumber === null"
+                class="text-(--status-orange)"
+              >Without a port there is no preview.</span>
+              <template v-else>
+                Leave the port empty for a watcher like mix watch.
+              </template>
+            </template>
             <div class="grid grid-cols-[1fr_7rem] gap-2">
               <div class="k-code-box">
                 <WorkflowCodeEditor

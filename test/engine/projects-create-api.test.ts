@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
 import { callRoute } from '../helpers/routes'
 
 vi.mock('#server/git', () => ({
@@ -35,8 +36,13 @@ describe('POST /api/projects', () => {
       previewPort: 3000,
     })
   })
-  it('refuses a dev server without a preview port', async () => {
-    const res = await callRoute(handler, { body: { ...repo(), devServer: 'pnpm dev' } })
+  it('accepts a dev server without a preview port, for a watcher', async () => {
+    const res = await callRoute(handler, { body: { ...repo(), devServer: 'npx mix watch' } })
+    expect(res.status).toBe(200)
+    expect(requireProject((res.json as { id: number }).id)).toMatchObject({ devServer: 'npx mix watch', previewPort: null })
+  })
+  it('refuses the preview forwarder port', async () => {
+    const res = await callRoute(handler, { body: { ...repo(), devServer: 'pnpm dev', previewPort: PREVIEW_FORWARD_PORT } })
     expect(res.status).toBe(400)
   })
 })

@@ -51,10 +51,7 @@ export const projectConfigSchema = z.object({
   }).optional(),
 })
 
-export function assertDevServerConfig(config: { devServer?: string | null, previewPort?: number | null }): void {
-  if (config.devServer && config.previewPort == null) {
-    throw createError({ statusCode: 400, statusMessage: 'A dev server needs a preview port' })
-  }
+export function assertDevServerConfig(config: { previewPort?: number | null }): void {
   // The forwarder's own port: it would forward to itself.
   if (config.previewPort === PREVIEW_FORWARD_PORT) {
     throw createError({ statusCode: 400, statusMessage: `Port ${PREVIEW_FORWARD_PORT} is reserved for the preview` })

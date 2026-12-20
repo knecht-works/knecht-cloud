@@ -141,8 +141,9 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   const translate = urlMode === 'env'
     ? envUrlTranslator(env.hosts.value, sessionId)
     : (v: string) => v
-  const hasPreview = env.source === 'ddev' || devServer !== null
-  const session = hasPreview ? sessionEnv(sessionId, env.hosts.value, devServer?.port ?? null) : {}
+  const devPort = devServer?.port ?? null
+  const hasPreview = env.source === 'ddev' || devPort !== null
+  const session = hasPreview ? sessionEnv(sessionId, env.hosts.value, devPort) : {}
   Object.assign(session, ddevUrlEnv(env.hosts.value, session.KNECHT_PREVIEW_URL, translate), { XDEBUG_MODE: 'off' })
   const known = new Map(Object.entries(session))
   const environment: string[] = []
@@ -163,13 +164,9 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   const viteUrl = session.KNECHT_DEV_SERVER_URL ?? session.KNECHT_PREVIEW_URL
   if (viteUrl) environment.push(`__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=${new URL(viteUrl).hostname}`)
   const daemons: { name: string, command: string, directory: string }[] = []
-  if (devServer !== null) {
-    daemons.push(
-      { name: DEV_DAEMON_NAME, command: devDaemonCommand(devServer.command), directory: WEB_PROJECT_DIR },
-      { name: 'knecht-forward', command: `exec knecht-forward ${PREVIEW_FORWARD_PORT} ${devServer.port}`, directory: WEB_PROJECT_DIR },
-    )
-  }
-  const loopback = urlMode === 'env' ? previewLoopback(session, env.source === 'ddev' ? 80 : devServer?.port ?? null) : null
+  if (devServer !== null) daemons.push({ name: DEV_DAEMON_NAME, command: devDaemonCommand(devServer.command), directory: WEB_PROJECT_DIR })
+  if (devPort !== null) daemons.push({ name: 'knecht-forward', command: `exec knecht-forward ${PREVIEW_FORWARD_PORT} ${devPort}`, directory: WEB_PROJECT_DIR })
+  const loopback = urlMode === 'env' ? previewLoopback(session, env.source === 'ddev' ? 80 : devPort) : null
   if (loopback) {
     environment.push(`VIRTUAL_HOST=${[`${name}.ddev.site`, ...loopback.hosts].join(',')}`)
     if (loopback.forward) daemons.push({ name: 'knecht-loopback', command: `exec knecht-forward ${loopback.forward.from} ${loopback.forward.to}`, directory: WEB_PROJECT_DIR })
@@ -186,7 +183,7 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   for (const legacy of LEGACY_OVERRIDE_FILES) changed = removeFile(join(ddevDir, legacy)) || changed
   if (env.hasDb.value && !env.database.value?.startsWith('postgres:')) changed = writeLowmemDbConfig(checkoutDir, marker) || changed
   changed = writeBrowserImageFile(ddevDir, hasPreview) || changed
-  return { injected: envVars.length, devServerPort: devServer?.port ?? null, changed }
+  return { injected: envVars.length, devServerPort: devPort, changed }
 }
 
 // ddev pastes each entry between double quotes into its compose YAML without escaping it.
@@ -310,8 +307,9 @@ export function reservedHostPortsIn(registry: string): Set<number> {
   return reserved
 }
 
-function devServerFor(env: ResolvedEnv): { command: string, port: number } | null {
-  if (!env.devServer.value || env.previewPort.value === null) return null
+// Without a port the command is a watcher (`mix watch`): it runs, but serves nothing.
+function devServerFor(env: ResolvedEnv): { command: string, port: number | null } | null {
+  if (!env.devServer.value) return null
   return { command: env.devServer.value, port: env.previewPort.value }
 }
 
@@ -446,6 +444,13 @@ function envUrlTranslator(hosts: string[], sessionId: number): (value: string) =
 function expandEnvRefs(value: string, known: Map<string, string>): string {
   return value.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (match, braced: string | undefined, bare: string | undefined) =>
     known.get(braced ?? bare!) ?? match)
+}
+
+export function hasDevDaemon(checkoutDir: string): boolean {
+  const path = join(checkoutDir, '.ddev', KNECHT_CONFIG_FILE)
+  if (!existsSync(path)) return false
+  const doc = parse(readFileSync(path, 'utf8')) as { web_extra_daemons?: { name?: string }[] } | null
+  return doc?.web_extra_daemons?.some(d => d.name === DEV_DAEMON_NAME) ?? false
 }
 
 export function readDdevConfig(checkoutDir: string): DdevConfigFile | null {

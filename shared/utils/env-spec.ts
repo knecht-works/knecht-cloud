@@ -143,7 +143,7 @@ export function formatPackageManager({ name, version }: PackageManager): string 
 
 export function formatEnvSummary(env: ResolvedEnv): string {
   const devServer = env.devServer.value
-    ? `dev server '${env.devServer.value}' on port ${env.previewPort.value ?? '?'}`
+    ? `dev server '${env.devServer.value}'${env.previewPort.value === null ? '' : ` on port ${env.previewPort.value}`}`
     : 'no dev server'
   if (env.source === 'ddev') {
     const hosts = env.hosts.value.length ? `: hosts ${env.hosts.value.join(', ')}` : ''

@@ -7,7 +7,7 @@ import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
 import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
 import { partialArchive, removePartialArchives, sessionArchiveDir, sessionCheckoutDir } from '#server/utils/storage'
-import { configureSessionEnv } from '#server/daemon/ddev'
+import { configureSessionEnv, hasDevDaemon } from '#server/daemon/ddev'
 import { archiveDbVolume, archivedDbVolume, cloneDbBase, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
 import { devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
 import { prepareSessionCheckout } from '#server/daemon/git'
@@ -194,17 +194,18 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     await startEnvStack(sessionId, log, plan.signal)
     started = true
     const port = getSessionRow(sessionId)?.previewPort
-    if (port != null) await stopDevServer(silentExec)
+    const devDaemon = hasDevDaemon(sessionCheckoutDir(sessionId))
+    if (devDaemon) await stopDevServer(silentExec)
     if (plan.projectCommands.trim()) log(`\nBoot commands (project settings):\n`)
     await runSetupCommands(plan.projectCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
     if (plan.stepCommands?.trim()) log(`\nAdditional setup commands (this workflow's boot step):\n`)
     await runSetupCommands(plan.stepCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
-    if (port != null) {
-      log(`\n▶ Starting the dev server on port ${port}\n`)
+    if (devDaemon) {
+      log(port != null ? `\n▶ Starting the dev server on port ${port}\n` : `\n▶ Starting the dev server\n`)
       const devServerSince = new Date()
       try {
         await startDevServer(exec)
-        await waitForDevServer(sessionId, port, plan.signal)
+        if (port != null) await waitForDevServer(sessionId, port, plan.signal)
       }
       catch (e) {
         const output = await devServerOutput(sessionId, devServerSince).catch(() => '')

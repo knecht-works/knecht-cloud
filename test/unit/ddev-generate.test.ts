@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { configureSessionEnv, devDaemonCommand, readDdevConfig } from '#server/daemon/ddev'
+import { configureSessionEnv, devDaemonCommand, hasDevDaemon, readDdevConfig } from '#server/daemon/ddev'
 import type { SessionEnvProject } from '#server/daemon/ddev'
 
 const project = (overrides: Partial<SessionEnvProject> = {}): SessionEnvProject => ({
@@ -50,6 +50,18 @@ describe('configureSessionEnv', () => {
     const knecht = parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8'))
     expect(knecht.name).toBe('knecht-run-7')
     expect(knecht.web_environment).toContain('PRIMARY_SITE_URL=http://7.preview.knecht.test')
+  })
+
+  it('a dev server without a port runs as a watcher next to the site, with no forward and no dev origin', async () => {
+    const dir = repo({ '.ddev/config.yaml': 'name: demo\n' })
+    const { devServerPort } = await configureSessionEnv(dir, project({ devServer: 'npx mix watch' }), 7, 'env')
+    const knecht = parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8'))
+    expect(devServerPort).toBeNull()
+    expect(knecht.web_extra_daemons.map((d: { name: string }) => d.name)).toEqual(['knecht-dev'])
+    expect(knecht.web_environment.some((e: string) => e.startsWith('KNECHT_DEV_SERVER_URL='))).toBe(false)
+    expect(hasDevDaemon(dir)).toBe(true)
+    await configureSessionEnv(dir, project(), 7, 'env')
+    expect(hasDevDaemon(dir)).toBe(false)
   })
 
   it('bun without a pinned version installs latest, and the image file goes away when the repo stops using bun', async () => {

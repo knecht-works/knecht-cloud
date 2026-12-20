@@ -58,9 +58,12 @@ const { sessionArchiveDir, sessionCheckoutDir } = await import('#server/utils/st
 const { updateSettings } = await import('#server/utils/settings')
 const { ddevStartAction } = await import('#server/workflows/actions/ddev-start')
 
-function freshSession(project: Project) {
-  const session = makeSession(project, { previewPort: 3000, envState: 'up' })
+function freshSession(project: Project, previewPort: number | null = 3000) {
+  const session = makeSession(project, { previewPort, envState: 'up' })
   workspace.running.add(session.id)
+  const ddevDir = join(sessionCheckoutDir(session.id), '.ddev')
+  mkdirSync(ddevDir, { recursive: true })
+  writeFileSync(join(ddevDir, 'config.zzz-knecht.yaml'), 'web_extra_daemons:\n  - name: knecht-dev\n')
   return session
 }
 
@@ -98,6 +101,26 @@ describe('bootEnv', () => {
       'dev server answers',
       'workspace remove',
     ])
+  })
+
+  it('starts a dev server without a port after the boot commands and waits for no port', async () => {
+    const session = freshSession(makeProject(), null)
+    const log: string[] = []
+    await bootEnv(session.id, { projectCommands: 'npm ci', log: text => log.push(text) })
+    expectInOrder(sandbox.commands(), [
+      'supervisorctl stop webextradaemons:knecht-dev',
+      'bash -lc npm ci',
+      'supervisorctl start webextradaemons:knecht-dev',
+    ])
+    expect(waitForDevServer).not.toHaveBeenCalled()
+    expect(log.join('')).toContain('▶ Starting the dev server\n')
+  })
+
+  it('leaves supervisord alone when the environment has no dev server', async () => {
+    const session = freshSession(makeProject(), null)
+    rmSync(join(sessionCheckoutDir(session.id), '.ddev'), { recursive: true })
+    await bootEnv(session.id, { projectCommands: 'npm ci' })
+    expect(sandbox.commands().filter(c => c.startsWith('supervisorctl'))).toEqual([])
   })
 
   it.each([
