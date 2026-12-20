@@ -118,12 +118,12 @@ describe('classifyTables', () => {
     expect(result.groups).toEqual([{
       id: 'personal',
       tables: [
+        { name: 'activity', bytes: 40, reason: 'columns remote_addr, zip' },
+        { name: 'admins', bytes: 150, reason: 'column encrypted_password' },
+        { name: 'members', bytes: 200, reason: 'column passwordHash' },
+        { name: 'newsletter', bytes: 10, reason: 'column email' },
         { name: 'orders', bytes: 500, reason: 'columns billing_email, ipAddress, firstName' },
         { name: 'searchindex', bytes: 300, reason: 'rows look like email addresses' },
-        { name: 'members', bytes: 200, reason: 'column passwordHash' },
-        { name: 'admins', bytes: 150, reason: 'column encrypted_password' },
-        { name: 'activity', bytes: 40, reason: 'columns remote_addr, zip' },
-        { name: 'newsletter', bytes: 10, reason: 'column email' },
       ],
     }])
     expect(result.other).toEqual([
