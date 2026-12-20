@@ -5,22 +5,27 @@ import { useToastError } from '~/composables/useToastError'
 import { computed } from 'vue'
 import { useUploads } from '~/composables/useUploads'
 
-interface DbBaseState {
-  state: 'building' | 'ready' | 'failed'
-  step?: 'starting' | 'importing' | 'emptying' | 'finishing' | 'copying' | 'exporting'
+interface DbBuildState {
+  from: 'dump' | 'session'
+  state: 'running' | 'failed'
+  sessionId?: number
+  step?: 'starting' | 'copying' | 'importing' | 'emptying' | 'exporting' | 'finishing'
   percent?: number
-  importingSince?: string
-  emptying?: number
-  replacing?: { sessionId?: number }
   error?: string
-  replaceFailed?: { sessionId?: number, error: string }
 }
 
 export interface DumpProject {
   id: number
   dbDumpPath: string | null
   dbDumpSize?: number | null
-  dbBase?: DbBaseState | null
+  dbBase?: { builtAt: string } | null
+  dbBuild?: DbBuildState | null
+  dbEmptyTables?: string[] | null
+}
+
+/** Whether the build empties tables of the dump: the failure of one that does is reported as such. */
+export function buildEmpties(project: DumpProject | null | undefined): boolean {
+  return project?.dbBuild?.from === 'dump' && !!project.dbEmptyTables?.length
 }
 
 export interface DumpProgress {
@@ -49,46 +54,47 @@ export function useProjectDump<T extends DumpProject>(
       const percent = total ? Math.floor(loaded / total * 100) : 0
       return { step: '1/3', label: 'Uploading the dump', percent, detail: `${percent}% of ${formatBytes(total)} sent to the server` }
     }
-    const base = project.value?.dbBase
-    if (base?.state !== 'building') return null
+    const build = project.value?.dbBuild
+    if (build?.state !== 'running') return null
     // Emptying tables of the dump in use starts at the import: nothing is uploaded first.
-    const emptying = !!base.replacing && base.replacing.sessionId === undefined
-    if (base.step === 'copying') {
+    const emptying = buildEmpties(project.value)
+    if (build.step === 'copying') {
       return emptying
         ? { step: '1/3', label: 'Copying the database', percent: 0, detail: 'The checked tables are emptied in a copy' }
         : { step: '1/2', label: 'Copying the session database', percent: 0, detail: 'New environments wait for the copy' }
     }
-    if (base.step === 'emptying') {
-      const tables = base.emptying === 1 ? '1 table' : `${base.emptying} tables`
+    if (build.step === 'emptying') {
+      const count = project.value?.dbEmptyTables?.length
+      const tables = count === 1 ? '1 table' : `${count} tables`
       return { step: '2/3', label: `Emptying ${tables}`, percent: 0, detail: 'Removing the rows of the tables you selected' }
     }
-    if (base.step === 'exporting') {
+    if (build.step === 'exporting') {
       return emptying
         ? { step: '3/3', label: 'Saving the cleaned database', percent: 0, detail: 'Replacing the dump with the cleaned copy' }
         : { step: '2/2', label: 'Exporting the dump', percent: 0, detail: 'Writing the copy as the dump of this project' }
     }
     const importing = emptying ? '1/3' : '2/3'
-    if (base.step === 'starting') {
+    if (build.step === 'starting') {
       return { step: importing, label: 'Importing into the database', percent: 0, detail: 'Starting a fresh database for the import' }
     }
-    if (base.step === 'finishing') {
+    if (build.step === 'finishing') {
       return { step: '3/3', label: 'Saving the database', percent: 100, detail: 'Writing the database to disk' }
     }
-    if (base.percent == null) {
+    if (build.percent == null) {
       return { step: importing, label: 'Importing into the database', percent: 0, detail: 'Unpacking the dump for the import' }
     }
     // The whole dump is sent before the database has run its last statements.
-    if (base.percent >= 100) {
+    if (build.percent >= 100) {
       return { step: importing, label: 'Importing into the database', percent: 100, detail: 'Finishing the import' }
     }
-    return { step: importing, label: 'Importing into the database', percent: base.percent, detail: 'Reading the dump into the database' }
+    return { step: importing, label: 'Importing into the database', percent: build.percent, detail: 'Reading the dump into the database' }
   })
 
   const failure = computed(() => {
-    const base = project.value?.dbBase
-    if (!base || base.state === 'building') return null
-    if (base.replaceFailed) return `${base.replaceFailed.sessionId === undefined ? 'Emptying the tables failed' : 'Copying the database of a session failed'}: ${base.replaceFailed.error}`
-    return base.state === 'failed' ? `Import failed: ${base.error}` : null
+    const build = project.value?.dbBuild
+    if (build?.state !== 'failed') return null
+    if (build.from === 'session') return `Copying the database of a session failed: ${build.error}`
+    return `${buildEmpties(project.value) ? 'Emptying the tables failed' : 'Import failed'}: ${build.error}`
   })
 
   const uploaded = (result: unknown) => {

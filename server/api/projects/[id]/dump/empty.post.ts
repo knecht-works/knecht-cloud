@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
   const project = requireProject(id)
   const dump = currentDumpFile(project)
   if (!dump || !tables) throw createError({ statusCode: 404, statusMessage: 'This project has no database dump.' })
-  if (project.dbBase?.state === 'building' && project.dbBase.replacing) {
+  if (project.dbBuild?.state === 'running' && (project.dbBuild.from === 'session' || project.dbEmptyTables)) {
     throw createError({ statusCode: 409, statusMessage: 'The base database is already building.' })
   }
 
@@ -30,6 +30,6 @@ export default defineEventHandler(async (event) => {
   const unknown = selected.find(name => !known.has(name))
   if (unknown) throw createError({ statusCode: 422, statusMessage: `${unknown} is not a table of this dump.` })
 
-  emptyDumpTables(project, dump, selected)
+  emptyDumpTables(id, selected)
   return projectDetail(requireProject(id))
 })

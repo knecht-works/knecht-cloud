@@ -8,7 +8,7 @@ import { ref, computed, useTemplateRef, watch, watchEffect } from 'vue'
 import { useFetch, navigateTo, $fetch } from '#imports'
 import { useBranchPicker } from '~/composables/useBranchPicker'
 import { useProjects } from '~/composables/useProjects'
-import { useProjectDump, type DumpProject } from '~/composables/useProjectDump'
+import { buildEmpties, useProjectDump, type DumpProject } from '~/composables/useProjectDump'
 import { useUploads } from '~/composables/useUploads'
 import { showingDbImport } from '~/composables/useDbImportToasts'
 import { onLiveTopics } from '~/composables/useLiveTopics'
@@ -137,9 +137,12 @@ onLiveTopics(() => project.value ? [liveTopics.project(project.value.id)] : [], 
 const doneText = computed(() => {
   if (dumpProgress.value) return null
   if (dumpUploadError.value) return `Created without the dump. ${dumpUploadError.value}`
-  if (project.value?.dbBase?.replaceFailed) return 'Emptying the tables failed. Open the project settings to see why and try again.'
-  if (project.value?.dbBase?.state === 'failed') return 'The database import failed. Open the project settings to see why and retry it.'
-  const imported = project.value?.dbBase?.state === 'ready' ? 'Database imported. ' : ''
+  if (project.value?.dbBuild?.state === 'failed') {
+    return buildEmpties(project.value)
+      ? 'Emptying the tables failed. Open the project settings to see why and try again.'
+      : 'The database import failed. Open the project settings to see why and retry it.'
+  }
+  const imported = project.value?.dbBase ? 'Database imported. ' : ''
   return `${imported}Test the boot now to see the live preview, or open the project to look around first.`
 })
 watchEffect((onCleanup) => {

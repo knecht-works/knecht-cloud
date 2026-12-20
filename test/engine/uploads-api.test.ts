@@ -16,7 +16,7 @@ vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m
 const emptyDumpTables = vi.fn()
 vi.mock('#server/daemon/db-base', async original => ({ ...await original<typeof import('#server/daemon/db-base')>(), emptyDumpTables }))
 
-const { requireProject, setProjectDbBase, updateProjectConfig } = await import('#server/stores/projects')
+const { requireProject, setProjectDbState, updateProjectConfig } = await import('#server/stores/projects')
 const { projectDumpDir, projectSharedDir } = await import('#server/utils/storage')
 const dumpHandler = (await import('#server/api/projects/[id]/dump.post')).default
 const tablesHandler = (await import('#server/api/projects/[id]/dump/tables.get')).default
@@ -201,14 +201,10 @@ describe('the tables of the dump in use', () => {
   })
 
   it('are emptied, each named once', async () => {
-    const { project, file } = projectWithDump()
+    const { project } = projectWithDump()
     const res = await empty(project.id, ['subscribers', 'entries', 'subscribers'])
     expect(res.status).toBe(200)
-    expect(emptyDumpTables).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ id: project.id }),
-      expect.objectContaining({ name: 'site.sql', path: file }),
-      ['subscribers', 'entries'],
-    )
+    expect(emptyDumpTables).toHaveBeenCalledExactlyOnceWith(project.id, ['subscribers', 'entries'])
   })
 
   it.each([
@@ -224,14 +220,14 @@ describe('the tables of the dump in use', () => {
 
   it('are emptied while the dump is still imported as it is', async () => {
     const { project } = projectWithDump()
-    setProjectDbBase(project.id, { state: 'building', builder: 'knecht-base-x', step: 'importing' })
+    setProjectDbState(project.id, { dbBuild: { from: 'dump', state: 'running', builder: 'knecht-base-x', step: 'importing' } })
     expect((await empty(project.id, ['entries'])).status).toBe(200)
     expect(emptyDumpTables).toHaveBeenCalledOnce()
   })
 
   it('are not emptied while a session database is copied', async () => {
     const { project } = projectWithDump()
-    setProjectDbBase(project.id, { state: 'building', builder: 'knecht-base-x', step: 'copying', replacing: { sessionId: 1, prior: null } })
+    setProjectDbState(project.id, { dbBuild: { from: 'session', sessionId: 1, state: 'running', builder: 'knecht-base-x', step: 'copying' } })
     const res = await empty(project.id, ['entries'])
     expect(res.status).toBe(409)
     expect(emptyDumpTables).not.toHaveBeenCalled()
