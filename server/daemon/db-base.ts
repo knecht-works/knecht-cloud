@@ -6,10 +6,10 @@ import { createGunzip } from 'node:zlib'
 import { execa } from 'execa'
 import { stringify } from 'yaml'
 import { openPromise as openZip } from 'yauzl'
-import type { DbBase, DbBaseReplacement, Project, SettledDbBase } from '#server/db/schema'
+import type { DbBase, DbBuild, DbBuildSource, DbBuildStep, Project } from '#server/db/schema'
 import { projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { gitProvider } from '#server/git'
-import { advanceProjectDbBase, getProject, listBuildingDbBases, setProjectDbBase, setProjectDump } from '#server/stores/projects'
+import { advanceProjectDbBuild, getProject, listRunningDbBuilds, setProjectDbState, setProjectDump } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
 import { ddevErrorLine } from '#server/utils/ddev-error'
 import { dumpFormat, dumpRejection, zipSqlEntry } from '#server/utils/dump'
@@ -42,16 +42,19 @@ export interface ReadyDbBase {
 
 const running = new Map<string, Promise<void>>()
 const cancels = new Map<string, AbortController>()
-const emptyJobs = new Map<string, EmptyJob>()
-const firstImports = new Set<string>()
 
 export function dbBaseBuilding(volume: string): boolean {
   return [...running.keys()].some(builder => volume.includes(builder))
 }
 
+function runningBuild(project: Project | undefined): (DbBuild & { state: 'running' }) | undefined {
+  const build = project?.dbBuild
+  return build?.state === 'running' && running.has(build.builder) ? build : undefined
+}
+
 export async function waitForDbBaseBuild(projectId: number, signal?: AbortSignal): Promise<void> {
-  const base = getProject(projectId)?.dbBase
-  const build = base?.state === 'building' ? running.get(base.builder) : undefined
+  const builder = runningBuild(getProject(projectId))?.builder
+  const build = builder ? running.get(builder) : undefined
   if (!build) return
   await new Promise<void>((resolve, reject) => {
     const abort = () => reject(new Error('Cancelled'))
@@ -106,7 +109,7 @@ function volumeExists(volume: string): Promise<boolean> {
   return execa('docker', ['volume', 'inspect', volume]).then(() => true, () => false)
 }
 
-// The only way a session gets the project's data. A base that is missing without a failed import
+// The only way a session gets the project's data. A base that is missing without a failed build
 // behind it is built again, and the boot waits for it.
 export async function sessionDbBase(projectId: number, checkoutDir: string, log: (text: string) => void, signal?: AbortSignal): Promise<ReadyDbBase> {
   const database = await sessionDatabase(checkoutDir)
@@ -115,28 +118,27 @@ export async function sessionDbBase(projectId: number, checkoutDir: string, log:
     const project = getProject(projectId)
     // Without its row an import never shows as started, and this loop would start one after the other.
     if (!project) throw new Error('The project no longer exists.')
-    const base = project.dbBase
-    if (base?.state === 'building' && running.has(base.builder)) {
+    const { dbBase: base, dbBuild: build } = project
+    if (runningBuild(project)) {
       log(`\n▶ Waiting for the dump import\n`)
       await untimed(() => waitForDbBaseBuild(projectId, signal))
       waited = true
       continue
     }
-    if (base?.state === 'ready') {
-      if (base.database === database) {
-        if (await volumeExists(base.volume)) return { volume: base.volume, database: base.database }
-      }
-      // ddev refuses to start on a volume of another database type or version. A base the project itself
-      // has moved on from is built again; a branch with a database of its own cannot start.
-      else if (waited || await projectDatabase(project) !== database) {
-        throw new Error(`This branch uses ${database ?? 'no database'}, but the dump was imported into ${base.database}.`)
-      }
-      // Another boot may have started the rebuild during the lookup.
-      const current = getProject(projectId)?.dbBase
-      if (current?.state !== 'ready' || current.volume !== base.volume) continue
+    if (base?.database === database && await volumeExists(base.volume)) return { volume: base.volume, database: base.database }
+    // ddev refuses to start on a volume of another database type or version. A base the project itself
+    // has moved on from is built again; a branch with a database of its own cannot start.
+    if (base && base.database !== database && (waited || await projectDatabase(project) !== database)) {
+      throw new Error(`This branch uses ${database ?? 'no database'}, but the dump was imported into ${base.database}.`)
     }
-    if (base?.state === 'failed' && !(base.interrupted && !waited)) throw new Error(`Dump import failed: ${base.error}`)
+    // A failed copy of a session says nothing about the dump, and an interrupted build gets one more try.
+    if (!base && build?.state === 'failed' && (waited || !(build.interrupted || build.from === 'session'))) {
+      throw new Error(`${build.from === 'session' ? 'Copying the database of a session failed' : 'Dump import failed'}: ${build.error}`)
+    }
     if (waited) throw new Error('The dump import did not finish. Restart it in the project settings.')
+    // Another boot may have started or finished a build during the lookups.
+    const current = getProject(projectId)
+    if (runningBuild(current) || current?.dbBase?.volume !== base?.volume) continue
     log(`\n▶ Importing the dump first\n`)
     startDbBaseBuild(projectId)
   }
@@ -203,133 +205,179 @@ export async function restoreDbVolume(sessionId: number, archive: string): Promi
   await unpackVolume(archive, await freshDbVolume(sessionSandboxName(sessionId), kind))
 }
 
-/** `firstImport`: the build of a dump just uploaded, which a cancel removes along with it. */
-export function startDbBaseBuild(projectId: number, firstImport = false): Project | undefined {
-  const prior = getProject(projectId)?.dbBase
-  const builder = `${DB_BASE_PREFIX}${projectId}-${Date.now().toString(36)}`
-  const project = setProjectDbBase(projectId, { state: 'building', builder, step: 'starting' })
-  if (firstImport) firstImports.add(builder)
+function newBuilder(projectId: number): string {
+  return `${DB_BASE_PREFIX}${projectId}-${Date.now().toString(36)}`
+}
+
+function sourceOf(build: DbBuildSource): DbBuildSource {
+  return build.from === 'session' ? { from: 'session', sessionId: build.sessionId } : { from: 'dump' }
+}
+
+// A base no longer stands for a dump that is imported again, so it goes right away.
+export function startDbBaseBuild(projectId: number, first = false): Project | undefined {
+  const prior = getProject(projectId)
+  const builder = newBuilder(projectId)
+  const source: DbBuildSource = { from: 'dump', ...(first && { first: true as const }) }
+  const project = setProjectDbState(projectId, { dbBase: null, dbBuild: { ...source, state: 'running', builder, step: 'starting' } })
   retire(prior)
-  running.set(builder, buildDbBase(projectId, builder))
+  void runBuild(projectId, builder, source, b => buildFromDump(projectId, b)).catch(() => {})
   return project
 }
 
 export function dropDbBase(projectId: number): void {
-  const prior = getProject(projectId)?.dbBase
-  setProjectDbBase(projectId, null)
+  const prior = getProject(projectId)
+  setProjectDbState(projectId, { dbBase: null, dbBuild: null })
   retire(prior)
 }
 
-// A cancelled replacement puts the old base back right away, while the build still tears down its ddev
-// project. Cancelling the first import of a dump drops the dump as well: no dump is kept without its import.
+function retire(prior: Project | undefined): void {
+  if (prior?.dbBase) void removeVolumes([prior.dbBase.volume])
+  if (prior?.dbBuild?.state === 'running') cancels.get(prior.dbBuild.builder)?.abort()
+}
+
+// Cancelling the first import of a dump drops the dump as well: no dump is kept without its import.
 export function cancelDbBaseBuild(projectId: number): void {
   const project = getProject(projectId)
-  const base = project?.dbBase
-  if (base?.state === 'building' && firstImports.has(base.builder)) {
-    dropDbBase(projectId)
-    if (project?.dbDumpPath) {
-      rmSync(join(projectDumpDir(projectId), basename(project.dbDumpPath)), { force: true })
-      setProjectDump(projectId, null)
-    }
-    return
+  const build = project?.dbBuild
+  if (build?.state !== 'running') return
+  cancels.get(build.builder)?.abort()
+  setProjectDbState(projectId, { dbBuild: null })
+  if (build.from === 'dump' && build.first && project?.dbDumpPath) {
+    rmSync(join(projectDumpDir(projectId), basename(project.dbDumpPath)), { force: true })
+    setProjectDump(projectId, null)
   }
-  if (base?.state === 'building' && base.replacing) {
-    cancels.get(base.builder)?.abort()
-    advanceProjectDbBase(projectId, base.builder, restored(base.replacing.prior))
-    return
-  }
-  dropDbBase(projectId)
 }
 
-function retire(prior: DbBase | null | undefined): void {
-  if (prior?.state === 'ready') void removeVolumes([prior.volume])
-  if (prior?.state === 'building') cancels.get(prior.builder)?.abort()
+// Tables chosen while the dump is imported are emptied in that import. Otherwise a ready base is copied, or
+// the dump imported again. The selection stays with the dump until an emptied export replaces it, so no base
+// built from that dump keeps the rows, also after a failure, a cancel or a restart of Knecht.
+export function emptyDumpTables(projectId: number, tables: string[]): Project | undefined {
+  const project = getProject(projectId)
+  const build = project?.dbBuild
+  const building = build?.state === 'running'
+  if (building && (build.from === 'session' || project?.dbEmptyTables)) throw new Error('The base database is already building.')
+  if (building) return setProjectDbState(projectId, { dbEmptyTables: tables })
+  const builder = newBuilder(projectId)
+  const updated = setProjectDbState(projectId, { dbEmptyTables: tables, dbBuild: { from: 'dump', state: 'running', builder, step: 'starting' } })
+  void runBuild(projectId, builder, { from: 'dump' }, b => buildFromDump(projectId, b)).catch(() => {})
+  return updated
 }
 
-// Until the copy is exported, the project keeps the base and the dump it had: a session that boots meanwhile waits,
-// and a failure puts the old base back.
 export function replaceDbBaseWithSession(sessionId: number, log: (text: string) => void = () => {}, signal?: AbortSignal): Promise<void> {
   const session = getSessionRow(sessionId)
   const project = session && getProject(session.projectId)
   if (!project) throw new Error('Session or project not found')
-  const prior = project.dbBase
-  if (prior?.state === 'building') throw new Error(`${prior.replacing?.sessionId !== undefined ? 'The database of a session is already being copied' : 'The project is importing a dump'}. Try again once that is done.`)
-  const builder = `${DB_BASE_PREFIX}${project.id}-${Date.now().toString(36)}`
-  const replacing = { sessionId, prior }
-  setProjectDbBase(project.id, { state: 'building', builder, step: 'copying', replacing })
-  const build = buildDbBaseFromSession(project, builder, replacing, log)
+  const prior = project.dbBuild
+  if (prior?.state === 'running') throw new Error(`${prior.from === 'session' ? 'The database of a session is already being copied' : 'The project is importing a dump'}. Try again once that is done.`)
+  const builder = newBuilder(project.id)
+  const source: DbBuildSource = { from: 'session', sessionId }
+  setProjectDbState(project.id, { dbBuild: { ...source, state: 'running', builder, step: 'copying' } })
+  const build = runBuild(project.id, builder, source, b => buildFromSession(project.id, sessionId, b, log))
   signal?.addEventListener('abort', () => cancels.get(builder)?.abort(), { once: true })
+  return build
+}
+
+interface Builder {
+  name: string
+  dir: string
+  signal: AbortSignal
+  ddev: (args: string[]) => ReturnType<typeof execa>
+  report: (step: DbBuildStep, percent?: number) => void
+}
+
+interface Built {
+  base: DbBase
+  /** The export the base was made from, which becomes the project's dump. */
+  dump?: { exported: string, path: string, sessionId: number | null }
+}
+
+// Next to the base and dump it replaces: only a build that succeeds and still owns the project changes them.
+function runBuild(projectId: number, builder: string, source: DbBuildSource, work: (b: Builder) => Promise<Built>): Promise<void> {
+  const cancel = new AbortController()
+  cancels.set(builder, cancel)
+  const dir = join(dataDir(), 'db-bases', builder)
+  const b: Builder = {
+    name: builder,
+    dir,
+    signal: cancel.signal,
+    ddev: args => execa('ddev', args, { cwd: dir, env: DDEV_ENV, cancelSignal: cancel.signal }),
+    report: buildProgress(projectId, builder),
+  }
+  const build = (async () => {
+    try {
+      const built = await work(b)
+      cancel.signal.throwIfAborted()
+      adopt(projectId, builder, built)
+    }
+    catch (e) {
+      await execa('ddev', ['delete', '--omit-snapshot', '-y', builder], { cwd: dir, env: DDEV_ENV }).catch(() => {})
+      await removeVolumes(DB_VOLUME_KINDS.map(kind => `${builder}-${kind}`))
+      rmSync(exportingPath(projectId, builder), { force: true })
+      if (cancel.signal.aborted) {
+        advanceProjectDbBuild(projectId, builder, { dbBuild: null })
+        throw new Error('Cancelled', { cause: e })
+      }
+      const error = failureLine(e)
+      advanceProjectDbBuild(projectId, builder, { dbBuild: { ...sourceOf(source), state: 'failed', error } })
+      throw new Error(error, { cause: e })
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+      await removeVolumes([`ddev-${builder}-snapshots`])
+      running.delete(builder)
+      cancels.delete(builder)
+    }
+  })()
   running.set(builder, build.catch(() => {}))
   return build
 }
 
-// Without a base to go back to, the failure is the state. After a failed session copy it is an interrupted one, so a
-// boot imports the project's dump as before. After a failed emptying it is not: a boot must not import the rows the
-// user chose to remove.
-function replacementFailed({ sessionId, prior }: DbBaseReplacement, error: string): DbBase {
-  // A failure that refused boots keeps refusing them: only a copy that started from none, or from another failed copy, lets a boot import the dump.
-  const interrupted = sessionId !== undefined && (!prior || (prior.state === 'failed' && !!prior.interrupted))
-  const base = !prior || failureOnly(prior) ? { state: 'failed' as const, error, ...(interrupted && { interrupted: true as const }) } : prior
-  return { ...base, replaceFailed: { sessionId, error } }
+function adopt(projectId: number, builder: string, { base, dump }: Built): void {
+  const prior = getProject(projectId)
+  const patch = dump ? { dbDumpPath: dump.path, dbDumpSessionId: dump.sessionId, dbEmptyTables: null } : {}
+  if (!advanceProjectDbBuild(projectId, builder, { dbBuild: null, dbBase: base, ...patch })) throw new Error('Another import replaced this one.')
+  // Only now: a build that no longer owns the project must not write over a dump of the same name.
+  if (dump) {
+    renameSync(dump.exported, dump.path)
+    const old = prior?.dbDumpPath && join(projectDumpDir(projectId), basename(prior.dbDumpPath))
+    if (old && old !== dump.path) rmSync(old, { force: true })
+  }
+  if (prior?.dbBase && prior.dbBase.volume !== base.volume) void removeVolumes([prior.dbBase.volume])
 }
 
-// A failed replacement that left no base: the failure is all there is.
-function failureOnly(base: SettledDbBase): boolean {
-  return base.state === 'failed' && !!base.replaceFailed
+function buildProgress(projectId: number, builder: string) {
+  let importingSince: string | undefined
+  let percent: number | undefined
+  return (step: DbBuildStep, next = percent) => {
+    if (step === 'importing' && importingSince && next === percent) return
+    percent = next
+    importingSince ??= new Date().toISOString()
+    const build = getProject(projectId)?.dbBuild
+    if (build?.state !== 'running' || build.builder !== builder) return
+    advanceProjectDbBuild(projectId, builder, { dbBuild: { ...build, step, importingSince, percent } })
+  }
 }
 
-// A cancel puts back the base the replacement started from. A failure-only one comes back whole, so a boot still
-// refuses it instead of importing the rows an emptying was meant to remove.
-function restored(prior: SettledDbBase | null): SettledDbBase | null {
-  return prior && (failureOnly(prior) ? prior : { ...prior, replaceFailed: undefined })
+// Per builder: a cancelled build still tearing down must not remove the export of the one after it.
+function exportingPath(projectId: number, builder: string): string {
+  return join(projectDumpDir(projectId), `${builder}.exporting`)
 }
 
-async function buildDbBaseFromSession(project: Project, builder: string, replacing: DbBaseReplacement & { sessionId: number }, log: (text: string) => void): Promise<void> {
-  const { sessionId, prior } = replacing
-  const cancel = new AbortController()
-  cancels.set(builder, cancel)
-  const dir = join(dataDir(), 'db-bases', builder)
-  const ddev = (args: string[]) => execa('ddev', args, { cwd: dir, env: DDEV_ENV, cancelSignal: cancel.signal })
-  const dump = join(projectDumpDir(project.id), `session-${sessionId}-${builder.split('-').pop()}.sql.gz`)
-  const exporting = `${dump}.exporting`
-  let volume: string | undefined
-  try {
-    log(`\n▶ Copying the database of the session\n`)
-    volume = await copySessionDbVolume(sessionId, builder)
-    cancel.signal.throwIfAborted()
-    const database = await volumeDatabase(volume)
-    const repoConfig = database.startsWith('postgres:') ? {} : await gitProvider(project).readDir(project, '.ddev/mysql', project.defaultBranch)
-    await writeBuilderConfig(dir, builder, database, repoConfig)
-    advanceProjectDbBase(project.id, builder, { state: 'building', builder, step: 'exporting', replacing })
-    log(`\n▶ Exporting it as the project's dump (${database})\n`)
-    await ddev(['start', '-y'])
-    await ddev(['export-db', `--file=${exporting}`])
-    await execa('docker', ['stop', '--time', '3600', `ddev-${builder}-db`])
-    await ddev(['stop', '--unlist', builder])
-    renameSync(exporting, dump)
-    const ready: DbBase = { state: 'ready', volume, database, builtAt: new Date().toISOString() }
-    if (!advanceProjectDbBase(project.id, builder, ready, { path: dump, sessionId })) throw new Error('Another import replaced this one.')
-    if (prior?.state === 'ready') void removeVolumes([prior.volume])
-  }
-  catch (e) {
-    await execa('ddev', ['delete', '--omit-snapshot', '-y', builder], { cwd: dir, env: DDEV_ENV }).catch(() => {})
-    if (volume) await removeVolumes([volume])
-    rmSync(exporting, { force: true })
-    rmSync(dump, { force: true })
-    if (cancel.signal.aborted) {
-      advanceProjectDbBase(project.id, builder, restored(prior))
-      throw new Error('Cancelled', { cause: e })
-    }
-    const error = failureLine(e)
-    advanceProjectDbBase(project.id, builder, replacementFailed(replacing, error))
-    throw new Error(error, { cause: e })
-  }
-  finally {
-    rmSync(dir, { recursive: true, force: true })
-    await removeVolumes([`ddev-${builder}-snapshots`])
-    running.delete(builder)
-    cancels.delete(builder)
-  }
+async function buildFromSession(projectId: number, sessionId: number, b: Builder, log: (text: string) => void): Promise<Built> {
+  const project = getProject(projectId)
+  if (!project) throw new Error('The project no longer exists.')
+  log(`\n▶ Copying the database of the session\n`)
+  const volume = await copySessionDbVolume(sessionId, b.name)
+  b.signal.throwIfAborted()
+  const database = await volumeDatabase(volume)
+  await startBuilder(project, database, b)
+  b.report('exporting')
+  log(`\n▶ Exporting it as the project's dump (${database})\n`)
+  const exported = exportingPath(projectId, b.name)
+  await b.ddev(['export-db', `--file=${exported}`])
+  await stopBuilder(b)
+  const path = join(projectDumpDir(projectId), `session-${sessionId}-${b.name.split('-').pop()}.sql.gz`)
+  return { base: { volume, database, builtAt: new Date().toISOString() }, dump: { exported, path, sessionId } }
 }
 
 // The files are only whole while the database is down, so a running one pauses for the copy.
@@ -366,6 +414,7 @@ async function startDbContainer(container: string): Promise<void> {
     if (stdout.trim() === 'healthy') return
     await new Promise(resolve => setTimeout(resolve, 1000))
   }
+  throw new Error('The database of the session did not start again after the copy. Stop and reboot the session.')
 }
 
 // ddev's own record in the volume: the session's branch may pin another database than the project.
@@ -423,47 +472,60 @@ function progress(total: number, onPercent: (percent: number) => void): Transfor
   })
 }
 
-type BuildStep = 'copying' | 'importing' | 'emptying' | 'exporting' | 'finishing'
-
-function buildProgress(projectId: number, builder: string) {
-  let importingSince: string | undefined
-  let percent: number | undefined
-  return (step: BuildStep, next = percent) => {
-    if (step === 'importing' && importingSince && next === percent) return
-    percent = next
-    importingSince ??= new Date().toISOString()
-    const job = emptyJobs.get(builder)
-    advanceProjectDbBase(projectId, builder, { state: 'building', builder, step, importingSince, percent, ...(job && { replacing: job.replacing, emptying: job.tables.length }) })
+// Tables chosen while it runs are emptied in its database once the dump is in, so the dump is imported only once.
+async function buildFromDump(projectId: number, b: Builder): Promise<Built> {
+  const project = getProject(projectId)
+  const base = project?.dbBase
+  let database: string | null
+  if (project?.dbEmptyTables && base && await volumeExists(base.volume)) {
+    // A ready base holds the rows of the dump it was built from.
+    database = base.database
+    b.report('copying')
+    await copyVolume(base.volume, await freshDbVolume(b.name, volumeKind(database)))
+    b.signal.throwIfAborted()
+    await startBuilder(project, database, b)
   }
+  else {
+    const dump = project?.dbDumpPath && join(projectDumpDir(projectId), basename(project.dbDumpPath))
+    database = project ? await projectDatabase(project) : null
+    if (!project || !dump || !database) throw new Error('The project has no dump or no database type to build a base from')
+    await importIntoBuilder(project, database, dump, b)
+  }
+  let dump = await emptyChosenTables(projectId, database, b)
+  if (!dump) {
+    b.report('finishing')
+    if (!database.startsWith('postgres:')) await analyzeTables(b.name)
+  }
+  await stopBuilder(b)
+  if (!dump && getProject(projectId)?.dbEmptyTables) {
+    await b.ddev(['start', '-y'])
+    dump = await emptyChosenTables(projectId, database, b)
+    await stopBuilder(b)
+  }
+  return { base: { volume: dbVolume(b.name, database), database, builtAt: new Date().toISOString() }, dump }
 }
 
-interface Builder {
-  name: string
-  dir: string
-  ddev: (args: string[]) => ReturnType<typeof execa>
-}
-
-async function startBuilder(project: Project, database: string, builder: Builder): Promise<void> {
+async function startBuilder(project: Project, database: string, b: Builder): Promise<void> {
   // Settings like lower_case_table_names are fixed into the data files, so the base must be built under the repo's own.
   const repoConfig = database.startsWith('postgres:') ? {} : await gitProvider(project).readDir(project, '.ddev/mysql', project.defaultBranch)
-  await writeBuilderConfig(builder.dir, builder.name, database, repoConfig)
-  await builder.ddev(['start', '-y'])
+  await writeBuilderConfig(b.dir, b.name, database, repoConfig)
+  await b.ddev(['start', '-y'])
 }
 
 // ddev stop gives the db 10s, too short to flush a large buffer pool: every clone would then start in crash recovery.
-async function stopBuilder(builder: Builder): Promise<void> {
-  await execa('docker', ['stop', '--time', '3600', `ddev-${builder.name}-db`])
-  await builder.ddev(['stop', '--unlist', builder.name])
+async function stopBuilder(b: Builder): Promise<void> {
+  await execa('docker', ['stop', '--time', '3600', `ddev-${b.name}-db`])
+  await b.ddev(['stop', '--unlist', b.name])
 }
 
-async function importIntoBuilder(project: Project, database: string, dump: string, builder: Builder, report: (step: BuildStep, percent?: number) => void): Promise<void> {
+async function importIntoBuilder(project: Project, database: string, dump: string, b: Builder): Promise<void> {
   if (!existsSync(dump)) throw new Error('The dump file is gone from the server. Upload it again.')
   const rejected = await dumpRejection(dump, database.startsWith('postgres:'))
   if (rejected) throw new Error(rejected)
-  await startBuilder(project, database, builder)
-  report('importing')
-  const source = await dumpStreams(dump, read => report('importing', read))
-  const importing = builder.ddev(['import-db'])
+  await startBuilder(project, database, b)
+  b.report('importing')
+  const source = await dumpStreams(dump, read => b.report('importing', read))
+  const importing = b.ddev(['import-db'])
   // A dump that breaks off mid-stream may still import cleanly, or fail on the cut statement: its own error is the real one.
   // EPIPE only means the import quit first.
   const [fed, imported] = await Promise.allSettled([pipeline([...source, importing.stdin!]), importing])
@@ -471,163 +533,22 @@ async function importIntoBuilder(project: Project, database: string, dump: strin
   if (imported.status === 'rejected') throw imported.reason
 }
 
-// Tables chosen while it runs are emptied in its database once the dump is in, so the dump is imported only once.
-async function buildDbBase(projectId: number, builder: string): Promise<void> {
-  const cancel = new AbortController()
-  cancels.set(builder, cancel)
-  const dir = join(dataDir(), 'db-bases', builder)
-  const ddev = (args: string[]) => execa('ddev', args, { cwd: dir, env: DDEV_ENV, cancelSignal: cancel.signal })
-  const report = buildProgress(projectId, builder)
-  let job: EmptyJob | undefined
-  try {
-    const project = getProject(projectId)
-    const dump = project?.dbDumpPath && join(projectDumpDir(projectId), basename(project.dbDumpPath))
-    const database = project && await projectDatabase(project)
-    if (!dump || !database) throw new Error('The project has no dump or no database type to build a base from')
-    const self = { name: builder, dir, ddev }
-    await importIntoBuilder(project, database, dump, self, report)
-    job = emptyJobs.get(builder)
-    if (job) await emptyAndExport(projectId, self, database, job, report, cancel.signal)
-    else {
-      report('finishing')
-      if (!database.startsWith('postgres:')) await analyzeTables(builder)
-    }
-    await stopBuilder(self)
-    if (!job && (job = emptyJobs.get(builder))) {
-      await ddev(['start', '-y'])
-      await emptyAndExport(projectId, self, database, job, report, cancel.signal)
-      await stopBuilder(self)
-    }
-    cancel.signal.throwIfAborted()
-    const ready: DbBase = { state: 'ready', volume: dbVolume(builder, database), database, builtAt: new Date().toISOString() }
-    if (job) adoptEmptiedDump(projectId, builder, job, ready)
-    else if (!advanceProjectDbBase(projectId, builder, ready)) await removeVolumes([ready.volume])
-  }
-  catch (e) {
-    await execa('ddev', ['delete', '--omit-snapshot', '-y', builder], { cwd: dir, env: DDEV_ENV }).catch(() => {})
-    if (job) rmSync(exportingPath(projectId, job, builder), { force: true })
-    advanceProjectDbBase(projectId, builder, job ? replacementFailed(job.replacing, failureLine(e)) : { state: 'failed', error: failureLine(e) })
-  }
-  finally {
-    rmSync(dir, { recursive: true, force: true })
-    await removeVolumes([`ddev-${builder}-snapshots`])
-    running.delete(builder)
-    cancels.delete(builder)
-    emptyJobs.delete(builder)
-    firstImports.delete(builder)
-  }
-}
-
-export interface DumpFile {
-  path: string
-  name: string
-}
-
-interface EmptyJob {
-  tables: string[]
-  dump: DumpFile
-  replacing: DbBaseReplacement
-}
-
-function emptyingFailed(base: DbBase | null | undefined): base is SettledDbBase {
-  return !!base && base.state !== 'building' && !!base.replaceFailed && base.replaceFailed.sessionId === undefined
-}
-
-// Until the emptied database is exported, the project keeps the base and the dump it had:
-// a failure, a cancel or a restart of Knecht leaves both as they were.
-export function emptyDumpTables(project: Project, dump: DumpFile, tables: string[]): Project | undefined {
-  const base = project.dbBase
-  if (base?.state === 'building' && base.replacing) throw new Error('The base database is already building.')
-  if (base?.state === 'building') {
-    const job: EmptyJob = { tables, dump, replacing: { prior: null } }
-    emptyJobs.set(base.builder, job)
-    advanceProjectDbBase(project.id, base.builder, { ...base, replacing: job.replacing, emptying: tables.length })
-    return getProject(project.id)
-  }
-  const prior = emptyingFailed(base) && !failureOnly(base) ? { ...base, replaceFailed: undefined } : base ?? null
-  const builder = `${DB_BASE_PREFIX}${project.id}-${Date.now().toString(36)}`
-  const job: EmptyJob = { tables, dump, replacing: { prior } }
-  emptyJobs.set(builder, job)
-  const updated = setProjectDbBase(project.id, { state: 'building', builder, step: 'starting', replacing: job.replacing, emptying: tables.length })
-  running.set(builder, buildEmptiedDbBase(project, builder, job))
-  return updated
-}
-
 function cleanedDumpName(name: string): string {
   return `${name.replace(/(?:\.(?:sql|gz|zip))+$/i, '') || 'dump'}.sql.gz`
 }
 
-// A rebuild reads the project's dump again and knows nothing of the selection: the export of the emptied database becomes that dump.
-function emptiedDumpPath(projectId: number, job: EmptyJob): string {
-  return join(projectDumpDir(projectId), cleanedDumpName(job.dump.name))
-}
-
-// Per builder: a cancelled build still tearing down must not remove the export of the one after it.
-function exportingPath(projectId: number, job: EmptyJob, builder: string): string {
-  return `${emptiedDumpPath(projectId, job)}.${builder}.exporting`
-}
-
-async function emptyAndExport(projectId: number, builder: Builder, database: string, job: EmptyJob, report: (step: BuildStep) => void, signal: AbortSignal): Promise<void> {
-  report('emptying')
-  await emptyTables(builder.name, database, job.tables, signal)
-  report('exporting')
-  if (!database.startsWith('postgres:')) await analyzeTables(builder.name)
-  await builder.ddev(['export-db', `--file=${exportingPath(projectId, job, builder.name)}`])
-}
-
-function adoptEmptiedDump(projectId: number, builder: string, job: EmptyJob, ready: DbBase): void {
-  const dump = emptiedDumpPath(projectId, job)
-  // Only a build that still owns the project may write over a dump of the same name.
-  if (!advanceProjectDbBase(projectId, builder, ready, { path: dump, sessionId: null })) throw new Error('Another import replaced this one.')
-  renameSync(exportingPath(projectId, job, builder), dump)
-  if (job.dump.path !== dump) rmSync(job.dump.path, { force: true })
-  if (job.replacing.prior?.state === 'ready') void removeVolumes([job.replacing.prior.volume])
-}
-
-// A ready base is copied instead of imported again: the dump it was built from holds the same rows.
-async function buildEmptiedDbBase(project: Project, builder: string, job: EmptyJob): Promise<void> {
-  const cancel = new AbortController()
-  cancels.set(builder, cancel)
-  const dir = join(dataDir(), 'db-bases', builder)
-  const ddev = (args: string[]) => execa('ddev', args, { cwd: dir, env: DDEV_ENV, cancelSignal: cancel.signal })
-  const self = { name: builder, dir, ddev }
-  const report = buildProgress(project.id, builder)
-  const { prior } = job.replacing
-  let volume: string | undefined
-  try {
-    let database: string | null
-    if (prior?.state === 'ready' && await volumeExists(prior.volume)) {
-      database = prior.database
-      report('copying')
-      volume = await freshDbVolume(builder, volumeKind(database))
-      await copyVolume(prior.volume, volume)
-      cancel.signal.throwIfAborted()
-      await startBuilder(project, database, self)
-    }
-    else {
-      database = await projectDatabase(project)
-      if (!database) throw new Error('The project has no database type to import the dump into')
-      volume = dbVolume(builder, database)
-      await importIntoBuilder(project, database, job.dump.path, self, report)
-    }
-    await emptyAndExport(project.id, self, database, job, report, cancel.signal)
-    await stopBuilder(self)
-    cancel.signal.throwIfAborted()
-    adoptEmptiedDump(project.id, builder, job, { state: 'ready', volume, database, builtAt: new Date().toISOString() })
-  }
-  catch (e) {
-    await execa('ddev', ['delete', '--omit-snapshot', '-y', builder], { cwd: dir, env: DDEV_ENV }).catch(() => {})
-    if (volume) await removeVolumes([volume])
-    rmSync(exportingPath(project.id, job, builder), { force: true })
-    advanceProjectDbBase(project.id, builder, cancel.signal.aborted ? restored(prior) : replacementFailed(job.replacing, failureLine(e)))
-  }
-  finally {
-    rmSync(dir, { recursive: true, force: true })
-    await removeVolumes([`ddev-${builder}-snapshots`])
-    running.delete(builder)
-    cancels.delete(builder)
-    emptyJobs.delete(builder)
-  }
+// A rebuild reads the project's dump again: the export of the emptied database becomes that dump.
+async function emptyChosenTables(projectId: number, database: string, b: Builder): Promise<Built['dump']> {
+  const project = getProject(projectId)
+  const tables = project?.dbEmptyTables
+  if (!project || !tables?.length) return undefined
+  b.report('emptying')
+  await emptyTables(b.name, database, tables, b.signal)
+  b.report('exporting')
+  if (!database.startsWith('postgres:')) await analyzeTables(b.name)
+  const exported = exportingPath(projectId, b.name)
+  await b.ddev(['export-db', `--file=${exported}`])
+  return { exported, path: join(projectDumpDir(projectId), cleanedDumpName(basename(project.dbDumpPath ?? 'dump'))), sessionId: null }
 }
 
 const MYSQL_TABLES = `SELECT HEX(TABLE_NAME)
@@ -737,11 +658,10 @@ async function removeVolumes(volumes: string[]): Promise<void> {
 
 // A build is never running at startup: its ddev project and volumes are leftovers.
 export async function failInterruptedDbBases(): Promise<void> {
-  const error = 'Interrupted by a restart of Knecht'
-  for (const { id, builder, replacing } of listBuildingDbBases()) {
-    if (running.has(builder)) continue
-    await execa('ddev', ['delete', '--omit-snapshot', '-y', builder], { env: DDEV_ENV }).catch(() => {})
-    rmSync(join(dataDir(), 'db-bases', builder), { recursive: true, force: true })
-    advanceProjectDbBase(id, builder, replacing ? replacementFailed(replacing, error) : { state: 'failed', error, interrupted: true })
+  for (const { id, build } of listRunningDbBuilds()) {
+    if (running.has(build.builder)) continue
+    await execa('ddev', ['delete', '--omit-snapshot', '-y', build.builder], { env: DDEV_ENV }).catch(() => {})
+    rmSync(join(dataDir(), 'db-bases', build.builder), { recursive: true, force: true })
+    advanceProjectDbBuild(id, build.builder, { dbBuild: { ...sourceOf(build), state: 'failed', error: 'Interrupted by a restart of Knecht', interrupted: true } })
   }
 }

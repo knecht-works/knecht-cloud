@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
-import type { DbBase, DbBaseReplacement, NewProject, Project } from '#server/db/schema'
+import type { DbBuild, NewProject, Project } from '#server/db/schema'
 import { liveTopics } from '#shared/utils/live-topics'
 import type { RepoProvider } from '#shared/utils/integrations'
 import { emitTopics } from '#server/utils/live'
@@ -63,28 +63,30 @@ export function updateProjectConfig(id: number, patch: Partial<NewProject>): Pro
 }
 
 export function setProjectDump(id: number, dbDumpPath: string | null): Project | undefined {
-  return updateProjectConfig(id, { dbDumpPath, dbDumpSessionId: null, dbImported: false })
+  return updateProjectConfig(id, { dbDumpPath, dbDumpSessionId: null, dbEmptyTables: null, dbImported: false })
 }
 
-export function setProjectDbBase(id: number, dbBase: DbBase | null): Project | undefined {
-  const project = db.update(schema.projects).set({ dbBase }).where(eq(schema.projects.id, id)).returning().get()
+type DbState = Pick<Partial<NewProject>, 'dbBuild' | 'dbBase' | 'dbDumpPath' | 'dbDumpSessionId' | 'dbEmptyTables'>
+
+export function setProjectDbState(id: number, patch: DbState): Project | undefined {
+  const project = db.update(schema.projects).set(patch).where(eq(schema.projects.id, id)).returning().get()
   projectChanged(id)
   return project
 }
 
-// False when a newer build or a removed dump has replaced this one.
-export function advanceProjectDbBase(id: number, builder: string, dbBase: DbBase | null, dump?: { path: string, sessionId: number | null }): boolean {
+// False when a newer build, a cancel or a removed dump has replaced this one.
+export function advanceProjectDbBuild(id: number, builder: string, patch: DbState): boolean {
   const updated = db.update(schema.projects)
-    .set({ dbBase, ...(dump ? { dbDumpPath: dump.path, dbDumpSessionId: dump.sessionId } : {}) })
-    .where(and(eq(schema.projects.id, id), sql`json_extract(${schema.projects.dbBase}, '$.builder') = ${builder}`))
+    .set(patch)
+    .where(and(eq(schema.projects.id, id), sql`json_extract(${schema.projects.dbBuild}, '$.builder') = ${builder}`))
     .returning({ id: schema.projects.id })
     .all()
   projectChanged(id)
   return updated.length > 0
 }
 
-export function listBuildingDbBases(): { id: number, builder: string, replacing?: DbBaseReplacement }[] {
-  return listProjects().flatMap(p => p.dbBase?.state === 'building' ? [{ id: p.id, builder: p.dbBase.builder, replacing: p.dbBase.replacing }] : [])
+export function listRunningDbBuilds(): { id: number, build: DbBuild & { state: 'running' } }[] {
+  return listProjects().flatMap(p => p.dbBuild?.state === 'running' ? [{ id: p.id, build: p.dbBuild }] : [])
 }
 
 export function setProjectMeta(id: number, meta: ProjectMeta): void {

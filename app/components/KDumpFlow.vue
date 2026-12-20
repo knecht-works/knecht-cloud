@@ -45,14 +45,14 @@ function stop() {
   if (props.pending && !project.value) emit('clear')
   else cancel()
 }
-const base = computed(() => project.value?.dbBase)
+const build = computed(() => project.value?.dbBuild)
 // The tables come from the dump file, so they can be chosen while it is imported as it is. That import
 // stays out of sight here: choosing tables to empty replaces it.
 const editable = computed(() => {
-  const replacing = base.value?.state === 'building' && !!base.value.replacing
-  return props.active && project.value && dumpName.value && !upload.value && !replacing ? dump.value : null
+  const busy = build.value?.state === 'running' && (build.value.from === 'session' || !!project.value?.dbEmptyTables?.length)
+  return props.active && project.value && dumpName.value && !upload.value && !busy ? dump.value : null
 })
-const importing = computed(() => !!editable.value && base.value?.state !== 'ready')
+const importing = computed(() => !!editable.value && !project.value?.dbBase)
 watchEffect((onCleanup) => {
   const id = editable.value && project.value?.id
   if (id) onCleanup(showingDbImport(id))
@@ -62,7 +62,7 @@ const { tables, hasTables, selected, summary, loadError, emptying, emptyError, e
 /** Empties the checked tables, or imports a dump that has no base yet. False when that did not start. */
 async function run(): Promise<boolean> {
   if (!selected.value.length) {
-    if (!base.value || base.value.state === 'failed') await rebuildBase()
+    if (!project.value?.dbBase && build.value?.state !== 'running') await rebuildBase()
     return true
   }
   const started = await empty()
