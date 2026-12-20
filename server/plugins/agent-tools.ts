@@ -65,7 +65,7 @@ async function stageAgentTools(): Promise<void> {
   const tools = toolsDir()
   await mkdir(tools, { recursive: true })
 
-  for (const name of ['knecht-git', 'knecht-reply', 'knecht-label', 'knecht-status', 'knecht-object', 'knecht-preview', 'knecht-bridge-lib', 'ddev-shim']) {
+  for (const name of ['knecht-git', 'knecht-reply', 'knecht-label', 'knecht-status', 'knecht-object', 'knecht-preview', 'knecht-logs', 'knecht-bridge-lib', 'ddev-shim']) {
     const content = await readSandboxAsset(name)
     if (!content) continue
     if (content.subarray(0, 2).toString() !== '#!') {

@@ -27,6 +27,9 @@ post, so those carry everything they need and nothing else.
   reply, embed the path the screenshot tool printed where it belongs:
   `![What it shows](/var/www/html/.knecht/browser/page-<...>.png)`. Images on
   consecutive lines show side by side, a blank line between them stacks them.
+- Server output is not in a file here: `knecht-logs [web|db|boot]` prints its
+  last 200 lines (`--lines <n>|all` for more). `web` includes the dev server,
+  `boot` is the last boot's log.
 
 ## Preview
 

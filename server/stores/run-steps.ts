@@ -80,6 +80,16 @@ export function lastSuccessfulSessionStep(sessionId: number, type: string): { pa
     .get()
 }
 
+export function latestSessionStep(sessionId: number, type: string): { id: number, runId: number } | undefined {
+  return db
+    .select({ id: schema.runSteps.id, runId: schema.runSteps.runId })
+    .from(schema.runSteps)
+    .innerJoin(schema.runs, eq(schema.runSteps.runId, schema.runs.id))
+    .where(and(eq(schema.runs.sessionId, sessionId), eq(schema.runSteps.type, type)))
+    .orderBy(desc(schema.runSteps.id))
+    .get()
+}
+
 export function listRunIdsWithRunningSteps(): number[] {
   return db
     .select({ runId: schema.runSteps.runId })

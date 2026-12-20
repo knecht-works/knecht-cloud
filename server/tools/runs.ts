@@ -4,6 +4,7 @@ import { stripAnsi } from '#shared/utils/ansi'
 import { getRunView, listRunViews, readRunLog, runLogBytes } from '#server/stores/runs'
 import { listRunSteps, readStepLog } from '#server/stores/run-steps'
 import { maskSecrets } from '#server/tools/redact'
+import { logLinesSchema, readSessionLogs } from '#server/utils/session-logs'
 import { defineTool } from '#server/tools/registry'
 
 const RUN_STATUSES = ['queued', 'running', 'success', 'failed', 'cancelled'] as const
@@ -98,5 +99,24 @@ export const getRunLogTool = defineTool({
     if (!getRunView(runId)) throw createError({ statusCode: 404, statusMessage: 'Run not found' })
     const omittedBytes = Math.max(0, runLogBytes(runId) - maxBytes)
     return { text: stripAnsi(readRunLog(runId, omittedBytes).text), omittedBytes }
+  },
+})
+
+export const getSessionLogsTool = defineTool({
+  name: 'get_session_logs',
+  description: 'Returns the end of the output of one container of a run\'s session, ANSI codes removed: web (web server and dev server), db or another service. A failed boot removes the containers; what they printed is in the boot step\'s log. An unknown source returns text null and the sources there are.',
+  scope: 'runs:read',
+  input: z.object({
+    runId: z.number().int(),
+    source: z.string().min(1).default('web'),
+    lines: logLinesSchema,
+    maxChars: z.number().int().min(1).max(100_000).default(24_000),
+  }),
+  run: async ({ runId, source, lines, maxChars }) => {
+    const run = getRunView(runId)
+    if (!run) throw createError({ statusCode: 404, statusMessage: 'Run not found' })
+    const { text, sources } = await readSessionLogs(run.sessionId, source, lines)
+    const kept = text?.slice(-maxChars) ?? null
+    return { source, text: kept, omittedChars: (text?.length ?? 0) - (kept?.length ?? 0), sources }
   },
 })
