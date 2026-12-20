@@ -720,6 +720,15 @@ describe('emptyDumpTables', () => {
     expect(commands.some(c => c.startsWith('ddev delete --omit-snapshot -y knecht-base-'))).toBe(true)
   })
 
+  it('fails as an emptying and keeps the base when the copy of the base fails', async () => {
+    const { project } = projectWithBase()
+    failing.add('docker run')
+    emptyDumpTables(project.id, ['entries'])
+    const after = await settled(project.id)
+    expect(after).toMatchObject({ dbBase: ready, dbBuild: { state: 'failed', step: 'copying' }, dbEmptyTables: ['entries'] })
+    expect(emptyingFailed(after.dbBuild)).toBe(true)
+  })
+
   it('fails the first import as an import, not an emptying, when the dump itself breaks after tables were chosen', async () => {
     const { project } = projectWithoutBase()
     failing.add('ddev import-db')
