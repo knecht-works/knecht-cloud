@@ -57,18 +57,17 @@ const isOpen = (section: Section) => !!query.value || !closed.has(section.id)
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col gap-4">
+  <div class="flex min-h-0 flex-1 flex-col gap-2">
     <UInput
       v-if="totalTables > 15"
       v-model="filter"
       type="search"
-      size="sm"
       icon="i-lucide-search"
       placeholder="Filter tables"
       aria-label="Filter tables"
       class="w-full"
     />
-    <div class="-me-2 flex min-h-40 flex-1 flex-col gap-4 overflow-y-auto pe-2">
+    <div class="-me-2 flex min-h-40 flex-1 flex-col gap-2 overflow-y-auto pe-2">
       <p
         v-if="query && !visibleSections.length"
         class="text-sm text-muted"
