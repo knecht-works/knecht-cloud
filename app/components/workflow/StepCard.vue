@@ -5,6 +5,7 @@ import type { WorkflowStep } from '~/utils/dashboard'
 import type { VarGroup } from '~/utils/workflow-steps'
 import { inject, computed, ref } from 'vue'
 import { workflowStepMeta, stepIssues, stepPristine } from '~/utils/workflow-steps'
+import { flattenSteps } from '#shared/utils/workflow'
 import type { NodeStatus } from '~/utils/step-status'
 import { TREAT, issueSummary, STEP_STATUS_META } from '~/utils/step-status'
 import { STEP_KIND_COLOR } from '~/utils/dashboard'
@@ -13,6 +14,7 @@ import KStepIcon from '~/components/KStepIcon.vue'
 import WorkflowStepSettings from '~/components/workflow/StepSettings.vue'
 import KIconButton from '~/components/KIconButton.vue'
 import KSpinner from '~/components/KSpinner.vue'
+import KConfirmModal from '~/components/KConfirmModal.vue'
 import { UIcon } from '#components'
 
 const props = defineProps<{
@@ -51,7 +53,11 @@ const borderClass = computed(() => {
   return TREAT[status.value].border
 })
 
+const confirmRemove = ref(false)
+const nestedCount = computed(() => flattenSteps([props.step]).length - 1)
+
 function remove() {
+  confirmRemove.value = false
   const [removed] = list.value.splice(props.index, 1)
   if (removed) rail.openSteps.value.delete(removed)
 }
@@ -178,7 +184,7 @@ function remove() {
           icon="i-lucide-trash-2"
           label="Remove step"
           class="opacity-0 transition-opacity focus-visible:opacity-100 group-hover/row:opacity-100"
-          @click="remove"
+          @click="confirmRemove = true"
         />
         <UIcon
           name="i-lucide-chevron-down"
@@ -205,5 +211,13 @@ function remove() {
 
       <slot name="body" />
     </div>
+    <KConfirmModal
+      v-model:open="confirmRemove"
+      title="Remove step"
+      description="This cannot be undone."
+      :detail="nestedCount ? `Removes “${meta.label}” and the ${nestedCount} ${nestedCount === 1 ? 'step' : 'steps'} inside it.` : `Removes “${meta.label}” from this workflow.`"
+      confirm-label="Remove"
+      @confirm="remove"
+    />
   </div>
 </template>
