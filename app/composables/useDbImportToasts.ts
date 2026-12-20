@@ -3,6 +3,7 @@ import { useToast, $fetch, navigateTo, onNuxtReady } from '#imports'
 import { onLiveTopics } from '~/composables/useLiveTopics'
 import { onScopeDispose } from 'vue'
 import { buildEmpties, type DumpProject } from '~/composables/useProjectDump'
+import { emptyingFailed } from '#shared/utils/dump-tables'
 
 interface ProjectBase extends DumpProject {
   fullName: string
@@ -47,7 +48,7 @@ export function useDbImportToasts(): void {
       building.delete(project.id)
       if (inView.has(project.id)) continue
       const to = `/projects/${project.id}/settings`
-      if (build?.state === 'failed' && (build.from === 'session' || built.empties)) {
+      if (build?.state === 'failed' && (build.from === 'session' || emptyingFailed(build))) {
         toast.add({ title: build.from === 'session' ? 'Copying the database of a session failed' : 'Emptying the tables failed', description: `${project.fullName}: ${build.error}`, color: 'error', onClick: () => navigateTo(to) })
       }
       else if (build?.state === 'failed') {

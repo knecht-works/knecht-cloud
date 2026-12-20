@@ -9,7 +9,8 @@ import { computed, ref, watch } from 'vue'
 import { frameworkMeta } from '~/utils/dashboard'
 import { useAutosave } from '~/composables/useAutosave'
 import { envVarsToText, parseEnvText } from '#shared/utils/env'
-import { buildEmpties, useProjectDump } from '~/composables/useProjectDump'
+import { useProjectDump } from '~/composables/useProjectDump'
+import { emptyingFailed } from '#shared/utils/dump-tables'
 import KSaveStatus from '~/components/KSaveStatus.vue'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KPanel from '~/components/KPanel.vue'
@@ -151,7 +152,7 @@ const dumpState = computed(() => {
   if (build?.state === 'running') return null
   if (!dumpFailure.value) return base ? null : { text: 'Not imported yet', action: 'Import' }
   const session = build?.from === 'session' ? build.sessionId : undefined
-  if (session !== undefined || buildEmpties(project.value)) return { text: dumpFailure.value, failed: true, session, action: base ? undefined : 'Import' }
+  if (session !== undefined || emptyingFailed(build)) return { text: dumpFailure.value, failed: true, session, action: base ? undefined : 'Import' }
   return { text: dumpFailure.value, failed: true, action: 'Retry' }
 })
 const dumpModalOpen = ref(false)

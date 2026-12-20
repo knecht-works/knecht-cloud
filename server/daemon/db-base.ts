@@ -318,7 +318,8 @@ function runBuild(projectId: number, builder: string, source: DbBuildSource, wor
         throw new Error('Cancelled', { cause: e })
       }
       const error = failureLine(e)
-      advanceProjectDbBuild(projectId, builder, { dbBuild: { ...sourceOf(source), state: 'failed', error } })
+      const at = getProject(projectId)?.dbBuild
+      advanceProjectDbBuild(projectId, builder, { dbBuild: { ...sourceOf(source), state: 'failed', error, step: at?.state === 'running' ? at.step : undefined } })
       throw new Error(error, { cause: e })
     }
     finally {
@@ -662,6 +663,6 @@ export async function failInterruptedDbBases(): Promise<void> {
     if (running.has(build.builder)) continue
     await execa('ddev', ['delete', '--omit-snapshot', '-y', build.builder], { env: DDEV_ENV }).catch(() => {})
     rmSync(join(dataDir(), 'db-bases', build.builder), { recursive: true, force: true })
-    advanceProjectDbBuild(id, build.builder, { dbBuild: { ...sourceOf(build), state: 'failed', error: 'Interrupted by a restart of Knecht', interrupted: true } })
+    advanceProjectDbBuild(id, build.builder, { dbBuild: { ...sourceOf(build), state: 'failed', error: 'Interrupted by a restart of Knecht', step: build.step, interrupted: true } })
   }
 }

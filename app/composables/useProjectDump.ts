@@ -1,5 +1,6 @@
 import type { Ref } from 'vue'
 import { formatBytes } from '#shared/utils/bytes'
+import { emptyingFailed } from '#shared/utils/dump-tables'
 import { useToast, $fetch } from '#imports'
 import { useToastError } from '~/composables/useToastError'
 import { computed } from 'vue'
@@ -23,7 +24,6 @@ export interface DumpProject {
   dbEmptyTables?: string[] | null
 }
 
-/** Whether the build empties tables of the dump: the failure of one that does is reported as such. */
 export function buildEmpties(project: DumpProject | null | undefined): boolean {
   return project?.dbBuild?.from === 'dump' && !!project.dbEmptyTables?.length
 }
@@ -94,7 +94,7 @@ export function useProjectDump<T extends DumpProject>(
     const build = project.value?.dbBuild
     if (build?.state !== 'failed') return null
     if (build.from === 'session') return `Copying the database of a session failed: ${build.error}`
-    return `${buildEmpties(project.value) ? 'Emptying the tables failed' : 'Import failed'}: ${build.error}`
+    return `${emptyingFailed(build) ? 'Emptying the tables failed' : 'Import failed'}: ${build.error}`
   })
 
   const uploaded = (result: unknown) => {
