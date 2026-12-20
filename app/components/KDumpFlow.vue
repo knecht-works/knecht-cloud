@@ -91,15 +91,10 @@ defineExpose({
       accept=".sql,.gz,.zip"
       @change="pick"
     >
-    <div class="flex flex-col gap-3">
-      <div>
-        <p class="text-sm font-medium text-highlighted">
-          Database dump
-        </p>
-        <p class="mt-0.5 text-xs text-muted">
-          A .sql, .sql.gz or .zip file. Every new environment starts from its data.
-        </p>
-      </div>
+    <div class="flex flex-col gap-2">
+      <p class="text-sm font-medium text-highlighted">
+        Database dump
+      </p>
       <KDumpProgress
         v-if="shownProgress && !importing"
         :progress="shownProgress"
@@ -144,6 +139,9 @@ defineExpose({
           {{ failure }}
         </KAlertBanner>
       </template>
+      <p class="text-sm text-muted">
+        A .sql, .sql.gz or .zip file.
+      </p>
     </div>
     <template v-if="editable">
       <KAlertBanner
@@ -165,16 +163,11 @@ defineExpose({
       </KAlertBanner>
       <div
         v-if="tables && hasTables"
-        class="flex min-h-0 flex-1 flex-col gap-3"
+        class="flex min-h-0 flex-1 flex-col gap-2"
       >
-        <div>
-          <p class="text-sm font-medium text-highlighted">
-            Tables to empty
-          </p>
-          <p class="mt-0.5 text-xs text-muted">
-            Checked tables lose their rows. Their structure stays.
-          </p>
-        </div>
+        <p class="text-sm font-medium text-highlighted">
+          Tables to empty
+        </p>
         <KDumpTables
           v-model:selected="selected"
           :tables="tables"
