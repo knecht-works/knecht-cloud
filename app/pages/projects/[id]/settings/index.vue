@@ -248,7 +248,7 @@ watch(bootCommands, () => {
           :hint="`${fwLabel}, detected from the repository. Override a version if it is wrong.`"
         >
           <div class="grid grid-cols-2 gap-x-2 gap-y-2.5">
-            <label class="flex flex-col gap-1 text-xs text-muted">
+            <label class="flex flex-col gap-1 text-sm text-muted">
               PHP
               <USelectMenu
                 :model-value="phpItems.find(i => i.value === phpOverride)"
@@ -258,7 +258,7 @@ watch(bootCommands, () => {
                 @update:model-value="(item: { value: string | null } | undefined) => phpOverride = item?.value ?? null"
               />
             </label>
-            <label class="flex flex-col gap-1 text-xs text-muted">
+            <label class="flex flex-col gap-1 text-sm text-muted">
               Node
               <USelectMenu
                 :model-value="nodeItems.find(i => i.value === nodeOverride)"
@@ -268,7 +268,7 @@ watch(bootCommands, () => {
                 @update:model-value="(item: { value: string | null } | undefined) => nodeOverride = item?.value ?? null"
               />
             </label>
-            <label class="flex flex-col gap-1 text-xs text-muted">
+            <label class="flex flex-col gap-1 text-sm text-muted">
               Package manager
               <USelectMenu
                 :model-value="packageManagerItems.find(i => i.value === packageManagerOverride)"
@@ -278,7 +278,7 @@ watch(bootCommands, () => {
                 @update:model-value="(item: { value: string | null } | undefined) => packageManagerOverride = (item?.value ?? null) as PackageManagerName | null"
               />
             </label>
-            <label class="flex flex-col gap-1 text-xs text-muted">
+            <label class="flex flex-col gap-1 text-sm text-muted">
               Database
               <USelectMenu
                 :model-value="databaseItems.flat().find(i => i.value === databaseOverride)"
@@ -324,7 +324,7 @@ watch(bootCommands, () => {
             </KDumpFile>
             <p
               v-if="!dumpProgress && project?.dbDumpSession"
-              class="mt-1 text-xs text-muted"
+              class="mt-1 text-sm text-muted"
             >
               Copied from the database of
               <KLink
@@ -342,14 +342,14 @@ watch(bootCommands, () => {
               class="mt-1 flex min-h-6 items-start gap-2"
             >
               <span
-                class="min-w-0 flex-1 self-center wrap-break-word text-xs"
+                class="min-w-0 flex-1 self-center wrap-break-word text-sm"
                 :class="dumpState.failed ? '' : 'text-muted'"
                 :style="dumpState.failed ? { color: 'var(--status-error)' } : undefined"
               >{{ dumpState.text }}</span>
               <KLink
                 v-if="dumpState.session"
                 :to="sessionWorkspacePath(id, dumpState.session)"
-                class="flex-none self-center text-xs"
+                class="flex-none self-center text-sm"
               >
                 Open session
               </KLink>
@@ -378,7 +378,7 @@ watch(bootCommands, () => {
           </div>
           <p
             v-if="!dumpName && !dumpProgress && dumpState?.session"
-            class="mt-1 wrap-break-word text-xs"
+            class="mt-1 wrap-break-word text-sm"
             :style="{ color: 'var(--status-error)' }"
           >
             {{ dumpState.text }}
@@ -388,7 +388,7 @@ watch(bootCommands, () => {
           </p>
           <p
             v-if="dumpUploadError && !dumpModalOpen"
-            class="mt-1 wrap-break-word text-xs"
+            class="mt-1 wrap-break-word text-sm"
             :style="{ color: 'var(--status-error)' }"
           >
             {{ dumpUploadError }}
@@ -407,7 +407,7 @@ watch(bootCommands, () => {
               name="i-lucide-folder-sync"
               class="size-4 flex-none text-dimmed"
             />
-            <span class="flex-1 truncate text-xs text-muted">{{ folder }}</span>
+            <span class="flex-1 truncate text-sm text-muted">{{ folder }}</span>
             <KUploadButton
               :upload-key="`shared:${id}:${folder}`"
               :url="seedUrl(folder)"
@@ -498,7 +498,7 @@ watch(bootCommands, () => {
       <p
         v-for="warning in detectedEnv.warnings"
         :key="warning"
-        class="mt-3 text-xs text-(--status-orange)"
+        class="mt-3 text-sm text-(--status-orange)"
       >
         {{ warning }}
       </p>
@@ -515,7 +515,7 @@ watch(bootCommands, () => {
           :error-text="envVarsError"
         />
       </template>
-      <p class="mb-2.5 text-xs leading-relaxed text-muted">
+      <p class="mb-2.5 text-sm text-muted">
         One <code class="k-code">KEY=value</code> per line, like a .env file. Values can use
         <code class="k-code">$KNECHT_PREVIEW_URL</code> and <code class="k-code">$KNECHT_DEV_SERVER_URL</code>
         to follow the run's URLs.

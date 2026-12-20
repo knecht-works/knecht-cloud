@@ -87,7 +87,7 @@ const setupUrl = computed(() => props.form.webhook.setupUrl.replace(/\{(\w+)\}/g
       </UDropdownMenu>
     </template>
 
-    <p class="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
+    <p class="mb-4 max-w-4xl text-sm text-muted">
       {{ form.intro }}
       <KLink
         v-if="form.docs"
@@ -143,7 +143,7 @@ const setupUrl = computed(() => props.form.webhook.setupUrl.replace(/\{(\w+)\}/g
 
     <p
       v-if="error"
-      class="mt-4 text-xs leading-normal text-error"
+      class="mt-4 text-sm text-error"
     >
       {{ error }}
     </p>
@@ -166,7 +166,7 @@ const setupUrl = computed(() => props.form.webhook.setupUrl.replace(/\{(\w+)\}/g
 
     <p
       v-if="connection?.configured && !connection.accountId"
-      class="mt-4 text-xs leading-normal text-error"
+      class="mt-4 text-sm text-error"
     >
       Reconnect once so mentions and "assigned to Knecht" triggers know the account.
     </p>

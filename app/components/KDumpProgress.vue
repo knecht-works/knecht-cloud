@@ -16,7 +16,7 @@ const emit = defineEmits<{ cancel: [] }>()
     v-if="compact"
     class="w-full"
   >
-    <p class="text-xs text-muted">
+    <p class="text-sm text-muted">
       {{ progress.label }}
     </p>
     <UProgress

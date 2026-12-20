@@ -59,10 +59,10 @@ async function disconnect() {
           class="size-5 flex-none text-muted"
         />
         <div class="min-w-0 flex-1">
-          <div class="text-sm text-highlighted">
+          <div class="text-sm font-medium text-highlighted">
             Password
           </div>
-          <div class="text-xs text-muted">
+          <div class="text-sm text-muted">
             {{ methods.password ? 'Sign in with your username and password.' : 'Not set. Set one to sign in without GitHub.' }}
           </div>
         </div>
@@ -84,10 +84,10 @@ async function disconnect() {
           class="size-5 flex-none text-muted"
         />
         <div class="min-w-0 flex-1">
-          <div class="text-sm text-highlighted">
+          <div class="text-sm font-medium text-highlighted">
             GitHub
           </div>
-          <div class="truncate text-xs text-muted">
+          <div class="truncate text-sm text-muted">
             {{ methods.github.username ? `Connected as @${methods.github.username}.` : 'Not connected.' }}
           </div>
         </div>

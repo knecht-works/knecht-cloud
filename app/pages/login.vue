@@ -51,7 +51,7 @@ const error = computed(() => {
         github-label="Sign in with GitHub"
         submit-label="Sign in"
       />
-      <p class="text-xs text-dimmed">
+      <p class="text-sm text-dimmed">
         Forgot your password? Ask an owner for a reset link.
       </p>
     </div>

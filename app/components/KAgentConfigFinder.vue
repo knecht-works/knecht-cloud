@@ -392,7 +392,7 @@ function formatSize(bytes: number): string {
           />
           <p
             v-if="createError"
-            class="mt-1 text-xs text-error"
+            class="mt-1 text-sm text-error"
           >
             {{ createError }}
           </p>
@@ -461,7 +461,7 @@ function formatSize(bytes: number): string {
         </UTree>
         <p
           v-else-if="!creating"
-          class="px-2 py-1.5 text-xs leading-relaxed text-muted"
+          class="px-2 py-1.5 text-sm text-muted"
         >
           {{ editable ? 'Empty. Create a file or import your ~/.config/opencode folder.' : 'The folder holds no opencode config files.' }}
         </p>
@@ -495,7 +495,7 @@ function formatSize(bytes: number): string {
           <li
             v-for="issue in issuesByPath.get(selectedFile.path)"
             :key="issue.message"
-            class="flex items-start gap-1.5 text-xs"
+            class="flex items-start gap-1.5 text-sm"
             :class="issue.level === 'error' ? 'text-error' : 'text-warning'"
           >
             <UIcon
@@ -507,7 +507,7 @@ function formatSize(bytes: number): string {
         </ul>
         <p
           v-if="selectedFile.content === null"
-          class="p-3 text-xs text-muted"
+          class="p-3 text-sm text-muted"
         >
           Binary file, {{ formatSize(selectedFile.size) }}.
         </p>
@@ -529,7 +529,7 @@ function formatSize(bytes: number): string {
       </template>
       <p
         v-else
-        class="m-auto p-6 text-xs text-muted"
+        class="m-auto p-6 text-sm text-muted"
       >
         {{ selectedNode?.folder ? FOLDER_HINTS[selectedNode.path] ?? selectedNode.path : 'Select a file' }}
       </p>

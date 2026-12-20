@@ -116,7 +116,7 @@ watch(form, () => {
       />
       <p
         v-if="hoursError"
-        class="mt-2 text-xs leading-normal text-error"
+        class="mt-2 text-sm text-error"
       >
         {{ hoursError }}
       </p>

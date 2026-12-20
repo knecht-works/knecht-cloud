@@ -73,13 +73,13 @@ watch(open, (isOpen) => {
               <div class="text-sm font-medium text-highlighted">
                 Session
               </div>
-              <p class="mt-0.5 text-xs text-muted">
+              <p class="text-sm text-muted">
                 Work on the branch yourself.
               </p>
             </div>
             <KInset class="flex items-center justify-between gap-4">
               <div class="min-w-0">
-                <div class="text-sm text-default">
+                <div class="text-sm font-medium text-default">
                   Boot a preview
                 </div>
                 <p class="text-xs text-muted">
@@ -110,7 +110,7 @@ watch(open, (isOpen) => {
                 <div class="text-sm font-medium text-highlighted">
                   Workflow
                 </div>
-                <p class="mt-0.5 text-xs text-muted">
+                <p class="text-sm text-muted">
                   Let Knecht do the work.
                 </p>
               </div>
@@ -137,10 +137,10 @@ watch(open, (isOpen) => {
                   class="size-4 flex-none text-primary"
                 />
                 <span class="min-w-0 flex-1">
-                  <span class="block truncate text-xs text-default">{{ w.name }}</span>
+                  <span class="block truncate text-sm text-default">{{ w.name }}</span>
                   <span
                     v-if="w.description"
-                    class="block truncate text-xs text-dimmed"
+                    class="block truncate text-sm text-dimmed"
                   >{{ w.description }}</span>
                 </span>
                 <UIcon

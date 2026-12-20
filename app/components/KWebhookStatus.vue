@@ -127,7 +127,7 @@ async function submitSecret() {
     >
       <p
         v-if="state.tone !== 'ok'"
-        class="mb-3 max-w-3xl text-xs leading-relaxed text-muted"
+        class="mb-3 max-w-4xl text-sm text-muted"
       >
         <slot name="instructions" />
       </p>
@@ -194,7 +194,7 @@ async function submitSecret() {
       </div>
       <p
         v-if="secretError"
-        class="mt-2 text-xs leading-normal text-error"
+        class="mt-2 text-sm text-error"
       >
         {{ secretError }}
       </p>

@@ -38,7 +38,6 @@ const emit = defineEmits<{ toggle: [] }>()
       >
         <KProjectChips
           :projects="projects"
-          class="mt-1"
         />
       </KWorkflowTitle>
       <UTooltip

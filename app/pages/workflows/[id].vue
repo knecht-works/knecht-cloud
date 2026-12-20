@@ -597,14 +597,14 @@ const pr = computed(() => {
             </button>
             <template #content>
               <div class="w-80 p-1.5">
-                <p class="px-2 pb-1 pt-1.5 text-xs text-muted">
+                <p class="px-2 pb-1 pt-1.5 text-sm text-muted">
                   {{ flaggedIssues.length ? 'Fix these to run:' : 'Left to fill in before this runs:' }}
                 </p>
                 <button
                   v-for="(issue, i) in draftIssues"
                   :key="i"
                   type="button"
-                  class="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs text-default transition-colors enabled:cursor-pointer enabled:hover:bg-hover"
+                  class="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm text-default transition-colors enabled:cursor-pointer enabled:hover:bg-hover"
                   :disabled="!issue.target"
                   @click="jumpToIssue(issue)"
                 >
@@ -687,7 +687,7 @@ const pr = computed(() => {
                         class="w-full"
                       />
                     </template>
-                    <p class="text-xs leading-normal text-muted">
+                    <p class="text-sm text-muted">
                       Empty fields render as empty strings, exactly like a
                       trigger that didn't send them.
                     </p>
@@ -812,7 +812,7 @@ const pr = computed(() => {
               >
                 <div
                   v-if="saved && !saved.enabled"
-                  class="flex items-center justify-between gap-3 bg-(--status-orange-bg) px-4 py-2 text-xs"
+                  class="flex items-center justify-between gap-3 bg-(--status-orange-bg) px-4 py-2 text-sm"
                 >
                   <span class="tabular-nums text-(--status-orange)">Paused: triggers won’t fire</span>
                   <UTooltip
@@ -855,11 +855,11 @@ const pr = computed(() => {
                       </span>
                       <span
                         v-if="t.source === 'schedule' || t.source === 'manual'"
-                        class="mt-1 block text-xs text-muted"
+                        class="block text-sm text-muted"
                       >{{ t.event }}</span>
                       <span
                         v-else
-                        class="mt-1 flex flex-col gap-1 text-xs text-muted"
+                        class="flex flex-col gap-1 text-sm text-muted"
                       >
                         <span class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                           <span>on</span>
@@ -888,7 +888,7 @@ const pr = computed(() => {
                       </span>
                       <span
                         v-if="t.branch"
-                        class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted"
+                        class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted"
                       >
                         <span>from</span>
                         <KTriggerSegments :segments="[{ kind: 'value', text: t.branch }]" />

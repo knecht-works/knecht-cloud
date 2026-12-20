@@ -65,7 +65,7 @@ watch([width, () => props.projects], layout, { flush: 'post' })
         >+{{ projects.length - shown.length }}</span>
         <span
           v-if="!projects.length"
-          class="text-xs text-dimmed"
+          class="text-sm text-muted"
         >No projects</span>
       </div>
     </UTooltip>

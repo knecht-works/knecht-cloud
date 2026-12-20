@@ -145,7 +145,7 @@ async function saveName() {
           <div class="truncate text-sm text-highlighted">
             {{ user?.name || user?.login }}
           </div>
-          <p class="text-xs text-muted">
+          <p class="text-sm text-muted">
             Click the picture to change it. PNG, JPEG or WebP.
           </p>
         </div>

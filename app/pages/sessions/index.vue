@@ -15,6 +15,7 @@ import KSparkline from '~/components/KSparkline.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import KTable from '~/components/KTable.vue'
 import KTableRow from '~/components/KTableRow.vue'
+import KTableTitle from '~/components/KTableTitle.vue'
 
 const { data: runs } = await useRuns()
 
@@ -173,9 +174,8 @@ function toggle(sessionId: number) {
           :label="`Open session ${r.title}`"
           @toggle="toggle(r.group.sessionId)"
         >
-          <span class="min-w-0">
-            <span class="flex min-w-0 items-center gap-2">
-              <span class="truncate text-sm font-medium text-highlighted">{{ r.title }}</span>
+          <KTableTitle :title="r.title">
+            <template #meta>
               <component
                 :is="o.url ? 'a' : 'span'"
                 v-for="o in r.objects"
@@ -192,9 +192,11 @@ function toggle(sessionId: number) {
                 />
                 {{ o.kind === 'pull_request' ? 'PR ' : '' }}{{ o.meta.prefix }}{{ o.key }}
               </component>
-            </span>
-            <span class="mt-0.5 block truncate text-xs text-dimmed"><span class="@3xl:hidden">{{ r.latest.project }} · </span>{{ r.detail }}</span>
-          </span>
+            </template>
+            <template #description>
+              <span class="@3xl:hidden">{{ r.latest.project }} · </span>{{ r.detail }}
+            </template>
+          </KTableTitle>
           <NuxtLink
             :to="`/projects/${r.latest.projectId}`"
             class="relative z-1 hidden max-w-full justify-self-start truncate text-sm text-default transition-colors hover:text-highlighted @3xl:block"
