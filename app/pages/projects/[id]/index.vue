@@ -118,15 +118,18 @@ const environmentFacts = computed(() => {
   ].filter(f => f.text)
 })
 
-// A schedule or manual trigger needs no object, and a security run takes the current advisories, so these start right here.
-const startsDirectly = (t: { source: string }) => t.source === 'schedule' || t.source === 'manual' || t.source === 'security'
+// A schedule or manual trigger needs no object, so its workflow can be started right here.
+const startsDirectly = (t: { source: string }) => t.source === 'schedule' || t.source === 'manual'
+const securityFixable = computed(() => !!security.value?.plan?.closable.length)
 const workflowRows = computed(() => (workflowList.value ?? []).filter(workflowRunnable).flatMap((w) => {
   const own = (triggers.value ?? []).filter(t => t.projectIds.includes(id) && t.workflowId === w.id)
   const active = own.filter(t => t.active)
   const shown = active.length ? active : own
-  const trigger = shown.find(startsDirectly) ?? shown[0]
   const paused = !w.enabled || !active.length
-  const direct = !!trigger && startsDirectly(trigger) && !(trigger.source === 'security' && (paused || !security.value?.plan?.closable.length))
+  // A security run takes the advisories an update closes, so it only starts on a live workflow with something to fix.
+  const runsSecurity = (t: { source: string }) => t.source === 'security' && !paused && securityFixable.value
+  const trigger = shown.find(startsDirectly) ?? shown.find(runsSecurity) ?? shown[0]
+  const direct = !!trigger && (startsDirectly(trigger) || runsSecurity(trigger))
   return trigger ? [{ id: w.id, name: w.name, trigger, more: own.length - 1, direct, paused }] : []
 }).sort((a, b) => Number(b.direct) - Number(a.direct) || Number(a.paused) - Number(b.paused) || a.name.localeCompare(b.name)))
 
