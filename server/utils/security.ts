@@ -193,8 +193,8 @@ export function projectSecurity(project: Project): ProjectSecurity {
   }
 }
 
-export function securityTriggerOf(project: Project): Trigger | null {
-  return listActiveTriggers('security').find(t => t.projectIds.includes(project.id)) ?? null
+export function securityTriggerOf(project: Project, workflowId?: number): Trigger | null {
+  return listActiveTriggers('security').find(t => t.projectIds.includes(project.id) && (workflowId === undefined || t.workflowId === workflowId)) ?? null
 }
 
 function securityAutomation(project: Project): ProjectSecurity['automation'] {

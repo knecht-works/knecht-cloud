@@ -34,7 +34,7 @@ function securityTrigger(projectId: number, workflow: Partial<typeof schema.work
   return { workflow: row, trigger }
 }
 
-const call = (handler: typeof fix, id: number) => callRoute(handler, { route: '/projects/:id/security', path: `/projects/${id}/security` })
+const call = (handler: typeof fix, id: number, body?: unknown) => callRoute(handler, { route: '/projects/:id/security', path: `/projects/${id}/security`, body })
 const runsOf = (projectId: number) => db.select().from(schema.runs).where(eq(schema.runs.projectId, projectId)).all()
 
 describe('POST /api/projects/:id/security/fix', () => {
@@ -70,6 +70,16 @@ describe('POST /api/projects/:id/security/run', () => {
     const fired = getRun((res.json as { runId: number }).runId)
     expect(fired).toMatchObject({ projectId: project.id, workflowId: workflow.id, triggerId: trigger.id, trigger: 'security' })
     expect(fired.inputs).toMatchObject({ event: 'manual', identifier: 'TWIG-1' })
+  })
+
+  it('fires the security trigger of the given workflow', async () => {
+    const project = plannedProject()
+    securityTrigger(project.id)
+    const { workflow, trigger } = securityTrigger(project.id)
+    const res = await call(run, project.id, { workflowId: workflow.id })
+
+    expect(res.status).toBe(200)
+    expect(getRun((res.json as { runId: number }).runId)).toMatchObject({ workflowId: workflow.id, triggerId: trigger.id })
   })
 
   it('answers 409 when no security trigger covers the project', async () => {
