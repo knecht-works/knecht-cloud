@@ -172,13 +172,13 @@ async function remove() {
           />
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
-              <span class="truncate text-sm text-default">{{ user?.name || user?.login }}</span>
+              <span class="truncate text-sm font-medium text-highlighted">{{ user?.name || user?.login }}</span>
               <KStatusBadge
                 :tone="me?.isOwner ? 'primary' : 'neutral'"
                 :label="me?.isOwner ? 'Owner' : 'You'"
               />
             </div>
-            <div class="text-xs text-dimmed">
+            <div class="text-sm text-muted">
               @{{ user?.login }}
             </div>
           </div>
@@ -198,14 +198,14 @@ async function remove() {
           />
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
-              <span class="truncate text-sm text-default">{{ m.name || m.login }}</span>
+              <span class="truncate text-sm font-medium text-highlighted">{{ m.name || m.login }}</span>
               <KStatusBadge
                 v-if="m.isOwner"
                 tone="primary"
                 label="Owner"
               />
             </div>
-            <div class="text-xs text-dimmed">
+            <div class="text-sm text-muted">
               @{{ m.login }}
             </div>
           </div>
@@ -235,13 +235,13 @@ async function remove() {
             </span>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
-                <span class="truncate text-sm text-default">Invite link</span>
+                <span class="truncate text-sm font-medium text-highlighted">Invite link</span>
                 <KStatusBadge
                   tone="neutral"
                   label="Pending"
                 />
               </div>
-              <div class="truncate text-xs text-dimmed">
+              <div class="truncate text-sm text-muted">
                 expires {{ expiresIn(i.expiresAt) }}<template v-if="i.createdBy">
                   · @{{ i.createdBy }}
                 </template>

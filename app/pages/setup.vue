@@ -67,7 +67,7 @@ const errorMessage = computed(() => {
         {{ errorMessage }}
       </KAlertBanner>
 
-      <p class="mt-6 text-sm leading-relaxed text-muted text-center">
+      <p class="mt-6 text-sm text-muted text-center">
         This is the one time setup. Knecht creates its own GitHub App, this covers both login and repo access.
         Click below, confirm on GitHub, then install the app on the repos Knecht
         should manage.

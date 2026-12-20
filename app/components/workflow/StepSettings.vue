@@ -146,7 +146,7 @@ const varsOpen = ref(false)
       </div>
       <p
         v-else-if="!isComposite(step)"
-        class="text-xs text-muted"
+        class="text-sm text-muted"
       >
         {{ meta.detail }}. This step has no inputs.
       </p>
@@ -181,7 +181,7 @@ const varsOpen = ref(false)
           :style="{ gridTemplateRows: varsOpen ? '1fr' : '0fr' }"
         >
           <div class="overflow-hidden">
-            <p class="pt-1 text-xs text-muted">
+            <p class="pt-1 text-sm text-muted">
               Click to insert, or type <span class="k-code">{{ '\{\{' }}</span> in a field.
             </p>
             <div class="grid grid-cols-[minmax(90px,130px)_1fr] items-baseline gap-x-3 gap-y-2 pt-3">

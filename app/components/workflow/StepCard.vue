@@ -152,10 +152,13 @@ function remove() {
             :radius="top ? 8 : 6"
           />
           <span class="min-w-0 flex-1">
-            <span class="block truncate text-sm font-medium text-highlighted">{{ meta.label }}</span>
             <span
-              class="block truncate text-xs"
-              :class="[top && 'mt-1', status === 'error' ? 'text-(--status-error)' : editable && issues.length ? 'text-(--status-orange)' : 'text-muted']"
+              class="block truncate font-medium text-highlighted"
+              :class="top ? 'text-sm' : 'text-xs'"
+            >{{ meta.label }}</span>
+            <span
+              class="block truncate"
+              :class="[top ? 'text-sm' : 'text-xs', status === 'error' ? 'text-(--status-error)' : editable && issues.length ? 'text-(--status-orange)' : 'text-muted']"
             >
               {{ editable && issues.length ? issueSummary({ step, issues }) : (meta.detail || 'Not configured yet') }}
             </span>

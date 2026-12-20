@@ -174,10 +174,10 @@ const open = ref(false)
           />
         </span>
         <div>
-          <div class="text-sm font-medium text-default">
+          <div class="text-sm font-medium text-highlighted">
             Connect a new project
           </div>
-          <div class="mt-0.5 text-xs text-dimmed">
+          <div class="text-sm text-muted">
             A GitHub repo with DDEV
           </div>
         </div>
@@ -217,10 +217,10 @@ const open = ref(false)
           />
         </span>
         <div>
-          <div class="text-sm font-medium text-default">
+          <div class="text-sm font-medium text-highlighted">
             Connect a new project
           </div>
-          <div class="mx-auto mt-1 max-w-50 text-xs text-dimmed">
+          <div class="mx-auto max-w-50 text-sm text-muted">
             A GitHub repo with DDEV
           </div>
         </div>

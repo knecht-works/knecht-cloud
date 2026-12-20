@@ -235,7 +235,7 @@ watch(built, () => {
           </div>
           <p
             v-if="item.value === eventType && (eventIssue || (scopeRequired && scopeIssue))"
-            class="mb-1 text-xs text-error"
+            class="mb-1 text-sm text-error"
           >
             {{ eventIssue ?? scopeIssue }}
           </p>
@@ -335,7 +335,7 @@ watch(built, () => {
           </div>
           <p
             v-if="conditionIssue(ci)"
-            class="mt-1 text-xs text-error"
+            class="mt-1 text-sm text-error"
           >
             {{ conditionIssue(ci) }}
           </p>

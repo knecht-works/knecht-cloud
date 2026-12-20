@@ -124,44 +124,46 @@ async function save() {
           class="w-full"
         />
       </UFormField>
-      <div class="grid grid-cols-2 gap-3">
-        <UFormField label="Branch">
-          <USelectMenu
-            v-model="branch"
-            :items="branches"
-            :loading="loadingBranches"
-            :disabled="!repo"
-            icon="i-lucide-git-branch"
-            placeholder="Branch"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField label="Folder">
-          <UInputMenu
-            v-model="dir"
-            mode="autocomplete"
-            open-on-click
-            :items="folders"
-            :loading="loadingFolders"
-            :disabled="!repo || !branch"
-            icon="i-lucide-folder"
-            placeholder="/"
-            class="w-full"
-          />
-        </UFormField>
+      <div class="flex flex-col gap-2">
+        <div class="grid grid-cols-2 gap-3">
+          <UFormField label="Branch">
+            <USelectMenu
+              v-model="branch"
+              :items="branches"
+              :loading="loadingBranches"
+              :disabled="!repo"
+              icon="i-lucide-git-branch"
+              placeholder="Branch"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Folder">
+            <UInputMenu
+              v-model="dir"
+              mode="autocomplete"
+              open-on-click
+              :items="folders"
+              :loading="loadingFolders"
+              :disabled="!repo || !branch"
+              icon="i-lucide-folder"
+              placeholder="/"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+        <p
+          v-if="error"
+          class="text-sm text-error"
+        >
+          {{ error }}
+        </p>
+        <p
+          v-else-if="replaced"
+          class="text-sm text-muted"
+        >
+          The {{ replaced }} file{{ replaced === 1 ? '' : 's' }} managed in Knecht {{ replaced === 1 ? 'is' : 'are' }} replaced by the repository's. Import {{ replaced === 1 ? 'it' : 'them' }} into the repository first if you still need {{ replaced === 1 ? 'it' : 'them' }}.
+        </p>
       </div>
-      <p
-        v-if="error"
-        class="text-xs text-error"
-      >
-        {{ error }}
-      </p>
-      <p
-        v-else-if="replaced"
-        class="text-xs leading-relaxed text-muted"
-      >
-        The {{ replaced }} file{{ replaced === 1 ? '' : 's' }} managed in Knecht {{ replaced === 1 ? 'is' : 'are' }} replaced by the repository's. Import {{ replaced === 1 ? 'it' : 'them' }} into the repository first if you still need {{ replaced === 1 ? 'it' : 'them' }}.
-      </p>
     </form>
     <template #footer>
       <UButton

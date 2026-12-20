@@ -102,14 +102,14 @@ const npmMissing = computed(() => {
       <p
         v-for="p in plan.problems"
         :key="p.file"
-        class="mt-3 text-xs text-dimmed"
+        class="mt-3 text-sm text-dimmed"
       >
         {{ p.file }} could not be read: {{ p.message }}
       </p>
     </template>
     <p
       v-if="npmMissing"
-      class="mt-3 text-xs text-dimmed"
+      class="mt-3 text-sm text-dimmed"
     >
       {{ npmMissing }}
     </p>

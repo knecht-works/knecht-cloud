@@ -222,7 +222,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
                 {{ sessionTitle(latestGroup) }}
               </NuxtLink>
             </h2>
-            <p class="mt-2 max-w-[60ch] text-sm leading-relaxed text-default">
+            <p class="mt-2 max-w-[60ch] text-sm text-default">
               <KSpinner
                 v-if="latestDiagnosis?.state === 'pending'"
                 class="mr-1 inline-block size-3 align-[-1px] text-dimmed"
@@ -304,7 +304,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
             />
             <span class="min-w-0 flex-1">
               <span class="block truncate text-sm font-medium text-highlighted">{{ sessionTitle(o.group) }}</span>
-              <span class="block truncate text-xs text-dimmed">{{ o.detail }}</span>
+              <span class="block truncate text-sm text-muted">{{ o.detail }}</span>
             </span>
             <KStatusBadge :meta="sessionStatusMeta(o.group.runs)" />
             <UTooltip
@@ -415,10 +415,10 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
                     :radius="7"
                   />
                   <span class="min-w-0 flex-1">
-                    <span class="block truncate text-xs text-default transition-colors group-hover:text-highlighted">
+                    <span class="block truncate text-sm font-medium text-highlighted">
                       {{ row.name }}
                     </span>
-                    <span class="block truncate text-xs text-dimmed">
+                    <span class="block truncate text-sm text-muted">
                       {{ row.paused ? 'Paused' : row.trigger.event }} · {{ triggerMeta(row.trigger).label }}<template v-if="row.more > 0"> · +{{ row.more }}</template>
                     </span>
                   </span>

@@ -38,10 +38,10 @@ defineProps<{
       v-else
       class="min-w-0 flex-1"
     >
-      <span class="block text-sm text-default">{{ label }}</span>
+      <span class="block text-sm font-medium text-default">{{ label }}</span>
       <span
         v-if="hint"
-        class="block truncate text-xs text-dimmed"
+        class="block truncate text-sm text-muted"
       >{{ hint }}</span>
     </span>
     <slot name="trailing" />

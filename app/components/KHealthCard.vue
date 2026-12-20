@@ -100,7 +100,7 @@ const newer = computed(() => {
         />
       </span>
     </div>
-    <p class="mt-2.5 text-xs text-muted">
+    <p class="mt-2.5 text-sm text-muted">
       {{ support }}
     </p>
   </div>
