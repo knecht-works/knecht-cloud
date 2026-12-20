@@ -714,15 +714,31 @@ describe('emptyDumpTables', () => {
     expect(existsSync(join(projectDumpDir(project.id), 'site.sql.gz'))).toBe(false)
   })
 
-  it('forgets a failed emptying that left no base when it is retried and cancelled', async () => {
+  it('puts back a failed emptying that left no base when its retry is cancelled, so no boot imports the rows', async () => {
+    const project = projectWithDump('site.sql.gz', DUMP)
+    const dump = { path: join(projectDumpDir(project.id), 'site.sql.gz'), name: 'site.sql.gz' }
+    const failed = { state: 'failed', error: 'boom', replaceFailed: { error: 'boom' } } as const
+    setProjectDbBase(project.id, failed)
+    importGate = new Promise<void>(() => {})
+    emptyDumpTables(getProject(project.id)!, dump, ['entries'])
+    expect(getProject(project.id)!.dbBase).toMatchObject({ state: 'building', replacing: { prior: failed } })
+    cancelDbBaseBuild(project.id)
+    expect(getProject(project.id)).toMatchObject({ dbBase: failed, dbDumpPath: project.dbDumpPath })
+    const imports = commands.filter(c => c === 'ddev import-db').length
+    await expect(sessionDbBase(project.id, checkout('name: site\n'), () => {})).rejects.toThrow('Dump import failed: boom')
+    expect(commands.filter(c => c === 'ddev import-db')).toHaveLength(imports)
+    expect(getProject(project.id)!.dbBase).toEqual(failed)
+  })
+
+  it('reports the new error when the retry of a failed emptying that left no base fails too', async () => {
     const project = projectWithDump('site.sql.gz', DUMP)
     const dump = { path: join(projectDumpDir(project.id), 'site.sql.gz'), name: 'site.sql.gz' }
     setProjectDbBase(project.id, { state: 'failed', error: 'boom', replaceFailed: { error: 'boom' } })
-    importGate = new Promise<void>(() => {})
+    dbTables = { entries: ['id'] }
+    stillFilled.add('`entries`')
     emptyDumpTables(getProject(project.id)!, dump, ['entries'])
-    expect(getProject(project.id)!.dbBase).toMatchObject({ state: 'building', replacing: { prior: null } })
-    cancelDbBaseBuild(project.id)
-    expect(getProject(project.id)).toMatchObject({ dbBase: null, dbDumpPath: project.dbDumpPath })
+    const error = 'entries still has rows after it was emptied.'
+    expect(await settled(project.id)).toEqual({ state: 'failed', error, replaceFailed: { error } })
   })
 
   it('leaves a new upload of the same name alone when another build replaced it', async () => {
