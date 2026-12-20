@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib'
 import AdmZip from 'adm-zip'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeProject, makeSession } from '../helpers/db'
+import { callRoute } from '../helpers/routes'
 import { emptyingFailed } from '#shared/utils/dump-tables'
 
 const commands: string[] = []
@@ -77,6 +78,7 @@ vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/san
 
 const { archiveDbVolume, cancelDbBaseBuild, cloneDbBase, failInterruptedDbBases, emptyDumpTables, replaceDbBaseWithSession, restoreDbVolume, sessionDbBase, startDbBaseBuild, waitForDbBaseBuild, dropDbBase } = await import('#server/daemon/db-base')
 const { stepTimeout } = await import('#server/daemon/step-timeout')
+const importAgain = (await import('#server/api/projects/[id]/db-base.post')).default
 const { deleteProjectCascade, getProject, setProjectDbState, updateProjectConfig } = await import('#server/stores/projects')
 const { projectDumpDir, sessionArchiveDir } = await import('#server/utils/storage')
 
@@ -727,6 +729,21 @@ describe('emptyDumpTables', () => {
     expect(dbBuild).toMatchObject({ state: 'failed', step: 'importing' })
     expect(emptyingFailed(dbBuild)).toBe(false)
     expect(dbEmptyTables).toEqual(['entries'])
+  })
+
+  it.each([
+    ['keeps the chosen tables when a failed import is retried', 'importing', ['entries']],
+    ['drops the chosen tables when the dump is imported as it is after a failed emptying', 'emptying', null],
+  ] as const)('%s', async (_case, step, tables) => {
+    const { project } = projectWithoutBase()
+    setProjectDbState(project.id, { dbEmptyTables: ['entries'], dbBuild: { from: 'dump', state: 'failed', error: 'boom', step } })
+    importGate = new Promise<void>(() => {})
+    const res = await callRoute(importAgain, { route: '/projects/:id/db-base', path: `/projects/${project.id}/db-base` })
+    expect(res.status).toBe(200)
+    expect(getProject(project.id)!.dbEmptyTables).toEqual(tables)
+    await vi.waitFor(() => expect(getProject(project.id)!.dbBuild).toMatchObject({ step: 'importing' }))
+    cancelDbBaseBuild(project.id)
+    await vi.waitFor(() => expect(commands.some(c => c.startsWith('ddev delete'))).toBe(true))
   })
 
   it.each([
