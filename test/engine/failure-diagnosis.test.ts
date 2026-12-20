@@ -33,9 +33,10 @@ describe('diagnoseRunFailure', () => {
 
   it('reads the run through audited system tool calls and stores the summary with step links', async () => {
     const { run, bad } = failedRun()
-    generateText.mockImplementation(async ({ prompt }: { prompt: string }) => {
+    generateText.mockImplementation(async ({ prompt, tools }: { prompt: string, tools: object }) => {
       expect(getRun(run.id).failureDiagnosis).toEqual({ state: 'pending' })
       expect(prompt).toContain('FAIL foo.test.ts')
+      expect(Object.keys(tools)).toContain('get_session_logs')
       return answer({ summary: '  A test fails.  ', stepIds: [bad, 999] })
     })
     await diagnoseRunFailure(run.id)

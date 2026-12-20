@@ -14,6 +14,7 @@ export const sandbox = registerFake({
   events: [] as SandboxEvent[],
   failing: new Set<string>(),
   previewIp: '127.0.0.1' as string | null,
+  logs: new Map<number, Record<string, string>>(),
   // Wraps every effect: tests use it to block, fail or interleave an operation.
   around: null as null | (<T>(event: SandboxEvent, apply: () => T) => Promise<T>),
 
@@ -22,6 +23,7 @@ export const sandbox = registerFake({
     this.events = []
     this.failing.clear()
     this.previewIp = '127.0.0.1'
+    this.logs.clear()
     this.around = null
   },
   isRunning(sessionId: number) {
@@ -53,7 +55,11 @@ async function effect<T>(event: SandboxEvent, apply: () => T): Promise<T> {
 
 const fakes = {
   knechtContainer: async () => null,
-  listRunServices: async () => [],
+  listRunServices: async (sessionId: number) => Object.keys(sandbox.logs.get(sessionId) ?? {}),
+  serviceLogs: async (sessionId: number, service: string, lines: number | 'all') => {
+    const text = sandbox.logs.get(sessionId)?.[service] ?? ''
+    return lines === 'all' ? text : text.split('\n').slice(-lines).join('\n')
+  },
   resolveContainerUser: async () => ({ uid: 1000, gid: 1000, user: 'web', home: '/tmp' }),
   warmUpDdev: async () => {},
   ddevWebImage: async () => 'ddev/ddev-webserver:test',

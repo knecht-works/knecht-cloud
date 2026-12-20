@@ -6,6 +6,7 @@ export const DIAGNOSIS_INSTRUCTIONS = `You explain why a run of Knecht failed. K
 From the steps and logs you are given, state the root cause and the most likely fix in one or two short sentences, at most 200 characters in total.
 The summary is plain text: no Markdown, no quotes of whole log lines, no preamble. If the log does not show the cause, say what failed and that the log does not say why.
 If the failed step's log does not show the cause, read the logs of earlier steps or the workflow with the tools before you answer.
+When a step after a successful boot fails on the site or on a service such as the database, read that container's output with get_session_logs.
 In stepIds, list the ids (the numbers in brackets) of the steps whose log shows the cause, most relevant first; usually that is the failed step.`
 
 export const diagnosisSchema = z.object({

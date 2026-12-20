@@ -19,7 +19,7 @@ GLOBAL_COMMANDS=/usr/local/lib/ddev/global-commands
 
 # ddev commands that only exist host-side. Listed so they never fall through
 # to a same-named binary (`hostname`) or to a confusing "not found".
-HOST_ONLY="start stop restart poweroff delete config import-db export-db import-files snapshot restore-snapshot hostname share auth add-on get clean debug utility logs pull push version list"
+HOST_ONLY="start stop restart poweroff delete config import-db export-db import-files snapshot restore-snapshot hostname share auth add-on get clean debug utility pull push version list"
 
 cd "$PROJECT_DIR"
 
@@ -58,7 +58,7 @@ case "$cmd" in
     exit 2
     ;;
   help | -h | --help)
-    echo "ddev inside a Knecht run: 'ddev <tool> ...' runs the tool in this container (composer, npm, craft, artisan, drush, wp, project commands from .ddev/commands/web). 'ddev describe' shows the preview URLs and the database. 'ddev exec <cmd>' runs any command."
+    echo "ddev inside a Knecht run: 'ddev <tool> ...' runs the tool in this container (composer, npm, craft, artisan, drush, wp, project commands from .ddev/commands/web). 'ddev describe' shows the preview URLs and the database. 'ddev logs [-s <service>]' prints a container's output. 'ddev exec <cmd>' runs any command."
     ;;
   exec | .)
     [ $# -gt 0 ] || { echo "usage: ddev exec <command>" >&2; exit 2; }
@@ -83,6 +83,9 @@ case "$cmd" in
     ;;
   describe | status)
     describe
+    ;;
+  logs)
+    exec knecht-logs "$@"
     ;;
   launch)
     [ -n "${KNECHT_PREVIEW_URL:-}" ] || { echo "this environment has no preview" >&2; exit 1; }

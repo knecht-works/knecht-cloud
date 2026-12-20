@@ -33,10 +33,10 @@ export function serviceContainerName(sessionId: number, service: string): string
   return `ddev-${sessionSandboxName(sessionId)}-${service}`
 }
 
-export async function listRunServices(sessionId: number): Promise<string[]> {
+export async function listRunServices(sessionId: number, { stopped = false } = {}): Promise<string[]> {
   try {
     const { stdout } = await execa('docker', [
-      'ps', '--filter', `label=com.ddev.site-name=${sessionSandboxName(sessionId)}`,
+      'ps', ...(stopped ? ['-a'] : []), '--filter', `label=com.ddev.site-name=${sessionSandboxName(sessionId)}`,
       '--format', '{{.Label "com.docker.compose.service"}}',
     ])
     const services = [...new Set(stdout.split('\n').map(s => s.trim()).filter(Boolean))]
@@ -45,6 +45,11 @@ export async function listRunServices(sessionId: number): Promise<string[]> {
   catch {
     return []
   }
+}
+
+export async function serviceLogs(sessionId: number, service: string, lines: number | 'all'): Promise<string> {
+  const { all } = await execa('docker', ['logs', '--tail', String(lines), serviceContainerName(sessionId, service)], { all: true, reject: false })
+  return all ?? ''
 }
 
 // Must match EXEC_WRAPPER.
