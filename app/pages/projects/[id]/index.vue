@@ -5,7 +5,7 @@ import { formatDatabase, projectDetectedEnv, resolveEnv } from '#shared/utils/en
 import { useRoute, useRequestURL, navigateTo } from '#imports'
 import { useProject } from '~/composables/useProjects'
 import { useRuns, useRunStats, useRunStatsBy } from '~/composables/useRuns'
-import { useProjectSecurity } from '~/composables/useProjectSecurity'
+import { useProjectSecurity, useSecurityFix } from '~/composables/useProjectSecurity'
 import { computed } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { groupRunsBySession, sessionObjectMeta, sessionStatusMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, sessionStatusLine, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
@@ -118,8 +118,8 @@ const environmentFacts = computed(() => {
   ].filter(f => f.text)
 })
 
-// A schedule or manual trigger needs no object, so its workflow can be started right here.
-const startsDirectly = (t: { source: string }) => t.source === 'schedule' || t.source === 'manual'
+// A schedule or manual trigger needs no object, and a security run takes the current advisories, so these start right here.
+const startsDirectly = (t: { source: string }) => t.source === 'schedule' || t.source === 'manual' || t.source === 'security'
 const workflowRows = computed(() => (workflowList.value ?? []).filter(workflowRunnable).flatMap((w) => {
   const own = (triggers.value ?? []).filter(t => t.projectIds.includes(id) && t.workflowId === w.id)
   const active = own.filter(t => t.active)
@@ -132,8 +132,10 @@ const { starting, start: startRun } = useStartRun(id, async (runId) => {
   await invalidate(liveTopics.runs)
   await navigateTo({ path: sessionsPath, query: { run: String(runId) } })
 })
+const securityFix = useSecurityFix(id)
 // The trigger's branch is the base of its runs, as when the trigger fires on its own.
-function startWorkflow(row: { id: number, trigger: { branch: string | null } }) {
+function startWorkflow(row: { id: number, trigger: { source: string, branch: string | null } }) {
+  if (row.trigger.source === 'security') return securityFix.runWorkflow()
   const base = row.trigger.branch ?? project.value?.defaultBranch ?? 'main'
   return startRun(row.id, base, base)
 }
@@ -425,7 +427,7 @@ function startWorkflow(row: { id: number, trigger: { branch: string | null } }) 
                   size="xs"
                   class="relative -mr-1"
                   :label="`Run ${row.name} now`"
-                  :disabled="starting"
+                  :disabled="starting || securityFix.busy.value"
                   @click="startWorkflow(row)"
                 />
                 <KIconButton
