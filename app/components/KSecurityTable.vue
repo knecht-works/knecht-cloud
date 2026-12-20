@@ -274,12 +274,16 @@ const COLUMNS = [
         </span>
         <span class="text-right text-sm tabular-nums text-default">{{ r.shown.length }}</span>
         <template #expanded>
-          <p
+          <div
             v-if="r.packages.length > 3"
-            class="px-2.5 py-1.5 text-sm text-muted"
+            class="flex flex-wrap gap-1.5 px-2.5 pt-1.5 pb-3"
           >
-            {{ r.packages.join(', ') }}
-          </p>
+            <span
+              v-for="p in r.packages"
+              :key="p"
+              class="k-code text-xs"
+            >{{ p.slice(p.indexOf('/') + 1) }}</span>
+          </div>
           <p class="px-2.5 py-1.5 text-sm text-muted @3xl:hidden">
             {{ [r.target ? `${r.installed} → ${r.target}` : 'Not fixable', r.note].filter(Boolean).join(' · ') }}
           </p>
