@@ -67,8 +67,8 @@ watch(open, (isOpen) => {
           />
         </UFormField>
 
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div class="flex flex-col gap-4 rounded-lg border border-default p-4">
+        <div class="grid gap-5 sm:grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)]">
+          <div class="flex flex-col gap-4">
             <div>
               <div class="text-sm font-medium text-highlighted">
                 Session
@@ -102,7 +102,9 @@ watch(open, (isOpen) => {
             />
           </div>
 
-          <div class="flex flex-col gap-4 overflow-hidden rounded-lg border border-default p-4">
+          <div class="h-px bg-(--border-muted) sm:h-auto" />
+
+          <div class="flex min-w-0 flex-col gap-4">
             <div class="flex items-start justify-between gap-3">
               <div>
                 <div class="text-sm font-medium text-highlighted">
@@ -121,7 +123,7 @@ watch(open, (isOpen) => {
               aria-label="Search workflows"
               class="w-full"
             />
-            <div class="-mx-4 -mt-2 -mb-4 flex h-44 flex-col gap-0.5 overflow-y-auto pb-2 pl-2 [scrollbar-gutter:stable]">
+            <div class="-mx-2.5 -mt-2 flex h-44 flex-col gap-0.5 overflow-y-auto [scrollbar-gutter:stable]">
               <button
                 v-for="w in filteredWorkflows"
                 :key="w.id"
