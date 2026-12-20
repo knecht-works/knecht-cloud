@@ -5,7 +5,7 @@ import { UIcon } from '#components'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import { severityMeta } from '~/utils/dashboard'
 
-const props = defineProps<{ issues: ProjectIssue[], faded?: string[] }>()
+const props = defineProps<{ issues: ProjectIssue[], grid: string, faded?: string[] }>()
 
 const RANK: Record<Severity, number> = { critical: 0, high: 1, moderate: 2, low: 3, unknown: 4 }
 const faded = (i: ProjectIssue) => props.faded?.includes(i.id) ? 1 : 0
@@ -31,18 +31,20 @@ function safeHref(raw: string): string | undefined {
       :href="safeHref(i.url)"
       :target="safeHref(i.url) ? '_blank' : undefined"
       :rel="safeHref(i.url) ? 'noopener' : undefined"
-      class="flex min-w-0 items-center gap-3 rounded-md px-2.5 py-1.5 text-sm text-default transition-colors"
-      :class="[faded(i) ? 'opacity-60' : '', safeHref(i.url) ? 'hover:bg-elevated' : '']"
+      class="rounded-md px-2.5 py-2 text-sm text-default transition-colors"
+      :class="[grid, faded(i) ? 'opacity-60' : '', safeHref(i.url) ? 'hover:bg-elevated' : '']"
     >
-      <span class="flex w-20 flex-none">
-        <KStatusBadge :meta="severityMeta(i.severity)" />
-      </span>
-      <span class="min-w-0 flex-1 truncate">{{ i.title }}</span>
-      <span class="hidden flex-none text-xs text-dimmed sm:block">{{ i.id }}</span>
+      <span class="min-w-0 truncate">{{ i.title }}</span>
+      <KStatusBadge
+        class="w-fit"
+        :meta="severityMeta(i.severity)"
+      />
+      <span class="hidden truncate text-xs text-dimmed @3xl:block">{{ i.id }}</span>
+      <span />
       <UIcon
         v-if="safeHref(i.url)"
         name="i-lucide-arrow-up-right"
-        class="size-3.5 flex-none text-dimmed"
+        class="size-3.5 text-dimmed"
       />
     </component>
   </div>

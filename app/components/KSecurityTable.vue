@@ -284,6 +284,7 @@ const COLUMNS = [
             {{ [r.target ? `${r.installed} → ${r.target}` : 'Not fixable', r.note].filter(Boolean).join(' · ') }}
           </p>
           <KSecurityIssueList
+            :grid="GRID"
             :issues="[...r.shown, ...r.stayOpenShown]"
             :faded="r.stayOpenShown.map(i => i.id)"
           />
