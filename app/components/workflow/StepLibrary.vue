@@ -100,8 +100,8 @@ function addTop() {
               <KStepIcon
                 :icon="d.icon"
                 :color="STEP_KIND_COLOR[d.kind]"
-                :size="26"
-                :radius="6"
+                :size="34"
+                :radius="8"
               />
             </template>
             <template #trailing>
