@@ -40,7 +40,7 @@ const POSTS: Record<string, { args: string[], json: Record<string, unknown> }> =
   'knecht-label': { args: ['--on', AWKWARD, 'add', AWKWARD, '--eval', 'bug'], json: { op: 'label', add: [AWKWARD, '--eval', 'bug'], on: AWKWARD } },
   'knecht-status': { args: ['--on', AWKWARD, AWKWARD], json: { op: 'status', status: AWKWARD, on: AWKWARD } },
   'knecht-object': { args: [AWKWARD], json: { op: 'context', key: AWKWARD } },
-  'knecht-preview': { args: [AWKWARD], json: { op: 'preview', task: AWKWARD } },
+  'knecht-preview': { args: ['start', AWKWARD], json: { op: 'preview', action: 'start', task: AWKWARD } },
   'knecht-logs': { args: ['--service', AWKWARD, '--lines', '08'], json: { op: 'logs', source: AWKWARD, lines: 8 } },
 }
 
@@ -48,7 +48,7 @@ describe('bridge CLIs', () => {
   // opencode shows the agent both streams, but in `knecht-logs web -n -300 | grep error` grep
   // swallows stdout, and an empty result reads as "no errors".
   it.each([
-    ['knecht-preview', ['--help']],
+    ['knecht-preview', ['check the footer']],
     ['knecht-logs', ['web', '-n', '-300']],
     ['knecht-label', ['add']],
     ['knecht-reply', []],

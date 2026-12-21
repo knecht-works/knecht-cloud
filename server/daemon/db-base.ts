@@ -169,6 +169,10 @@ function unpackVolume(archive: string, volume: string): Promise<string> {
   return runAsRoot('tar', [`${dirname(archive)}:/from:ro`, `${volume}:/to`], ['-xzf', `/from/${basename(archive)}`, '-C', '/to'])
 }
 
+export async function removeDbVolumes(sessionId: number): Promise<void> {
+  for (const kind of DB_VOLUME_KINDS) await execa('docker', ['volume', 'rm', '-f', `${sessionSandboxName(sessionId)}-${kind}`])
+}
+
 export async function cloneDbBase(sessionId: number, base: ReadyDbBase): Promise<void> {
   await copyVolume(base.volume, await freshDbVolume(sessionSandboxName(sessionId), volumeKind(base.database)))
 }
