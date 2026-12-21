@@ -16,14 +16,18 @@ import { remoteWithMain } from '../helpers/git-remote'
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/workspace').then(m => m.module(importOriginal)))
 vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
-const dbVolumes = vi.hoisted(() => ({ restored: [] as string[], cloned: [] as string[], base: null as { volume: string, database: string } | null }))
+const dbVolumes = vi.hoisted(() => ({ restored: [] as string[], cloned: [] as string[], removed: [] as number[], base: null as { volume: string, database: string } | null, whileBuilding: null as (() => void) | null }))
 vi.mock('#server/daemon/db-base', async importOriginal => ({
   ...await importOriginal<typeof import('#server/daemon/db-base')>(),
   archiveDbVolume: async () => {},
+  removeDbVolumes: async (sessionId: number) => {
+    dbVolumes.removed.push(sessionId)
+  },
   cloneDbBase: async (_sessionId: number, base: { volume: string }) => {
     dbVolumes.cloned.push(base.volume)
   },
   sessionDbBase: async () => {
+    dbVolumes.whileBuilding?.()
     if (!dbVolumes.base) throw new Error('Dump import failed: boom')
     return dbVolumes.base
   },
@@ -52,7 +56,7 @@ vi.mock('#server/git', async () => {
 })
 
 const { db, schema } = await import('#server/db')
-const { archiveEnv, archiveExpiresAt, archiveStaleEnvs, bootEnv, deleteEnv, envTransition, reapExpiredArchives, rebootEnv, rehydrateEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview, stopEnv } = await import('#server/daemon/envs')
+const { archiveEnv, archiveExpiresAt, archiveStaleEnvs, bootEnv, deleteEnv, envTransition, reapExpiredArchives, dropPreview, rebootEnv, rehydrateEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview, stopEnv } = await import('#server/daemon/envs')
 const { cancelOperation, inMailbox, OperationCancelled, SessionGone } = await import('#server/daemon/session-env')
 const { sessionArchiveDir, sessionCheckoutDir } = await import('#server/utils/storage')
 const { updateSettings } = await import('#server/utils/settings')
@@ -67,7 +71,9 @@ function freshSession(project: Project) {
 beforeEach(() => {
   dbVolumes.restored.length = 0
   dbVolumes.cloned.length = 0
+  dbVolumes.removed.length = 0
   dbVolumes.base = null
+  dbVolumes.whileBuilding = null
   waitForDevServer.mockReset()
   devServerOutput.mockReset()
   webContainerFailure.mockReset()
@@ -339,6 +345,56 @@ describe('ddev-start action', () => {
   })
 })
 
+describe('dropPreview', () => {
+  function runningPreview(project: Project) {
+    const session = makeSession(project, { previewPort: 3000 })
+    db.update(schema.sessions).set({ envState: 'up', tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
+    sandbox.stacks.set(session.id, 'running')
+    return session
+  }
+
+  it('drops the preview with its database, so the next start boots it fully from the dump', async () => {
+    dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz', bootCommands: 'composer install' })
+    const session = runningPreview(project)
+    const run = makeRun(project, [], { sessionId: session.id, status: 'success' })
+    db.insert(schema.runSteps).values({ runId: run.id, stepIndex: 0, stepId: 'boot', type: 'ddev-start', origin: 'workflow', params: { commands: 'npm ci' }, status: 'success' }).run()
+    // Left behind by an earlier archive and restore.
+    mkdirSync(sessionArchiveDir(session.id), { recursive: true })
+    writeFileSync(join(sessionArchiveDir(session.id), 'db-mariadb.tar.gz'), '')
+    await dropPreview(session.id, () => {})
+    expect(dbVolumes.removed).toEqual([session.id])
+    expect(sandbox.isRunning(session.id)).toBe(false)
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'stopped', tier: 'code', wakeOnVisit: false })
+
+    await reviveEnv(session.id)
+    expect(dbVolumes.cloned).toEqual(['knecht-base-1'])
+    expect(dbVolumes.restored).toEqual([])
+    expect(sandbox.commands(session.id).filter(c => c === 'bash -lc composer install' || c === 'bash -lc npm ci')).toEqual(['bash -lc composer install', 'bash -lc npm ci'])
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview' })
+  })
+
+  it('leaves the running preview and its database as they were when it is cancelled while the dump imports', async () => {
+    dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
+    const session = runningPreview(project)
+    dbVolumes.whileBuilding = () => expect(cancelOperation(session.id)).toBe(true)
+    await expect(dropPreview(session.id, () => {})).rejects.toBeInstanceOf(OperationCancelled)
+    expect(dbVolumes.removed).toEqual([])
+    expect(sandbox.isRunning(session.id)).toBe(true)
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview', envOperation: null })
+  })
+
+  it('leaves the running preview and its database as they were when the base is not ready', async () => {
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
+    const session = runningPreview(project)
+    await expect(dropPreview(session.id, () => {})).rejects.toThrow('Dump import failed: boom')
+    expect(dbVolumes.removed).toEqual([])
+    expect(sandbox.isRunning(session.id)).toBe(true)
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview' })
+  })
+})
+
 describe('reviveEnv', () => {
   it('runs an up code session in its workspace and never starts ddev for it', async () => {
     const session = makeSession(makeProject())
@@ -404,6 +460,34 @@ describe('cancelling an environment operation', () => {
     await expect(rebootEnv(session.id)).rejects.toBeInstanceOf(OperationCancelled)
     expect(sandbox.stacks.get(session.id)).toBe('stopped')
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'stopped', envOperation: null })
+  })
+
+  it('leaves a preview stopped, not up without a stack and not woken by the next visit, when its reboot fails', async () => {
+    for (const envState of ['up', 'stopped'] as const) {
+      const session = makeSession(makeProject(), { envState, tier: 'preview', wakeOnVisit: true })
+      if (envState === 'up') sandbox.stacks.set(session.id, 'running')
+      sandbox.around = async (event, apply) => {
+        if (event.op === 'start') throw new Error('ddev start exited with code 1')
+        return apply()
+      }
+      await expect(rebootEnv(session.id)).rejects.toThrow('ddev start exited with code 1')
+      expect(sandbox.isRunning(session.id)).toBe(false)
+      expect(getSessionRow(session.id)).toMatchObject({ envState: 'stopped', tier: 'preview', wakeOnVisit: false })
+    }
+  })
+
+  it('stops a reboot when its caller cancels, like a cancel from the dashboard', async () => {
+    const session = makeSession(makeProject(), { envState: 'up', tier: 'preview' })
+    sandbox.stacks.set(session.id, 'running')
+    const caller = new AbortController()
+    sandbox.around = async (event, apply) => {
+      const result = await apply()
+      if (event.op === 'start') caller.abort()
+      return result
+    }
+    await expect(rebootEnv(session.id, () => {}, caller.signal)).rejects.toThrow()
+    expect(sandbox.stacks.get(session.id)).toBe('stopped')
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'stopped', envOperation: null, wakeOnVisit: true })
   })
 
   it('cancels nothing that cannot be rolled back', async () => {

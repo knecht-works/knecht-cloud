@@ -3,7 +3,7 @@ import { envOperation } from '#server/daemon/session-env'
 import { notFaked, registerFake } from './registry'
 
 export type EnvOp
-  = | 'check-out' | 'boot' | 'reboot' | 'rehydrate' | 'revive' | 'revive-without-preview' | 'release'
+  = | 'check-out' | 'boot' | 'reboot' | 'drop' | 'rehydrate' | 'revive' | 'revive-without-preview' | 'release'
     | 'apply-definition' | 'stop' | 'archive' | 'delete' | 'teardown'
 
 export const envs = registerFake({
@@ -29,6 +29,7 @@ export const module = {
   bootSessionEnv: record('boot'),
   bootEnv: record('boot'),
   rebootEnv: record('reboot'),
+  dropPreview: record('drop'),
   rehydrateEnv: record('rehydrate'),
   reviveEnv: record('revive'),
   reviveWithoutPreview: async (sessionId: number) => {

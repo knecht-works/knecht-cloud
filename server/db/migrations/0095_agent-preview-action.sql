@@ -1,0 +1,1 @@
+ALTER TABLE `followups` ADD `preview_action` text;
