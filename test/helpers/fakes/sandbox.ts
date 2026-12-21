@@ -1,7 +1,7 @@
 import type * as Sandbox from '#server/daemon/sandbox'
 import { notFaked, registerFake } from './registry'
 
-type Pure = 'WEB_PROJECT_DIR' | 'DDEV_ENV' | 'STOP_TAGGED_SCRIPT' | 'webContainerName' | 'serviceContainerName' | 'runTag' | 'parseExposeEnv'
+type Pure = 'WEB_PROJECT_DIR' | 'KNECHT_CONFIG_FILE' | 'SHARED_WEB_IMAGE_REPO' | 'DDEV_ENV' | 'STOP_TAGGED_SCRIPT' | 'webContainerName' | 'serviceContainerName' | 'runTag' | 'parseExposeEnv'
 
 export type SandboxEvent
   = | { op: 'start' | 'stop' | 'remove' | 'forget-preview', sessionId: number }
@@ -63,6 +63,8 @@ const fakes = {
   resolveContainerUser: async () => ({ uid: 1000, gid: 1000, user: 'web', home: '/tmp' }),
   warmUpDdev: async () => {},
   ddevWebImage: async () => 'ddev/ddev-webserver:test',
+  sharedWebImage: async () => 'knecht-web:test',
+  ensureSharedWebImage: async () => {},
   ddevDefaultDatabase: async () => 'mariadb:11.8',
   ensurePackageCache: async () => {},
   mountPresent: async () => true,

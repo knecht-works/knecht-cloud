@@ -8,7 +8,7 @@ import { parse, stringify } from 'yaml'
 import { toolsDir } from '#server/utils/storage'
 import { readSandboxAsset } from '#server/utils/sandbox-assets'
 import { stageIde } from '#server/daemon/ide'
-import { warmUpDdev } from '#server/daemon/sandbox'
+import { ensureSharedWebImage, warmUpDdev } from '#server/daemon/sandbox'
 import { defineNitroPlugin } from 'nitropack/runtime'
 
 // Without this global config the first `ddev start` boots a router that collides
@@ -21,7 +21,8 @@ export default defineNitroPlugin(() => {
   catch (e) {
     console.error('ddev global config setup failed:', (e as Error).message)
   }
-  void warmUpDdev()
+  void warmUpDdev().then(ensureSharedWebImage).catch(e =>
+    console.error('shared web image build failed:', (e as Error).message))
   void stageAgentTools().catch(e =>
     console.error('agent tools staging failed:', (e as Error).message))
   void stageSandboxBinaries().catch(e =>
