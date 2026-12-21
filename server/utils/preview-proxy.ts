@@ -1,14 +1,17 @@
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
+import { connect } from 'node:net'
 import type { H3Event } from 'h3'
 import { devServerIsPreview, previewTargetPort, readDdevHosts, type DdevHosts } from '#server/daemon/ddev'
+import { DEV_SERVER_TIMEOUT_MS } from '#server/daemon/dev-server'
 import { resolvePreview, forgetPreview } from '#server/daemon/sandbox'
 import { credentialDevServerTags, devServerCorsOrigin, devServerLabel, looksLikeDevServerLabel, pointTagsAtDevServer, verifyDevServerLabel } from '#server/utils/dev-origin'
 import { sessionMember } from '#server/utils/member-session'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import { getSessionRow, touchSessionPreview, updateSession } from '#server/stores/sessions'
-import { envTransition, reviveEnv } from '#server/daemon/envs'
+import { envTransition, wakeEnv } from '#server/daemon/envs'
 import { guestAllowed, shareCookieName, shareTokenValid } from '#server/utils/preview-share'
 import { SHARE_PARAM } from '#shared/utils/preview-access'
+import { cancellable } from '#shared/utils/run'
 import type { Session } from '#server/db/schema'
 import { createError, removeResponseHeader, getRequestHeader, getQuery, getRequestURL, setCookie, sendRedirect, setResponseStatus, setResponseHeaders, send } from 'h3'
 import { getUserSession, clearUserSession } from '#imports'
@@ -89,7 +92,9 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, label: 
     }
   }
 
-  if (env.envState === 'stopped' || env.envState === 'archived') return wakePreview(event, env, !internal && !session?.user)
+  const guest = !internal && !session?.user
+  if (isWakePoll(event)) return answerWakePoll(event, env, guest, devOrigin)
+  if (env.envState === 'stopped' || env.envState === 'archived') return wakePreview(event, env, guest)
   if (env.envState !== 'up') {
     throw createError({ statusCode: 503, statusMessage: 'Environment is not running' })
   }
@@ -256,13 +261,31 @@ function acceptShareLink(event: H3Event, env: Session, token: string, member: bo
   return sendRedirect(event, url.toString(), 302)
 }
 
-function statusPage(title: string, text: string, refresh: boolean): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${refresh ? '<meta http-equiv="refresh" content="10">' : ''}<title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:#0b0b0c;color:#d4d4d8}p{margin:0;max-width:28rem;padding:0 16px;text-align:center}</style></head><body><p>${text}</p></body></html>`
+function statusPage(title: string, text: string, head = ''): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${head}<title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:#0b0b0c;color:#d4d4d8}p{margin:0;max-width:28rem;padding:0 16px;text-align:center}</style></head><body><p>${text}</p></body></html>`
 }
 
-const WAKING_PAGE = statusPage('Starting preview', 'This preview was asleep and is starting now. The page reloads by itself once it is ready, which can take a few minutes.', true)
-const STOPPED_PAGE = statusPage('Preview stopped', 'This preview was stopped. Start it again from its session in Knecht.', false)
-const GONE_PAGE = statusPage('Preview no longer available', 'This preview is no longer available.', false)
+const WAKE_POLL_HEADER = 'x-knecht-wake'
+
+// A 4xx means the visitor lost access or the session is gone, which the reload explains. Anything
+// else that is not an answer, like a restarting Knecht, is waited out.
+const WAKE_SCRIPT = `<script>(function wait() {
+  setTimeout(function () {
+    fetch('/', { cache: 'no-store', headers: { '${WAKE_POLL_HEADER}': '1' } }).then(function (res) {
+      return res.status >= 400 && res.status < 500 ? { state: 'ready' } : res.json()
+    }).then(function (answer) {
+      if (answer.state === 'ready') return location.reload()
+      if (answer.state !== 'stopped') return wait()
+      document.title = 'Preview stopped'
+      document.querySelector('p').textContent = answer.text
+    }).catch(wait)
+  }, 1000)
+})()</script><noscript><meta http-equiv="refresh" content="10"></noscript>`
+
+const STOPPED_TEXT = 'This preview was stopped. Start it again from its session in Knecht.'
+const WAKING_PAGE = statusPage('Starting preview', 'This preview was asleep and is starting now. The page reloads by itself once it is ready, which can take a few minutes.', WAKE_SCRIPT)
+const STOPPED_PAGE = statusPage('Preview stopped', STOPPED_TEXT)
+const GONE_PAGE = statusPage('Preview no longer available', 'This preview is no longer available.')
 
 function previewGone(event: H3Event): Promise<void> {
   if (!String(getRequestHeader(event, 'accept') ?? '').includes('text/html')) {
@@ -280,6 +303,9 @@ function opensPage(event: H3Event): boolean {
   return dest ? dest === 'document' : String(getRequestHeader(event, 'accept') ?? '').includes('text/html')
 }
 
+// A wake queued behind other work has no operation to show yet.
+const waking = new Set<number>()
+
 function wakePreview(event: H3Event, env: Session, guest: boolean): Promise<void> {
   if (!opensPage(event)) {
     throw createError({ statusCode: 503, statusMessage: 'Environment is not running' })
@@ -287,11 +313,54 @@ function wakePreview(event: H3Event, env: Session, guest: boolean): Promise<void
   setResponseStatus(event, 503)
   setResponseHeaders(event, { 'cache-control': 'no-store' })
   if (!env.wakeOnVisit && !guest) return send(event, STOPPED_PAGE, 'text/html; charset=utf-8')
-  if (!envTransition(env.id)) {
-    reviveEnv(env.id).catch(e => console.error(`[preview] waking session ${env.id} failed:`, e))
+  // Only a start under way makes this one needless: behind an archive it queues, as the page never asks again.
+  if (!waking.has(env.id) && !cancellable(envTransition(env.id))) {
+    waking.add(env.id)
+    wakeEnv(env.id, guest)
+      .catch(e => console.error(`[preview] waking session ${env.id} failed:`, e))
+      .finally(() => waking.delete(env.id))
   }
   setResponseHeaders(event, { 'retry-after': 10 })
   return send(event, WAKING_PAGE, 'text/html; charset=utf-8')
+}
+
+export function isWakePoll(event: H3Event): boolean {
+  return getRequestHeader(event, WAKE_POLL_HEADER) !== undefined
+}
+
+// Answered by Knecht in every state: it never wakes the preview and never reaches the app.
+async function answerWakePoll(event: H3Event, env: Session, guest: boolean, devOrigin: boolean): Promise<void> {
+  setResponseHeaders(event, { 'cache-control': 'no-store' })
+  return send(event, JSON.stringify(await wakeProgress(env, guest, devOrigin)), 'application/json')
+}
+
+async function wakeProgress(env: Session, guest: boolean, devOrigin: boolean): Promise<{ state: 'starting' | 'ready' | 'stopped', text?: string }> {
+  if (waking.has(env.id) || envTransition(env.id)) return { state: 'starting' }
+  if (env.envState !== 'up') {
+    const reloadWakes = env.envState !== 'down' && (env.wakeOnVisit || guest)
+    return { state: 'stopped', text: reloadWakes ? 'This preview is not running. Reload the page to start it.' : STOPPED_TEXT }
+  }
+  // An app that never listens ends on the proxy's own error instead of a page that waits forever.
+  const givenUp = Date.now() - (env.previewLastSeen?.getTime() ?? 0) > DEV_SERVER_TIMEOUT_MS
+  const addr = await resolvePreview(env.id)
+  return { state: givenUp || (addr && await listens(addr, previewTargetPort(env, devOrigin))) ? 'ready' : 'starting' }
+}
+
+// A bare connection, so the app never sees a request. knecht-forward accepts one even while the
+// dev server is down, but closes it right away.
+function listens(host: string, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ host, port, timeout: 1000 })
+    const settle = (open: boolean) => {
+      resolve(open)
+      socket.destroy()
+    }
+    socket.once('connect', () => setTimeout(settle, 200, true))
+    socket.once('timeout', () => settle(false))
+    socket.once('error', () => settle(false))
+    socket.once('close', () => settle(false))
+    socket.resume()
+  })
 }
 
 export function rewriteModeRequestHeaders(
