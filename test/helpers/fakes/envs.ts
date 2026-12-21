@@ -31,6 +31,7 @@ export const module = {
   rebootEnv: record('reboot'),
   rehydrateEnv: record('rehydrate'),
   reviveEnv: record('revive'),
+  wakeEnv: record('revive'),
   reviveWithoutPreview: async (sessionId: number) => {
     envs.events.push({ op: 'revive-without-preview', sessionId })
     return { inWorkspace: true }

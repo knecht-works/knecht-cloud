@@ -4,7 +4,7 @@ import { parsePreviewHost } from '#shared/utils/preview-host'
 import { getUserSession } from '#imports'
 import { shareCookieName } from '#server/utils/preview-share'
 import { agentCookieName, isPreviewAuthToken, PREVIEW_AUTH_HEADER } from '#server/utils/preview-fetch'
-import { withoutKnechtCookies, proxyRunPreview } from '#server/utils/preview-proxy'
+import { isWakePoll, withoutKnechtCookies, proxyRunPreview } from '#server/utils/preview-proxy'
 import { isIdeLabel, proxyRunIde, proxyRunService } from '#server/utils/ide-proxy'
 import { findSessionService } from '#server/utils/session-services'
 
@@ -39,7 +39,8 @@ export default defineEventHandler(async (event) => {
 
 async function dispatch(event: H3Event, ref: { sessionId: number, label?: string }, internal: boolean, shareCookie: string | undefined): Promise<void> {
   if (isIdeLabel(ref.label)) return proxyRunIde(event, ref.sessionId)
-  const service = ref.label ? await findSessionService(ref.sessionId, ref.label) : undefined
+  // The waiting page of a service host polls the wake, not the service that has just come up.
+  const service = ref.label && !isWakePoll(event) ? await findSessionService(ref.sessionId, ref.label) : undefined
   if (service) return proxyRunService(event, ref.sessionId, service)
   await proxyRunPreview(event, ref.sessionId, ref.label, internal, shareCookie)
 }
