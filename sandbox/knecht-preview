@@ -10,7 +10,7 @@ LIB=/usr/local/lib/knecht-bridge-lib
 . "$LIB"
 
 usage() {
-  cat <<'EOF2'
+  cat >&2 <<'EOF2'
 usage:
   knecht-preview start ["<what to do once it is up>"]     boot this session's preview, or start it again when it is stopped
   knecht-preview restart ["<what to do once it is up>"]   restart its containers with the current .ddev config, the database stays
