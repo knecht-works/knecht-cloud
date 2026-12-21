@@ -1,6 +1,15 @@
 import { parseSlashCommand, referencedSkills } from './agent-config'
 import { formatBytes } from './bytes'
 
+// What an agent's knecht-preview asks Knecht to do between two of its turns.
+export const PREVIEW_ACTIONS = {
+  start: { verb: 'boot', past: 'booted', running: 'Booting the preview', done: 'Booted the preview' },
+  restart: { verb: 'restart', past: 'restarted', running: 'Restarting the preview', done: 'Restarted the preview' },
+  rebuild: { verb: 'rebuild', past: 'rebuilt', running: 'Rebuilding the preview', done: 'Rebuilt the preview' },
+} as const
+
+export type PreviewAction = keyof typeof PREVIEW_ACTIONS
+
 export const MAX_ATTACHMENTS = 10
 export const MAX_ATTACHMENTS_BYTES = 100 * 1024 * 1024
 

@@ -311,27 +311,63 @@ describe('agent bridge preview', () => {
     const res = await call(sessionId, { op: 'preview', task: ' check the footer ' })
     expect(res.status).toBe(200)
     expect(res.text).toContain('queued a preview boot')
-    expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', runId: run.id, prompt: 'check the footer', objectId: object.id, replyTo, requestedBy: 'ann', model: 'anthropic/claude-opus-5-5' }])
+    expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', previewAction: 'start', runId: run.id, prompt: 'check the footer', objectId: object.id, replyTo, requestedBy: 'ann', model: 'anthropic/claude-opus-5-5' }])
     expect(db.select().from(schema.runs).where(eq(schema.runs.sessionId, sessionId)).all()).toHaveLength(1)
   })
 
-  it('refuses in the turn after a boot, outside a follow-up and once there is a preview', async () => {
-    const failed = codeSession()
-    runningTurn(failed.sessionId, failed.run.id, { origin: 'agent' })
-    const again = await call(failed.sessionId, { op: 'preview' })
-    expect(again.status).toBe(400)
-    expect(again.text).toContain('did not succeed')
+  it('queues again from the turn after a boot, so the agent can retry', async () => {
+    const { run, sessionId } = codeSession()
+    runningTurn(sessionId, run.id, { origin: 'agent', previewAction: 'start' })
+    const res = await call(sessionId, { op: 'preview', action: 'start', task: 'try again' })
+    expect(res.status).toBe(200)
+    expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', previewAction: 'start', prompt: 'try again' }])
+  })
 
+  it('starts a stopped preview again', async () => {
+    const { run, sessionId } = codeSession()
+    db.update(schema.sessions).set({ tier: 'preview', envState: 'stopped' }).where(eq(schema.sessions.id, sessionId)).run()
+    runningTurn(sessionId, run.id, { origin: 'agent', previewAction: 'restart' })
+    expect((await call(sessionId, { op: 'preview', action: 'start' })).status).toBe(200)
+    expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', previewAction: 'start' }])
+  })
+
+  it('restarts or rebuilds a session that has a preview', async () => {
+    for (const action of ['restart', 'rebuild'] as const) {
+      const { run, sessionId } = codeSession()
+      db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, sessionId)).run()
+      runningTurn(sessionId, run.id, { origin: 'agent', previewAction: 'start' })
+      const res = await call(sessionId, { op: 'preview', action })
+      expect(res.status).toBe(200)
+      expect(res.text).toContain(`queued a preview ${action}`)
+      expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', previewAction: action }])
+    }
+  })
+
+  it('refuses outside a follow-up, a second request in one turn and an action the tier does not allow', async () => {
     const workflow = codeSession()
     const inRun = await call(workflow.sessionId, { op: 'preview' })
     expect(inRun.status).toBe(400)
     expect(inRun.text).toContain('works in follow-ups and mentions')
 
-    const booted = codeSession()
-    db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, booted.sessionId)).run()
-    runningTurn(booted.sessionId, booted.run.id)
-    expect((await call(booted.sessionId, { op: 'preview' })).text).toContain('already has a preview')
-    expect([failed, workflow, booted].flatMap(s => queuedTurns(s.sessionId))).toHaveLength(0)
+    const twice = codeSession()
+    runningTurn(twice.sessionId, twice.run.id)
+    expect((await call(twice.sessionId, { op: 'preview' })).status).toBe(200)
+    const second = await call(twice.sessionId, { op: 'preview', action: 'start' })
+    expect(second.status).toBe(400)
+    expect(second.text).toContain('is already queued')
+
+    const code = codeSession()
+    runningTurn(code.sessionId, code.run.id)
+    const restart = await call(code.sessionId, { op: 'preview', action: 'restart' })
+    expect(restart.status).toBe(400)
+    expect(restart.text).toContain('no preview yet')
+
+    const running = codeSession()
+    db.update(schema.sessions).set({ tier: 'preview', envState: 'up' }).where(eq(schema.sessions.id, running.sessionId)).run()
+    runningTurn(running.sessionId, running.run.id)
+    expect((await call(running.sessionId, { op: 'preview', action: 'start' })).text).toContain('already running')
+    expect([workflow, code, running].flatMap(s => queuedTurns(s.sessionId))).toHaveLength(0)
+    expect(queuedTurns(twice.sessionId)).toHaveLength(1)
   })
 })
 

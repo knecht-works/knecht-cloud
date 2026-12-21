@@ -13,16 +13,16 @@ import { transcriptSink } from '#server/utils/agent-items'
 import { emitFollowup, finishFollowup } from '#server/utils/transcript'
 import { notice } from '#server/daemon/agent'
 import { currentBranch } from '#server/daemon/git'
-import { reviveEnv } from '#server/daemon/envs'
+import { dropPreview, rebootEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview } from '#server/daemon/envs'
 import { sessionSandbox } from '#server/daemon/session-sandbox'
-import { COMPACT_COMMAND } from '#shared/utils/followup'
+import { COMPACT_COMMAND, PREVIEW_ACTIONS, type PreviewAction } from '#shared/utils/followup'
 import { sessionAgentCatalog } from '#server/utils/agent-catalog'
 import { matchCommand, referencedSkills, skillHint } from '#shared/utils/agent-config'
 import { followupAttachmentsDir, SANDBOX_ATTACHMENTS_DIR, sandboxAttachmentPath } from '#server/utils/attachments'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow, isBaseBranch, requireSession, touchSessionPreview, updateSession } from '#server/stores/sessions'
-import { appendRunLog, getRun, latestWorkflowRun, runLogBytes, updateRun, startQueuedRun, finishActiveRun, cancelActiveMentionRuns } from '#server/stores/runs'
-import { createRunStep, updateRunStep } from '#server/stores/run-steps'
+import { appendRunLog, getRun, latestWorkflowRun, readRunLog, runLogBytes, updateRun, startQueuedRun, finishActiveRun, cancelActiveMentionRuns } from '#server/stores/runs'
+import { createRunStep, lastSuccessfulSessionStep, updateRunStep } from '#server/stores/run-steps'
 import { getFollowup, claimQueuedFollowup, cancelActiveFollowups, queuedAgentFollowup } from '#server/stores/followups'
 
 const controllers = new Map<number, AbortController>()
@@ -94,8 +94,11 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
   const log = (text: string) => {
     if (text.trim()) sink.item(notice(text.trim()))
   }
+  // An agent turn runs the preview action its previous turn asked for and boots nowhere else: a
+  // failure reaches the agent, and no other boot runs the config the agent is fixing.
+  const action = followup.origin === 'agent' ? followup.previewAction ?? 'start' : null
   // Only the restore notices: a reboot's ddev output would flood the transcript.
-  await reviveEnv(session.id, session.envState === 'archived' ? log : undefined)
+  if (!action || session.envState === 'archived') await reviveEnv(session.id, session.envState === 'archived' ? log : undefined)
 
   const rt: ActionRuntime = {
     runId: run.id,
@@ -107,21 +110,35 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
     signal: controller.signal,
     sandbox: sessionSandbox(session.id, () => {}, controller.signal),
   }
+  // A preview the action left stopped would only fail the same way again, so the agent works on the cause in a workspace.
+  let inWorkspace = false
+  if (action) {
+    rt.sandbox = {
+      ...rt.sandbox,
+      ensureUp: () => inWorkspace ? reviveWithoutPreview(session.id).then(() => {}) : reviveEnv(session.id, undefined, { bootLostPreview: false }),
+    }
+  }
 
   if (followup.prompt === COMPACT_COMMAND) return compactAgentSession(rt, sink, followup.model)
   if (followup.attachments.length) await stageAttachments(rt, followup)
-  const boot = followup.origin === 'agent' ? await bootPreview(rt, sink, followup) : null
-  const catalog = sessionAgentCatalog(session.id)
-  const hint = skillHint(referencedSkills(followup.prompt, catalog.skills.map(s => s.name)))
-  const command = boot === null ? matchCommand(catalog, followup.prompt) : null
-  const reply = command
-    ? await runFollowupPrompt(rt, followup.prompt, sink, followup.model, { command, syntheticContext: followupContext(followup, session, hint) })
-    : await runFollowupPrompt(rt, boot === null ? followupMessage(followup, session, hint) : continueMessage(followup, session, boot), sink, followup.model)
-  if (session.agentHandover || session.agentNotes) {
-    updateSession(session.id, { agentHandover: null, agentNotes: null })
+  const result = action ? await runPreviewAction(rt, sink, followup, action) : null
+  inWorkspace = result?.ok === false && getSessionRow(session.id)?.envState === 'stopped'
+  try {
+    const catalog = sessionAgentCatalog(session.id)
+    const hint = skillHint(referencedSkills(followup.prompt, catalog.skills.map(s => s.name)))
+    const command = action ? null : matchCommand(catalog, followup.prompt)
+    const reply = command
+      ? await runFollowupPrompt(rt, followup.prompt, sink, followup.model, { command, syntheticContext: followupContext(followup, session, hint) })
+      : await runFollowupPrompt(rt, action && result ? continueMessage(followup, session, action, result, inWorkspace) : followupMessage(followup, session, hint), sink, followup.model)
+    if (session.agentHandover || session.agentNotes) {
+      updateSession(session.id, { agentHandover: null, agentNotes: null })
+    }
+    await syncSessionBranch(session.id, run.id, rt)
+    return reply
   }
-  await syncSessionBranch(session.id, run.id, rt)
-  return reply
+  finally {
+    if (inWorkspace) await releaseWorkspace(session.id)
+  }
 }
 
 // An agent follow-up has a thread to answer only when it continues a mention.
@@ -148,44 +165,68 @@ async function postMentionReply(followup: Followup, session: Session, project: P
   }
 }
 
-// The session log shows the boot like any other: as a step of the run the log streams.
-async function bootPreview(rt: ActionRuntime, sink: ReturnType<typeof transcriptSink>, followup: Followup): Promise<string | undefined> {
+type PreviewResult = { ok: true } | { ok: false, failure: string }
+
+const FAILURE_LOG_LINES = 60
+
+// The session log shows it like any boot: as a step of the run the log streams.
+async function runPreviewAction(rt: ActionRuntime, sink: ReturnType<typeof transcriptSink>, followup: Followup, action: PreviewAction): Promise<PreviewResult> {
+  const { verb, running, done } = PREVIEW_ACTIONS[action]
   const logRun = latestWorkflowRun(followup.sessionId) ?? getRun(followup.runId)!
+  const logStart = runLogBytes(logRun.id)
+  // A later lost-preview reboot reads its boot commands from the newest successful boot step.
+  const commands = lastSuccessfulSessionStep(followup.sessionId, 'ddev-start')?.params?.commands as string | undefined
+  const params = commands ? { commands } : {}
   const rowId = createRunStep({
     runId: logRun.id,
     stepIndex: logRun.steps?.length ?? 0,
-    stepId: `agent-preview-${followup.id}`,
+    stepId: `agent-${action}-${followup.id}`,
     type: 'ddev-start',
     origin: 'followup',
-    params: {},
-    logStart: runLogBytes(logRun.id),
+    params,
+    logStart,
     startedAt: new Date(),
   })
   const status = (text: string, state: 'in_progress' | 'completed' | 'failed', output: string | null = null) =>
     sink.item({ key: 'boot-preview', type: 'tool', kind: 'preview', text, status: state, output })
-  status('Booting the preview', 'in_progress')
+  const log = (text: string) => appendRunLog(logRun.id, text)
+  const boot = () => ddevStartAction.run({ type: 'ddev-start', ...params }, { ...rt, log })
+  const session = getSessionRow(rt.sessionId)
+  status(running, 'in_progress')
   try {
-    await ddevStartAction.run({ type: 'ddev-start' }, { ...rt, log: text => appendRunLog(logRun.id, text) })
+    // A stopped preview starts again with its database, like a restart.
+    if (action === 'restart' || (action === 'start' && session?.tier === 'preview' && session.envState === 'stopped')) {
+      await rebootEnv(rt.sessionId, log, rt.signal)
+    }
+    else if (action === 'rebuild') {
+      await dropPreview(rt.sessionId, log, rt.signal)
+      await boot()
+    }
+    else {
+      await boot()
+    }
     updateRunStep(rowId, { status: 'success', finishedAt: new Date() })
-    status('Booted the preview', 'completed')
-    return undefined
+    status(done, 'completed')
+    return { ok: true }
   }
   catch (e) {
     const message = (e as Error).message
     updateRunStep(rowId, { status: rt.signal.aborted ? 'cancelled' : 'failed', error: message, finishedAt: new Date() })
-    status('The preview did not boot', 'failed', message)
+    status(`The preview did not ${verb}`, 'failed', message)
     if (rt.signal.aborted) throw e
-    return message
+    const tail = readRunLog(logRun.id, logStart).text.trim().split('\n').slice(-FAILURE_LOG_LINES).join('\n')
+    return { ok: false, failure: tail ? `${message}\n\nThe end of its log:\n${tail}` : message }
   }
 }
 
-function continueMessage(followup: Followup, session: Session, bootError: string | undefined): string {
+function continueMessage(followup: Followup, session: Session, action: PreviewAction, result: PreviewResult, inWorkspace: boolean): string {
   const thread = taskBriefing(session.id, followup.objectId, followup.requestedBy, !followup.replyTo)
-  const booted = bootError === undefined
-    ? 'Knecht booted the preview you asked for with knecht-preview. Continue the task you were working on.'
-    : `The preview you asked for with knecht-preview did not boot: ${bootError}\nContinue the task without it and say that the preview is missing.`
+  const { verb, past } = PREVIEW_ACTIONS[action]
+  const outcome = result.ok
+    ? `Knecht ${past} the preview you asked for with knecht-preview. Continue the task you were working on.`
+    : `The preview you asked for with \`knecht-preview ${action}\` did not ${verb}: ${result.failure}\n\n${inWorkspace ? 'The preview is stopped, so this turn runs in a workspace with the checkout and no database or running site. ' : ''}If you can fix the cause, fix it and run knecht-preview again. Otherwise continue without the preview and say that it is missing.`
   const next = followup.prompt ? `\n\nWhat you wanted to do with it: ${followup.prompt}` : ''
-  return `${thread}${booted}${next}`
+  return `${thread}${outcome}${next}`
 }
 
 // docker cp needs the target directory; ensureUp ran already, so the container is there.

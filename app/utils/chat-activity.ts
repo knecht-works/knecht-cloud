@@ -20,13 +20,20 @@ export interface ActivityTurn<I extends ActivityItem = ActivityItem> {
 const live = (turn: Pick<ActivityTurn, 'status'>) => turn.status === 'queued' || turn.status === 'running'
 const running = (item: ActivityItem) => item.type === 'tool' && (item.status === 'pending' || item.status === 'in_progress')
 
+const isPreview = (item: ActivityItem) => item.type === 'tool' && item.kind === 'preview'
+
 // A reply is its turn plus the agent turns that continue it; they read as one answer.
+// An agent turn opens with the boot, restart or rebuild it ran, which stays; the knecht-preview call that asked for it gives way.
 export function replyItems<I extends ActivityItem>(turns: ActivityTurn<I>[]): I[] {
-  const items = turns.flatMap(turn => live(turn)
-    ? turn.items
-    : turn.items.map(i => running(i) ? { ...i, status: turn.status === 'failed' ? 'failed' : 'completed' } : i))
-  const lastPreview = items.findLastIndex(i => i.type === 'tool' && i.kind === 'preview')
-  return items.filter((i, n) => !(i.type === 'tool' && i.kind === 'preview' && n < lastPreview))
+  const items = turns.flatMap((turn) => {
+    const own = live(turn)
+      ? turn.items
+      : turn.items.map(i => running(i) ? { ...i, status: turn.status === 'failed' ? 'failed' : 'completed' } : i)
+    const result = turn.origin === 'agent' ? own.find(isPreview) : undefined
+    return own.map(item => ({ item, request: isPreview(item) && item !== result }))
+  })
+  const lastPreview = items.findLastIndex(({ item }) => isPreview(item))
+  return items.filter(({ request }, n) => !(request && n < lastPreview)).map(({ item }) => item)
 }
 
 // One line that is there for as long as the reply is still being made, unless a running tool row already says so.

@@ -2,13 +2,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path'
 import { execa } from 'execa'
 import ignore from 'ignore'
-import type { NewSession, Project } from '#server/db/schema'
+import type { NewSession, Project, Session } from '#server/db/schema'
 import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
 import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
 import { partialArchive, removePartialArchives, sessionArchiveDir, sessionCheckoutDir } from '#server/utils/storage'
 import { configureSessionEnv } from '#server/daemon/ddev'
-import { archiveDbVolume, archivedDbVolume, cloneDbBase, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
+import { archiveDbVolume, archivedDbVolume, cloneDbBase, removeArchivedDb, removeDbVolumes, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
 import { devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
 import { prepareSessionCheckout } from '#server/daemon/git'
 import { ensureWorkspaceUp, removeWorkspace, runOnCheckout } from '#server/daemon/workspace'
@@ -28,13 +28,16 @@ import { untimed } from '#server/daemon/step-timeout'
 
 export { envOperation as envTransition } from '#server/daemon/session-env'
 
-type EnvEvent = 'checkOut' | 'boot' | 'failBoot' | 'start' | 'stop' | 'archive' | 'restore' | 'expire'
+type EnvEvent = 'checkOut' | 'boot' | 'failBoot' | 'dropPreview' | 'start' | 'stop' | 'archive' | 'restore' | 'expire'
 
 const EVENTS: Record<EnvEvent, { from: EnvState[], to: Partial<NewSession> & { envState: EnvState } }> = {
   checkOut: { from: ['down'], to: { envState: 'up' } },
   // From stopped too: a failed boot leaves the session stopped, and a step retry boots it again.
   boot: { from: ['up', 'stopped', 'archived'], to: { envState: 'up', tier: 'preview' } },
-  failBoot: { from: ['up'], to: { envState: 'stopped', wakeOnVisit: false } },
+  // A failed boot or reboot: a visit would only run into the same failure again.
+  failBoot: { from: ['up', 'stopped'], to: { envState: 'stopped', wakeOnVisit: false } },
+  // Its database is gone, so the next start boots it fully, like after an expired archive.
+  dropPreview: { from: ['up', 'stopped'], to: { envState: 'stopped', tier: 'code', wakeOnVisit: false } },
   start: { from: ['stopped'], to: { envState: 'up' } },
   stop: { from: ['up'], to: { envState: 'stopped' } },
   archive: { from: ['stopped'], to: { envState: 'archived' } },
@@ -219,16 +222,15 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     envEvent(sessionId, 'boot')
   }
   catch (e) {
-    // A step timeout aborts the same signal, but it is a failure.
-    const cancelled = plan.signal?.aborted && plan.signal.reason?.name !== 'TimeoutError' && !!getSessionRow(sessionId)
-    if (!cancelled) log(await webContainerFailure(sessionId, since, { startFailed: !started }).catch(() => ''))
+    const byCancel = cancelled(plan.signal) && !!getSessionRow(sessionId)
+    if (!byCancel) log(await webContainerFailure(sessionId, since, { startFailed: !started }).catch(() => ''))
     await stopEnvStack(sessionId).catch(() => {})
     // A failed boot leaves nothing running.
-    if (!cancelled || before?.tier !== 'code') {
+    if (!byCancel || before?.tier !== 'code') {
       await removeWorkspace(sessionId).catch(() => {})
       tryEnvEvent(sessionId, 'failBoot')
     }
-    if (cancelled && getSessionRow(sessionId)?.envState === before?.envState) log(`\n▶ Boot cancelled, the environment is back to how it was\n`)
+    if (byCancel && getSessionRow(sessionId)?.envState === before?.envState) log(`\n▶ Boot cancelled, the environment is back to how it was\n`)
     throw e
   }
   finally {
@@ -236,6 +238,11 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     releaseBootSlot()
     releasePreviewSlot()
   }
+}
+
+// A step timeout aborts the same signal, but it is a failure.
+function cancelled(signal: AbortSignal | undefined): boolean {
+  return !!signal?.aborted && signal.reason?.name !== 'TimeoutError'
 }
 
 async function runSetupCommands(
@@ -254,41 +261,60 @@ async function runSetupCommands(
 }
 
 // Also applies a changed environment definition or new mounts.
-export function rebootEnv(sessionId: number): Promise<void> {
-  return inMailbox(sessionId, 'rebooting', () => reboot(sessionId))
+export function rebootEnv(sessionId: number, log?: (text: string) => void, signal?: AbortSignal): Promise<void> {
+  return inMailbox(sessionId, 'rebooting', () => reboot(sessionId, log, signal))
 }
 
-async function reboot(sessionId: number): Promise<void> {
+async function reboot(sessionId: number, log?: (text: string) => void, callerSignal?: AbortSignal): Promise<void> {
   // Regenerate first, or the reboot runs on the original boot's compose override.
   const session = getSessionRow(sessionId)
   const project = session && getProject(session.projectId)
-  const dir = sessionCheckoutDir(sessionId)
   if (!session) throw new Error('Session not found')
   // Callers check the state before queueing: an archive may have come in between.
   if (session.envState === 'archived' || session.envState === 'down') throw new Error(`Session ${sessionId} is ${session.envState}, so it cannot reboot`)
-  const signal = operationSignal(sessionId)
+  const signal = AbortSignal.any([callerSignal, operationSignal(sessionId)].filter(s => !!s))
   await closeSessionOpencodeServer(sessionId).catch(() => {})
   const releasePreviewSlot = session.tier === 'preview' ? await previewSlot(sessionId, () => {}, signal) : () => {}
   try {
-    if (project && existsSync(dir)) {
-      pinDevServerPort(sessionId, await configureEnv(dir, project, sessionId, session.urlMode ?? 'rewrite'))
-    }
-    signal?.throwIfAborted()
-    await startSandbox(sessionId, session.tier, true, undefined, signal)
-    signal?.throwIfAborted()
+    if (project) await configureEnv(session, project)
+    signal.throwIfAborted()
+    await startSandbox(sessionId, session.tier, true, log, signal)
+    signal.throwIfAborted()
     if (!tryEnvEvent(sessionId, 'start')) touchSessionPreview(sessionId)
   }
   catch (e) {
-    // Cancelled: whatever started goes again, and the session ends stopped.
-    if (signal?.aborted) {
-      await (session.tier === 'preview' ? stopEnvStack(sessionId) : removeWorkspace(sessionId)).catch(() => {})
-      tryEnvEvent(sessionId, 'stop')
-    }
+    // Whatever started goes again, and the session ends stopped.
+    await (session.tier === 'preview' ? stopEnvStack(sessionId) : removeWorkspace(sessionId)).catch(() => {})
+    tryEnvEvent(sessionId, cancelled(signal) ? 'stop' : 'failBoot')
     throw e
   }
   finally {
     releasePreviewSlot()
   }
+}
+
+// A rebuild starts with this, then boots like the first time. The dump comes first: while
+// it is not ready or the drop is cancelled, the running preview stays as it was.
+export function dropPreview(sessionId: number, log: (text: string) => void, signal?: AbortSignal): Promise<void> {
+  return inMailbox(sessionId, 'booting', async () => {
+    const session = getSessionRow(sessionId)
+    const project = session && getProject(session.projectId)
+    if (!session || !project) throw new Error('Session or project not found')
+    const cancel = AbortSignal.any([signal, operationSignal(sessionId)].filter(s => !!s))
+    await configureEnv(session, project)
+    if (project.dbDumpPath) await sessionDbBase(project.id, sessionCheckoutDir(sessionId), log, cancel)
+    cancel.throwIfAborted()
+    await closeSessionOpencodeServer(sessionId).catch(() => {})
+    try {
+      await stopEnvStack(sessionId)
+      await removeDbVolumes(sessionId)
+      // A restore leaves the archive behind, and the next boot would take that old snapshot.
+      removeArchivedDb(sessionArchiveDir(sessionId))
+    }
+    finally {
+      tryEnvEvent(sessionId, 'dropPreview')
+    }
+  })
 }
 
 async function startSandbox(sessionId: number, tier: SessionTier, fresh: boolean, log?: (text: string) => void, signal?: AbortSignal): Promise<void> {
@@ -300,14 +326,13 @@ async function startSandbox(sessionId: number, tier: SessionTier, fresh: boolean
   await ensureWorkspaceUp(sessionId)
 }
 
-async function configureEnv(dir: string, project: Project, sessionId: number, urlMode: 'env' | 'rewrite'): Promise<number | null> {
-  const { warnings, devServerPort } = await configureSessionEnv(dir, project, sessionId, urlMode)
-  for (const warning of warnings) console.warn(`[envs] session ${sessionId}: ${warning}`)
-  return devServerPort
-}
-
-function pinDevServerPort(sessionId: number, port: number | null): void {
-  updateSession(sessionId, { previewPort: port })
+// Before every boot: the definition, or the .ddev config the agent edits, may have changed since.
+async function configureEnv(session: Session, project: Project): Promise<void> {
+  const dir = sessionCheckoutDir(session.id)
+  if (!existsSync(dir)) return
+  const { warnings, devServerPort } = await configureSessionEnv(dir, project, session.id, session.urlMode ?? 'rewrite')
+  for (const warning of warnings) console.warn(`[envs] session ${session.id}: ${warning}`)
+  updateSession(session.id, { previewPort: devServerPort })
 }
 
 export async function rehydrateEnv(sessionId: number, log: (text: string) => void = () => {}): Promise<void> {
@@ -359,7 +384,7 @@ async function restore(sessionId: number, log: (text: string) => void, signal: A
   if (existsSync(stateArchive) && !existsSync(join(dir, '.knecht'))) {
     await execa('tar', ['-xzf', stateArchive, '-C', dir])
   }
-  pinDevServerPort(sessionId, await configureEnv(dir, project, sessionId, session.urlMode ?? 'rewrite'))
+  await configureEnv(session, project)
   signal?.throwIfAborted()
 
   const bootStep = lastBootStep(sessionId)
@@ -442,7 +467,7 @@ export function applyEnvDefinition(sessionId: number, log: (text: string) => voi
   })
 }
 
-// An expired archive resets the tier, so a later checkout comes back as a bare workspace.
+// An expired archive or a dropped preview resets the tier, so the next start boots it fully.
 export function previewLost(sessionId: number): boolean {
   return getSessionRow(sessionId)?.tier === 'code' && !!lastBootStep(sessionId)
 }
@@ -452,8 +477,7 @@ function rebootLostPreview(sessionId: number, log?: (text: string) => void): Pro
     const session = getSessionRow(sessionId)
     const project = session && getProject(session.projectId)
     if (!session || !project) throw new Error('Session or project not found')
-    const dir = sessionCheckoutDir(sessionId)
-    if (existsSync(dir)) pinDevServerPort(sessionId, await configureEnv(dir, project, sessionId, session.urlMode ?? 'rewrite'))
+    await configureEnv(session, project)
     await bootEnv(sessionId, {
       ...await dbSource(sessionId, project, log ?? (() => {}), operationSignal(sessionId)),
       projectCommands: project.bootCommands,
