@@ -10,7 +10,7 @@ LIB=/usr/local/lib/knecht-bridge-lib
 . "$LIB"
 
 usage() {
-  cat <<'EOF'
+  cat >&2 <<'EOF'
 usage:
   knecht-label add <name> [<name> ...]      add labels to this session's ticket/issue/PR
   knecht-label remove <name> [<name> ...]   remove labels from it
