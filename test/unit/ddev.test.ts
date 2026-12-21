@@ -7,6 +7,8 @@ import { devServerIsPreview, previewTargetPort, readDdevHosts, reservedHostPorts
 import { normalizeSharedFolder } from '#server/utils/storage'
 import { resolveEnv, type ResolvedEnv } from '#shared/utils/env-spec'
 
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
+
 function tracked(hosts: string[] = []): ResolvedEnv {
   return resolveEnv({
     source: 'ddev',
@@ -82,6 +84,25 @@ describe('writeDdevConfig', () => {
     expect((await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env' })).changed).toBe(false)
     writeFileSync(join(dir, '.ddev', 'config.knecht.yaml'), 'web_environment:\n  - STALE=1\n')
     expect((await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env' })).changed).toBe(true)
+  })
+
+  it('starts a preview from the shared web image, and drops the browser layer older checkouts carry', async () => {
+    const dir = checkout('name: demo\n')
+    const layer = join(dir, '.ddev', 'web-build', 'Dockerfile.knecht-browser')
+    mkdirSync(join(dir, '.ddev', 'web-build'))
+    writeFileSync(layer, 'RUN npm install -g @playwright/mcp\n')
+    expect((await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env' })).changed).toBe(true)
+    expect(parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8')).webimage).toBe('knecht-web:test')
+    expect(existsSync(layer)).toBe(false)
+    expect((await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env' })).changed).toBe(false)
+  })
+
+  it.each(['config.yaml', 'config.web.yaml', 'config.local.yml'])('keeps the web image a repo sets in %s and adds the browser on top', async (file) => {
+    const dir = checkout('name: demo\n')
+    writeFileSync(join(dir, '.ddev', file), 'name: demo\nwebimage: registry.example:5000/web:1\n')
+    await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env' })
+    expect(parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8')).webimage).toBeUndefined()
+    expect(readFileSync(join(dir, '.ddev', 'web-build', 'Dockerfile.knecht-browser'), 'utf8')).toContain('@playwright/mcp')
   })
 
   it('bind-mounts shared folders writable and creates their host dirs', async () => {
