@@ -11,7 +11,7 @@ import { getSessionRow } from '#server/stores/sessions'
 // from starting mid-install or colliding with a restart after setup finishes.
 const SUPERVISOR_NOT_RUNNING = 7
 
-const DEV_SERVER_TIMEOUT_MS = 120_000
+export const DEV_SERVER_TIMEOUT_MS = 120_000
 const POLL_MS = 2_000
 const OUTPUT_TAIL_LINES = 40
 
