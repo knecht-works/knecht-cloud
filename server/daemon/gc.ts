@@ -6,7 +6,7 @@ import { listProjects } from '#server/stores/projects'
 import type { DbBase } from '#server/db/schema'
 import { GC_AUTO_CATEGORIES, type GcCategory } from '#shared/utils/gc'
 import { dataDir, PACKAGE_CACHE_VOLUME, projectsDir } from '#server/utils/storage'
-import { DDEV_ENV, ddevWebImage, ensurePackageCache, removeEnvStack } from '#server/daemon/sandbox'
+import { DDEV_ENV, ddevWebImage, ensurePackageCache, removeEnvStack, SHARED_WEB_IMAGE_REPO, sharedWebImage } from '#server/daemon/sandbox'
 import { DB_BASE_PREFIX, dbBaseBuilding } from '#server/daemon/db-base'
 import { envTransition } from '#server/daemon/envs'
 import { removeWorkspace, WORKSPACE_LABEL, workspaceContainerName } from '#server/daemon/workspace'
@@ -282,6 +282,7 @@ async function reapOrphanDbBases(projects: { dbBase: DbBase | null }[]): Promise
 
 export interface ImageKeep {
   ddevTag: string | null
+  sharedWebTag: string | null
   sessions: Set<number>
   building: (tag: string) => boolean
 }
@@ -290,13 +291,14 @@ export interface ImageKeep {
 export function staleImages(images: string[], keep: ImageKeep): string[] {
   return images.filter((image) => {
     const [repo = '', tag = ''] = image.split(':')
-    if (!repo.startsWith('ddev/') && repo !== 'knecht-workspace') return false
+    if (!repo.startsWith('ddev/') && repo !== 'knecht-workspace' && repo !== SHARED_WEB_IMAGE_REPO) return false
+    const current = repo === SHARED_WEB_IMAGE_REPO ? keep.sharedWebTag : keep.ddevTag
     const session = /-knecht-run-(\d+)-built$/.exec(tag)
     // The next start builds the session's image for the current version anyway.
-    if (session) return !keep.sessions.has(Number(session[1])) || (!!keep.ddevTag && !tag.startsWith(`${keep.ddevTag}-`))
+    if (session) return !keep.sessions.has(Number(session[1])) || (!!current && !tag.startsWith(`${current}-`))
     if (/-knecht-base-.+-built$/.test(tag)) return !keep.building(tag)
-    if (!keep.ddevTag || !/^v\d/.test(tag)) return false
-    return tag !== keep.ddevTag && !tag.startsWith(`${keep.ddevTag}-`)
+    if (!current || !/^v\d/.test(tag)) return false
+    return tag !== current && !tag.startsWith(`${current}-`)
   })
 }
 
@@ -323,9 +325,10 @@ async function reapStaleImages(): Promise<string[]> {
     ...[...listSessionsInEnvState('up'), ...listSessionsInEnvState('stopped')].map(s => s.id),
     ...listSessionIds().filter(id => envTransition(id) !== null),
   ])
-  const ddevTag = await ddevWebImage().then(image => image.split(':').at(-1) ?? null, () => null)
+  const tagOf = (image: Promise<string>) => image.then(i => i.split(':').at(-1) ?? null, () => null)
+  const [ddevTag, sharedWebTag] = await Promise.all([tagOf(ddevWebImage()), tagOf(sharedWebImage())])
   const removed: string[] = []
-  for (const image of [...staleImages(images, { ddevTag, sessions, building: dbBaseBuilding }), ...staleReleaseImages(images, currentVersion())]) {
+  for (const image of [...staleImages(images, { ddevTag, sharedWebTag, sessions, building: dbBaseBuilding }), ...staleReleaseImages(images, currentVersion())]) {
     try {
       await execa('docker', ['rmi', image])
       removed.push(image)

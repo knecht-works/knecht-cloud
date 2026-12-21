@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { hostname } from 'node:os'
@@ -5,10 +7,15 @@ import { join } from 'node:path'
 import { execa, type Options } from 'execa'
 import { toSandboxProcess, type SandboxProcess } from '#server/daemon/sandbox-process'
 import { BRIDGE_HOST, writeBridgeCredentialHelper } from '#server/utils/agent-bridge'
+import { AGENT_BROWSER_DOCKERFILE } from '#server/utils/agent-browser'
 import { ddevErrorLine } from '#server/utils/ddev-error'
 import { dataDir, PACKAGE_CACHE_VOLUME, sessionSandboxName, sessionCheckoutDir } from '#server/utils/storage'
 
 export const WEB_PROJECT_DIR = '/var/www/html'
+
+// ddev merges override files in name order, last wins: `zzz-` puts Knecht's
+// overrides after anything the repo commits itself.
+export const KNECHT_CONFIG_FILE = 'config.zzz-knecht.yaml'
 
 const KNECHT_STATE_DIR = `${WEB_PROJECT_DIR}/.knecht`
 
@@ -114,6 +121,54 @@ export function ddevWebImage(): Promise<string> {
   return webImage
 }
 
+export const SHARED_WEB_IMAGE_REPO = 'knecht-web'
+
+async function sharedWebImageSource(): Promise<{ image: string, dockerfile: string }> {
+  const base = await ddevWebImage()
+  const dockerfile = `FROM ${base}\n${AGENT_BROWSER_DOCKERFILE}`
+  const hash = createHash('sha256').update(dockerfile).digest('hex').slice(0, 12)
+  return { image: `${SHARED_WEB_IMAGE_REPO}:${base.split(':').at(-1)}-${hash}`, dockerfile }
+}
+
+// ddev's web image plus the agent's browser, which every preview builds its own image on.
+export async function sharedWebImage(): Promise<string> {
+  return (await sharedWebImageSource()).image
+}
+
+function imageExists(image: string): Promise<boolean> {
+  return execa('docker', ['image', 'inspect', image]).then(() => true, () => false)
+}
+
+let sharedWebImageBuild: Promise<void> | undefined
+
+// Only a running build is remembered: a failed one is retried, and a pruned image is built again.
+export function ensureSharedWebImage(): Promise<void> {
+  sharedWebImageBuild ??= (async () => {
+    const { image, dockerfile } = await sharedWebImageSource()
+    if (!await imageExists(image)) await execa('docker', ['build', '-t', image, '-'], { input: dockerfile })
+  })().finally(() => {
+    sharedWebImageBuild = undefined
+  })
+  return sharedWebImageBuild
+}
+
+const SHARED_WEB_IMAGE_LINE = new RegExp(`^webimage: ${SHARED_WEB_IMAGE_REPO}:.*$`, 'm')
+
+// A stack started again after an update still names the previous image, which the cleanup may have removed.
+async function prepareSharedWebImage(sessionId: number, log: (text: string) => void, signal?: AbortSignal): Promise<void> {
+  const path = join(sessionCheckoutDir(sessionId), '.ddev', KNECHT_CONFIG_FILE)
+  const config = existsSync(path) ? readFileSync(path, 'utf8') : ''
+  if (!SHARED_WEB_IMAGE_LINE.test(config)) return
+  const image = await sharedWebImage()
+  if (!await imageExists(image)) log(`\n▶ Building the web image all previews share (only once)\n`)
+  signal?.throwIfAborted()
+  const build = ensureSharedWebImage()
+  await Promise.race(signal ? [build, once(signal, 'abort')] : [build])
+  signal?.throwIfAborted()
+  const current = config.replace(SHARED_WEB_IMAGE_LINE, `webimage: ${image}`)
+  if (current !== config) writeFileSync(path, current)
+}
+
 let defaultDatabase: Promise<string> | undefined
 
 // What ddev runs for a config without a `database:` entry, as `type:version`.
@@ -157,6 +212,7 @@ export async function startEnvStack(sessionId: number, log: (text: string) => vo
   await ddevWarm
   await ensurePackageCache()
   signal?.throwIfAborted()
+  await prepareSharedWebImage(sessionId, log, signal)
   forgetPreview(sessionId)
   const child = execDdev(sessionId, ['start', '-y'], { reject: false, cancelSignal: signal })
   child.stdout?.on('data', (d: Buffer) => log(d.toString()))
