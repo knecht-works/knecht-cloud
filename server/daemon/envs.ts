@@ -420,6 +420,13 @@ export function reviveEnv(sessionId: number, log?: (text: string) => void, { boo
   return inMailbox(sessionId, null, () => revive(sessionId, log, bootLostPreview))
 }
 
+// Checked once it is its turn: a stop or archive by hand that ran ahead of the visit wins.
+export function wakeEnv(sessionId: number, guest: boolean): Promise<void> {
+  return inMailbox(sessionId, null, async () => {
+    if (guest || getSessionRow(sessionId)?.wakeOnVisit) await revive(sessionId, undefined, true)
+  })
+}
+
 async function revive(sessionId: number, log: ((text: string) => void) | undefined, bootLostPreview: boolean): Promise<void> {
   const session = getSessionRow(sessionId)
   if (!session || session.envState === 'down') throw new Error('The session has no checkout')

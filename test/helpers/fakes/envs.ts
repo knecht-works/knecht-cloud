@@ -32,6 +32,7 @@ export const module = {
   dropPreview: record('drop'),
   rehydrateEnv: record('rehydrate'),
   reviveEnv: record('revive'),
+  wakeEnv: record('revive'),
   reviveWithoutPreview: async (sessionId: number) => {
     envs.events.push({ op: 'revive-without-preview', sessionId })
     return { inWorkspace: true }
