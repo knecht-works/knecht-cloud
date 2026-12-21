@@ -335,6 +335,7 @@ export const followups = sqliteTable('followups', {
     .notNull()
     .default('dashboard'),
   freshContext: integer('fresh_context', { mode: 'boolean' }).notNull().default(false),
+  previewAction: text('preview_action', { enum: ['start', 'restart', 'rebuild'] }),
   status: text('status', { enum: ['queued', 'running', 'success', 'failed'] })
     .notNull()
     .default('queued'),
