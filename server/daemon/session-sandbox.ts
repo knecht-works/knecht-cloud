@@ -5,9 +5,10 @@ import { workspaceContainerName } from '#server/daemon/workspace'
 import { releaseWorkspace, reviveEnv, reviveWithoutPreview } from '#server/daemon/envs'
 import { closeSessionOpencodeServer } from '#server/daemon/opencode-server'
 
-// Read per call: a ddev-start step promotes the session mid-run.
+// Read per call: a ddev-start step promotes the session mid-run. A stopped preview lends its work to a workspace.
 export function sessionContainer(sessionId: number): string {
-  return getSessionRow(sessionId)?.tier === 'preview' ? webContainerName(sessionId) : workspaceContainerName(sessionId)
+  const session = getSessionRow(sessionId)
+  return session?.tier === 'preview' && session.envState !== 'stopped' ? webContainerName(sessionId) : workspaceContainerName(sessionId)
 }
 
 // The workspace sits on its own network, every ddev container on the session's.

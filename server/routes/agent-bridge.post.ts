@@ -21,6 +21,7 @@ import { getSessionRow, isBaseBranch, sessionBase, updateSession } from '#server
 import { createFollowup, getRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
 import { latestSessionRun, getRunningSessionRun, updateRun, appendRunLog } from '#server/stores/runs'
 import { logLinesSchema, readSessionLogs } from '#server/utils/session-logs'
+import { PREVIEW_ACTIONS } from '#shared/utils/followup'
 import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody } from 'h3'
 
 // POST /agent-bridge → what the in-sandbox agent can NOT do on its own.
@@ -44,9 +45,10 @@ import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody }
 //     "comment, label, transition, nothing else".
 //   - `logs` (knecht-logs): the output of the session's containers, which
 //     docker keeps on the host, and the last boot's log.
-//   - `preview` (knecht-preview): queues an agent follow-up that boots the
-//     session's preview and then continues the agent's work. The boot
-//     replaces the workspace the agent runs in, so it cannot happen mid-turn.
+//   - `preview` (knecht-preview): queues an agent follow-up that boots,
+//     restarts or rebuilds the session's preview and then continues the
+//     agent's work. Each replaces the container the agent runs in, so it
+//     cannot happen mid-turn.
 // Outside /api on purpose: the session gate (server/middleware/auth.ts) skips
 // non-API paths, and this route authenticates with its own per-session token
 // (server/utils/agent-bridge.ts) instead. The x-knecht-run-id header carries
@@ -62,7 +64,7 @@ const bodySchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('label'), add: z.array(z.string().min(1)).optional(), remove: z.array(z.string().min(1)).optional(), on: z.string().min(1).optional() }),
   z.object({ op: z.literal('status'), status: z.string().min(1), on: z.string().min(1).optional() }),
   z.object({ op: z.literal('context'), key: z.string().min(1).optional() }),
-  z.object({ op: z.literal('preview'), task: z.string().optional() }),
+  z.object({ op: z.literal('preview'), action: z.enum(['start', 'restart', 'rebuild']).default('start'), task: z.string().optional() }),
   z.object({ op: z.literal('logs'), source: z.string().min(1).default('web'), lines: logLinesSchema }),
 ])
 
@@ -164,26 +166,27 @@ export default defineEventHandler(async (event) => {
         return reply(event, 200, text || `the '${body.source}' log is empty`)
       }
       case 'preview': {
-        if (session.tier === 'preview') return reply(event, 200, 'this session already has a preview: `ddev describe` shows it')
+        if (body.action === 'start' && session.tier === 'preview' && session.envState === 'up') return reply(event, 200, 'the preview is already running: `ddev describe` shows it. `knecht-preview restart` or `knecht-preview rebuild` boots it again')
+        if (body.action !== 'start' && session.tier !== 'preview') throw new BridgeError('this session has no preview yet: `knecht-preview start` boots it')
         const followup = getRunningFollowup(sessionId)
         if (!followup) throw new BridgeError('knecht-preview works in follow-ups and mentions; a workflow boots its preview with a boot step')
-        // The turn after a boot that failed must not ask again, or it would loop.
-        if (followup.origin === 'agent') throw new BridgeError('the preview boot did not succeed: continue without a preview and say so')
-        if (!queuedAgentFollowup(sessionId)) {
-          const next = createFollowup({
-            sessionId,
-            runId: followup.runId,
-            prompt: body.task?.trim() ?? '',
-            model: followup.model,
-            requestedBy: followup.requestedBy,
-            objectId: followup.objectId,
-            origin: 'agent',
-            replyTo: followup.replyTo,
-          })
-          emitFollowup(next.id)
-        }
-        log(`\nagent-preview: queued a preview boot\n`)
-        return reply(event, 200, 'queued a preview boot. Booting replaces this sandbox, so do not reply on the thread yet: finish your turn now with a short note on what you will check. Knecht boots the preview and then continues this session in a new turn')
+        const noun = PREVIEW_ACTIONS[body.action].verb
+        const queued = queuedAgentFollowup(sessionId)
+        if (queued) throw new BridgeError(`\`knecht-preview ${queued.previewAction ?? 'start'}\` is already queued: finish your turn now`)
+        const next = createFollowup({
+          sessionId,
+          runId: followup.runId,
+          prompt: body.task?.trim() ?? '',
+          model: followup.model,
+          requestedBy: followup.requestedBy,
+          objectId: followup.objectId,
+          origin: 'agent',
+          replyTo: followup.replyTo,
+          previewAction: body.action,
+        })
+        emitFollowup(next.id)
+        log(`\nagent-preview: queued a preview ${noun}\n`)
+        return reply(event, 200, `queued a preview ${noun}. It replaces this sandbox, so do not reply on the thread yet: finish your turn now with a short note on what you will check. Knecht runs it and then continues this session in a new turn`)
       }
       case 'open-pr': {
         await requireWorkingLinks(session, body.body ?? '')

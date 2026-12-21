@@ -3,7 +3,7 @@ import { stepsInclude, type Step } from './workflow'
 export const ENV_STATES = ['down', 'up', 'stopped', 'archived'] as const
 export type EnvState = (typeof ENV_STATES)[number]
 
-// code: a checkout in a lightweight container. preview: booted by a ddev-start step. Only ever grows.
+// code: a checkout in a lightweight container. preview: booted by a ddev-start step. Drops back to code only while the preview's database is gone.
 export const SESSION_TIERS = ['code', 'preview'] as const
 export type SessionTier = (typeof SESSION_TIERS)[number]
 

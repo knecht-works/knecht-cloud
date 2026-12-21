@@ -169,6 +169,10 @@ function unpackVolume(archive: string, volume: string): Promise<string> {
   return runAsRoot('tar', [`${dirname(archive)}:/from:ro`, `${volume}:/to`], ['-xzf', `/from/${basename(archive)}`, '-C', '/to'])
 }
 
+export async function removeDbVolumes(sessionId: number): Promise<void> {
+  for (const kind of DB_VOLUME_KINDS) await execa('docker', ['volume', 'rm', '-f', `${sessionSandboxName(sessionId)}-${kind}`])
+}
+
 export async function cloneDbBase(sessionId: number, base: ReadyDbBase): Promise<void> {
   await copyVolume(base.volume, await freshDbVolume(sessionSandboxName(sessionId), volumeKind(base.database)))
 }
@@ -179,6 +183,10 @@ function dbArchiveName(kind: DbVolumeKind): string {
 
 function archivedKind(archive: string): DbVolumeKind | undefined {
   return DB_VOLUME_KINDS.find(kind => basename(archive) === dbArchiveName(kind))
+}
+
+export function removeArchivedDb(archiveDir: string): void {
+  for (const kind of DB_VOLUME_KINDS) rmSync(join(archiveDir, dbArchiveName(kind)), { force: true })
 }
 
 export function archivedDbVolume(archiveDir: string): string | null {
