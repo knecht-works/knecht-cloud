@@ -11,7 +11,7 @@
 set -euo pipefail
 
 usage() {
-  cat <<'EOF'
+  cat >&2 <<'EOF'
 usage:
   knecht-git open-pr -t <title> [-b <body>]  push the current branch and open a pull request
   knecht-git credential <get|store|erase>    git credential helper (wired into the clone's git config)

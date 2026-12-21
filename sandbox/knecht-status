@@ -9,7 +9,7 @@ LIB=/usr/local/lib/knecht-bridge-lib
 . "$LIB"
 
 usage() {
-  cat <<'EOF2'
+  cat >&2 <<'EOF2'
 usage:
   knecht-status <status name>     move this session's ticket to that status, e.g. knecht-status "In Review"
   knecht-status --on <KEY> <status name>    move another object of this session
