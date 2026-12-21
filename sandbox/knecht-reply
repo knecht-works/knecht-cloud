@@ -10,7 +10,7 @@ LIB=/usr/local/lib/knecht-bridge-lib
 . "$LIB"
 
 usage() {
-  cat <<'EOF'
+  cat >&2 <<'EOF'
 usage:
   knecht-reply <text>     post a comment on this session's ticket/issue/PR
   echo <text> | knecht-reply    same, reading the text from stdin
