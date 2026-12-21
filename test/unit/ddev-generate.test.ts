@@ -1,10 +1,12 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { configureSessionEnv, devDaemonCommand, readDdevConfig } from '#server/daemon/ddev'
 import type { SessionEnvProject } from '#server/daemon/ddev'
+
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
 const project = (overrides: Partial<SessionEnvProject> = {}): SessionEnvProject => ({
   id: 5,

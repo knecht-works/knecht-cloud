@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -10,7 +10,7 @@ import { checkoutReader, detectEnv, GENERATED_MARKER, parseDdevConfig, type Ddev
 import { sessionEnv } from '#server/utils/knecht-env'
 import { dashboardOrigin } from '#server/utils/origin'
 import { normalizeSharedFolder, PACKAGE_CACHE_VOLUME, projectSharedDir, sessionSandboxName, toolsDir } from '#server/utils/storage'
-import { WEB_PROJECT_DIR } from '#server/daemon/sandbox'
+import { KNECHT_CONFIG_FILE, sharedWebImage, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
 import { AGENT_BROWSER_DOCKERFILE, AGENT_BROWSER_IMAGE_FILE } from '#server/utils/agent-browser'
 
 export type UrlMode = 'env' | 'rewrite'
@@ -98,9 +98,6 @@ export interface DdevConfigInput {
   shared?: SharedFolderConfig
 }
 
-// ddev merges override files in name order, last wins: `zzz-` puts Knecht's
-// overrides after anything the repo commits itself.
-export const KNECHT_CONFIG_FILE = 'config.zzz-knecht.yaml'
 export const KNECHT_COMPOSE_FILE = 'docker-compose.zzz-knecht.yaml'
 // ddev would merge leftover old override files in (list fields get appended), so every write removes them.
 const LEGACY_OVERRIDE_FILES = ['config.knecht.yaml', 'docker-compose.knecht.yaml']
@@ -131,6 +128,7 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   }
   const doc: {
     name: string
+    webimage?: string
     host_db_port: string
     host_webserver_port: string
     host_https_port: string
@@ -142,6 +140,9 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
     ? envUrlTranslator(env.hosts.value, sessionId)
     : (v: string) => v
   const hasPreview = env.source === 'ddev' || devServer !== null
+  for (const legacy of LEGACY_OVERRIDE_FILES) changed = removeFile(join(ddevDir, legacy)) || changed
+  const ownWebImage = setsWebImage(ddevDir)
+  if (hasPreview && !ownWebImage) doc.webimage = await sharedWebImage()
   const session = hasPreview ? sessionEnv(sessionId, env.hosts.value, devServer?.port ?? null) : {}
   Object.assign(session, ddevUrlEnv(env.hosts.value, session.KNECHT_PREVIEW_URL, translate), { XDEBUG_MODE: 'off' })
   const known = new Map(Object.entries(session))
@@ -183,9 +184,8 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
     volumes: webVolumes(shared),
     extraHosts: loopback?.hosts.map(host => `${host}:127.0.0.1`) ?? [],
   }))) || changed
-  for (const legacy of LEGACY_OVERRIDE_FILES) changed = removeFile(join(ddevDir, legacy)) || changed
   if (env.hasDb.value && !env.database.value?.startsWith('postgres:')) changed = writeLowmemDbConfig(checkoutDir, marker) || changed
-  changed = writeBrowserImageFile(ddevDir, hasPreview) || changed
+  changed = writeBrowserImageFile(ddevDir, hasPreview && ownWebImage) || changed
   return { injected: envVars.length, devServerPort: devServer?.port ?? null, changed }
 }
 
@@ -330,9 +330,24 @@ function writeBunImageFile(ddevDir: string, env: ResolvedEnv): boolean {
   return syncFile(dockerfile, `RUN npm install -g bun@${version ?? 'latest'}\n`)
 }
 
-function writeBrowserImageFile(ddevDir: string, hasPreview: boolean): boolean {
+function setsWebImage(ddevDir: string): boolean {
+  if (!existsSync(ddevDir)) return false
+  return readdirSync(ddevDir)
+    .filter(name => /^config\.(.+\.)?ya?ml$/.test(name) && name !== KNECHT_CONFIG_FILE)
+    .some((name) => {
+      try {
+        return !!(parse(readFileSync(join(ddevDir, name), 'utf8')) as { webimage?: string } | null)?.webimage
+      }
+      catch {
+        return false
+      }
+    })
+}
+
+// A repo with its own web image cannot build on the shared one, so it gets the browser as a layer of its own.
+function writeBrowserImageFile(ddevDir: string, needed: boolean): boolean {
   const dockerfile = join(ddevDir, 'web-build', AGENT_BROWSER_IMAGE_FILE)
-  if (!hasPreview) return removeFile(dockerfile)
+  if (!needed) return removeFile(dockerfile)
   mkdirSync(join(ddevDir, 'web-build'), { recursive: true })
   return syncFile(dockerfile, AGENT_BROWSER_DOCKERFILE)
 }

@@ -1,11 +1,14 @@
 import { mkdirSync, mkdtempSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { KNECHT_CONFIG_FILE, writeDdevConfig } from '#server/daemon/ddev'
+import { describe, expect, it, vi } from 'vitest'
+import { writeDdevConfig } from '#server/daemon/ddev'
+import { KNECHT_CONFIG_FILE } from '#server/daemon/sandbox'
 import { readWebEnvironment } from '#server/daemon/workspace'
 import { resolveEnv } from '#shared/utils/env-spec'
 import type { EnvVar } from '#shared/utils/env'
+
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
 async function configured(envVars: EnvVar[]): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'knecht-workspace-'))
