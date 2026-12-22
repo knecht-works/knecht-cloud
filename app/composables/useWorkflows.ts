@@ -1,5 +1,6 @@
 import { liveTopics } from '#shared/utils/live-topics'
 import { useLiveTopics } from '~/composables/useLiveTopics'
+import { useKeptFetch } from '~/composables/useKeptFetch'
 import { useFetch } from '#imports'
 
 export function useWorkflows() {
@@ -9,5 +10,5 @@ export function useWorkflows() {
 
 export function useTriggers() {
   useLiveTopics('triggers', [liveTopics.triggers])
-  return useFetch('/api/triggers', { key: 'triggers', default: () => [] })
+  return useKeptFetch('/api/triggers', { key: 'triggers', default: () => [] })
 }

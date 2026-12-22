@@ -1,18 +1,19 @@
 import { liveTopics } from '#shared/utils/live-topics'
 import { computeRunStats, type RunStats } from '#shared/utils/run-stats'
 import { useLiveTopics } from '~/composables/useLiveTopics'
+import { useKeptFetch } from '~/composables/useKeptFetch'
 import { useFetch } from '#imports'
 import { ref, onMounted, computed } from 'vue'
 
 export function useRuns(projectId?: number) {
   const key = projectId === undefined ? 'runs' : `runs:project:${projectId}`
   useLiveTopics(key, [liveTopics.runs])
-  return useFetch('/api/runs', { key, query: projectId === undefined ? {} : { projectId }, default: () => [] })
+  return useKeptFetch('/api/runs', { key, query: projectId === undefined ? {} : { projectId }, default: () => [] })
 }
 
 export function useRunStats() {
   useLiveTopics('run-stats', [liveTopics.runs])
-  return useFetch('/api/runs/stats', { key: 'run-stats', default: () => [] })
+  return useKeptFetch('/api/runs/stats', { key: 'run-stats', default: () => [] })
 }
 
 // Stats bucket by the viewer's local days, which the server can't know, so they wait for hydration.
@@ -37,7 +38,7 @@ export function useRunStatsBy(key: 'projectId' | 'workflowId') {
 export function useRun(id: number) {
   const key = `run:${id}`
   useLiveTopics(key, [liveTopics.run(id)])
-  return useFetch(`/api/runs/${id}`, { key })
+  return useKeptFetch(`/api/runs/${id}`, { key })
 }
 
 export function useRunSteps(id: number) {
