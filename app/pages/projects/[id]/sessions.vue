@@ -5,6 +5,7 @@ import { useRuns } from '~/composables/useRuns'
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { groupRunsBySession } from '~/utils/dashboard'
 import { invalidate } from '~/composables/useLiveTopics'
+import { confirmKept } from '~/composables/useKeptFetch'
 import KEmptyState from '~/components/KEmptyState.vue'
 import KRunWorkspace from '~/components/KRunWorkspace.vue'
 import KPreviewBrowser from '~/components/KPreviewBrowser.vue'
@@ -19,6 +20,10 @@ const id = Number(route.params.id)
 const { data: runs } = await useRuns(id)
 
 const projectRuns = computed(() => runs.value ?? [])
+
+const RUNS_KEY = `runs:project:${id}`
+// A link can name a session that is newer than the kept list.
+if (route.query.session && !projectRuns.value.some(r => r.sessionId === Number(route.query.session))) await confirmKept(RUNS_KEY)
 
 const sessionGroups = computed(() => groupRunsBySession(projectRuns.value))
 
@@ -70,6 +75,12 @@ function syncQuery() {
 }
 
 onMounted(syncQuery)
+
+// Picked from a kept list, the default can be an outdated one.
+onMounted(async () => {
+  await confirmKept(RUNS_KEY)
+  if (sessionFromQuery() === null) selectedSessionId.value = defaultSessionId()
+})
 
 // The list starts below the project header and sticks once that scrolls away, so its height follows the scroll to keep the Settled bar on screen.
 const STICKY_TOP = 8
