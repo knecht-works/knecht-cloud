@@ -1,4 +1,4 @@
-import { defineNuxtPlugin, useUserSession } from '#imports'
+import { clearNuxtData, defineNuxtPlugin, useUserSession } from '#imports'
 import { invalidateAll, invalidate } from '~/composables/useLiveTopics'
 import { watch } from 'vue'
 
@@ -19,8 +19,10 @@ export default defineNuxtPlugin(() => {
 
   watch(loggedIn, (yes) => {
     if (yes && !source) connect()
-    if (!yes) {
-      source?.close()
+    if (!yes && source) {
+      // The next login in this tab can be someone else.
+      clearNuxtData()
+      source.close()
       source = undefined
       opened = false
     }
