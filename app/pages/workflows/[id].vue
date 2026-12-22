@@ -7,6 +7,7 @@ import { useNow } from '~/composables/useNow'
 import { computed, reactive, ref, nextTick, onMounted, toRaw, watch, provide, onUnmounted } from 'vue'
 import { useWorkflows, useTriggers } from '~/composables/useWorkflows'
 import { useProjects } from '~/composables/useProjects'
+import { confirmKept } from '~/composables/useKeptFetch'
 import type { WorkflowStep } from '~/utils/dashboard'
 import { useAutosave } from '~/composables/useAutosave'
 import { invalidate } from '~/composables/useLiveTopics'
@@ -49,6 +50,8 @@ const { data: workflows } = await useWorkflows()
 const { data: projectRows } = useProjects()
 const projects = computed(() => projectRows.value.map(p => ({ ...p, label: p.fullName })))
 const { data: allTriggers, status: triggersStatus } = useTriggers()
+// A trigger added meanwhile must be known before the watcher below decides to create one.
+if (route.query.trigger) await confirmKept('triggers')
 
 const saved = computed(() => workflows.value?.find(w => w.id === id.value) ?? null)
 const notFound = computed(() => !saved.value)
