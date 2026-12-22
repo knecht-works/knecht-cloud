@@ -23,6 +23,9 @@ const { data: workflowList } = useWorkflows()
 const startableWorkflows = computed(() => (workflowList.value ?? []).filter(workflowRunnable))
 
 const selectedBranch = ref(props.project.defaultBranch)
+watch(() => props.project.defaultBranch, (branch) => {
+  selectedBranch.value = branch
+})
 const { items: branchItems } = useBranchPicker(
   () => `/api/projects/${props.project.id}/branches`,
   () => props.project.defaultBranch,

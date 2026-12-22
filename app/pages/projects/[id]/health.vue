@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef } from 'vue'
 import type { ProjectIssue } from '@knecht-works/bote'
-import { useFetch, useRoute } from '#imports'
+import { useRoute } from '#imports'
+import { useKeptFetch } from '~/composables/useKeptFetch'
 import { useProjectSecurity } from '~/composables/useProjectSecurity'
 import KHealthCard from '~/components/KHealthCard.vue'
 import KProjectSecurity from '~/components/KProjectSecurity.vue'
@@ -10,7 +11,7 @@ import KSecurityDonut from '~/components/KSecurityDonut.vue'
 const id = Number(useRoute().params.id)
 const [{ data: security, status: securityStatus }, { data: health }] = await Promise.all([
   useProjectSecurity(id),
-  useFetch(`/api/projects/${id}/health`),
+  useKeptFetch(`/api/projects/${id}/health`, { key: `project-health:${id}` }),
 ])
 
 const shown = ref<ProjectIssue[]>()

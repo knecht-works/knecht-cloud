@@ -1,5 +1,6 @@
 import { liveTopics } from '#shared/utils/live-topics'
 import { useLiveTopics } from '~/composables/useLiveTopics'
+import { useKeptFetch } from '~/composables/useKeptFetch'
 import { useFetch } from '#imports'
 
 export function useProjects() {
@@ -10,13 +11,13 @@ export function useProjects() {
 export function useProject(id: number) {
   const key = `project:${id}`
   useLiveTopics(key, [liveTopics.project(id)])
-  return useFetch(`/api/projects/${id}`, { key })
+  return useKeptFetch(`/api/projects/${id}`, { key })
 }
 
 export function useProjectAi(id: number) {
   const key = `project-ai:${id}`
   useLiveTopics(key, [liveTopics.project(id)])
-  return useFetch(`/api/projects/${id}/ai`, { key })
+  return useKeptFetch(`/api/projects/${id}/ai`, { key })
 }
 
 // Session changes are published on the runs topic.
