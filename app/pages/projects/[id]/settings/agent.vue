@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { projectEnv } from '#shared/utils/env-spec'
 import type { IntegrationId } from '#shared/utils/integrations'
 import { useToastError } from '~/composables/useToastError'
 import { useRoute, $fetch } from '#imports'
@@ -45,7 +46,7 @@ async function setMentionPreview(value: boolean) {
     toastError('Failed to save', e)
   }
 }
-const hasBootCommands = computed(() => !!project.value?.bootCommands.trim())
+const hasBootCommands = computed(() => !!project.value && !!projectEnv(project.value).bootCommands.value.trim())
 
 const { data: workflows } = await useWorkflows()
 const starterItems = computed(() =>

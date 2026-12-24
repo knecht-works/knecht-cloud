@@ -148,3 +148,21 @@ export async function openTerminal(client: E2eClient, sessionId: number, service
     }),
   }
 }
+
+// The log endpoint is an SSE stream whose first `log` event carries the whole log so far.
+export async function readLog(client: E2eClient, runId: number): Promise<string> {
+  const res = await client.fetch(`/api/runs/${runId}/log`)
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) return ''
+    buffer += decoder.decode(value, { stream: true })
+    const event = buffer.match(/event: log\ndata: (.*)\n\n/)
+    if (event) {
+      await reader.cancel()
+      return JSON.parse(event[1]!) as string
+    }
+  }
+}

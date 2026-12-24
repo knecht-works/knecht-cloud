@@ -36,7 +36,7 @@ vi.mock('#server/daemon/db-base', () => ({
   archivedDbVolume: () => null,
   readyDbBase: async () => null,
 }))
-vi.mock('#server/daemon/ddev', () => ({ configureSessionEnv: async () => ({ warnings: [], devServerPort: null }) }))
+vi.mock('#server/daemon/ddev', () => ({ configureSessionEnv: async () => ({ env: { hosts: { value: [] }, bootCommands: { value: '', source: 'default' } }, warnings: [], devServerPort: null }) }))
 vi.mock('#server/daemon/git', () => ({
   prepareSessionCheckout: async (_project: unknown, id: number) => {
     const { sessionCheckoutDir } = await import('#server/utils/storage')
