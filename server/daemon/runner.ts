@@ -137,10 +137,7 @@ async function execRun(runId: number, project: Project): Promise<void> {
       refreshFramework(project).catch(() => {})
     }
 
-    // urlMode is pinned on the first run: the proxy must match the env baked into
-    // the environment even if the project setting changes later.
-    const urlMode = session.urlMode ?? project.urlMode
-    const { env, warnings, injected, devServerPort, changed } = await configureSessionEnv(dir, project, sessionId, urlMode)
+    const { env, urlMode, warnings, injected, devServerPort, changed } = await configureSessionEnv(dir, project, getSessionRow(sessionId)!)
     updateSession(sessionId, {
       previewHosts: env.hosts.value,
       urlMode,

@@ -4,6 +4,7 @@ import { execa } from 'execa'
 import ignore from 'ignore'
 import type { NewSession, Project, Session } from '#server/db/schema'
 import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
+import { projectEnv, REPO_CONFIG_FILE, type EnvSource, type ResolvedEnv } from '#shared/utils/env-spec'
 import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
 import { partialArchive, removePartialArchives, removeTree, replaceFile, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
@@ -152,6 +153,7 @@ export interface BootPlan {
   dbBase?: ReadyDbBase | null
   dbArchive?: string | null
   projectCommands: string
+  projectCommandsSource?: EnvSource
   stepCommands?: string
   log?: (text: string) => void
   signal?: AbortSignal
@@ -198,7 +200,7 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     started = true
     const port = getSessionRow(sessionId)?.previewPort
     if (port != null) await stopDevServer(silentExec)
-    if (plan.projectCommands.trim()) log(`\nBoot commands (project settings):\n`)
+    if (plan.projectCommands.trim()) log(`\nBoot commands (${plan.projectCommandsSource === REPO_CONFIG_FILE ? REPO_CONFIG_FILE : 'project settings'}):\n`)
     await runSetupCommands(plan.projectCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
     if (plan.stepCommands?.trim()) log(`\nAdditional setup commands (this workflow's boot step):\n`)
     await runSetupCommands(plan.stepCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
@@ -327,12 +329,13 @@ async function startSandbox(sessionId: number, tier: SessionTier, fresh: boolean
 }
 
 // Before every boot: the definition, or the .ddev config the agent edits, may have changed since.
-async function configureEnv(session: Session, project: Project): Promise<void> {
+async function configureEnv(session: Session, project: Project): Promise<ResolvedEnv> {
   const dir = sessionCheckoutDir(session.id)
-  if (!existsSync(dir)) return
-  const { warnings, devServerPort } = await configureSessionEnv(dir, project, session.id, session.urlMode ?? 'rewrite')
+  if (!existsSync(dir)) return projectEnv(project)
+  const { env, urlMode, warnings, devServerPort } = await configureSessionEnv(dir, project, session)
   for (const warning of warnings) console.warn(`[envs] session ${session.id}: ${warning}`)
-  updateSession(session.id, { previewPort: devServerPort })
+  updateSession(session.id, { previewHosts: env.hosts.value, urlMode, previewPort: devServerPort })
+  return env
 }
 
 export async function rehydrateEnv(sessionId: number, log: (text: string) => void = () => {}): Promise<void> {
@@ -384,14 +387,15 @@ async function restore(sessionId: number, log: (text: string) => void, signal: A
   if (existsSync(stateArchive) && !existsSync(join(dir, '.knecht'))) {
     await execa('tar', ['-xzf', stateArchive, '-C', dir])
   }
-  await configureEnv(session, project)
+  const env = await configureEnv(session, project)
   signal?.throwIfAborted()
 
   const bootStep = lastBootStep(sessionId)
   if (session.tier === 'preview' || bootStep) {
     await bootEnv(sessionId, {
       ...await dbSource(sessionId, project, log, signal),
-      projectCommands: bootStep ? project.bootCommands : '',
+      projectCommands: bootStep ? env.bootCommands.value : '',
+      projectCommandsSource: env.bootCommands.source,
       stepCommands: bootStep?.commands,
     })
   }
@@ -484,10 +488,11 @@ function rebootLostPreview(sessionId: number, log?: (text: string) => void): Pro
     const session = getSessionRow(sessionId)
     const project = session && getProject(session.projectId)
     if (!session || !project) throw new Error('Session or project not found')
-    await configureEnv(session, project)
+    const { bootCommands } = await configureEnv(session, project)
     await bootEnv(sessionId, {
       ...await dbSource(sessionId, project, log ?? (() => {}), operationSignal(sessionId)),
-      projectCommands: project.bootCommands,
+      projectCommands: bootCommands.value,
+      projectCommandsSource: bootCommands.source,
       stepCommands: lastBootStep(sessionId)?.commands,
       log,
     })

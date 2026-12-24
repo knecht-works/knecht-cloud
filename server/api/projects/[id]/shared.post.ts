@@ -14,6 +14,7 @@ import { dataDir, normalizeSharedFolder, projectSharedDir, sanitizeFilename } fr
 import { receiveUpload } from '#server/utils/upload'
 import { defineEventHandler, getQuery, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
+import { projectEnv } from '#shared/utils/env-spec'
 
 function sharedEntryPath(entry: Entry): string | null {
   if (entry.fileName.endsWith('/')) return null
@@ -88,7 +89,7 @@ export default defineEventHandler(async (event) => {
   if (!target) {
     throw createError({ statusCode: 400, statusMessage: 'Zip file and target folder required' })
   }
-  if (!project.sharedFolders.includes(target)) {
+  if (!projectEnv(project).sharedFolders.value.includes(target)) {
     throw createError({ statusCode: 400, statusMessage: 'Folder is not configured as shared' })
   }
 
