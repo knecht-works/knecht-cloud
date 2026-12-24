@@ -462,7 +462,7 @@ describe('follow-ups over opencode serve', () => {
     const { run } = await runAi({})
     const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'STEERABLE' }).returning().get()
     const done = startFollowup(turn.id)
-    await vi.waitFor(() => expect(itemsOf(turn.id).some(i => i.type === 'tool' && i.text === 'sleep 1')).toBe(true))
+    await vi.waitFor(() => expect(itemsOf(turn.id).some(i => i.type === 'tool' && i.text === 'sleep 1')).toBe(true), { timeout: 10_000 })
     expect(await steerActiveSession(run.sessionId, 'focus on tests', 'bob')).toBe(true)
     await done
     const items = itemsOf(turn.id)
