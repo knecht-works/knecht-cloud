@@ -93,7 +93,9 @@ export function projectSharedDir(projectId: number): string {
 
 export function normalizeSharedFolder(path: string): string | null {
   const trimmed = path.trim().replace(/\\/g, '/')
-  if (!trimmed || trimmed.startsWith('/') || /^[a-zA-Z]:/.test(trimmed)) return null
+  // It ends up in a compose volume, where `:` separates and `$` reads the host's environment.
+  if (/[:$\p{Cc}]/u.test(trimmed)) return null
+  if (!trimmed || trimmed.startsWith('/')) return null
   const parts = trimmed.split('/').filter(p => p && p !== '.')
   if (!parts.length || parts.includes('..')) return null
   if (['.git', '.ddev', '.knecht'].includes(parts[0]!)) return null

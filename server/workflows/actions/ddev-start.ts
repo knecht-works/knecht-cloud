@@ -2,12 +2,13 @@ import { z } from 'zod'
 import type { Step } from '#shared/utils/workflow'
 import { detectPreviewFavicon } from '#server/utils/favicon'
 import { sessionPreviewUrl } from '#server/utils/preview-target'
-import { readDdevConfig } from '#server/daemon/ddev'
+import { configureSessionEnv, readDdevConfig } from '#server/daemon/ddev'
+import { REPO_CONFIG_FILE } from '#shared/utils/env-spec'
 import { waitForDevServer } from '#server/daemon/dev-server'
 import { bootSessionEnv } from '#server/daemon/envs'
 import { sessionDbBase } from '#server/daemon/db-base'
 import { defineAction, type ActionRuntime } from '#server/workflows/actions/types'
-import { getSessionRow } from '#server/stores/sessions'
+import { getSessionRow, updateSession } from '#server/stores/sessions'
 
 const yamlParams = z.object({ commands: z.string().optional() })
 
@@ -28,20 +29,26 @@ export const ddevStartAction = defineAction({
   async run(step, rt) {
     rt.log(`\n▶ ddev-start\n`)
     // Boot once per session: re-running the DB import and setup would wipe live state.
-    if (getSessionRow(rt.sessionId)?.tier === 'preview') {
+    const session = getSessionRow(rt.sessionId)!
+    if (session.tier === 'preview') {
       await rt.sandbox.ensureUp()
       rt.log(`Environment already booted in this session: nothing to do\n`)
       const port = getSessionRow(rt.sessionId)?.previewPort
       if (port != null) await waitForDevServer(rt.sessionId, port, rt.signal)
       return previewOutputs(rt)
     }
+    // Again, not only at the run's start: the agent may have changed the definition since.
+    const { env, urlMode, devServerPort, configError } = await configureSessionEnv(rt.checkoutDir, rt.project, session)
+    if (configError) throw new Error(`${REPO_CONFIG_FILE}: ${configError}`)
+    updateSession(rt.sessionId, { previewHosts: env.hosts.value, urlMode, previewPort: devServerPort })
     const hasDb = readDdevConfig(rt.checkoutDir)?.hasDb ?? true
     if (!hasDb && rt.project.dbDumpPath) {
       throw new Error('A database dump is configured, but this environment has no database container. Remove the dump or give the environment a database.')
     }
     await bootSessionEnv(rt.sessionId, async () => ({
       dbBase: rt.project.dbDumpPath ? await sessionDbBase(rt.project.id, rt.checkoutDir, rt.log, rt.signal) : null,
-      projectCommands: rt.project.bootCommands,
+      projectCommands: env.bootCommands.value,
+      projectCommandsSource: env.bootCommands.source,
       stepCommands: step.commands,
       log: rt.log,
       signal: rt.signal,

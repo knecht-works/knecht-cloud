@@ -293,9 +293,19 @@ html {
 }
 
 /* The field box around a code editor (WorkflowCodeEditor paints no surface
-   of its own): hairline ring at rest, primary ring while editing. */
+   of its own): hairline ring at rest, primary ring while editing, and the
+   look of a disabled input around a disabled editor. */
 @utility k-code-box {
-  @apply w-full overflow-hidden rounded-md bg-elevated ring ring-inset ring-accented transition-colors focus-within:ring-2 focus-within:ring-primary;
+  @apply w-full overflow-hidden rounded-md bg-elevated ring ring-inset ring-accented transition-colors not-has-data-disabled:focus-within:ring-2 not-has-data-disabled:focus-within:ring-primary has-data-disabled:bg-default has-data-disabled:ring-muted;
+
+  & [data-disabled] {
+    opacity: 1;
+
+    & * {
+      color: var(--text-muted) !important;
+      resize: none !important;
+    }
+  }
 }
 
 /* Inline mono chip inside text (a command, a file name, an env var, a value
