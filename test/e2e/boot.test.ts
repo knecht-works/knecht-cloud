@@ -173,7 +173,7 @@ async function pollUntilFinished(client: E2eClient, runId: number, deadlineMs: n
     }
     if (Date.now() > deadline) {
       const run = await expectJson<RunRow>(await client.fetch(`/api/runs/${runId}`))
-      throw new Error(`Run ${runId} still ${run.status} after ${deadlineMs / 60_000}min. Log:\n${(run.log ?? '').slice(-4000)}`)
+      throw new Error(`Run ${runId} still ${run.status} after ${deadlineMs / 60_000}min. Log:\n${(await readLog(client, runId)).slice(-4000)}`)
     }
     await new Promise(r => setTimeout(r, 5000))
   }
@@ -254,7 +254,7 @@ for (const fixture of selected) {
 
       const finished = await pollUntilFinished(client, run.id, deadlineMs)
       if (finished.status !== 'success') {
-        throw new Error(`Run ${run.id} finished '${finished.status}'. Log:\n${(finished.log ?? '').slice(-4000)}`)
+        throw new Error(`Run ${run.id} finished '${finished.status}'. Log:\n${(await readLog(client, run.id)).slice(-4000)}`)
       }
       expect(finished.envState).toBe('up')
       if (fixture.primaryHost) expect(finished.previewHosts).toContain(fixture.primaryHost)
