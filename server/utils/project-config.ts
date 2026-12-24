@@ -7,12 +7,14 @@ import { ALERT_SEVERITIES } from '#shared/utils/security'
 import { normalizeSharedFolder } from '#server/utils/storage'
 import { createError } from 'h3'
 
-export const projectConfigSchema = z.object({
-  envVars: z
-    .array(z.object({ key: z.string(), value: z.string() }))
-    .optional(),
-  defaultBranch: z.string().min(1).optional(),
-  urlMode: z.enum(['env', 'rewrite']).optional(),
+// The values an environment setting takes, whether the API saves it or knecht.yaml sets it.
+export const envSettings = {
+  phpVersion: z.enum(DDEV_PHP_VERSIONS),
+  nodeVersion: z.string().regex(NODE_VERSION_PATTERN, 'Node version is a major or major.minor'),
+  packageManager: z.enum(PACKAGE_MANAGERS),
+  database: z.enum(DDEV_DATABASES),
+  devServer: z.string().trim().max(500),
+  previewPort: z.number().int().min(1).max(65535),
   sharedFolders: z
     .array(z.string())
     .max(20)
@@ -23,19 +25,28 @@ export const projectConfigSchema = z.object({
         return z.NEVER
       }
       return [...new Set(normalized as string[])]
-    })
+    }),
+  bootCommands: z.string().max(4000),
+}
+
+export const projectConfigSchema = z.object({
+  envVars: z
+    .array(z.object({ key: z.string(), value: z.string() }))
     .optional(),
+  defaultBranch: z.string().min(1).optional(),
+  urlMode: z.enum(['env', 'rewrite']).optional(),
+  sharedFolders: envSettings.sharedFolders.optional(),
   agentInstructions: z.string().max(AGENT_INSTRUCTIONS_MAX).optional(),
-  bootCommands: z.string().max(4000).optional(),
+  bootCommands: envSettings.bootCommands.optional(),
   mentionsEnabled: z.boolean().optional(),
   mentionPreview: z.boolean().optional(),
   starterWorkflowId: z.number().int().nullable().optional(),
-  phpVersion: z.enum(DDEV_PHP_VERSIONS).nullable().optional(),
-  nodeVersion: z.string().regex(NODE_VERSION_PATTERN, 'Node version is a major or major.minor').nullable().optional(),
-  packageManager: z.enum(PACKAGE_MANAGERS).nullable().optional(),
-  database: z.enum(DDEV_DATABASES).nullable().optional(),
-  devServer: z.string().trim().max(500).transform(v => v || null).nullable().optional(),
-  previewPort: z.number().int().min(1).max(65535).nullable().optional(),
+  phpVersion: envSettings.phpVersion.nullable().optional(),
+  nodeVersion: envSettings.nodeVersion.nullable().optional(),
+  packageManager: envSettings.packageManager.nullable().optional(),
+  database: envSettings.database.nullable().optional(),
+  devServer: envSettings.devServer.transform(v => v || null).nullable().optional(),
+  previewPort: envSettings.previewPort.nullable().optional(),
   previewAccess: z.enum(PREVIEW_ACCESS).nullable().optional(),
   shareLinkHours: z.number().int().min(SETTINGS_LIMITS.shareLinkHours.min).max(SETTINGS_LIMITS.shareLinkHours.max).nullable().optional(),
   securityMinSeverity: z.enum(ALERT_SEVERITIES).nullable().optional(),

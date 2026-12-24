@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { E2eClient } from './client'
-import { expectJson, login } from './client'
+import { expectJson, login, readLog } from './client'
 
 // The real agent looks at a booted preview through the knecht-browser MCP server. Costs
 // tokens, so opt-in: KNECHT_E2E_AGENT=1. KNECHT_E2E_FIXTURE picks another connected project.
@@ -42,24 +42,6 @@ interface LookOutput {
   failed_assets: string[]
   description: string
   blocker: string
-}
-
-// The log endpoint is an SSE stream whose first `log` event carries the whole log so far.
-async function readLog(client: E2eClient, runId: number): Promise<string> {
-  const res = await client.fetch(`/api/runs/${runId}/log`)
-  const reader = res.body!.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-  while (true) {
-    const { value, done } = await reader.read()
-    if (done) return ''
-    buffer += decoder.decode(value, { stream: true })
-    const event = buffer.match(/event: log\ndata: (.*)\n\n/)
-    if (event) {
-      await reader.cancel()
-      return JSON.parse(event[1]!) as string
-    }
-  }
 }
 
 describe.runIf(process.env.KNECHT_E2E_AGENT === '1')(`agent browser on ${FIXTURE}`, () => {

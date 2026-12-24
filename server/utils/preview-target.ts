@@ -1,4 +1,4 @@
-import { projectDetectedEnv } from '#shared/utils/env-spec'
+import { projectEnv } from '#shared/utils/env-spec'
 import type { Project, Session } from '#server/db/schema'
 import { previewOrigin } from '#server/utils/origin'
 import { getProject } from '#server/stores/projects'
@@ -10,9 +10,10 @@ export function hasPreviewTarget(
   project: Pick<Project, 'ddevEnv' | 'devServer' | 'previewPort'>,
 ): boolean {
   if (session.previewHosts.length > 0 || session.previewPort != null) return true
-  if (projectDetectedEnv(project.ddevEnv).source === 'ddev') return true
+  const env = projectEnv(project)
+  if (env.source === 'ddev') return true
   if (session.tier === 'preview') return false
-  return project.devServer != null && project.previewPort != null
+  return env.devServer.value != null && env.previewPort.value != null
 }
 
 export function sessionPreviewUrl(session: Session): string | null {
