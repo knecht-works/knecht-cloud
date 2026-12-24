@@ -32,7 +32,7 @@ defineProps<{
       <slot />
       <p
         v-if="preset"
-        class="mt-2 text-sm text-dimmed"
+        class="mt-2 text-sm text-(--status-orange)"
       >
         Preset by the installation.
       </p>
