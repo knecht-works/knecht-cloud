@@ -2,6 +2,7 @@ import type { Octokit } from 'octokit'
 import { describe, expect, it } from 'vitest'
 import { resolveProjectMeta } from '#server/utils/framework'
 import { repoReader } from '#server/utils/github'
+import { projectEnv } from '#shared/utils/env-spec'
 
 function octokitWith(files: Record<string, string>, fail?: number): Octokit {
   return {
@@ -41,6 +42,16 @@ describe('resolveProjectMeta', () => {
         warnings: [expect.stringContaining('lts/*')],
       },
     })
+  })
+
+  it('reads the repo\'s knecht.yaml, which then wins over the project\'s settings', async () => {
+    const meta = await resolveProjectMeta(octokitWith({
+      'composer.json': '{ "require": { "php": "^8.2" } }',
+      'knecht.yaml': 'stack:\n  php: 8.3\nbootCommands:\n  - composer install\n',
+    }), 'o', 'r')
+    const env = projectEnv({ ddevEnv: meta.ddevEnv, phpVersion: '8.1', bootCommands: 'npm ci' })
+    expect(env.phpVersion).toEqual({ value: '8.3', source: 'knecht.yaml' })
+    expect(env.bootCommands).toEqual({ value: 'composer install', source: 'knecht.yaml' })
   })
 
   it('detects the framework from composer.json over the ddev type', async () => {

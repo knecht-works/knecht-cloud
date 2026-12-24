@@ -1,6 +1,6 @@
 import { open, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
+import { projectEnv } from '#shared/utils/env-spec'
 import { setProjectDump, requireProject } from '#server/stores/projects'
 import { projectUsesPostgres, startDbBaseBuild } from '#server/daemon/db-base'
 import { dumpRejection } from '#server/utils/dump'
@@ -23,7 +23,7 @@ async function flushToDisk(path: string): Promise<void> {
 export default defineEventHandler(async (event) => {
   const id = requireIntParam(event)
   const project = requireProject(id)
-  if (!resolveEnv(projectDetectedEnv(project.ddevEnv), project).hasDb.value) {
+  if (!projectEnv(project).hasDb.value) {
     throw createError({ statusCode: 422, statusMessage: 'This environment has no database container.' })
   }
 

@@ -126,7 +126,7 @@ describe('writeDdevConfig', () => {
 
 describe('normalizeSharedFolder', () => {
   it('rejects empty, absolute and escaping paths and knecht internals', () => {
-    for (const bad of ['', '  ', '/etc', 'C:/x', 'a/../../b', '..', '.git/hooks', '.ddev/x', '.knecht']) {
+    for (const bad of ['', '  ', '/etc', 'C:/x', 'a/../../b', '..', '.git/hooks', '.ddev/x', '.knecht', 'web:ro', 'web/${SECRET}', 'web\nx']) {
       expect(normalizeSharedFolder(bad)).toBeNull()
     }
   })

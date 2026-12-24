@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq, inArray } from 'drizzle-orm'
@@ -242,11 +243,11 @@ describe('a dead web container', () => {
 })
 
 describe('ddev-start action', () => {
-  function bootStep(project: Project, sessionId: number, signal: AbortSignal, log: (text: string) => void = () => {}) {
+  function bootStep(project: Project, sessionId: number, signal: AbortSignal, log: (text: string) => void = () => {}, checkoutDir = mkdtempSync(join(tmpdir(), 'knecht-checkout-'))) {
     const rt = {
       sessionId,
       project,
-      checkoutDir: '/nonexistent',
+      checkoutDir,
       log,
       signal,
       sandbox: { ensureUp: async () => {} },
@@ -297,7 +298,7 @@ describe('ddev-start action', () => {
     const rt = {
       sessionId: session.id,
       project,
-      checkoutDir: '/nonexistent',
+      checkoutDir: mkdtempSync(join(tmpdir(), 'knecht-checkout-')),
       log: () => {},
       signal: new AbortController().signal,
       sandbox: { ensureUp: async () => {} },
@@ -311,7 +312,7 @@ describe('ddev-start action', () => {
 
   it('copies the project\'s base into a session of a project with a dump', async () => {
     dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
-    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz', database: 'mariadb:11.8' })
     const session = freshSession(project)
     await bootStep(project, session.id, new AbortController().signal)
     expect(dbVolumes.cloned).toEqual(['knecht-base-1'])
@@ -319,10 +320,53 @@ describe('ddev-start action', () => {
   })
 
   it('fails the boot with the import\'s error instead of importing the dump itself', async () => {
-    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz', database: 'mariadb:11.8' })
     const session = freshSession(project)
     await expect(bootStep(project, session.id, new AbortController().signal)).rejects.toThrow('Dump import failed: boom')
     expect(sandbox.ops(session.id)).not.toContain('start')
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'code' })
+  })
+
+  it('boots on the knecht.yaml the checkout holds at that moment, over the project\'s settings', async () => {
+    const project = makeProject({ bootCommands: 'npm ci' })
+    const session = makeSession(project, { envState: 'up', urlMode: 'env' })
+    workspace.running.add(session.id)
+    const dir = mkdtempSync(join(tmpdir(), 'knecht-checkout-'))
+    writeFileSync(join(dir, 'knecht.yaml'), 'bootCommands:\n  - composer install\ndevServer:\n  command: npm run dev\n  port: 5173\nbaseUrls: database\n')
+    const log: string[] = []
+
+    await bootStep(project, session.id, new AbortController().signal, text => log.push(text), dir)
+
+    expect(sandbox.commands(session.id)).toContain('bash -lc composer install')
+    expect(sandbox.commands(session.id)).not.toContain('bash -lc npm ci')
+    expect(log.join('')).toContain('Boot commands (knecht.yaml):')
+    expect(waitForDevServer).toHaveBeenCalledWith(session.id, 5173, expect.anything())
+    expect(getSessionRow(session.id)).toMatchObject({ tier: 'preview', previewPort: 5173, urlMode: 'rewrite' })
+  })
+
+  it('leaves a booted session on its URL mode when the knecht.yaml changes it', async () => {
+    const project = makeProject()
+    const session = makeSession(project, { envState: 'up', tier: 'preview', urlMode: 'env' })
+    const dir = mkdtempSync(join(tmpdir(), 'knecht-checkout-'))
+    writeFileSync(join(dir, 'knecht.yaml'), 'baseUrls: database\n')
+
+    await bootStep(project, session.id, new AbortController().signal, () => {}, dir)
+
+    expect(getSessionRow(session.id)?.urlMode).toBe('env')
+  })
+
+  it('refuses to boot on a broken knecht.yaml, names what is wrong and leaves the session as it was', async () => {
+    const project = makeProject({ bootCommands: 'npm ci' })
+    const session = makeSession(project, { envState: 'up' })
+    workspace.running.add(session.id)
+    const dir = mkdtempSync(join(tmpdir(), 'knecht-checkout-'))
+    writeFileSync(join(dir, 'knecht.yaml'), 'bootcommands:\n  - composer install\n')
+
+    await expect(bootStep(project, session.id, new AbortController().signal, () => {}, dir))
+      .rejects.toThrow('knecht.yaml: Unrecognized key: "bootcommands"')
+
+    expect(sandbox.ops(session.id)).not.toContain('start')
+    expect(workspace.running.has(session.id)).toBe(true)
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'code' })
   })
 
@@ -417,6 +461,16 @@ describe('reviveEnv', () => {
     await reviveEnv(session.id)
     expect(sandbox.isRunning(session.id)).toBe(true)
     expect(workspace.running.has(session.id)).toBe(false)
+    expectInOrder(sandbox.commands(session.id), ['bash -lc pnpm install', 'bash -lc pnpm run build'])
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview' })
+  })
+
+  it('boots a lost preview on the settings when its knecht.yaml is broken', async () => {
+    const session = sessionThatBooted('stopped')
+    const dir = sessionCheckoutDir(session.id)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'knecht.yaml'), 'bootcommands:\n  - composer install\n')
+    await reviveEnv(session.id)
     expectInOrder(sandbox.commands(session.id), ['bash -lc pnpm install', 'bash -lc pnpm run build'])
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview' })
   })
@@ -625,6 +679,19 @@ describe('archive and restore', () => {
     expect(getSessionRow(session.id).envState).toBe('up')
     expect(readFileSync(join(dir, 'tracked.txt'), 'utf8')).toBe('v1\n')
     expect(existsSync(join(dir, 'node_modules'))).toBe(false)
+  })
+
+  it('restores a preview on the settings when its knecht.yaml is broken', async () => {
+    const project = makeProject({ bootCommands: 'pnpm install' })
+    const { session, dir } = stoppedCheckout('/vendor\n', project)
+    db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
+    const run = makeRun(project, [{ type: 'ddev-start' }], { sessionId: session.id })
+    db.insert(schema.runSteps).values({ runId: run.id, stepIndex: 0, stepId: 'boot', type: 'ddev-start', status: 'success', params: {} }).run()
+    writeFileSync(join(dir, 'knecht.yaml'), 'bootcommands:\n  - composer install\n')
+    await archiveEnv(session.id)
+    await rehydrateEnv(session.id)
+    expect(sandbox.commands(session.id)).toContain('bash -lc pnpm install')
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview' })
   })
 
   it('keeps a vendor folder that git tracks even when .gitignore lists it', async () => {

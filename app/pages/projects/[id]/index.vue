@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { liveTopics } from '#shared/utils/live-topics'
 import { previewHostname } from '#shared/utils/preview-host'
-import { formatDatabase, projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
+import { formatDatabase, projectEnv } from '#shared/utils/env-spec'
 import { useRoute, useRequestURL, navigateTo } from '#imports'
 import { useProject } from '~/composables/useProjects'
 import { useRuns, useRunStats, useRunStatsBy } from '~/composables/useRuns'
@@ -108,7 +108,7 @@ const environmentFacts = computed(() => {
   if (!p) return []
   const fw = frameworkMeta(p.framework).label
   const e = p.ddevEnv
-  const env = resolveEnv(projectDetectedEnv(e), p)
+  const env = projectEnv(p)
   const ddev = env.source === 'ddev'
   return [
     { label: 'Framework', text: p.frameworkVersion ? `${fw} ${p.frameworkVersion}` : fw },

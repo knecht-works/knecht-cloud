@@ -125,7 +125,7 @@ describe('an agent turn after knecht-preview', () => {
   })
 
   it('boots a lost preview fully in its own step, so even a failure before the boot reaches the agent', async () => {
-    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz', bootCommands: 'composer install' })
+    const project = makeProject({ database: 'mariadb:11.8', dbDumpPath: '/uploads/project.sql.gz', bootCommands: 'composer install' })
     const { session, agentTurn } = mentionSession(project)
     bootedBefore(project, session.id, 'npm ci')
     const failed = agentTurn('start')
@@ -182,7 +182,7 @@ describe('an agent turn after knecht-preview', () => {
 
   it('rebuilds a preview from the dump with the boot commands again', async () => {
     dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
-    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz', bootCommands: 'composer install' })
+    const project = makeProject({ database: 'mariadb:11.8', dbDumpPath: '/uploads/project.sql.gz', bootCommands: 'composer install' })
     const { session, agentTurn } = mentionSession(project, { tier: 'preview' })
     bootedBefore(project, session.id, 'npm ci')
     const turn = agentTurn('rebuild')
@@ -197,7 +197,7 @@ describe('an agent turn after knecht-preview', () => {
 
   it('lets the agent fix a failed rebuild in a workspace, and the next start boots the lost preview fully', async () => {
     dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
-    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz', bootCommands: 'composer install' })
+    const project = makeProject({ database: 'mariadb:11.8', dbDumpPath: '/uploads/project.sql.gz', bootCommands: 'composer install' })
     const { session, agentTurn } = mentionSession(project, { tier: 'preview' })
     bootedBefore(project, session.id, 'npm ci')
     sandbox.failing.add('bash -lc composer install')

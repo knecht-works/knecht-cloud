@@ -1,16 +1,12 @@
-import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { execa } from 'execa'
 import type { Project } from '#server/db/schema'
 import type { GitCredentials } from '#server/git/types'
 import type { ActionRuntime } from '#server/workflows/actions/types'
-import { KNECHT_COMPOSE_FILE } from '#server/daemon/ddev'
-import { KNECHT_CONFIG_FILE } from '#server/daemon/sandbox'
 import { writeBridgeCredentialHelper } from '#server/utils/agent-bridge'
-import { checkoutReader, repoShipsDdevConfig } from '#server/utils/env-detect'
-import { AGENT_BROWSER_IMAGE_FILE } from '#server/utils/agent-browser'
 import { getBotIdentity } from '#server/utils/github-app'
-import { normalizeSharedFolder, sessionCheckoutDir } from '#server/utils/storage'
+import { sessionCheckoutDir } from '#server/utils/storage'
 
 // A clone, not a worktree: a worktree's .git pointer would dangle inside the
 // bind-mounted web container. The token travels as a per-operation header,
@@ -47,7 +43,6 @@ export async function prepareSessionCheckout(
       if (!branchOnOrigin) await git(['-C', dir, 'checkout', '-q', '-b', branch])
     }
 
-    shieldGeneratedFiles(dir, project.sharedFolders)
     await configureCheckout(dir, sessionId)
     return dir
   }
@@ -173,29 +168,6 @@ async function attemptStart(sandbox: Sandbox, start: string, head: string, crede
 
 function isAncestor(sandbox: Sandbox, ancestor: string, commit: string): Promise<boolean> {
   return sandbox.exec(['git', 'merge-base', '--is-ancestor', ancestor, commit]).then(() => true, () => false)
-}
-
-// The generated ddev config carries secrets and the git actions run `git add -A`,
-// so these go into info/exclude. ddev drops more files into a generated .ddev/ on start.
-function shieldGeneratedFiles(dir: string, sharedFolders: string[]): void {
-  const exclude = join(dir, '.git', 'info', 'exclude')
-  const patterns = [
-    ...(repoShipsDdevConfig(checkoutReader(dir)('.ddev/config.yaml'))
-      ? [`/.ddev/${KNECHT_CONFIG_FILE}`, `/.ddev/${KNECHT_COMPOSE_FILE}`, '/.ddev/mysql/00-knecht-lowmem.cnf', `/.ddev/web-build/${AGENT_BROWSER_IMAGE_FILE}`]
-      : ['/.ddev/']),
-    '/.knecht/',
-    ...sharedFolders.map(normalizeSharedFolder).filter(p => p !== null).map(p => `/${p}/`),
-  ]
-  try {
-    const current = existsSync(exclude) ? readFileSync(exclude, 'utf8') : ''
-    const lines = current.split('\n')
-    const missing = patterns.filter(p => !lines.includes(p))
-    if (!missing.length) return
-    appendFileSync(exclude, `${current && !current.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`)
-  }
-  catch {
-    // Best-effort.
-  }
 }
 
 async function remoteHasBranch(auth: string, cloneUrl: string, branch: string): Promise<boolean> {

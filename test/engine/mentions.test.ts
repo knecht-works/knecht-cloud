@@ -9,6 +9,7 @@ vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher')
 
 const { db, schema } = await import('#server/db')
 const { github } = await import('#server/integrations/github')
+const { GIT_PROVIDERS } = await import('#server/git')
 const { handleMention: handle } = await import('#server/utils/mentions')
 
 function payload(body: string, overrides: Record<string, unknown> = {}) {
@@ -71,6 +72,43 @@ describe('handleMention', () => {
       workflow: workflow.name,
       workflowId: workflow.id,
       steps: [{ type: 'ddev-start', id: 'mention-preview' }, { type: 'bash', id: 'seed' }],
+    })
+  })
+
+  describe('with the boot commands in knecht.yaml', () => {
+    const meta = {
+      framework: null,
+      frameworkVersion: null,
+      favicon: null,
+      ddevEnv: { webserver: null, phpVersion: null, dbType: null, dbVersion: null, nodeVersion: null, packageManager: null, detected: {
+        source: 'generated' as const,
+        fields: {},
+        repoConfig: { bootCommands: 'composer install' },
+        warnings: [],
+      } },
+    }
+    const bootsPreview = { workflow: 'Boot preview', steps: [{ type: 'ddev-start', id: 'mention-preview' }] }
+
+    it('boots the preview', async () => {
+      const project = makeProject({ ddevEnv: meta.ddevEnv })
+      await handleMention(project, payload('@knecht-test please fix'))
+      expect(bootRun(project)).toMatchObject(bootsPreview)
+    })
+
+    it('boots the preview when the stack of the project is not known yet', async () => {
+      const lookup = vi.spyOn(GIT_PROVIDERS.github, 'projectMeta').mockResolvedValueOnce(meta)
+      const project = makeProject({ ddevEnv: null })
+      await handleMention(project, payload('@knecht-test please fix'))
+      expect(bootRun(project)).toMatchObject(bootsPreview)
+      lookup.mockRestore()
+    })
+
+    it('still answers the mention when the stack cannot be looked up', async () => {
+      const lookup = vi.spyOn(GIT_PROVIDERS.github, 'projectMeta').mockRejectedValueOnce(new Error('GitHub is down'))
+      const project = makeProject({ ddevEnv: null })
+      expect(await handleMention(project, payload('@knecht-test please fix'))).toContain('queued setup run')
+      expect(bootRun(project)).toMatchObject({ workflow: 'Checkout', steps: [] })
+      lookup.mockRestore()
     })
   })
 
