@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parse } from 'yaml'
 import { describe, expect, it, vi } from 'vitest'
-import { devServerIsPreview, previewTargetPort, readDdevHosts, reservedHostPortsIn, writeDdevConfig } from '#server/daemon/ddev'
+import { devServerIsPreview, previewTargetPort, readDdevHosts, writeDdevConfig } from '#server/daemon/ddev'
 import { normalizeSharedFolder } from '#server/utils/storage'
 import { resolveEnv, type ResolvedEnv } from '#shared/utils/env-spec'
 
@@ -201,23 +201,5 @@ describe('ddev URL variables', () => {
       'DDEV_SCHEME=https',
       'DDEV_HOSTNAME=demo.ddev.site,alpha.ddev.site',
     ])
-  })
-})
-
-describe('freeHostPorts', () => {
-  it('reads every project\'s used_host_ports from ddev\'s registry, and nothing from a broken one', () => {
-    const registry = [
-      'knecht-run-5:',
-      '    approot: /data/knecht/projects/run-5',
-      '    used_host_ports: ["41213", "40939", "42285"]',
-      'knecht-run-6:',
-      '    approot: /data/knecht/projects/run-6',
-      '    used_host_ports: ["36865", "37521", "38293"]',
-      'legacy:',
-      '    approot: /somewhere',
-    ].join('\n')
-    expect([...reservedHostPortsIn(registry)].sort()).toEqual([36865, 37521, 38293, 40939, 41213, 42285].sort())
-    expect(reservedHostPortsIn('')).toEqual(new Set())
-    expect(reservedHostPortsIn('[not: a: map')).toEqual(new Set())
   })
 })

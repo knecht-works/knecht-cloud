@@ -315,12 +315,12 @@ for (const fixture of selected) {
 
 const REPO_CONFIG_FIXTURE = selected.find(f => f.repo === 'knecht-works/test-no-ddev')
 
-function writesKnechtYaml(name: string, lines: string[]): string {
-  const command = `printf '%s\\n' ${lines.map(line => `'${line}'`).join(' ')} > knecht.yaml`
+function writesFile(name: string, lines: string[], file = 'knecht.yaml'): string {
+  const command = `mkdir -p .ddev && printf '%s\\n' ${lines.map(line => `'${line}'`).join(' ')} > ${file}`
   return `
 version: 1
 name: ${name}
-description: Boot on a knecht.yaml the run writes into its checkout.
+description: Boot on a file the run writes into its checkout.
 steps:
   - bash:
       command: ${JSON.stringify(command)}
@@ -377,13 +377,24 @@ if (REPO_CONFIG_FIXTURE) {
     })
 
     it('refuses to boot on a file with an unknown key and names it', async () => {
-      const finished = await runWorkflow(writesKnechtYaml('e2e-knecht-yaml-broken', ['bootcommands:', '  - pnpm install']))
+      const finished = await runWorkflow(writesFile('e2e-knecht-yaml-broken', ['bootcommands:', '  - pnpm install']))
       expect(finished.status).toBe('failed')
       expect(finished.log).toContain('knecht.yaml: Unrecognized key: "bootcommands"')
     })
 
+    it('refuses to boot a service that mounts a folder of the host and names it', { timeout: DEFAULT_BOOT_DEADLINE_MS }, async () => {
+      const finished = await runWorkflow(writesFile('e2e-host-mount', [
+        'services:',
+        '  extra:',
+        '    image: busybox',
+        '    volumes: ["/etc:/host"]',
+      ], '.ddev/docker-compose.extra.yaml'))
+      expect(finished.status).toBe('failed')
+      expect(finished.log).toContain('the host path /etc: only paths of the repository can be mounted')
+    })
+
     it('boots on the file the run wrote, database and dev server included', { timeout: DEFAULT_BOOT_DEADLINE_MS + 3 * 60_000 }, async () => {
-      const finished = await runWorkflow(writesKnechtYaml('e2e-knecht-yaml', [
+      const finished = await runWorkflow(writesFile('e2e-knecht-yaml', [
         'stack:',
         `  database: ${fixture.database}`,
         'bootCommands:',

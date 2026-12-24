@@ -1,5 +1,5 @@
-import { createWriteStream, mkdirSync, rmSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { createWriteStream, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { openPromise as openZip, type Entry, type ZipFile } from 'yauzl'
 import { rebootEnv } from '#server/daemon/envs'
@@ -10,6 +10,7 @@ import { workspaceRunning } from '#server/daemon/workspace'
 import { requireProject } from '#server/stores/projects'
 import { listSessionsInEnvState } from '#server/stores/sessions'
 import { dataDir, normalizeSharedFolder, projectSharedDir, sanitizeFilename } from '#server/utils/storage'
+import { openConfined } from '#server/utils/confined-fs'
 import { receiveUpload } from '#server/utils/upload'
 import { defineEventHandler, getQuery, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
@@ -33,7 +34,7 @@ async function forEachZipEntry(zip: ZipFile, onEntry: (entry: Entry) => Promise<
   })
 }
 
-async function unpackSharedZip(zipPath: string, dir: string): Promise<number> {
+async function unpackSharedZip(zipPath: string, root: string, target: string): Promise<number> {
   const paths: string[] = []
   let scanZip: ZipFile
   try {
@@ -66,10 +67,8 @@ async function unpackSharedZip(zipPath: string, dir: string): Promise<number> {
       if (path === null) return
       const rel = strip ? path.split('/').slice(1).join('/') : path
       if (!rel) return
-      const dest = join(dir, rel)
-      mkdirSync(dirname(dest), { recursive: true })
       const stream = await extractZip.openReadStreamPromise(entry)
-      await pipeline(stream, createWriteStream(dest))
+      await pipeline(stream, createWriteStream('', { fd: openConfined(root, `${target}/${rel}`) }))
       written++
     })
   }
@@ -94,10 +93,10 @@ export default defineEventHandler(async (event) => {
 
   const zipPath = join(dataDir(), 'uploads', `${id}-${sanitizeFilename(target)}.zip`)
   if (!await receiveUpload(event, zipPath)) return null
-  const dir = join(projectSharedDir(id), target)
+  const root = projectSharedDir(id)
   let written: number
   try {
-    written = await unpackSharedZip(zipPath, dir)
+    written = await unpackSharedZip(zipPath, root, target)
   }
   finally {
     rmSync(zipPath, { force: true })

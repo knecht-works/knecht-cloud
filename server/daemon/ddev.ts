@@ -1,12 +1,11 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type AddressInfo, type Server } from 'node:net'
-import { homedir } from 'node:os'
+import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse, stringify } from 'yaml'
 import type { Session } from '#server/db/schema'
 import type { EnvVar } from '#shared/utils/env'
 import { resolveEnv, type DdevDatabase, type EnvOverrides, type ResolvedEnv, type UrlMode } from '#shared/utils/env-spec'
 import { PREVIEW_FORWARD_PORT, previewHostname, previewLabel } from '#shared/utils/preview-host'
+import { mkdirConfined, readConfined, removeConfined, writeConfined } from '#server/utils/confined-fs'
 import { checkoutReader, detectEnv, GENERATED_MARKER, parseDdevConfig, repoShipsDdevConfig, type DdevConfigFile } from '#server/utils/env-detect'
 import { sessionEnv } from '#server/utils/knecht-env'
 import { dashboardOrigin } from '#server/utils/origin'
@@ -97,7 +96,7 @@ export function checkoutEnv(checkoutDir: string, project: SessionEnvProject): Re
 // The generated ddev config carries secrets and the git actions run `git add -A`,
 // so these go into info/exclude. ddev drops more files into a generated .ddev/ on start.
 function shieldGeneratedFiles(dir: string, sharedFolders: string[]): void {
-  const exclude = join(dir, '.git', 'info', 'exclude')
+  const exclude = '.git/info/exclude'
   const patterns = [
     ...(repoShipsDdevConfig(checkoutReader(dir)('.ddev/config.yaml'))
       ? [`/.ddev/${KNECHT_CONFIG_FILE}`, `/.ddev/${KNECHT_COMPOSE_FILE}`, '/.ddev/mysql/00-knecht-lowmem.cnf', `/.ddev/web-build/${AGENT_BROWSER_IMAGE_FILE}`]
@@ -106,11 +105,11 @@ function shieldGeneratedFiles(dir: string, sharedFolders: string[]): void {
     ...sharedFolders.map(normalizeSharedFolder).filter(p => p !== null).map(p => `/${p}/`),
   ]
   try {
-    const current = existsSync(exclude) ? readFileSync(exclude, 'utf8') : ''
+    const current = readConfined(dir, exclude) ?? ''
     const lines = current.split('\n')
     const missing = patterns.filter(p => !lines.includes(p))
     if (!missing.length) return
-    appendFileSync(exclude, `${current && !current.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`)
+    writeConfined(dir, exclude, `${current}${current && !current.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`)
   }
   catch {
     // Best-effort.
@@ -134,18 +133,14 @@ export const KNECHT_COMPOSE_FILE = 'docker-compose.zzz-knecht.yaml'
 // ddev would merge leftover old override files in (list fields get appended), so every write removes them.
 const LEGACY_OVERRIDE_FILES = ['config.knecht.yaml', 'docker-compose.knecht.yaml']
 
-// host_*_port: ddev ignores an empty override and its registry treats any
-// literal value as reserved, so a shared placeholder collides across parallel runs.
+// host_*_port: 0 has Docker pick a free one. ddev ignores an empty override.
 // XDEBUG_MODE=off: ddev's merge ignores `xdebug_enabled: false`.
 export async function writeDdevConfig(checkoutDir: string, { sessionId, env, envVars, urlMode, shared }: DdevConfigInput): Promise<Pick<SessionEnvResult, 'injected' | 'devServerPort' | 'changed'>> {
-  const [dbPort, webserverPort, httpsPort, mailpitPort] = await freeHostPorts(4)
-  const ddevDir = join(checkoutDir, '.ddev')
   const name = sessionSandboxName(sessionId)
   const devServer = devServerFor(env)
   let changed = false
   if (env.source === 'generated') {
-    mkdirSync(ddevDir, { recursive: true })
-    changed = syncFile(join(ddevDir, 'config.yaml'), `${GENERATED_MARKER}\n` + stringify({
+    changed = syncFile(checkoutDir, 'config.yaml', `${GENERATED_MARKER}\n` + stringify({
       name,
       type: 'php',
       docroot: '',
@@ -156,7 +151,7 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
       corepack_enable: true,
       disable_settings_management: true,
     })) || changed
-    changed = writeBunImageFile(ddevDir, env) || changed
+    changed = writeBunImageFile(checkoutDir, env) || changed
   }
   const doc: {
     name: string
@@ -167,13 +162,13 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
     host_mailpit_port: string
     web_environment?: string[]
     web_extra_daemons?: { name: string, command: string, directory: string }[]
-  } = { name, host_db_port: String(dbPort), host_webserver_port: String(webserverPort), host_https_port: String(httpsPort), host_mailpit_port: String(mailpitPort) }
+  } = { name, host_db_port: '0', host_webserver_port: '0', host_https_port: '0', host_mailpit_port: '0' }
   const translate = urlMode === 'env'
     ? envUrlTranslator(env.hosts.value, sessionId)
     : (v: string) => v
   const hasPreview = env.source === 'ddev' || devServer !== null
-  for (const legacy of LEGACY_OVERRIDE_FILES) changed = removeFile(join(ddevDir, legacy)) || changed
-  const ownWebImage = setsWebImage(ddevDir)
+  for (const legacy of LEGACY_OVERRIDE_FILES) changed = removeFile(checkoutDir, legacy) || changed
+  const ownWebImage = setsWebImage(checkoutDir)
   if (hasPreview && !ownWebImage) doc.webimage = await sharedWebImage()
   const session = hasPreview ? sessionEnv(sessionId, env.hosts.value, devServer?.port ?? null) : {}
   Object.assign(session, ddevUrlEnv(env.hosts.value, session.KNECHT_PREVIEW_URL, translate), { XDEBUG_MODE: 'off' })
@@ -210,14 +205,14 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   if (daemons.length) doc.web_extra_daemons = daemons
   if (environment.length) doc.web_environment = environment.map(escapeForDdevCompose)
   const marker = '#ddev-silent-no-warn\n'
-  changed = syncKnechtConfig(join(ddevDir, KNECHT_CONFIG_FILE), marker + stringify(doc)) || changed
-  changed = syncFile(join(ddevDir, KNECHT_COMPOSE_FILE), marker + stringify(composeOverride({
+  changed = syncFile(checkoutDir, KNECHT_CONFIG_FILE, marker + stringify(doc)) || changed
+  changed = syncFile(checkoutDir, KNECHT_COMPOSE_FILE, marker + stringify(composeOverride({
     hasDb: env.hasDb.value,
     volumes: webVolumes(shared),
     extraHosts: loopback?.hosts.map(host => `${host}:127.0.0.1`) ?? [],
   }))) || changed
   if (env.hasDb.value && !env.database.value?.startsWith('postgres:')) changed = writeLowmemDbConfig(checkoutDir, marker) || changed
-  changed = writeBrowserImageFile(ddevDir, hasPreview && ownWebImage) || changed
+  changed = writeBrowserImageFile(checkoutDir, hasPreview && ownWebImage) || changed
   return { injected: envVars.length, devServerPort: devServer?.port ?? null, changed }
 }
 
@@ -268,78 +263,16 @@ function ddevUrlEnv(hosts: string[], preview: string | undefined, translate: (va
   }
 }
 
-function syncFile(path: string, text: string): boolean {
-  if (existsSync(path) && readFileSync(path, 'utf8') === text) return false
-  writeFileSync(path, text)
+function syncFile(checkoutDir: string, name: string, text: string): boolean {
+  if (readConfined(checkoutDir, `.ddev/${name}`) === text) return false
+  writeConfined(checkoutDir, `.ddev/${name}`, text)
   return true
 }
 
-function removeFile(path: string): boolean {
-  if (!existsSync(path)) return false
-  rmSync(path)
+function removeFile(checkoutDir: string, name: string): boolean {
+  if (!existsSync(join(checkoutDir, '.ddev', name))) return false
+  removeConfined(checkoutDir, `.ddev/${name}`)
   return true
-}
-
-// host_*_port lines are probed fresh on every write and must not count towards
-// `changed`, or every idle reboot would restart the stack.
-const HOST_PORT_LINE = /^(host_(?:db|webserver|https|mailpit)_port: ).*$/gm
-function syncKnechtConfig(path: string, text: string): boolean {
-  const mask = (s: string) => s.replace(HOST_PORT_LINE, '$1<port>')
-  const prior = existsSync(path) ? readFileSync(path, 'utf8') : null
-  writeFileSync(path, text)
-  return prior === null || mask(prior) !== mask(text)
-}
-
-// ddev's ~/.ddev/project_list.yaml reserves stopped projects' ports too. Sockets
-// stay open until the batch is complete so a probe cannot reuse a port it just released.
-export async function freeHostPorts(count: number, reserved: Set<number> = ddevReservedHostPorts()): Promise<number[]> {
-  const held: Server[] = []
-  const ports: number[] = []
-  try {
-    for (let round = 0; ports.length < count; round++) {
-      if (round === 10) throw new Error(`Could not find ${count} host ports free of ddev's registry in ${round} rounds`)
-      const servers = await Promise.all(Array.from({ length: count - ports.length }, () => new Promise<Server>((resolve, reject) => {
-        const server = createServer()
-        server.once('error', reject)
-        server.listen(0, '127.0.0.1', () => resolve(server))
-      })))
-      held.push(...servers)
-      for (const server of servers) {
-        const port = (server.address() as AddressInfo).port
-        if (!reserved.has(port)) ports.push(port)
-      }
-    }
-    return ports
-  }
-  finally {
-    held.forEach(server => server.close())
-  }
-}
-
-export function ddevReservedHostPorts(path = join(homedir(), '.ddev', 'project_list.yaml')): Set<number> {
-  if (!existsSync(path)) return new Set()
-  return reservedHostPortsIn(readFileSync(path, 'utf8'))
-}
-
-export function reservedHostPortsIn(registry: string): Set<number> {
-  const reserved = new Set<number>()
-  let projects: unknown
-  try {
-    projects = parse(registry)
-  }
-  catch {
-    return reserved
-  }
-  if (!projects || typeof projects !== 'object') return reserved
-  for (const project of Object.values(projects as Record<string, unknown>)) {
-    const ports = (project as { used_host_ports?: unknown } | null)?.used_host_ports
-    if (!Array.isArray(ports)) continue
-    for (const port of ports) {
-      const n = Number(port)
-      if (Number.isInteger(n) && n > 0) reserved.add(n)
-    }
-  }
-  return reserved
 }
 
 function devServerFor(env: ResolvedEnv): { command: string, port: number } | null {
@@ -354,21 +287,20 @@ export function devDaemonCommand(devServer: string): string {
   return inner.replace(/[\\"$`]/g, m => `\\${m}`)
 }
 
-function writeBunImageFile(ddevDir: string, env: ResolvedEnv): boolean {
-  const dockerfile = join(ddevDir, 'web-build', 'Dockerfile.knecht')
+function writeBunImageFile(checkoutDir: string, env: ResolvedEnv): boolean {
   const { name, version } = env.packageManager.value
-  if (name !== 'bun') return removeFile(dockerfile)
-  mkdirSync(join(ddevDir, 'web-build'), { recursive: true })
-  return syncFile(dockerfile, `RUN npm install -g bun@${version ?? 'latest'}\n`)
+  if (name !== 'bun') return removeFile(checkoutDir, 'web-build/Dockerfile.knecht')
+  return syncFile(checkoutDir, 'web-build/Dockerfile.knecht', `RUN npm install -g bun@${version ?? 'latest'}\n`)
 }
 
-function setsWebImage(ddevDir: string): boolean {
+function setsWebImage(checkoutDir: string): boolean {
+  const ddevDir = join(checkoutDir, '.ddev')
   if (!existsSync(ddevDir)) return false
   return readdirSync(ddevDir)
     .filter(name => /^config\.(.+\.)?ya?ml$/.test(name) && name !== KNECHT_CONFIG_FILE)
     .some((name) => {
       try {
-        return !!(parse(readFileSync(join(ddevDir, name), 'utf8')) as { webimage?: string } | null)?.webimage
+        return !!(parse(readConfined(checkoutDir, `.ddev/${name}`) ?? '') as { webimage?: string } | null)?.webimage
       }
       catch {
         return false
@@ -377,11 +309,9 @@ function setsWebImage(ddevDir: string): boolean {
 }
 
 // A repo with its own web image cannot build on the shared one, so it gets the browser as a layer of its own.
-function writeBrowserImageFile(ddevDir: string, needed: boolean): boolean {
-  const dockerfile = join(ddevDir, 'web-build', AGENT_BROWSER_IMAGE_FILE)
-  if (!needed) return removeFile(dockerfile)
-  mkdirSync(join(ddevDir, 'web-build'), { recursive: true })
-  return syncFile(dockerfile, AGENT_BROWSER_DOCKERFILE)
+function writeBrowserImageFile(checkoutDir: string, needed: boolean): boolean {
+  const dockerfile = `web-build/${AGENT_BROWSER_IMAGE_FILE}`
+  return needed ? syncFile(checkoutDir, dockerfile, AGENT_BROWSER_DOCKERFILE) : removeFile(checkoutDir, dockerfile)
 }
 
 // `00-` loads first, so a repo's own `.ddev/mysql` tuning overrides this.
@@ -391,9 +321,7 @@ function ddevDatabaseConfig(database: DdevDatabase): { type: string, version: st
 }
 
 function writeLowmemDbConfig(checkoutDir: string, marker: string): boolean {
-  const dir = join(checkoutDir, '.ddev', 'mysql')
-  mkdirSync(dir, { recursive: true })
-  return syncFile(join(dir, '00-knecht-lowmem.cnf'), `${marker}[mysqld]
+  return syncFile(checkoutDir, 'mysql/00-knecht-lowmem.cnf', `${marker}[mysqld]
 innodb-buffer-pool-size = 256M
 performance_schema = OFF
 max-connections = 30
@@ -410,9 +338,8 @@ function sharedFolderMounts(shared: SharedFolderConfig): { host: string, dest: s
   for (const folder of shared.folders) {
     const path = normalizeSharedFolder(folder)
     if (!path) continue
-    const host = join(root, path)
-    mkdirSync(host, { recursive: true })
-    mounts.push({ host, dest: `${WEB_PROJECT_DIR}/${path}` })
+    mkdirConfined(root, path)
+    mounts.push({ host: join(root, path), dest: `${WEB_PROJECT_DIR}/${path}` })
   }
   return mounts
 }

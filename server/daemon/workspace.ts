@@ -9,7 +9,7 @@ import { sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
 import { checkoutEnv, LOG_DRIVER, LOG_OPTIONS, PACKAGE_CACHE_MOUNT, unescapeDdevCompose, WEB_MEM_LIMIT, WEB_PIDS_LIMIT, webVolumes } from '#server/daemon/ddev'
-import { attachKnecht, ddevWebImage, ensurePackageCache, forgetPreview, KNECHT_CONFIG_FILE, knechtContainer, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
+import { attachKnecht, ddevWebImage, ensurePackageCache, forgetPreview, KNECHT_CONFIG_FILE, knechtContainer, WEB_PROJECT_DIR, withDockerGuard } from '#server/daemon/sandbox'
 
 export const WORKSPACE_LABEL = 'works.knecht.workspace'
 
@@ -57,7 +57,8 @@ async function startWorkspace(sessionId: number): Promise<void> {
     // A file, not `-e`: the project's env vars hold secrets.
     const envFile = join(envDir, 'env')
     await writeFile(envFile, environment.map(e => `${e}\n`).join(''), { mode: 0o600 })
-    await execa('docker', [
+    const image = await workspaceImage()
+    await withDockerGuard(sessionId, 'workspace', socket => execa('docker', [
       'run', '-d', '--rm',
       '--name', name,
       '--label', `${WORKSPACE_LABEL}=${sessionId}`,
@@ -77,9 +78,9 @@ async function startWorkspace(sessionId: number): Promise<void> {
       '-v', PACKAGE_CACHE_MOUNT,
       ...volumes.flatMap(v => ['-v', v]),
       '--entrypoint', 'sleep',
-      await workspaceImage(),
+      image,
       'infinity',
-    ])
+    ], { env: { DOCKER_HOST: `unix://${socket}` } }))
   }
   finally {
     await rm(envDir, { recursive: true, force: true })

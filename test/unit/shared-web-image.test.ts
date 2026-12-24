@@ -7,8 +7,17 @@ import { KNECHT_CONFIG_FILE, sharedWebImage, startEnvStack } from '#server/daemo
 import { sessionCheckoutDir } from '#server/utils/storage'
 
 // A docker and a ddev on the PATH that keep their images as files, and refuse to start on one that is missing.
+// ddev itself runs in a container, so `docker run` ends up in the fake one, in the folder it was given.
 const DOCKER = `#!/bin/sh
 case "$1 $2" in
+  "run --rm")
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -w) cd "$2"; shift ;;
+        --) shift; exec ddev "$@" ;;
+      esac
+      shift
+    done ;;
   "image inspect") [ -e "$HOST/images/$3" ] ;;
   "build -t")
     cat > /dev/null
@@ -37,6 +46,8 @@ function checkout(sessionId: number, webimage?: string): string {
   writeFileSync(file, `name: knecht-run-${sessionId}\n${webimage ? `webimage: ${webimage}\n` : ''}host_db_port: "1"\n`)
   return file
 }
+
+vi.mock('#server/stores/sessions', () => ({ getSessionRow: () => ({ projectId: 1 }) }))
 
 beforeEach(() => {
   host = mkdtempSync(join(tmpdir(), 'knecht-host-'))

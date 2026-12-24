@@ -14,7 +14,7 @@ import { getSessionRow } from '#server/stores/sessions'
 import { ddevErrorLine } from '#server/utils/ddev-error'
 import { dumpFormat, dumpRejection, zipSqlEntry } from '#server/utils/dump'
 import { dataDir, partialArchive, projectDumpDir, sessionArchiveDir, sessionSandboxName } from '#server/utils/storage'
-import { freeHostPorts, readDdevConfig } from '#server/daemon/ddev'
+import { readDdevConfig } from '#server/daemon/ddev'
 import { DDEV_ENV, ddevDefaultDatabase, ddevWebImage } from '#server/daemon/sandbox'
 import { inMailbox } from '#server/daemon/session-env'
 import { untimed } from '#server/daemon/step-timeout'
@@ -628,7 +628,6 @@ async function analyzeTables(builder: string): Promise<void> {
 
 async function writeBuilderConfig(dir: string, builder: string, database: string, repoConfig: Record<string, string>): Promise<void> {
   const [type, version] = database.split(':')
-  const [dbPort, webserverPort, httpsPort, mailpitPort] = await freeHostPorts(4)
   mkdirSync(join(dir, '.ddev'), { recursive: true })
   writeFileSync(join(dir, '.ddev', 'config.yaml'), stringify({
     name: builder,
@@ -637,10 +636,6 @@ async function writeBuilderConfig(dir: string, builder: string, database: string
     webserver_type: 'generic',
     database: { type, version },
     disable_settings_management: true,
-    host_db_port: String(dbPort),
-    host_webserver_port: String(webserverPort),
-    host_https_port: String(httpsPort),
-    host_mailpit_port: String(mailpitPort),
   }))
   writeFileSync(join(dir, '.ddev', 'docker-compose.knecht-build.yaml'), stringify({
     services: { db: { mem_limit: BUILD_DB_MEM_LIMIT } },

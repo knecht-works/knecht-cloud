@@ -1,7 +1,7 @@
 import type * as Sandbox from '#server/daemon/sandbox'
 import { notFaked, registerFake } from './registry'
 
-type Pure = 'WEB_PROJECT_DIR' | 'KNECHT_CONFIG_FILE' | 'SHARED_WEB_IMAGE_REPO' | 'DDEV_ENV' | 'STOP_TAGGED_SCRIPT' | 'webContainerName' | 'serviceContainerName' | 'runTag' | 'parseExposeEnv'
+type Pure = 'WEB_PROJECT_DIR' | 'KNECHT_CONFIG_FILE' | 'SHARED_WEB_IMAGE_REPO' | 'DDEV_ENV' | 'STOP_TAGGED_SCRIPT' | 'withDockerGuard' | 'webContainerName' | 'serviceContainerName' | 'runTag' | 'parseExposeEnv'
 
 export type SandboxEvent
   = | { op: 'start' | 'stop' | 'remove' | 'forget-preview', sessionId: number }

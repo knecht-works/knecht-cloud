@@ -1,8 +1,7 @@
-import { readFileSync, realpathSync } from 'node:fs'
-import { join, sep } from 'node:path'
 import semver from 'semver'
 import { parse } from 'yaml'
 import { DDEV_DEFAULT_NODE, DDEV_DEFAULT_PHP, DDEV_PHP_VERSIONS, NODE_LTS_MAJORS, PACKAGE_MANAGERS, REPO_CONFIG_FILE, STACK_SETTINGS, type DetectedEnv, type EnvSource, type PackageManagerName, type ResolvedFields } from '#shared/utils/env-spec'
+import { readConfined } from '#server/utils/confined-fs'
 import { readRepoConfig } from '#server/utils/repo-config'
 
 // Null only for a missing file. Anything else throws: a permission problem must
@@ -33,19 +32,8 @@ export function repoShipsDdevConfig(text: string | null): text is string {
   return text !== null && !text.startsWith(GENERATED_MARKER)
 }
 
-// The sandbox writes the checkout: a symlink in it must not make Knecht read a file outside of it.
 export function checkoutReader(dir: string): ReadFile {
-  return (path) => {
-    try {
-      const file = realpathSync(join(dir, path))
-      return file.startsWith(realpathSync(dir) + sep) ? readFileSync(file, 'utf8') : null
-    }
-    catch (e) {
-      const code = (e as NodeJS.ErrnoException).code
-      if (code === 'ENOENT' || code === 'ENOTDIR') return null
-      throw e
-    }
-  }
+  return path => readConfined(dir, path)
 }
 
 export function detectEnv(readFile: ReadFile): DetectedEnv {

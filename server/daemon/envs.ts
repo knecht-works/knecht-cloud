@@ -784,7 +784,8 @@ export async function deleteEnv(sessionId: number): Promise<void> {
 
 export async function teardownSession(sessionId: number): Promise<void> {
   await closeSessionOpencodeServer(sessionId).catch(() => {})
-  await removeEnvStack(sessionId)
+  // The workspace first: it may still hold one of the stack's volumes.
   await removeWorkspace(sessionId)
+  await removeEnvStack(sessionId)
   rmSync(sessionCheckoutDir(sessionId), { recursive: true, force: true })
 }
