@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DDEV_DATABASE_GROUPS, DDEV_PHP_VERSIONS, ENV_DEFAULTS, NODE_LTS_MAJORS, PACKAGE_MANAGERS, type EnvSpec, type DdevDatabase, type PackageManagerName, formatDatabase, formatPackageManager, projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
+import { DDEV_DATABASE_GROUPS, DDEV_PHP_VERSIONS, ENV_DEFAULTS, NODE_LTS_MAJORS, PACKAGE_MANAGERS, type EnvOverrides, type EnvSpec, type DdevDatabase, type PackageManagerName, formatDatabase, formatPackageManager, fromRepoConfig, projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
 import { sessionWorkspacePath } from '#shared/utils/routes'
 import { useToastError } from '~/composables/useToastError'
@@ -96,7 +96,15 @@ watch(devServerBody, ({ devServer: command, previewPort: port }) => {
   scheduleDev()
 })
 
-const resolvedEnv = computed(() => resolveEnv(detectedEnv.value, { ...envOverrides.value, ...devServerBody.value }))
+const resolvedEnv = computed(() => resolveEnv(detectedEnv.value, {
+  ...envOverrides.value,
+  ...devServerBody.value,
+  sharedFolders: project.value?.sharedFolders ?? [],
+  bootCommands: bootCommands.value,
+  urlMode: urlMode.value,
+}))
+const locked = (key: keyof EnvOverrides) => fromRepoConfig(resolvedEnv.value[key])
+const lockedItem = (label: string) => ({ label, value: null })
 
 const envText = ref(envVarsToText(project.value?.envVars ?? []))
 const { state: envVarsState, error: envVarsError, schedule: scheduleEnvVars } = useAutosave(async () => {
@@ -165,7 +173,7 @@ async function confirmDumpRemoval() {
   confirmRemoveDump.value = false
 }
 
-const sharedFolders = computed(() => project.value?.sharedFolders ?? [])
+const sharedFolders = computed(() => resolvedEnv.value.sharedFolders.value)
 const newFolder = ref('')
 const savingFolders = ref(false)
 
@@ -246,13 +254,15 @@ watch(bootCommands, () => {
         <KSettingRow
           v-if="envSource !== 'ddev'"
           label="Stack"
+          :from-repo="locked('phpVersion') || locked('nodeVersion') || locked('packageManager') || locked('database')"
           :hint="`${fwLabel}, detected from the repository. Override a version if it is wrong.`"
         >
           <div class="grid grid-cols-2 gap-x-2 gap-y-2.5">
             <label class="flex flex-col gap-1 text-sm text-muted">
               PHP
               <USelectMenu
-                :model-value="phpItems.find(i => i.value === phpOverride)"
+                :model-value="locked('phpVersion') ? lockedItem(resolvedEnv.phpVersion.value) : phpItems.find(i => i.value === phpOverride)"
+                :disabled="locked('phpVersion')"
                 :items="phpItems"
                 :search-input="false"
                 class="w-full"
@@ -262,7 +272,8 @@ watch(bootCommands, () => {
             <label class="flex flex-col gap-1 text-sm text-muted">
               Node
               <USelectMenu
-                :model-value="nodeItems.find(i => i.value === nodeOverride)"
+                :model-value="locked('nodeVersion') ? lockedItem(resolvedEnv.nodeVersion.value) : nodeItems.find(i => i.value === nodeOverride)"
+                :disabled="locked('nodeVersion')"
                 :items="nodeItems"
                 :search-input="false"
                 class="w-full"
@@ -272,7 +283,8 @@ watch(bootCommands, () => {
             <label class="flex flex-col gap-1 text-sm text-muted">
               Package manager
               <USelectMenu
-                :model-value="packageManagerItems.find(i => i.value === packageManagerOverride)"
+                :model-value="locked('packageManager') ? lockedItem(formatPackageManager(resolvedEnv.packageManager.value)) : packageManagerItems.find(i => i.value === packageManagerOverride)"
+                :disabled="locked('packageManager')"
                 :items="packageManagerItems"
                 :search-input="false"
                 class="w-full"
@@ -282,7 +294,8 @@ watch(bootCommands, () => {
             <label class="flex flex-col gap-1 text-sm text-muted">
               Database
               <USelectMenu
-                :model-value="databaseItems.flat().find(i => i.value === databaseOverride)"
+                :model-value="databaseItems.flat().find(i => i.value === (locked('database') ? resolvedEnv.database.value : databaseOverride))"
+                :disabled="locked('database')"
                 :items="databaseItems"
                 class="w-full"
                 @update:model-value="(item: { value: DdevDatabase | null } | undefined) => databaseOverride = item?.value ?? null"
@@ -397,6 +410,7 @@ watch(bootCommands, () => {
         </KSettingRow>
         <KSettingRow
           label="Persistent folders"
+          :from-repo="locked('sharedFolders')"
           hint="Folders that keep their files across all runs and previews, like a CMS uploads folder that is not in git."
         >
           <div
@@ -422,6 +436,7 @@ watch(bootCommands, () => {
               variant="ghost"
             />
             <KIconButton
+              v-if="!locked('sharedFolders')"
               size="xs"
               icon="i-lucide-trash-2"
               :label="`Stop persisting ${folder}`"
@@ -429,6 +444,7 @@ watch(bootCommands, () => {
             />
           </div>
           <form
+            v-if="!locked('sharedFolders')"
             class="flex items-center gap-2"
             @submit.prevent="addFolder"
           >
@@ -451,47 +467,60 @@ watch(bootCommands, () => {
         </KSettingRow>
         <KSettingRow
           label="Boot commands"
+          :from-repo="locked('bootCommands')"
           hint="Runs once per session after the environment and database are up, before workflow boot commands. One command per line."
         >
           <div class="k-code-box">
             <WorkflowCodeEditor
-              v-model="bootCommands"
+              :model-value="resolvedEnv.bootCommands.value"
+              :disabled="locked('bootCommands')"
               lang="bash"
               :rows="3"
               placeholder="ddev composer install"
+              @update:model-value="bootCommands = $event ?? ''"
             />
           </div>
         </KSettingRow>
-        <KSettingRow label="Dev server">
+        <KSettingRow
+          label="Dev server"
+          :from-repo="locked('devServer')"
+        >
           <template #hint>
             Command and port, like <code class="k-code">npm run dev</code>. Previewed without a ddev config.
           </template>
           <div class="grid grid-cols-[1fr_5.5rem] items-start gap-2">
             <div class="k-code-box">
               <WorkflowCodeEditor
-                v-model="devServer"
+                :model-value="locked('devServer') ? resolvedEnv.devServer.value ?? '' : devServer"
+                :disabled="locked('devServer')"
                 lang="bash"
                 :rows="1"
                 placeholder="npm run dev"
+                @update:model-value="devServer = $event ?? ''"
               />
             </div>
             <UInput
-              v-model="previewPort"
+              :model-value="locked('previewPort') ? String(resolvedEnv.previewPort.value) : previewPort"
+              :disabled="locked('previewPort')"
               placeholder="Port"
               aria-label="Port"
               inputmode="numeric"
+              @update:model-value="previewPort = $event"
             />
           </div>
         </KSettingRow>
         <KSettingRow
           v-if="envSource === 'ddev'"
           label="Base URLs"
+          :from-repo="locked('urlMode')"
           hint="Where the site's base URLs live. Applies to new runs."
         >
           <KSegmented
-            :model-value="urlMode"
+            :model-value="resolvedEnv.urlMode.value"
             :options="urlModeOptions"
+            :inert="locked('urlMode')"
             class="h-9"
+            :class="locked('urlMode') && 'opacity-60'"
             @update:model-value="setUrlMode"
           />
         </KSettingRow>

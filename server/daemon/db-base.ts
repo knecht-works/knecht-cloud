@@ -7,7 +7,7 @@ import { execa } from 'execa'
 import { stringify } from 'yaml'
 import { openPromise as openZip } from 'yauzl'
 import type { DbBase, DbBuild, DbBuildSource, DbBuildStep, Project } from '#server/db/schema'
-import { projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
+import { projectEnv } from '#shared/utils/env-spec'
 import { gitProvider } from '#server/git'
 import { advanceProjectDbBuild, getProject, listRunningDbBuilds, setProjectDbState, setProjectDump } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
@@ -86,7 +86,7 @@ async function databaseKey(type: string | null, version: string | null): Promise
 }
 
 async function projectDatabase(project: Project): Promise<string | null> {
-  const env = resolveEnv(projectDetectedEnv(project.ddevEnv), project)
+  const env = projectEnv(project)
   if (!env.hasDb.value) return null
   if (env.source === 'generated') return env.database.value
   return databaseKey(project.ddevEnv?.dbType ?? null, project.ddevEnv?.dbVersion ?? null)
@@ -94,7 +94,7 @@ async function projectDatabase(project: Project): Promise<string | null> {
 
 // Without ddev's default, which is never PostgreSQL: an upload is checked where ddev may not have started yet.
 export function projectUsesPostgres(project: Project): boolean {
-  const env = resolveEnv(projectDetectedEnv(project.ddevEnv), project)
+  const env = projectEnv(project)
   const type = env.source === 'generated' ? env.database.value : project.ddevEnv?.dbType
   return !!type?.startsWith('postgres')
 }

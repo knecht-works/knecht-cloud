@@ -8,6 +8,7 @@ import { emitFollowup } from '#server/utils/transcript'
 import { appendRunLog, createRun } from '#server/stores/runs'
 import { getWorkflowRow } from '#server/stores/workflows'
 import { ensureStepIds, type Step } from '#shared/utils/workflow'
+import { projectEnv } from '#shared/utils/env-spec'
 import { createFollowup } from '#server/stores/followups'
 
 export async function handleMention(integration: Integration, project: Project, comment: WebhookComment): Promise<string> {
@@ -24,7 +25,7 @@ export async function handleMention(integration: Integration, project: Project, 
   const replyTo: ReplyTarget = { thread: comment.thread ?? null, person: comment.author }
 
   if (session.envState === 'down' && !sessionHasActiveWork(session.id)) {
-    const preview = project.mentionPreview && !!project.bootCommands.trim()
+    const preview = project.mentionPreview && !!projectEnv(project).bootCommands.value.trim()
     const starterRow = project.starterWorkflowId ? getWorkflowRow(project.starterWorkflowId) : undefined
     const starter = starterRow?.publishedAt ? starterRow : undefined
     const bootStep: Step[] = preview ? [{ type: 'ddev-start', id: 'mention-preview' }] : []

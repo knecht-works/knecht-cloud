@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { REPO_CONFIG_FILE } from '#shared/utils/env-spec'
+
 defineProps<{
   label: string
   hint?: string
   preset?: boolean
+  fromRepo?: boolean
   danger?: boolean
 }>()
 </script>
@@ -32,6 +35,12 @@ defineProps<{
         class="mt-2 text-sm text-dimmed"
       >
         Preset by the installation.
+      </p>
+      <p
+        v-else-if="fromRepo"
+        class="mt-2 text-sm text-(--status-orange)"
+      >
+        Set in {{ REPO_CONFIG_FILE }}.
       </p>
     </div>
   </div>

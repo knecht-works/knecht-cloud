@@ -1,6 +1,6 @@
 import { renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
+import { projectEnv } from '#shared/utils/env-spec'
 import { setProjectDump, requireProject } from '#server/stores/projects'
 import { projectUsesPostgres, startDbBaseBuild } from '#server/daemon/db-base'
 import { dumpRejection } from '#server/utils/dump'
@@ -13,7 +13,7 @@ import { requireIntParam } from '#server/utils/http'
 export default defineEventHandler(async (event) => {
   const id = requireIntParam(event)
   const project = requireProject(id)
-  if (!resolveEnv(projectDetectedEnv(project.ddevEnv), project).hasDb.value) {
+  if (!projectEnv(project).hasDb.value) {
     throw createError({ statusCode: 422, statusMessage: 'This environment has no database container.' })
   }
 

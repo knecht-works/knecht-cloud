@@ -1,19 +1,20 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parse, stringify } from 'yaml'
+import type { Session } from '#server/db/schema'
 import type { EnvVar } from '#shared/utils/env'
-import { resolveEnv, type DdevDatabase, type EnvOverrides, type ResolvedEnv } from '#shared/utils/env-spec'
+import { resolveEnv, type DdevDatabase, type EnvOverrides, type ResolvedEnv, type UrlMode } from '#shared/utils/env-spec'
 import { PREVIEW_FORWARD_PORT, previewHostname, previewLabel } from '#shared/utils/preview-host'
-import { checkoutReader, detectEnv, GENERATED_MARKER, parseDdevConfig, type DdevConfigFile } from '#server/utils/env-detect'
+import { checkoutReader, detectEnv, GENERATED_MARKER, parseDdevConfig, repoShipsDdevConfig, type DdevConfigFile } from '#server/utils/env-detect'
 import { sessionEnv } from '#server/utils/knecht-env'
 import { dashboardOrigin } from '#server/utils/origin'
 import { normalizeSharedFolder, PACKAGE_CACHE_VOLUME, projectSharedDir, sessionSandboxName, toolsDir } from '#server/utils/storage'
 import { KNECHT_CONFIG_FILE, sharedWebImage, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
 import { AGENT_BROWSER_DOCKERFILE, AGENT_BROWSER_IMAGE_FILE } from '#server/utils/agent-browser'
 
-export type UrlMode = 'env' | 'rewrite'
+export type { UrlMode }
 
 export const WEB_MEM_LIMIT = '4g'
 const DB_MEM_LIMIT = '1g'
@@ -60,29 +61,60 @@ const PNPM_LEGACY_STORE_ENV = `npm_config_store_dir=${PACKAGE_CACHE}/pnpm-store`
 export interface SessionEnvProject extends EnvOverrides {
   id: number
   envVars: EnvVar[]
-  sharedFolders: string[]
 }
 
 export interface SessionEnvResult {
   env: ResolvedEnv
+  urlMode: UrlMode
   warnings: string[]
+  configError?: string
   injected: number
   devServerPort: number | null
   changed: boolean
 }
 
-// The caller must pin devServerPort on the session right away: the preview proxy reads that pin live.
-export async function configureSessionEnv(checkoutDir: string, project: SessionEnvProject, sessionId: number, urlMode: UrlMode): Promise<SessionEnvResult> {
+// The caller must pin urlMode and devServerPort on the session right away: the preview proxy reads both live.
+export async function configureSessionEnv(checkoutDir: string, project: SessionEnvProject, session: Pick<Session, 'id' | 'tier' | 'urlMode'>): Promise<SessionEnvResult> {
   const detected = detectEnv(checkoutReader(checkoutDir))
   const env = resolveEnv(detected, project)
+  // Baked into the environment on the first boot. A preview without one is from before the setting existed.
+  const urlMode = session.tier === 'preview' ? session.urlMode ?? 'rewrite' : env.urlMode.value
   const written = await writeDdevConfig(checkoutDir, {
-    sessionId,
+    sessionId: session.id,
     env,
     envVars: project.envVars,
     urlMode,
-    shared: { projectId: project.id, folders: project.sharedFolders },
+    shared: { projectId: project.id, folders: env.sharedFolders.value },
   })
-  return { env, warnings: detected.warnings, ...written }
+  shieldGeneratedFiles(checkoutDir, env.sharedFolders.value)
+  return { env, urlMode, warnings: detected.warnings, configError: detected.configError, ...written }
+}
+
+export function checkoutEnv(checkoutDir: string, project: SessionEnvProject): ResolvedEnv {
+  return resolveEnv(detectEnv(checkoutReader(checkoutDir)), project)
+}
+
+// The generated ddev config carries secrets and the git actions run `git add -A`,
+// so these go into info/exclude. ddev drops more files into a generated .ddev/ on start.
+function shieldGeneratedFiles(dir: string, sharedFolders: string[]): void {
+  const exclude = join(dir, '.git', 'info', 'exclude')
+  const patterns = [
+    ...(repoShipsDdevConfig(checkoutReader(dir)('.ddev/config.yaml'))
+      ? [`/.ddev/${KNECHT_CONFIG_FILE}`, `/.ddev/${KNECHT_COMPOSE_FILE}`, '/.ddev/mysql/00-knecht-lowmem.cnf', `/.ddev/web-build/${AGENT_BROWSER_IMAGE_FILE}`]
+      : ['/.ddev/']),
+    '/.knecht/',
+    ...sharedFolders.map(normalizeSharedFolder).filter(p => p !== null).map(p => `/${p}/`),
+  ]
+  try {
+    const current = existsSync(exclude) ? readFileSync(exclude, 'utf8') : ''
+    const lines = current.split('\n')
+    const missing = patterns.filter(p => !lines.includes(p))
+    if (!missing.length) return
+    appendFileSync(exclude, `${current && !current.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`)
+  }
+  catch {
+    // Best-effort.
+  }
 }
 
 export interface SharedFolderConfig {

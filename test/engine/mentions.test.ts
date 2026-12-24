@@ -74,6 +74,19 @@ describe('handleMention', () => {
     })
   })
 
+  it('boots the preview of a project whose boot commands live in its knecht.yaml', async () => {
+    const project = makeProject({
+      ddevEnv: { webserver: null, phpVersion: null, dbType: null, dbVersion: null, nodeVersion: null, packageManager: null, detected: {
+        source: 'generated',
+        fields: {},
+        repoConfig: { bootCommands: 'composer install' },
+        warnings: [],
+      } },
+    })
+    await handleMention(project, payload('@knecht-test please fix'))
+    expect(bootRun(project)).toMatchObject({ workflow: 'Boot preview', steps: [{ type: 'ddev-start', id: 'mention-preview' }] })
+  })
+
   it('skips an unpublished setup workflow and says so in the run log', async () => {
     const workflow = makeWorkflow(null)
     const project = makeProject({ starterWorkflowId: workflow.id })

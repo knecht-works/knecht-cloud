@@ -1,8 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, realpathSync } from 'node:fs'
+import { join, sep } from 'node:path'
 import semver from 'semver'
 import { parse } from 'yaml'
-import { DDEV_DEFAULT_NODE, DDEV_DEFAULT_PHP, DDEV_PHP_VERSIONS, NODE_LTS_MAJORS, PACKAGE_MANAGERS, type DetectedEnv, type EnvSource, type PackageManagerName, type ResolvedFields } from '#shared/utils/env-spec'
+import { DDEV_DEFAULT_NODE, DDEV_DEFAULT_PHP, DDEV_PHP_VERSIONS, NODE_LTS_MAJORS, PACKAGE_MANAGERS, REPO_CONFIG_FILE, STACK_SETTINGS, type DetectedEnv, type EnvSource, type PackageManagerName, type ResolvedFields } from '#shared/utils/env-spec'
+import { readRepoConfig } from '#server/utils/repo-config'
 
 // Null only for a missing file. Anything else throws: a permission problem must
 // not pass as "the repo has no composer.json".
@@ -11,6 +12,7 @@ export type ReadFile = (path: string) => string | null
 export type EnvFile = Exclude<EnvSource, 'default' | 'setting'>
 
 export const ENV_DETECT_FILES: EnvFile[] = [
+  REPO_CONFIG_FILE,
   '.ddev/config.yaml',
   'composer.json',
   'mise.toml',
@@ -31,10 +33,12 @@ export function repoShipsDdevConfig(text: string | null): text is string {
   return text !== null && !text.startsWith(GENERATED_MARKER)
 }
 
+// The sandbox writes the checkout: a symlink in it must not make Knecht read a file outside of it.
 export function checkoutReader(dir: string): ReadFile {
   return (path) => {
     try {
-      return readFileSync(join(dir, path), 'utf8')
+      const file = realpathSync(join(dir, path))
+      return file.startsWith(realpathSync(dir) + sep) ? readFileSync(file, 'utf8') : null
     }
     catch (e) {
       const code = (e as NodeJS.ErrnoException).code
@@ -45,6 +49,17 @@ export function checkoutReader(dir: string): ReadFile {
 }
 
 export function detectEnv(readFile: ReadFile): DetectedEnv {
+  const detected = detectRepoFiles(readFile)
+  const { repoConfig, configError } = readRepoConfig(readFile)
+  const warnings = [...detected.warnings]
+  if (configError) warnings.push(`${REPO_CONFIG_FILE} is ignored: ${configError}`)
+  if (detected.source === 'ddev' && STACK_SETTINGS.some(key => repoConfig?.[key] !== undefined)) {
+    warnings.push(`The stack in ${REPO_CONFIG_FILE} is ignored: .ddev/config.yaml defines it`)
+  }
+  return { ...detected, repoConfig, configError, warnings }
+}
+
+function detectRepoFiles(readFile: ReadFile): DetectedEnv {
   const warnings: string[] = []
   const fields: Partial<ResolvedFields> = {}
 

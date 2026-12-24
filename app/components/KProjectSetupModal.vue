@@ -2,7 +2,7 @@
 import { liveTopics } from '#shared/utils/live-topics'
 import { runWorkspacePath } from '#shared/utils/routes'
 import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
-import { DDEV_DATABASE_GROUPS, formatDatabase, projectDetectedEnv, resolveEnv, type DdevDatabase, type DetectedEnv } from '#shared/utils/env-spec'
+import { DDEV_DATABASE_GROUPS, REPO_CONFIG_FILE, formatDatabase, fromRepoConfig, projectDetectedEnv, resolveEnv, type DdevDatabase, type DetectedEnv, type EnvOverrides } from '#shared/utils/env-spec'
 import { useToastError } from '~/composables/useToastError'
 import { ref, computed, useTemplateRef, watch, watchEffect } from 'vue'
 import { useFetch, navigateTo, $fetch } from '#imports'
@@ -83,6 +83,7 @@ const devServer = ref('')
 const previewPort = ref('')
 const previewPortNumber = computed(() => /^\d+$/.test(previewPort.value.trim()) ? Number(previewPort.value.trim()) : null)
 const commandsError = computed(() => {
+  if (locked('devServer')) return undefined
   const port = previewPortNumber.value
   if (devServer.value.trim() && port === null) return 'Add the port the dev server listens on'
   if (port !== null && (port < 1 || port > 65535)) return 'The port must be between 1 and 65535'
@@ -92,13 +93,13 @@ const commandsError = computed(() => {
 
 const database = ref<DdevDatabase | null>(null)
 const resolvedEnv = computed(() => resolveEnv(projectDetectedEnv(detected.value ? { detected: detected.value } : null), {
-  phpVersion: null,
-  nodeVersion: null,
-  packageManager: null,
   database: database.value,
-  devServer: null,
-  previewPort: null,
+  devServer: devServer.value.trim() || null,
+  previewPort: previewPortNumber.value,
+  bootCommands: bootCommands.value,
 }))
+const locked = (key: keyof EnvOverrides) => fromRepoConfig(resolvedEnv.value[key])
+const setInRepo = `Set in ${REPO_CONFIG_FILE}.`
 const databaseItems = [
   [{ label: 'None', value: null as DdevDatabase | null }],
   ...DDEV_DATABASE_GROUPS.map(group => group.map(value => ({ label: formatDatabase(value), value }))),
@@ -341,10 +342,19 @@ watch(open, (isOpen) => {
           <UFormField
             v-if="resolvedEnv.source === 'generated'"
             label="Database"
-            help="Pick a database if your project needs one."
           >
+            <template #help>
+              <span
+                v-if="locked('database')"
+                class="text-(--status-orange)"
+              >{{ setInRepo }}</span>
+              <template v-else>
+                Pick a database if your project needs one.
+              </template>
+            </template>
             <USelectMenu
-              :model-value="databaseItems.flat().find(i => i.value === database)"
+              :model-value="databaseItems.flat().find(i => i.value === resolvedEnv.database.value)"
+              :disabled="locked('database')"
               :items="databaseItems"
               class="w-full"
               @update:model-value="(item: { value: DdevDatabase | null } | undefined) => database = item?.value ?? null"
@@ -356,39 +366,59 @@ watch(open, (isOpen) => {
           v-else-if="step === 'commands'"
           class="flex flex-1 flex-col space-y-4"
         >
-          <UFormField
-            label="Boot commands"
-            help="Commands that need to run to start a preview environment."
-          >
+          <UFormField label="Boot commands">
+            <template #help>
+              <span
+                v-if="locked('bootCommands')"
+                class="text-(--status-orange)"
+              >{{ setInRepo }}</span>
+              <template v-else>
+                Commands that need to run to start a preview environment.
+              </template>
+            </template>
             <div class="k-code-box">
               <WorkflowCodeEditor
-                v-model="bootCommands"
+                :model-value="resolvedEnv.bootCommands.value"
+                :disabled="locked('bootCommands')"
                 lang="bash"
                 :rows="6"
                 :max-height="200"
                 placeholder="composer install"
+                @update:model-value="bootCommands = $event ?? ''"
               />
             </div>
           </UFormField>
           <UFormField
             label="Dev server"
-            help="Starts your dev server, for example for Vite hot reloading, on the port it listens on."
             :error="commandsError"
           >
+            <template #help>
+              <span
+                v-if="locked('devServer')"
+                class="text-(--status-orange)"
+              >{{ setInRepo }}</span>
+              <template v-else>
+                Starts your dev server, for example for Vite hot reloading, on the port it listens on.
+              </template>
+            </template>
             <div class="grid grid-cols-[1fr_7rem] gap-2">
               <div class="k-code-box">
                 <WorkflowCodeEditor
-                  v-model="devServer"
+                  :model-value="locked('devServer') ? resolvedEnv.devServer.value ?? '' : devServer"
+                  :disabled="locked('devServer')"
                   lang="bash"
                   :rows="1"
                   placeholder="npm run dev"
+                  @update:model-value="devServer = $event ?? ''"
                 />
               </div>
               <UInput
-                v-model="previewPort"
+                :model-value="locked('previewPort') ? String(resolvedEnv.previewPort.value) : previewPort"
+                :disabled="locked('previewPort')"
                 placeholder="Port"
                 aria-label="Port"
                 inputmode="numeric"
+                @update:model-value="previewPort = $event"
               />
             </div>
           </UFormField>

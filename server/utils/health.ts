@@ -1,7 +1,7 @@
 import type { Project } from '#server/db/schema'
 import type { CoreDependency, LifecycleStatus } from '#shared/utils/health'
 import { FRAMEWORKS } from '#shared/utils/frameworks'
-import { DATABASE_NAMES, projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
+import { DATABASE_NAMES, projectEnv } from '#shared/utils/env-spec'
 
 interface Release {
   name: string
@@ -100,7 +100,7 @@ async function dependency(key: CoreDependency['key'], label: string, version: st
 
 export async function coreDependencies(project: Project): Promise<CoreDependency[]> {
   const e = project.ddevEnv
-  const env = resolveEnv(projectDetectedEnv(e), project)
+  const env = projectEnv(project)
   const ddev = env.source === 'ddev'
   const [dbType, dbVersion] = ddev ? [e?.dbType, e?.dbVersion] : (env.database.value?.split(':') ?? [])
   const php = (ddev ? e?.phpVersion : null) ?? env.phpVersion.value
