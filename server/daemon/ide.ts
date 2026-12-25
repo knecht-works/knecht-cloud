@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -48,6 +48,18 @@ export function ideStaged(): boolean {
 }
 
 let staging: Promise<void> | null = null
+
+export function stagedIdeCommit(): string | null {
+  if (staging) return null
+  try {
+    const { commit } = JSON.parse(readFileSync(join(ideHostDir(), 'product.json'), 'utf8')) as { commit?: unknown }
+    return typeof commit === 'string' && /^[0-9a-f]{40}$/.test(commit) ? commit : null
+  }
+  catch {
+    return null
+  }
+}
+
 export function stageIde(): Promise<void> {
   if (ideStaged()) return Promise.resolve()
   staging ??= doStageIde().finally(() => {
