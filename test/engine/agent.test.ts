@@ -6,6 +6,7 @@ import { db, schema } from '#server/db'
 import { readRunLog } from '#server/stores/runs'
 import type { Step } from '#shared/utils/workflow'
 import { checkoutDirOf } from '../helpers/local-sandbox'
+import { withMcpServer } from '../helpers/mcp-server'
 import { attachTestObject, getRun, getSessionRow, getSteps, makeProject, makeRun } from '../helpers/db'
 
 vi.mock('#server/daemon/git', async (importOriginal) => {
@@ -417,6 +418,30 @@ describe('follow-ups over opencode serve', () => {
     finally {
       replaceAgentConfig([])
     }
+  })
+
+  it('keeps the agent warm when the same MCP servers answer in another order, and restarts it when one goes away', async () => {
+    const { insertMcpServer, updateMcpServer } = await import('#server/stores/mcp-servers')
+    const { run } = await runAi({})
+    const serverPid = async () => {
+      const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
+      await startFollowup(turn.id)
+      return itemsOf(turn.id).find(i => i.type === 'message')?.text
+    }
+    await withMcpServer(null, docs => withMcpServer('Bearer key', async (errors) => {
+      insertMcpServer({ projectId: run.projectId, name: 'docs', url: docs.url })
+      const row = insertMcpServer({ projectId: run.projectId, name: 'errors', url: errors.url, headers: [{ name: 'Authorization', value: null }], secretsEnc: { Authorization: encrypt('Bearer key') } })
+
+      errors.delayMs = 150
+      const pid = await serverPid()
+      expect(pid).toMatch(/\d/)
+      docs.delayMs = 150
+      errors.delayMs = 0
+      expect(await serverPid()).toBe(pid)
+
+      updateMcpServer(row.id, { secretsEnc: { Authorization: encrypt('Bearer revoked') } })
+      expect(await serverPid()).not.toBe(pid)
+    }))
   })
 
   it('steers an actively running turn live via delivery=steer', async () => {
