@@ -383,7 +383,7 @@ async function buildFromSession(projectId: number, sessionId: number, b: Builder
   log(`\n▶ Exporting it as the project's dump (${database})\n`)
   const exported = exportPath(b)
   await b.ddev(['export-db', `--file=${exported}`])
-  await stopBuilder(b)
+  await stopBuilder(database, b)
   const path = join(projectDumpDir(projectId), `session-${sessionId}-${b.name.split('-').pop()}.sql.gz`)
   return { base: { volume, database, builtAt: new Date().toISOString() }, dump: { exported, path, sessionId } }
 }
@@ -504,11 +504,11 @@ async function buildFromDump(projectId: number, b: Builder): Promise<Built> {
     b.report('finishing')
     if (!database.startsWith('postgres:')) await analyzeTables(b.name)
   }
-  await stopBuilder(b)
+  await stopBuilder(database, b)
   if (!dump && getProject(projectId)?.dbEmptyTables) {
     await b.ddev(['start', '-y'])
     dump = await emptyChosenTables(projectId, database, b)
-    await stopBuilder(b)
+    await stopBuilder(database, b)
   }
   return { base: { volume: dbVolume(b.name, database), database, builtAt: new Date().toISOString() }, dump }
 }
@@ -521,7 +521,8 @@ async function startBuilder(project: Project, database: string, b: Builder): Pro
 }
 
 // ddev stop gives the db 10s, too short to flush a large buffer pool: every clone would then start in crash recovery.
-async function stopBuilder(b: Builder): Promise<void> {
+async function stopBuilder(database: string, b: Builder): Promise<void> {
+  if (!database.startsWith('postgres:')) await shrinkRedoLog(b.name)
   await execa('docker', ['stop', '--time', '3600', `ddev-${b.name}-db`])
   await b.ddev(['stop', '--unlist', b.name])
 }
@@ -624,6 +625,17 @@ async function analyzeTables(builder: string): Promise<void> {
     'exec', `ddev-${builder}-db`, 'sh', '-c',
     'exec "$(command -v mariadb-check || command -v mysqlcheck)" -udb -pdb --analyze db',
   ])
+}
+
+// Every session copies the log the import needed large. Only MariaDB 10.9 and later run what is in the comment;
+// the others cannot shrink it while they run and keep theirs, as does a server that refuses.
+const SHRINK_REDO_LOG = 'SET @shrunk = 1 /*M!100900 , GLOBAL innodb_log_file_size = 16777216 */'
+
+async function shrinkRedoLog(builder: string): Promise<void> {
+  await execa('docker', [
+    'exec', `ddev-${builder}-db`, 'sh', '-c',
+    'exec "$(command -v mariadb || command -v mysql)" -uroot -proot -e "$0"', SHRINK_REDO_LOG,
+  ]).catch(() => {})
 }
 
 async function writeBuilderConfig(dir: string, builder: string, database: string, repoConfig: Record<string, string>): Promise<void> {
