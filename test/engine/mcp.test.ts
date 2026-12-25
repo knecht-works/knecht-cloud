@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeProject } from '../helpers/db'
 import { withMcpServer } from '../helpers/mcp-server'
 
-const { deleteMcpServer, effectiveMcpServers, insertMcpServer, mcpServersOffIn, setMcpServerOffIn } = await import('#server/stores/mcp-servers')
-const { mcpHeaders, prepareMcp } = await import('#server/utils/mcp')
+const { deleteMcpServer, effectiveMcpServers, insertMcpServer, mcpServersOffIn, setMcpServerOffIn, updateMcpServer } = await import('#server/stores/mcp-servers')
+const { checkMcpServer, mcpHeaders, prepareMcp } = await import('#server/utils/mcp')
 const { encrypt } = await import('#server/utils/crypto')
 const { db, schema } = await import('#server/db')
 
@@ -99,5 +99,78 @@ describe('prepareMcp', () => {
 
       expect(notices).toEqual([expect.stringContaining('"a-slow"'), expect.stringContaining('"b-fast"')])
     }))
+  })
+})
+
+describe('a server that changes between turns', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const names = async (projectId: number) => Object.keys((await prepareMcp(projectId)).servers)
+
+  it('waits once for a server that never answers, not on every turn', async () => {
+    clearMcp()
+    const project = makeProject()
+    await withMcpServer(null, async (server) => {
+      server.state = 'hanging'
+      insertMcpServer({ projectId: project.id, name: 'docs', url: server.url })
+
+      const first = performance.now()
+      expect((await prepareMcp(project.id)).notices).toEqual([expect.stringContaining('no answer within 8s')])
+      expect(performance.now() - first).toBeLessThan(12_000)
+
+      const second = performance.now()
+      const setup = await prepareMcp(project.id)
+      expect(performance.now() - second).toBeLessThan(1_000)
+      expect(setup.servers).toEqual({})
+      expect(setup.notices).toEqual([expect.stringMatching(/"docs" is unavailable.*no answer within 8s.*next turn/)])
+    })
+  })
+
+  it('drops a server that died and takes it back once it answers again', async () => {
+    clearMcp()
+    const project = makeProject()
+    await withMcpServer(null, async (server) => {
+      insertMcpServer({ projectId: project.id, name: 'docs', url: server.url })
+      expect(await names(project.id)).toEqual(['docs'])
+      server.state = 'down'
+      await vi.waitFor(async () => expect(await names(project.id)).toEqual([]))
+      server.state = 'up'
+      await vi.waitFor(async () => expect(await names(project.id)).toEqual(['docs']))
+    })
+  })
+
+  it('takes a repaired server back on the next turn after a connection test or a saved change', async () => {
+    clearMcp()
+    const project = makeProject()
+    await withMcpServer('Bearer right', async (server) => {
+      const headers = [{ name: 'Authorization', value: null }]
+      const row = insertMcpServer({ projectId: project.id, name: 'docs', url: server.url, headers, secretsEnc: { Authorization: encrypt('Bearer wrong') } })
+      expect(await names(project.id)).toEqual([])
+
+      const fixed = updateMcpServer(row.id, { secretsEnc: { Authorization: encrypt('Bearer right') } })!
+      expect(await names(project.id)).toEqual(['docs'])
+
+      server.state = 'down'
+      await expect(checkMcpServer(fixed, server.url, await mcpHeaders(fixed))).rejects.toThrow()
+      expect(await names(project.id)).toEqual([])
+      server.state = 'up'
+      await checkMcpServer(fixed, server.url, await mcpHeaders(fixed))
+      expect(await names(project.id)).toEqual(['docs'])
+    })
+  })
+
+  it('does not trust an old answer after a pause', async () => {
+    clearMcp()
+    const project = makeProject()
+    await withMcpServer(null, async (server) => {
+      server.state = 'down'
+      insertMcpServer({ projectId: project.id, name: 'docs', url: server.url })
+      expect(await names(project.id)).toEqual([])
+      server.state = 'up'
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 6 * 60_000 })
+      expect(await names(project.id)).toEqual(['docs'])
+    })
   })
 })
