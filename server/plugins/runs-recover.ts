@@ -1,6 +1,6 @@
 import { handBackObject } from '#server/integrations/assignee'
 import { getProject } from '#server/stores/projects'
-import { getSessionRow } from '#server/stores/sessions'
+import { CUT_SHORT_BY_RESTART, getSessionRow } from '#server/stores/sessions'
 import { appendRunLog, clearPendingDiagnoses, failInterruptedRuns } from '#server/stores/runs'
 import { failInterruptedSteps } from '#server/stores/run-steps'
 import { failInterruptedFollowups } from '#server/stores/followups'
@@ -9,9 +9,9 @@ import { defineNitroPlugin } from 'nitropack/runtime'
 export default defineNitroPlugin(() => {
   const interrupted = failInterruptedRuns('\n✗ Interrupted by a daemon restart\n')
 
-  failInterruptedSteps('Interrupted by a daemon restart')
+  failInterruptedSteps(CUT_SHORT_BY_RESTART)
 
-  failInterruptedFollowups('Interrupted by a daemon restart')
+  failInterruptedFollowups(CUT_SHORT_BY_RESTART)
 
   clearPendingDiagnoses()
 

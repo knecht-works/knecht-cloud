@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
 import type { NewSession, Project, Run, Session } from '#server/db/schema'
@@ -70,6 +70,20 @@ export function listSessionsInEnvState(
     ))
     .orderBy(desc(schema.sessions.previewLastSeen))
     .all()
+}
+
+export const CUT_SHORT_BY_RESTART = 'Interrupted by a daemon restart'
+
+// Asked by finish time, not status: a second restart must still see what the first one cut short.
+export function sessionCutShortSince(sessionId: number, since: Date): boolean {
+  const { runs, runSteps, followups } = schema
+  return !!db.select({ id: runSteps.id }).from(runSteps)
+    .innerJoin(runs, eq(runSteps.runId, runs.id))
+    .where(and(eq(runs.sessionId, sessionId), eq(runSteps.error, CUT_SHORT_BY_RESTART), gte(runSteps.finishedAt, since)))
+    .get()
+    || !!db.select({ id: followups.id }).from(followups)
+      .where(and(eq(followups.sessionId, sessionId), eq(followups.error, CUT_SHORT_BY_RESTART), gte(followups.finishedAt, since)))
+      .get()
 }
 
 // The preview condition mirrors hasPreviewTarget for a booted session.

@@ -11,11 +11,12 @@ vi.mock('execa', () => ({
     calls.push(args)
     if (args[0] === '--version') return { stdout: 'ddev version v1.25.5' }
     if (args[0] === 'start' && failStart) throw new Error('pull failed')
-    return { stdout: '' }
+    if (args[0] === 'version') return { stdout: JSON.stringify({ raw: { web: 'ddev/ddev-webserver:v1.25.5' } }) }
+    return { stdout: '', exitCode: 0 }
   }),
 }))
 
-const { warmUpDdev } = await import('#server/daemon/sandbox')
+const { holdStartsFor, startEnvStack, warmUpDdev } = await import('#server/daemon/sandbox')
 
 describe('warmUpDdev', () => {
   let dataDir: string
@@ -51,4 +52,19 @@ describe('warmUpDdev', () => {
     expect(existsSync(join(dataDir, 'ddev-warmed'))).toBe(false)
     expect(existsSync(join(dataDir, 'ddev-warmup'))).toBe(false)
   })
+})
+
+it('starts no stack before the new agent tools are in place', async () => {
+  let staged!: () => void
+  holdStartsFor(new Promise<void>((resolve) => {
+    staged = resolve
+  }))
+  calls.length = 0
+  failStart = false
+  const start = startEnvStack(7)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(calls.map(a => a[0])).not.toContain('start')
+  staged()
+  await start
+  expect(calls.map(a => a[0])).toContain('start')
 })

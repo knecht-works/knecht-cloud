@@ -31,8 +31,8 @@ RUN npm i -g npm@${NPM_VERSION} && npm ci && npm run build
 
 # ═══ forward: the sandbox port forwarder and process supervisor ═══════════════
 # Static, so they run in any project's web image. The image's own arch is the
-# sandboxes' arch: they run on the same daemon.
-FROM golang:1.25-bookworm AS forward
+# sandboxes' arch: they run on the same daemon. Pinned to the patch: other bytes restart every running preview at the update.
+FROM golang:1.25.14-bookworm AS forward
 WORKDIR /src/knecht-forward
 COPY cmd/knecht-forward/ .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /knecht-forward .

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +9,7 @@ import { toSandboxProcess, type SandboxProcess } from '#server/daemon/sandbox-pr
 import { BRIDGE_HOST, writeBridgeCredentialHelper } from '#server/utils/agent-bridge'
 import { AGENT_BROWSER_DOCKERFILE } from '#server/utils/agent-browser'
 import { ddevErrorLine } from '#server/utils/ddev-error'
-import { dataDir, PACKAGE_CACHE_VOLUME, sessionSandboxName, sessionCheckoutDir } from '#server/utils/storage'
+import { dataDir, PACKAGE_CACHE_VOLUME, sessionSandboxName, sessionCheckoutDir, toolsDir } from '#server/utils/storage'
 
 export const WEB_PROJECT_DIR = '/var/www/html'
 
@@ -103,6 +103,23 @@ async function runDdevWarmUp(): Promise<void> {
   console.log(`ddev warmed up (${version})`)
 }
 
+export const SANDBOX_BINARIES = ['knecht-forward', 'knecht-run']
+
+let toolsStaged: Promise<unknown> = Promise.resolve()
+
+// A container keeps the binaries it was created with, so one started too early runs the previous version's.
+export function holdStartsFor(staging: Promise<unknown>): void {
+  toolsStaged = staging
+}
+
+// When what a container is created with last changed, once this start of Knecht has settled it.
+export async function toolsChangedAt(): Promise<Date> {
+  await Promise.all([ddevWarm, toolsStaged])
+  const times = [join(dataDir(), 'ddev-warmed'), ...['opencode.version', ...SANDBOX_BINARIES].map(name => join(toolsDir(), name))]
+    .map(file => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0)
+  return new Date(Math.max(...times))
+}
+
 let webImage: Promise<string> | undefined
 
 // The base of ddev's web image, already pulled by the warm-up.
@@ -152,13 +169,23 @@ export function ensureSharedWebImage(): Promise<void> {
   return sharedWebImageBuild
 }
 
-const SHARED_WEB_IMAGE_LINE = new RegExp(`^webimage: ${SHARED_WEB_IMAGE_REPO}:.*$`, 'm')
+const SHARED_WEB_IMAGE_LINE = new RegExp(`^webimage: (${SHARED_WEB_IMAGE_REPO}:.*)$`, 'm')
+
+function stackConfig(sessionId: number): { path: string, config: string, webImage?: string } {
+  const path = join(sessionCheckoutDir(sessionId), '.ddev', KNECHT_CONFIG_FILE)
+  const config = existsSync(path) ? readFileSync(path, 'utf8') : ''
+  return { path, config, webImage: SHARED_WEB_IMAGE_LINE.exec(config)?.[1] }
+}
+
+// The shared image a stack was last started on; none for a project with its own web image.
+export function stackWebImage(sessionId: number): string | undefined {
+  return stackConfig(sessionId).webImage
+}
 
 // A stack started again after an update still names the previous image, which the cleanup may have removed.
 async function prepareSharedWebImage(sessionId: number, log: (text: string) => void, signal?: AbortSignal): Promise<void> {
-  const path = join(sessionCheckoutDir(sessionId), '.ddev', KNECHT_CONFIG_FILE)
-  const config = existsSync(path) ? readFileSync(path, 'utf8') : ''
-  if (!SHARED_WEB_IMAGE_LINE.test(config)) return
+  const { path, config, webImage } = stackConfig(sessionId)
+  if (!webImage) return
   const image = await sharedWebImage()
   if (!await imageExists(image)) log(`\n▶ Building the web image all previews share (only once)\n`)
   signal?.throwIfAborted()
@@ -209,7 +236,7 @@ export function ensurePackageCache(): Promise<void> {
 
 // A cancelled start leaves a half-built stack: the caller stops it.
 export async function startEnvStack(sessionId: number, log: (text: string) => void = () => {}, signal?: AbortSignal): Promise<void> {
-  await ddevWarm
+  await Promise.all([ddevWarm, toolsStaged])
   await ensurePackageCache()
   signal?.throwIfAborted()
   await prepareSharedWebImage(sessionId, log, signal)
@@ -221,6 +248,41 @@ export async function startEnvStack(sessionId: number, log: (text: string) => vo
   signal?.throwIfAborted()
   if (exitCode !== 0) throw new Error(`ddev start exited with code ${exitCode}: ${ddevErrorLine(String(stderr))}`)
   await wireNetworks(sessionId)
+}
+
+// When a stack that still runs as `ddev start` left it was created. Null when any part is missing, down or unhealthy.
+export async function intactStackCreatedAt(sessionId: number): Promise<Date | null> {
+  const project = `ddev-${sessionSandboxName(sessionId)}`
+  const definition = join(sessionCheckoutDir(sessionId), '.ddev', '.ddev-docker-compose-full.yaml')
+  try {
+    const [expected, found] = await Promise.all([
+      execa('docker', ['compose', '-f', definition, 'config', '--services'], { timeout: 10_000 }),
+      execa('docker', ['ps', '-aq', '--filter', `label=com.docker.compose.project=${project}`]),
+    ])
+    const { stdout } = await execa('docker', ['inspect', ...found.stdout.split('\n').filter(Boolean)])
+    return intactSince(expected.stdout.split('\n').filter(Boolean), JSON.parse(stdout) as StackContainer[])
+  }
+  catch {
+    return null
+  }
+}
+
+export interface StackContainer {
+  Created: string
+  State: { Status: string, Health?: { Status: string } }
+  Config: { Labels: Record<string, string> }
+  NetworkSettings: { Networks: Record<string, unknown> }
+}
+
+export function intactSince(services: string[], containers: StackContainer[]): Date | null {
+  const service = (c: StackContainer) => c.Config.Labels['com.docker.compose.service']
+  const web = containers.find(c => service(c) === 'web')
+  // wireNetworks takes it off this network right after the start, so one still on it was cut short in between.
+  if (!web || 'ddev_default' in web.NetworkSettings.Networks) return null
+  if (!services.every(name => containers.some(c => service(c) === name))) return null
+  if (!containers.every(c => c.State.Status === 'running' && (c.State.Health?.Status ?? 'healthy') === 'healthy')) return null
+  // Tools and work live in the web container, and a start can leave an add-on's as it is.
+  return new Date(web.Created)
 }
 
 export async function mountPresent(container: string, dest: string): Promise<boolean> {
@@ -479,7 +541,9 @@ export function parseExposeEnv(env: string): number[] {
 }
 
 // Any network shared between runs lets them reach each other; old overrides still join knecht-ingress.
-async function wireNetworks(sessionId: number): Promise<void> {
+export async function wireNetworks(sessionId: number): Promise<void> {
+  // A request during the start may have looked up the old containers.
+  forgetPreview(sessionId)
   const name = sessionSandboxName(sessionId)
   for (const container of [webContainerName(sessionId), `ddev-${name}-db`]) {
     for (const network of ['ddev_default', INGRESS_NETWORK]) {

@@ -35,20 +35,23 @@ export async function devServerOutput(sessionId: number, since: Date): Promise<s
   return all ?? ''
 }
 
+export async function devServerAnswers(sessionId: number): Promise<boolean> {
+  const ip = await resolvePreview(sessionId)
+  if (!ip) return false
+  try {
+    await fetch(`http://${ip}:${PREVIEW_FORWARD_PORT}/`, { signal: AbortSignal.timeout(POLL_MS), redirect: 'manual' })
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
 export async function waitForDevServer(sessionId: number, port: number, signal?: AbortSignal): Promise<void> {
   const deadline = Date.now() + DEV_SERVER_TIMEOUT_MS
   while (Date.now() < deadline) {
     signal?.throwIfAborted()
-    const ip = await resolvePreview(sessionId)
-    if (ip) {
-      try {
-        await fetch(`http://${ip}:${PREVIEW_FORWARD_PORT}/`, { signal: AbortSignal.timeout(POLL_MS), redirect: 'manual' })
-        return
-      }
-      catch {
-        // Not listening yet.
-      }
-    }
+    if (await devServerAnswers(sessionId)) return
     await sleep(POLL_MS, undefined, { signal })
   }
   throw new Error(`The dev server did not answer on port ${port} within ${DEV_SERVER_TIMEOUT_MS / 1000}s; check the boot log for its output.`)

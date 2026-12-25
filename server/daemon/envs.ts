@@ -9,13 +9,13 @@ import { gitProvider } from '#server/git'
 import { partialArchive, removePartialArchives, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
 import { configureSessionEnv } from '#server/daemon/ddev'
 import { archiveDbVolume, archivedDbVolume, cloneDbBase, removeArchivedDb, removeDbVolumes, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
-import { devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
+import { devServerAnswers, devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
 import { prepareSessionCheckout } from '#server/daemon/git'
 import { ensureWorkspaceUp, removeWorkspace, runOnCheckout } from '#server/daemon/workspace'
-import { envStackRunning, forgetPreview, removeEnvStack, runTag, startEnvStack, stopEnvStack, streamInSandbox } from '#server/daemon/sandbox'
+import { envStackRunning, forgetPreview, intactStackCreatedAt, removeEnvStack, runTag, sharedWebImage, stackWebImage, startEnvStack, stopEnvStack, streamInSandbox, toolsChangedAt, wireNetworks } from '#server/daemon/sandbox'
 import { warmPreviewCertificates } from '#server/utils/preview-certs'
 import { getProject } from '#server/stores/projects'
-import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, updateSession, touchSessionPreview } from '#server/stores/sessions'
+import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, sessionCutShortSince, updateSession, touchSessionPreview } from '#server/stores/sessions'
 import { getRunningSessionRun, listRunSessionIds, listSessionRunIds, sessionHasActiveRun } from '#server/stores/runs'
 import { archiveRunLogs } from '#server/utils/run-logs'
 import { lastSuccessfulSessionStep, listRunIdsWithRunningSteps } from '#server/stores/run-steps'
@@ -500,23 +500,38 @@ function lastBootStep(sessionId: number): { commands?: string } | null {
 }
 
 // No restart policy on containers (per-container policies leave a stack with
-// add-on services half-up), so every 'up' preview gets an unconditional `ddev start`.
+// add-on services half-up), so every 'up' preview that did not outlive the restart whole gets a `ddev start`.
 // A code session's workspace starts lazily on its next use.
-export function reconcileEnvStates(): Promise<void> {
+export async function reconcileEnvStates(): Promise<void> {
   const interrupted = listSessionsWithEnvOperation()
   const up = listSessionsInEnvState('up').filter(s => !s.envOperation)
   // Most recently used first: the preview cap holds across a restart, the rest wake on their next visit.
   const overCap = new Set(up.filter(s => s.tier === 'preview').slice(capacityLimits().maxRunningPreviews).map(s => s.id))
-  // Every mailbox is claimed before anything else can queue on it; the sessions still go one at a time.
-  let previous: Promise<void> = Promise.resolve()
-  for (const { id } of [...interrupted, ...up]) {
+  // Every mailbox is claimed before anything else can queue on it; all but the kept previews go one at a time.
+  let previous: Promise<unknown> = Promise.resolve()
+  for (const { id, tier, envOperation } of [...interrupted, ...up]) {
     const prior = previous
-    previous = inMailbox(id, null, async () => {
+    const turn = inMailbox(id, null, async () => {
+      if (tier === 'preview' && !envOperation && !overCap.has(id) && await keepPreview(id)) return
       await prior
       await reconcileSession(id, overCap.has(id))
     })
+    previous = Promise.allSettled([prior, turn])
   }
-  return previous
+  await previous
+}
+
+// `ddev start` recreates containers whose networks Knecht rewired, even when nothing else changed: only when it is needed.
+async function keepPreview(sessionId: number): Promise<boolean> {
+  const [createdAt, toolsChanged] = await Promise.all([intactStackCreatedAt(sessionId), toolsChangedAt()])
+  // What a cut short run or turn started may still work in the container.
+  if (!createdAt || createdAt <= toolsChanged || sessionCutShortSince(sessionId, createdAt)) return false
+  const webImage = stackWebImage(sessionId)
+  if (webImage && webImage !== await sharedWebImage().catch(() => null)) return false
+  // Not any earlier: a new ddev version replaces the network, which fails while Knecht is on it.
+  await wireNetworks(sessionId)
+  // ddev's health check does not cover the dev server.
+  return getSessionRow(sessionId)?.previewPort == null || devServerAnswers(sessionId)
 }
 
 async function reconcileSession(sessionId: number, overCap: boolean): Promise<void> {

@@ -1,16 +1,19 @@
 import type * as Sandbox from '#server/daemon/sandbox'
 import { notFaked, registerFake } from './registry'
 
-type Pure = 'WEB_PROJECT_DIR' | 'KNECHT_CONFIG_FILE' | 'SHARED_WEB_IMAGE_REPO' | 'DDEV_ENV' | 'STOP_TAGGED_SCRIPT' | 'webContainerName' | 'serviceContainerName' | 'runTag' | 'parseExposeEnv'
+type Pure = 'WEB_PROJECT_DIR' | 'KNECHT_CONFIG_FILE' | 'SHARED_WEB_IMAGE_REPO' | 'DDEV_ENV' | 'STOP_TAGGED_SCRIPT' | 'webContainerName' | 'serviceContainerName' | 'runTag' | 'parseExposeEnv' | 'intactSince' | 'holdStartsFor' | 'toolsChangedAt' | 'stackWebImage' | 'SANDBOX_BINARIES'
 
 export type SandboxEvent
-  = | { op: 'start' | 'stop' | 'remove' | 'forget-preview', sessionId: number }
+  = | { op: 'start' | 'stop' | 'remove' | 'forget-preview' | 'wire', sessionId: number }
     | { op: 'exec' | 'stream', sessionId: number, command: string, env?: Record<string, string> }
     | { op: 'container-exec' | 'container-stream', container: string, command: string, env?: Record<string, string> }
     | { op: 'is-running', sessionId: number }
 
 export const sandbox = registerFake({
   stacks: new Map<number, 'running' | 'stopped'>(),
+  createdAt: new Map<number, Date>(),
+  // The web container runs, but another part of the stack is gone, stopped or unhealthy.
+  halfUp: new Set<number>(),
   events: [] as SandboxEvent[],
   failing: new Set<string>(),
   previewIp: '127.0.0.1' as string | null,
@@ -20,6 +23,8 @@ export const sandbox = registerFake({
 
   reset() {
     this.stacks.clear()
+    this.createdAt.clear()
+    this.halfUp.clear()
     this.events = []
     this.failing.clear()
     this.previewIp = '127.0.0.1'
@@ -74,6 +79,8 @@ const fakes = {
   startEnvStack: (sessionId: number, _log?: (text: string) => void, signal?: AbortSignal) => effect({ op: 'start', sessionId }, () => {
     signal?.throwIfAborted()
     sandbox.stacks.set(sessionId, 'running')
+    sandbox.createdAt.set(sessionId, new Date())
+    sandbox.halfUp.delete(sessionId)
   }),
   stopEnvStack: (sessionId: number) => effect({ op: 'stop', sessionId }, () => {
     if (sandbox.isRunning(sessionId)) sandbox.stacks.set(sessionId, 'stopped')
@@ -82,6 +89,8 @@ const fakes = {
     sandbox.stacks.delete(sessionId)
   }),
   envStackRunning: (sessionId: number) => effect({ op: 'is-running', sessionId }, () => sandbox.isRunning(sessionId)),
+  intactStackCreatedAt: async (sessionId: number) => sandbox.isRunning(sessionId) && !sandbox.halfUp.has(sessionId) ? sandbox.createdAt.get(sessionId) ?? null : null,
+  wireNetworks: (sessionId: number) => effect({ op: 'wire', sessionId }, () => {}),
   forgetPreview: (sessionId: number) => {
     sandbox.events.push({ op: 'forget-preview', sessionId })
   },

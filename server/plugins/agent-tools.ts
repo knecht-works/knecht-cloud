@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { execa } from 'execa'
@@ -8,7 +8,7 @@ import { parse, stringify } from 'yaml'
 import { toolsDir } from '#server/utils/storage'
 import { readSandboxAsset } from '#server/utils/sandbox-assets'
 import { stageIde } from '#server/daemon/ide'
-import { ensureSharedWebImage, warmUpDdev } from '#server/daemon/sandbox'
+import { ensureSharedWebImage, holdStartsFor, SANDBOX_BINARIES, warmUpDdev } from '#server/daemon/sandbox'
 import { defineNitroPlugin } from 'nitropack/runtime'
 
 // Without this global config the first `ddev start` boots a router that collides
@@ -23,10 +23,12 @@ export default defineNitroPlugin(() => {
   }
   void warmUpDdev().then(ensureSharedWebImage).catch(e =>
     console.error('shared web image build failed:', (e as Error).message))
-  void stageAgentTools().catch(e =>
-    console.error('agent tools staging failed:', (e as Error).message))
-  void stageSandboxBinaries().catch(e =>
-    console.error('sandbox binaries staging failed:', (e as Error).message))
+  holdStartsFor(Promise.all([
+    stageAgentTools().catch(e =>
+      console.error('agent tools staging failed:', (e as Error).message)),
+    stageSandboxBinaries().catch(e =>
+      console.error('sandbox binaries staging failed:', (e as Error).message)),
+  ]))
   void stageIde().catch(e =>
     console.error('openvscode-server staging failed:', (e as Error).message))
 })
@@ -40,7 +42,6 @@ const OPENCODE_SHA256: Record<'arm64' | 'x64', string> = {
 }
 
 const SANDBOX_BIN_DIR = '/usr/local/lib/knecht'
-const SANDBOX_BINARIES = ['knecht-forward', 'knecht-run']
 
 const GLOBAL_CONFIG: Record<string, unknown> = {
   omit_containers: ['ddev-router', 'ddev-ssh-agent'],
@@ -108,13 +109,15 @@ export async function stageOpencode(tools: string, arch: string): Promise<void> 
   console.log(`opencode ${OPENCODE_VERSION} staged into`, opencode)
 }
 
-async function stageSandboxBinaries(): Promise<void> {
+export async function stageSandboxBinaries(from = SANDBOX_BIN_DIR): Promise<void> {
   const tools = toolsDir()
   await mkdir(tools, { recursive: true })
   // Writing into a binary a sandbox is running fails with ETXTBSY; a new inode leaves it alone.
   for (const name of SANDBOX_BINARIES) {
     const dest = join(tools, name)
-    await copyFile(join(SANDBOX_BIN_DIR, name), `${dest}.tmp`)
+    // Its date tells which containers were created with an older one.
+    if (existsSync(dest) && (await readFile(dest)).equals(await readFile(join(from, name)))) continue
+    await copyFile(join(from, name), `${dest}.tmp`)
     chmodSync(`${dest}.tmp`, 0o755)
     await rename(`${dest}.tmp`, dest)
   }
