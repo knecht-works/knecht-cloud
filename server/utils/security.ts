@@ -5,7 +5,7 @@ import type { Project, Trigger } from '#server/db/schema'
 import { liveTopics } from '#shared/utils/live-topics'
 import { ACTION_LABELS, securityChecks, type ProjectSecurity, type SecurityChecks, type SecurityPlanView } from '#shared/utils/security'
 import { getSettings } from '#server/utils/settings'
-import { refreshFramework } from '#server/utils/framework'
+import { refreshFramework, withKnownStack } from '#server/utils/framework'
 import { emitTopics } from '#server/utils/live'
 import { emptyInputs, type TriggerInputs } from '#server/utils/inputs'
 import { getProject, listProjects } from '#server/stores/projects'
@@ -62,7 +62,8 @@ export function projectChecks(project: Project): SecurityChecks {
   return securityChecks(project, getSettings())
 }
 
-async function makePlan(project: Project, force: boolean): Promise<ProjectPlan> {
+async function makePlan(requested: Project, force: boolean): Promise<ProjectPlan> {
+  const project = await withKnownStack(requested)
   const git = gitProvider(project)
   const checks = projectChecks(project)
   const ecosystems: Ecosystem[] = [...(checks.composer ? ['Packagist' as const] : []), ...(checks.npm ? ['npm' as const] : [])]

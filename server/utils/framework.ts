@@ -3,7 +3,7 @@ import type { Octokit } from 'octokit'
 import semver from 'semver'
 import { FRAMEWORKS } from '#shared/utils/frameworks'
 import type { DdevEnv, Project } from '#server/db/schema'
-import { setProjectMeta } from '#server/stores/projects'
+import { getProject, setProjectMeta } from '#server/stores/projects'
 import { detectEnv, parseDdevConfig, repoShipsDdevConfig, type ReadFile } from '#server/utils/env-detect'
 import { fetchFrameworkVersion, fetchPackageManager, repoReader } from '#server/utils/github'
 import { gitProvider } from '#server/git'
@@ -81,33 +81,36 @@ export async function resolveProjectMeta(
   }
 }
 
-const attemptedAt = new Map<number, number>()
-const RETRY_MS = 10 * 60_000
+const lookups = new Map<string, Promise<Project>>()
+const retryAt = new Map<number, number>()
+const RETRY_MS = 5 * 60_000
 
-export async function backfillFrameworks(projects: Project[]): Promise<void> {
-  const now = Date.now()
-  const missing = projects.filter(p =>
-    p.ddevEnv == null
-    && now - (attemptedAt.get(p.id) ?? 0) > RETRY_MS)
-  if (!missing.length) return
+// The project with its stack, looked up first if it is still unknown.
+export function withKnownStack(project: Project): Promise<Project> {
+  if (project.ddevEnv) return Promise.resolve(project)
+  const key = `${project.id}:${project.defaultBranch}`
+  const running = lookups.get(key)
+  if (running) return running
+  const lookup = refreshFramework(project).finally(() => lookups.delete(key))
+  lookups.set(key, lookup)
+  return lookup
+}
 
-  await Promise.all(missing.map(async (p) => {
-    attemptedAt.set(p.id, now)
-    try {
-      const meta = await gitProvider(p).projectMeta(p, p.defaultBranch)
-      setProjectMeta(p.id, meta)
-      Object.assign(p, meta)
-      attemptedAt.delete(p.id)
-    }
-    catch {
-      // Retried after the window.
-    }
-  }))
+export function backfillFrameworks(projects: Project[]): void {
+  for (const project of projects) {
+    if (project.ddevEnv || Date.now() < (retryAt.get(project.id) ?? 0)) continue
+    withKnownStack(project).then(
+      () => retryAt.delete(project.id),
+      () => retryAt.set(project.id, Date.now() + RETRY_MS),
+    )
+  }
 }
 
 // A run checking out the default branch is the moment an upgrade is known to have landed.
-export async function refreshFramework(project: Project): Promise<void> {
+export async function refreshFramework(project: Project): Promise<Project> {
   const meta = await gitProvider(project).projectMeta(project, project.defaultBranch)
-  if (meta.framework === project.framework && meta.frameworkVersion === project.frameworkVersion && isDeepStrictEqual(meta.ddevEnv, project.ddevEnv)) return
-  setProjectMeta(project.id, meta)
+  const current = getProject(project.id)
+  const known = current && meta.framework === current.framework && meta.frameworkVersion === current.frameworkVersion && isDeepStrictEqual(meta.ddevEnv, current.ddevEnv)
+  if (current?.defaultBranch === project.defaultBranch && !known) setProjectMeta(project.id, meta)
+  return { ...project, ...meta }
 }
