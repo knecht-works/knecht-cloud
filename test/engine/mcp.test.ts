@@ -86,4 +86,18 @@ describe('prepareMcp', () => {
     expect(setup.servers).toEqual({})
     expect(setup.notices).toEqual([expect.stringContaining('quote')])
   })
+
+  it('lists unavailable servers by name, not in the order they fail', async () => {
+    clearMcp()
+    const project = makeProject()
+    await withMcpServer('Bearer key', slow => withMcpServer('Bearer key', async (fast) => {
+      slow.delayMs = 100
+      insertMcpServer({ projectId: project.id, name: 'a-slow', url: slow.url })
+      insertMcpServer({ projectId: project.id, name: 'b-fast', url: fast.url })
+
+      const { notices } = await prepareMcp(project.id)
+
+      expect(notices).toEqual([expect.stringContaining('"a-slow"'), expect.stringContaining('"b-fast"')])
+    }))
+  })
 })
