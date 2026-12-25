@@ -195,8 +195,7 @@ export function applyTurnEvent(state: TurnState, event: OpencodeEvent, ctx: Turn
 
     case 'session.execution.interrupted':
       if (isRoot) {
-        state.rootRunning = false
-        finishTurn(state, { stopReason: 'cancelled' }, effects)
+        effects.push(...cancelTurn(state))
       }
       else {
         state.openChildren.delete(sid)
@@ -484,6 +483,27 @@ export function settleBackgroundGrace(state: TurnState): TurnEffect[] {
   if (state.settled || state.rootRunning || state.openChildren.size > 0) return []
   const effects: TurnEffect[] = []
   finishTurn(state, { stopReason: state.lastFinish }, effects)
+  return effects
+}
+
+export function cancelTurn(state: TurnState): TurnEffect[] {
+  if (state.settled) return []
+  const effects: TurnEffect[] = []
+  for (const [key, tool] of state.tools) {
+    if (tool.status !== 'pending' && tool.status !== 'in_progress') continue
+    const next: ToolState = { ...tool, status: 'failed', output: tool.output ?? 'Interrupted' }
+    state.tools.set(key, next)
+    emitTool(state, next, effects)
+  }
+  if (state.activeCompactionKey) {
+    effects.push({
+      type: 'item',
+      item: { key: state.activeCompactionKey, type: 'tool', kind: 'think', text: 'Compacting conversation', status: 'failed' },
+    })
+    state.activeCompactionKey = null
+  }
+  state.rootRunning = false
+  finishTurn(state, { stopReason: 'cancelled' }, effects)
   return effects
 }
 

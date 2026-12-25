@@ -16,6 +16,7 @@ import {
 import {
   applyRecoveredReply,
   applyTurnEvent,
+  cancelTurn,
   createTurnState,
   settleBackgroundGrace,
   settleRecoveredTurn,
@@ -118,6 +119,7 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
 
   const request = server.request
   const untilExit = server.untilExit
+  const interrupt = () => void request('POST', `/api/session/${encodeURIComponent(sessionId)}/interrupt`).catch(() => {})
 
   try {
     await untilExit(server.ensureEvents())
@@ -125,7 +127,12 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
       onEvent: (raw) => {
         activeTurn?.touch()
         const event = parseOpencodeEvent(raw)
-        if (event && event.type !== 'server.heartbeat') activeTurn?.apply(event)
+        if (!event || event.type === 'server.heartbeat') return
+        activeTurn?.apply(event)
+        if (!opts.signal.aborted) return
+        // opencode ignores an interrupt while the agent is idle: one that starts after the stop needs its own.
+        if (event.type === 'session.execution.started') interrupt()
+        activeTurn?.cancelSubagents()
       },
       onReconnect: () => {
         if (activeTurn) void recoverAfterReconnect(server, sessionId, activeTurn)
@@ -242,7 +249,8 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
       })
       activeTurn = runner
       const onAbort = () => {
-        void request('POST', `/api/session/${encoded}/interrupt`).catch(() => {})
+        interrupt()
+        runner.cancelSubagents()
       }
       opts.signal.addEventListener('abort', onAbort, { once: true })
       const cancelWatch = killAfterCancel(opts.signal, server)
@@ -278,6 +286,8 @@ export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
           }
         })
         const outcome = await untilExit(Promise.race([runner.done, cancelWatch.promise]))
+        // Subagents outlive a stopped or failed turn and wake its agent with their result; only the server's end stops them.
+        if (runner.state.openChildren.size) serverUnhealthy = true
         if (outcome.stopReason !== 'cancelled' && !opts.signal.aborted && !outcome.error) {
           await fetchUsage(sessionId, runner.state.lastStepTokens, turnReportedCost(runner.state))
         }
@@ -350,6 +360,11 @@ class RunningTurn {
 
   settleRecovered(): void {
     this.runEffects(settleRecoveredTurn(this.state))
+  }
+
+  // An idle main agent never answers the interrupt, so a cancel must not wait for it while subagents work.
+  cancelSubagents(): void {
+    if (this.state.openChildren.size) this.runEffects(cancelTurn(this.state))
   }
 
   fail(err: Error, unhealthy = false): void {

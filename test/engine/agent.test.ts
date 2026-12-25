@@ -33,7 +33,7 @@ vi.mock('#server/integrations/jira/api', async importOriginal => ({
 vi.mock('#server/utils/sandbox-assets', () => ({ readSandboxAsset: async () => Buffer.from('# Knecht sandbox instructions\n') }))
 
 const { startRun, cancelRun } = await import('#server/daemon/runner')
-const { startFollowup } = await import('#server/daemon/followups')
+const { cancelFollowupWork, startFollowup } = await import('#server/daemon/followups')
 const { updateSettings } = await import('#server/utils/settings')
 const { encrypt } = await import('#server/utils/crypto')
 const { setProjectAiSettings } = await import('#server/stores/project-ai-settings')
@@ -455,6 +455,56 @@ describe('follow-ups over opencode serve', () => {
       updateMcpServer(row.id, { secretsEnc: { Authorization: encrypt('Bearer revoked') } })
       expect(await serverPid()).not.toBe(pid)
     }))
+  })
+
+  async function stopTurn(run: { id: number, sessionId: number }, prompt: string) {
+    const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt }).returning().get()
+    const done = startFollowup(turn.id)
+    await vi.waitFor(() => expect(itemsOf(turn.id).some(i => i.text === 'sleep 600' || i.text === 'Read AGENTS.md')).toBe(true))
+    const stoppedAt = performance.now()
+    cancelFollowupWork({ sessionId: run.sessionId })
+    await done
+    return { items: itemsOf(turn.id), tookMs: performance.now() - stoppedAt }
+  }
+
+  async function serverPid(run: { id: number, sessionId: number }) {
+    const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
+    await startFollowup(turn.id)
+    return Number(itemsOf(turn.id).find(i => i.type === 'message')!.text.replace('pid: ', ''))
+  }
+
+  it.each([
+    ['while the main agent waits for it', 'ENDLESS_SUBAGENT'],
+    ['while the main agent works too', 'ENDLESS_SUBAGENT MAIN_BUSY'],
+    ['that opens only after the stop', 'ENDLESS_SUBAGENT OPENS_LATE'],
+  ])('ends a subagent %s at once and keeps the conversation', async (_, prompt) => {
+    const { run } = await runAi({})
+    const pid = await serverPid(run)
+    const conversation = getSessionRow(run.sessionId)!.agentSessionId
+
+    const { items, tookMs } = await stopTurn(run, prompt)
+    expect(tookMs).toBeLessThan(5_000)
+    expect(items.some(i => i.kind === 'subagent')).toBe(true)
+    expect(items.filter(i => i.status === 'pending' || i.status === 'in_progress')).toEqual([])
+    // Whatever survives here could still edit files or wake the stopped agent.
+    expect(() => process.kill(pid, 0)).toThrow()
+
+    expect(await serverPid(run)).not.toBe(pid)
+    expect(getSessionRow(run.sessionId)!.agentSessionId).toBe(conversation)
+  })
+
+  it('stops an agent that starts only after the stop', async () => {
+    const { run } = await runAi({})
+    const { items, tookMs } = await stopTurn(run, 'STARTS_LATE')
+    expect(tookMs).toBeLessThan(5_000)
+    expect(items.filter(i => i.status === 'in_progress')).toEqual([])
+  })
+
+  it('keeps the server warm when a turn without subagents is stopped', async () => {
+    const { run } = await runAi({})
+    const pid = await serverPid(run)
+    await stopTurn(run, 'HANG')
+    expect(await serverPid(run)).toBe(pid)
   })
 
   it('steers an actively running turn live via delivery=steer', async () => {

@@ -49,6 +49,17 @@ function replay(
 }
 
 describe('opencode SSE replay fixtures', () => {
+  it('leaves nothing in progress when the agent is interrupted', () => {
+    const { items, finished } = replay('ses_root', [
+      { type: 'session.execution.started', data: { sessionID: 'ses_root' } },
+      { type: 'session.tool.called', data: { sessionID: 'ses_root', id: 't1', name: 'shell', input: { command: 'sleep 600' } } },
+      { type: 'session.compaction.started', data: { sessionID: 'ses_root' } },
+      { type: 'session.execution.interrupted', data: { sessionID: 'ses_root' } },
+    ])
+    expect(finished).toEqual({ stopReason: 'cancelled' })
+    expect([...items.values()].map(i => 'status' in i && i.status)).toEqual(['failed', 'failed'])
+  })
+
   it('replays a background subagent: links child tools, waits for child completion, then settles on parent wake', () => {
     const frames = [
       { type: 'server.connected', data: {} },
