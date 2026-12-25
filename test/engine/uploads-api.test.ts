@@ -19,6 +19,7 @@ vi.mock('#server/daemon/db-base', async original => ({ ...await original<typeof 
 const { requireProject, setProjectDbState, updateProjectConfig } = await import('#server/stores/projects')
 const { projectDumpDir, projectSharedDir } = await import('#server/utils/storage')
 const dumpHandler = (await import('#server/api/projects/[id]/dump.post')).default
+const deleteHandler = (await import('#server/api/projects/[id]/dump.delete')).default
 const tablesHandler = (await import('#server/api/projects/[id]/dump/tables.get')).default
 const emptyHandler = (await import('#server/api/projects/[id]/dump/empty.post')).default
 const sharedHandler = (await import('#server/api/projects/[id]/shared.post')).default
@@ -155,6 +156,26 @@ describe('the check of an uploaded dump', () => {
     await upload(dumpHandler, path, MYSQL_DUMP)
     expect((await upload(dumpHandler, path, Buffer.from('PGDMP\x01\x0e\x00', 'latin1'))).status).toBe(422)
     expect(readFileSync(requireProject(project.id).dbDumpPath!, 'utf8')).toBe(MYSQL_DUMP)
+  })
+})
+
+describe('a dump uploaded again under the same name', () => {
+  it.each([
+    ['replaces the one in use', false],
+    ['becomes the dump when the old one is deleted during the upload', true],
+  ])('%s', async (_name, deleted) => {
+    const project = makeProject()
+    const path = `/projects/${project.id}/x?name=site.sql`
+    await upload(dumpHandler, path, 'CREATE TABLE old (id int);')
+    const importing = requireProject(project.id).dbBuild
+    await chunk(dumpHandler, path, 'CREATE ', 0, 15)
+    if (deleted) await callRoute(deleteHandler, { route: '/projects/:id/x', path, method: 'DELETE' })
+    expect((await chunk(dumpHandler, path, 'TABLE t;', 7, 15)).status).toBe(200)
+    const { dbDumpPath, dbBuild } = requireProject(project.id)
+    expect(readFileSync(dbDumpPath!, 'utf8')).toBe('CREATE TABLE t;')
+    expect(readdirSync(projectDumpDir(project.id))).toEqual(['site.sql'])
+    expect(dbBuild).toMatchObject({ from: 'dump' })
+    expect(dbBuild).not.toEqual(importing)
   })
 })
 
