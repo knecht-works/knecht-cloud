@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
-import type { Ecosystem, Notice, ProjectPlan, Release } from '@knecht-works/bote'
+import { affects, type Ecosystem, type Notice, type ProjectPlan, type Release } from '@knecht-works/bote'
 import { db, schema } from '#server/db'
 import { makeProject } from '../helpers/db'
 
@@ -38,6 +38,7 @@ vi.mock('@knecht-works/bote', async (importOriginal) => {
 const { planSecurity, projectSecurity, onNewSecurityIssues, onSecurityNotice, onDefaultBranchPush, securityInputs, PLAN_STALE_MS, replanStale } = await import('#server/utils/security')
 const { fireSecurityTriggers, createSecurityWorkflow } = await import('#server/utils/security-trigger')
 const { securitySummaries, getSecurityPlan, saveSecurityPlan } = await import('#server/stores/security-plans')
+const { deleteProjectCascade } = await import('#server/stores/projects')
 const { updateSettings } = await import('#server/utils/settings')
 
 function notice(id: string, name: string, fixed: string, ecosystem: Ecosystem = 'Packagist', severity: Notice['severity'] = 'high'): Notice {
@@ -142,9 +143,113 @@ describe('project security', () => {
     expect(reported.mock.calls[0]![2]).toEqual(['TWIG-1'])
 
     reported.mockClear()
+    fileShas.mockClear()
     onSecurityNotice(notices.at(-1)!)
+    await vi.waitFor(() => expect(fileShas).toHaveBeenCalled())
     await planSecurity(project)
     expect(reported).not.toHaveBeenCalled()
+  })
+
+  describe('a batch of notices', () => {
+    const storePlan = (projectId: number, plan: Partial<ProjectPlan>) =>
+      saveSecurityPlan(projectId, 'k', { lockfiles: [], problems: [], issues: [], actions: [], closable: [], installed: [], ignoreIds: [], seq: 1, ...plan }, new Date())
+    const php = (name: string, version: string) => ({ ecosystem: 'Packagist' as const, name, version })
+    const issue = (id: string) => ({ id, title: id, url: '', severity: 'high' as const })
+    const replanned = () => new Set(fileShas.mock.calls.map(([project]) => (project as { id: number }).id))
+
+    beforeEach(() => {
+      db.delete(schema.securityPlans).run()
+      fileShas.mockClear()
+    })
+
+    it('replans exactly the projects its notices affect one by one', async () => {
+      const signal = { ...notice('SIGNAL', 'acme/covered', '2.0.0'), kind: 'release_signal' as const }
+      const batch = [
+        notice('UNRELATED', 'acme/nobody', '9.0.0'),
+        notice('NEW', 'Acme/New', '2.0.0'),
+        { ...notice('WITHDRAWN', 'acme/withdrawn', '2.0.0'), withdrawn: true },
+        { ...notice('KNOWN-WITHDRAWN', 'acme/known', '2.0.0'), withdrawn: true },
+        notice('KNOWN-CHANGED', 'acme/known', '1.5.0'),
+        notice('IGNORED', 'acme/covered', '2.0.0'),
+        signal,
+        { ...notice('LOW-SIGNAL', 'acme/low', '2.0.0', 'Packagist', 'low'), kind: 'release_signal' as const },
+        notice('TWICE', 'acme/twice', '2.0.0'),
+        { ...notice('TWICE', 'acme/twice', '2.0.0'), withdrawn: true },
+      ]
+      const plans: Record<string, Partial<ProjectPlan>> = {
+        noMatch: { installed: [php('acme/other', '1.0.0')] },
+        affected: { installed: [php('acme/new', '1.0.0')] },
+        alreadyFixed: { installed: [php('acme/new', '2.0.0')] },
+        otherEcosystem: { installed: [{ ecosystem: 'npm', name: 'acme/new', version: '1.0.0' }] },
+        withdrawn: { installed: [php('acme/withdrawn', '1.0.0')] },
+        knownWithdrawn: { installed: [php('acme/known', '1.8.0')], issues: [issue('KNOWN-WITHDRAWN')] },
+        knownChanged: { installed: [php('acme/known', '1.8.0')], issues: [issue('KNOWN-CHANGED')] },
+        ignored: { installed: [php('acme/covered', '1.0.0')], ignoreIds: ['IGNORED', 'SIGNAL'] },
+        signalNextToIgnored: { installed: [php('acme/covered', '1.0.0')], ignoreIds: ['IGNORED'] },
+        lowSignal: { installed: [php('acme/low', '1.0.0')] },
+        twice: { installed: [php('acme/twice', '1.0.0')] },
+      }
+      const ids = Object.fromEntries(Object.entries(plans).map(([name, plan]) => {
+        const { id } = makeProject()
+        storePlan(id, plan)
+        return [name, id]
+      }))
+      const oneByOne = Object.keys(plans).filter((name) => {
+        const { plan } = getSecurityPlan(ids[name]!)!
+        return batch.some(n => plan.issues.some(i => i.id === n.id) || (!n.withdrawn && affects(plan, n)))
+      })
+      expect(oneByOne).toEqual(['affected', 'knownWithdrawn', 'knownChanged', 'signalNextToIgnored', 'twice'])
+
+      batch.forEach(onSecurityNotice)
+
+      const expected = new Set(oneByOne.map(name => ids[name]!))
+      await vi.waitFor(() => expect(replanned().size).toBeGreaterThanOrEqual(expected.size))
+      await new Promise(resolve => setTimeout(resolve, 200))
+      expect(replanned()).toEqual(expected)
+    })
+
+    it('skips a project deleted before the batch is handled and still replans the others', async () => {
+      const deleted = makeProject()
+      const kept = makeProject()
+      for (const { id } of [deleted, kept]) storePlan(id, { installed: [php('acme/new', '1.0.0')] })
+
+      onSecurityNotice(notice('NEW', 'acme/new', '2.0.0'))
+      deleteProjectCascade(deleted.id, [])
+
+      await vi.waitFor(() => expect(replanned()).toEqual(new Set([kept.id])))
+    })
+
+    it('does not move the stored seq before the project is planned again, so a restart replays the notices', async () => {
+      const { id } = makeProject()
+      storePlan(id, { installed: [php('acme/new', '1.0.0')], seq: 1 })
+      notices.push({ ...notice('NEW', 'acme/new', '2.0.0'), seq: 2 })
+
+      onSecurityNotice(notices.at(-1)!)
+      expect(getSecurityPlan(id)!.plan.seq).toBe(1)
+
+      await vi.waitFor(() => expect(getSecurityPlan(id)!.plan.seq).toBe(2))
+    })
+
+    it('keeps the server responsive through a backlog', async () => {
+      const installed = Array.from({ length: 1500 }, (_, i) => php(`acme/package-${i}`, '1.0.0'))
+      const projects = Array.from({ length: 10 }, () => makeProject())
+      for (const { id } of projects) storePlan(id, { installed })
+      const backlog = Array.from({ length: 1000 }, (_, i) => notice(`N-${i}`, `acme/unrelated-${i}`, '2.0.0'))
+      backlog.push(notice('LAST', 'acme/package-1499', '2.0.0'))
+
+      let longest = 0
+      let last = performance.now()
+      const tick = setInterval(() => {
+        longest = Math.max(longest, performance.now() - last)
+        last = performance.now()
+      }, 5)
+      backlog.forEach(onSecurityNotice)
+      await vi.waitFor(() => expect(replanned().size).toBe(projects.length), { timeout: 15_000 })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      clearInterval(tick)
+      // One notice at a time took seconds here; the wide limit only leaves room for a busy machine.
+      expect(longest).toBeLessThan(1000)
+    })
   })
 
   it('reports a new notice whatever asked for the plan, but not an issue a lockfile change brought', async () => {
