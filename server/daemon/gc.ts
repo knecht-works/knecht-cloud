@@ -291,8 +291,9 @@ export interface ImageKeep {
 export function staleImages(images: string[], keep: ImageKeep): string[] {
   return images.filter((image) => {
     const [repo = '', tag = ''] = image.split(':')
-    if (!repo.startsWith('ddev/') && repo !== 'knecht-workspace' && repo !== SHARED_WEB_IMAGE_REPO) return false
-    const current = repo === SHARED_WEB_IMAGE_REPO ? keep.sharedWebTag : keep.ddevTag
+    if (!repo.startsWith('ddev/') && repo !== 'postgres' && repo !== 'knecht-workspace' && repo !== SHARED_WEB_IMAGE_REPO) return false
+    // ddev builds on the official postgres image, whose tag names no ddev version.
+    const current = repo === 'postgres' ? null : repo === SHARED_WEB_IMAGE_REPO ? keep.sharedWebTag : keep.ddevTag
     const session = /-knecht-run-(\d+)-built$/.exec(tag)
     // The next start builds the session's image for the current version anyway.
     if (session) return !keep.sessions.has(Number(session[1])) || (!!current && !tag.startsWith(`${current}-`))

@@ -41,6 +41,20 @@ describe('staleImages', () => {
     ])
   })
 
+  it('drops the postgres images built for deleted sessions and finished database builds, never postgres itself', () => {
+    expect(staleImages([
+      'postgres:17',
+      'postgres:17-knecht-run-216-built',
+      'postgres:17-knecht-run-9-built',
+      'postgres:17-knecht-base-3-old-built',
+      'postgres:17-knecht-base-31-live-built',
+      'postgres:17-other-project-built',
+    ], keep)).toEqual([
+      'postgres:17-knecht-run-9-built',
+      'postgres:17-knecht-base-3-old-built',
+    ])
+  })
+
   it('leaves the shared web images alone while the current one is unknown', () => {
     expect(staleImages(['knecht-web:v1.25.2-old'], { ...keep, sharedWebTag: null })).toEqual([])
   })
