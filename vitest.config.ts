@@ -17,6 +17,7 @@ export const alias = {
 
 export default defineConfig({
   test: {
+    globalSetup: ['test/helpers/temp-root.ts'],
     projects: [
       {
         resolve: { alias },
