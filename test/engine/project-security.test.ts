@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { affects, type Ecosystem, type Notice, type ProjectPlan, type Release } from '@knecht-works/bote'
 import { db, schema } from '#server/db'
-import { makeProject } from '../helpers/db'
+import { makeProject as makeUnknownProject } from '../helpers/db'
 
 let files: Record<string, string> = {}
 const readFile = vi.fn(async (_: unknown, path: string) => files[path] ?? null)
@@ -61,6 +61,11 @@ function notice(id: string, name: string, fixed: string, ecosystem: Ecosystem = 
     seq: notices.length + 1,
   }
 }
+
+const makeProject = (overrides: Parameters<typeof makeUnknownProject>[0] = {}) => makeUnknownProject({
+  ddevEnv: { webserver: null, phpVersion: '8.3', dbType: null, dbVersion: null, nodeVersion: null, packageManager: null },
+  ...overrides,
+})
 
 function craftProject() {
   files['composer.json'] = JSON.stringify({ require: { 'craftcms/cms': '^5.0' } })

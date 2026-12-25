@@ -9,10 +9,10 @@ import { getSettings } from '#server/utils/settings'
 import { securityChecks } from '#shared/utils/security'
 import { defineEventHandler } from 'h3'
 
-export default defineEventHandler(async () => {
+export default defineEventHandler(() => {
   const projects = listProjects()
 
-  await backfillFrameworks(projects)
+  backfillFrameworks(projects)
   const settings = getSettings()
   const byId = new Map(projects.map(p => [p.id, p]))
   const security = securitySummaries((id) => {
