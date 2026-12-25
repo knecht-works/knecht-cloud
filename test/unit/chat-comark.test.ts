@@ -3,6 +3,7 @@ import { createSSRApp, h, Suspense } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 vi.mock('~/components/chat/Image.vue', () => ({ default: { render: () => null } }))
+vi.mock('~/components/chat/Code', () => ({ default: { render: () => null } }))
 
 const ChatComark = (await import('~/components/chat/Comark')).default
 
