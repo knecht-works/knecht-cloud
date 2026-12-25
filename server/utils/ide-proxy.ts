@@ -1,9 +1,10 @@
-import { request as httpRequest } from 'node:http'
+import { request as httpRequest, type ServerResponse } from 'node:http'
 import type { H3Event } from 'h3'
 import { devServerIsPreview } from '#server/daemon/ddev'
 import { PREVIEW_FORWARD_PORT, stripPreviewPrefix, parsePreviewHost } from '#shared/utils/preview-host'
 import { devServerCorsOrigin, looksLikeDevServerLabel, verifyDevServerLabel } from '#server/utils/dev-origin'
 import { IDE_DEFAULT_SETTINGS, IDE_PORT, withIdeTokenCookie } from '#server/daemon/ide'
+import { shareIdeScripts } from '#server/utils/ide-scripts'
 import { forgetPreview } from '#server/daemon/sandbox'
 import { resolveSessionContainerIp, sessionContainer } from '#server/daemon/session-sandbox'
 import { clientGone } from '#server/utils/http'
@@ -27,7 +28,14 @@ export function proxyRunIde(event: H3Event, sessionId: number, visitor: PreviewV
     container: sessionContainer(sessionId),
     port: IDE_PORT,
     cookie: header => withIdeTokenCookie(header, sessionId),
-    html: injectIdeDefaults,
+    html: (html, res) => {
+      const csp = res.getHeader('content-security-policy')
+      const page = injectIdeDefaults(html)
+      if (typeof csp !== 'string') return page
+      const shared = shareIdeScripts({ html: page, csp }, stripPreviewPrefix(event.node.req.headers.host ?? ''), event.node.req.headers.cookie)
+      res.setHeader('content-security-policy', shared.csp)
+      return shared.html
+    },
     notRunning: 'The IDE is not running. Open it from the run page.',
   })
 }
@@ -44,7 +52,7 @@ interface ContainerTarget {
   container: string
   port: number
   cookie?: (header: string | undefined) => string | undefined
-  html?: (html: string) => string
+  html?: (html: string, res: ServerResponse) => string
   notRunning: string
 }
 
@@ -91,7 +99,7 @@ async function proxyToContainer(event: H3Event, sessionId: number, visitor: Prev
         const chunks: Buffer[] = []
         up.on('data', (c: Buffer) => chunks.push(c))
         up.on('end', () => {
-          const body = Buffer.from(target.html!(Buffer.concat(chunks).toString('utf8')), 'utf8')
+          const body = Buffer.from(target.html!(Buffer.concat(chunks).toString('utf8'), res), 'utf8')
           res.setHeader('content-length', String(body.byteLength))
           res.end(body)
           resolve()
