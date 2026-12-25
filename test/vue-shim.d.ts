@@ -4,3 +4,9 @@ declare module '*.vue' {
   const component: DefineComponent
   export default component
 }
+
+declare module '#components' {
+  import type { DefineComponent } from 'vue'
+
+  export const ProsePre: DefineComponent
+}
