@@ -62,8 +62,6 @@ jobs:
           build-args: |
             KNECHT_VERSION=${{ github.ref_name }}
           tags: ghcr.io/knecht-works/knecht-cloud:${{ github.ref_name }}-${{ matrix.arch }}
-          cache-from: type=gha,scope=${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
 
   release:
     needs: build
