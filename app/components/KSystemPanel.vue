@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useSystemInfo } from '~/composables/useSystemInfo'
-import { useFetch, $fetch, setInterval } from '#imports'
+import { $fetch, setInterval } from '#imports'
 import { computed, onUnmounted, ref } from 'vue'
 import { timeAgo, type RunStatusMeta } from '~/utils/dashboard'
 import { formatBytes } from '#shared/utils/bytes'
@@ -25,7 +25,6 @@ const CONTAINER_STATUS: Record<ContainerStatus, RunStatusMeta> = {
   paused: { dot: 'neutral', text: 'var(--text-muted)', label: 'Paused' },
 }
 
-const { data: changelog, status: changelogStatus } = useFetch('/api/system/releases', { lazy: true })
 const FULL_CHANGELOG_URL = 'https://github.com/knecht-works/knecht-cloud/releases'
 
 const expanded = ref<Record<string, boolean>>({})
@@ -66,7 +65,7 @@ const COLUMNS = [
 ]
 const GRID = 'grid grid-cols-[minmax(0,1fr)_4rem_1rem] items-center gap-x-3 @lg:grid-cols-[minmax(0,1fr)_6rem_4rem_1rem] @lg:gap-x-6'
 
-const newReleases = computed(() => (changelog.value?.releases.filter(r => r.isNew) ?? []).map((rel) => {
+const newReleases = computed(() => (data.value?.version.newReleases ?? []).map((rel) => {
   const lines = notesLines(rel.notes)
   const changes = lines.filter(l => l.kind === 'item' || l.kind === 'title')
   return { ...rel, lines, changes: changes.length, preview: changes[0]?.text ?? 'No notes.' }
@@ -129,19 +128,14 @@ async function runUpdate() {
       </template>
 
       <div
-        v-if="status === 'pending'"
-        class="text-sm text-dimmed"
+        v-if="!data"
+        class="text-sm"
+        :class="error ? 'text-error' : 'text-dimmed'"
       >
-        Loading system info…
+        {{ error ? error.message : 'Loading system info…' }}
       </div>
       <div
-        v-else-if="error"
-        class="text-sm text-error"
-      >
-        {{ error.message }}
-      </div>
-      <div
-        v-else-if="data"
+        v-else
         class="grid grid-cols-1 gap-x-8 gap-y-5 lg:grid-cols-2"
       >
         <div>
@@ -268,13 +262,7 @@ async function runUpdate() {
       >
         Still updating. Check `docker logs knecht-updater` on the server.
       </p>
-      <p
-        v-if="changelogStatus === 'pending'"
-        class="text-sm text-muted"
-      >
-        Loading changelog…
-      </p>
-      <KEmptyState v-else-if="!newReleases.length">
+      <KEmptyState v-if="!newReleases.length">
         Up to date. Nothing to install.
       </KEmptyState>
       <KTable

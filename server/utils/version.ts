@@ -46,9 +46,14 @@ export function isNewerVersion(candidate: string, current: string): boolean {
   return cur !== null && semver.valid(candidate) !== null && semver.gt(candidate, cur)
 }
 
+export async function newerReleases(prereleases = false): Promise<Release[]> {
+  return (await listReleases(prereleases))
+    .filter(r => isNewerVersion(r.tag, currentVersion()))
+    .sort((a, b) => semver.rcompare(a.tag, b.tag))
+}
+
 export async function availableUpdate(prereleases = false): Promise<string | null> {
-  const newest = semver.rsort((await listReleases(prereleases)).map(r => r.tag))[0]
-  return newest && isNewerVersion(newest, currentVersion()) ? newest : null
+  return (await newerReleases(prereleases))[0]?.tag ?? null
 }
 
 export function clearVersionCache(): void {
