@@ -51,10 +51,27 @@ export function dispatchRuns(): void {
     if (busy.has(sessionId)) continue
     busy.add(sessionId)
     activeFollowups.set(id, sessionId)
-    startFollowup(id).finally(() => {
-      activeFollowups.delete(id)
-      dispatchRuns()
-    })
+    void runFollowup(id, () => activeFollowups.delete(id))
     capacity--
   }
+}
+
+// A message to an idle session with a running env starts even without a free slot, and takes none.
+export function startFollowupNow(id: number): void {
+  void runFollowup(id)
+}
+
+async function runFollowup(id: number, release?: () => void): Promise<void> {
+  try {
+    await startFollowup(id)
+  }
+  catch (e) {
+    // Its row may still be queued: dispatching again right here would retry it in an endless loop.
+    console.error(`[dispatcher] follow-up ${id} failed to start or finish:`, e)
+    return
+  }
+  finally {
+    release?.()
+  }
+  dispatchRuns()
 }
