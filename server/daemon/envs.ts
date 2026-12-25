@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execa } from 'execa'
 import ignore from 'ignore'
@@ -6,7 +6,7 @@ import type { NewSession, Project, Session } from '#server/db/schema'
 import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
 import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
-import { partialArchive, removePartialArchives, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
+import { partialArchive, removePartialArchives, removeTree, replaceFile, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
 import { configureSessionEnv } from '#server/daemon/ddev'
 import { archiveDbVolume, archivedDbVolume, cloneDbBase, removeArchivedDb, removeDbVolumes, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
 import { devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
@@ -551,7 +551,7 @@ async function finishInterrupted(sessionId: number, operation: EnvTransition): P
   try {
     if (operation === 'expiring') {
       await teardownSession(sessionId)
-      rmSync(sessionArchiveDir(sessionId), { recursive: true, force: true })
+      await removeTree(sessionArchiveDir(sessionId))
       tryEnvEvent(sessionId, 'expire')
     }
     else if (operation === 'archiving') {
@@ -739,11 +739,11 @@ async function snapshotCheckout(sessionId: number): Promise<void> {
   const excludes = ['.knecht', ...regenerableIgnoredDirs(dir)].map(name => `--exclude=${anchor}${name}`)
   const partial = partialArchive(archiveDir, 'checkout.tar.gz')
   await execa('tar', ['-czf', partial, ...excludes, '-C', dir, '.'])
-  renameSync(partial, join(archiveDir, 'checkout.tar.gz'))
+  replaceFile(partial, join(archiveDir, 'checkout.tar.gz'))
   if (existsSync(join(dir, '.knecht'))) {
     const statePartial = partialArchive(archiveDir, 'knecht-state.tar.gz')
     await execa('tar', ['-czf', statePartial, '-C', dir, '.knecht'])
-    renameSync(statePartial, join(archiveDir, 'knecht-state.tar.gz'))
+    replaceFile(statePartial, join(archiveDir, 'knecht-state.tar.gz'))
   }
 }
 
@@ -776,7 +776,7 @@ export async function reapExpiredArchives(): Promise<void> {
         if (!stillIn(id, 'archived')) return
         // A failed restore can leave an unpacked checkout behind.
         await teardownSession(id)
-        rmSync(sessionArchiveDir(id), { recursive: true, force: true })
+        await removeTree(sessionArchiveDir(id))
         envEvent(id, 'expire')
       })
     }
@@ -802,12 +802,12 @@ export async function deleteEnv(sessionId: number): Promise<void> {
   abortOperation(sessionId)
   await mailboxDrained(sessionId)
   await teardownSession(sessionId)
-  rmSync(sessionArchiveDir(sessionId), { recursive: true, force: true })
+  await removeTree(sessionArchiveDir(sessionId))
 }
 
 export async function teardownSession(sessionId: number): Promise<void> {
   await closeSessionOpencodeServer(sessionId).catch(() => {})
   await removeEnvStack(sessionId)
   await removeWorkspace(sessionId)
-  rmSync(sessionCheckoutDir(sessionId), { recursive: true, force: true })
+  await removeTree(sessionCheckoutDir(sessionId))
 }

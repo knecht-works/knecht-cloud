@@ -604,6 +604,29 @@ describe('archive and restore', () => {
     expect(git(dir, '-c', 'core.fsmonitor=false', 'rev-parse', 'HEAD')).toBe(head)
   })
 
+  it('serves others while a big checkout is removed, and a restore asked for meanwhile waits for it', async () => {
+    const { session, dir } = stoppedCheckout('/vendor\n/node_modules\n')
+    const packages = 150
+    for (let p = 0; p < packages; p++) {
+      const pkg = join(dir, 'node_modules', `p${p}`)
+      mkdirSync(pkg, { recursive: true })
+      for (let f = 0; f < 30; f++) writeFileSync(join(pkg, `${f}.js`), '')
+    }
+    const archived = archiveEnv(session.id)
+    // Only reachable while the removal runs outside the event loop.
+    await vi.waitFor(() => {
+      const left = readdirSync(join(dir, 'node_modules')).length
+      expect(left).toBeGreaterThan(0)
+      expect(left).toBeLessThan(packages)
+    }, { interval: 1, timeout: 20_000 })
+    const restored = reviveEnv(session.id)
+    await archived
+    await restored
+    expect(getSessionRow(session.id).envState).toBe('up')
+    expect(readFileSync(join(dir, 'tracked.txt'), 'utf8')).toBe('v1\n')
+    expect(existsSync(join(dir, 'node_modules'))).toBe(false)
+  })
+
   it('keeps a vendor folder that git tracks even when .gitignore lists it', async () => {
     const { session, dir } = stoppedCheckout('/vendor\n')
     git(dir, 'add', '-f', 'vendor/lib.php')

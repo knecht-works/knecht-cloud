@@ -1,4 +1,5 @@
-import { createWriteStream, mkdirSync, rmSync } from 'node:fs'
+import { createWriteStream, mkdirSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { openPromise as openZip, type Entry, type ZipFile } from 'yauzl'
@@ -99,7 +100,7 @@ export default defineEventHandler(async (event) => {
     written = await unpackSharedZip(zipPath, dir)
   }
   finally {
-    rmSync(zipPath, { force: true })
+    await rm(zipPath, { force: true })
   }
 
   // The bind mount is declared at boot, so envs that were up before the folder existed lack it.
