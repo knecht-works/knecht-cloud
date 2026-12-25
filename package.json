@@ -13,7 +13,7 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
-    "lint": "eslint .",
+    "lint": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
     "test:watch": "vitest",
