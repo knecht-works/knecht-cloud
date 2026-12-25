@@ -1,5 +1,5 @@
 {
   "extends": "../.nuxt/tsconfig.server.json",
-  "compilerOptions": { "noEmit": true },
+  "compilerOptions": { "noEmit": true, "incremental": true, "tsBuildInfoFile": "../.nuxt/cache/typecheck/tsconfig.test.tsbuildinfo" },
   "include": ["../.nuxt/types/nitro*.d.ts", "../shared/**/*.d.ts", "../server/**/*.d.ts", "./**/*.ts"]
 }
