@@ -40,6 +40,18 @@ describe('reconcileEnvStates', () => {
     expect(sandbox.ops(broken.sessionId)).toContain('forget-preview')
   })
 
+  it('leaves no containers running for an env whose start fails halfway', async () => {
+    const run = makeSessionInState('up')
+    sandbox.around = async (event, apply) => {
+      const result = await apply()
+      if (event.op === 'start') throw new Error('web container never became healthy')
+      return result
+    }
+    await reconcileEnvStates()
+    expect(getSessionRow(run.sessionId).envState).toBe('stopped')
+    expect(sandbox.isRunning(run.sessionId)).toBe(false)
+  })
+
   it.each(['booting', 'rebooting', 'stopping'] as const)('stops a session the daemon left %s', async (operation) => {
     const run = makeSessionInState('up', 'code', operation)
     sandbox.stacks.set(run.sessionId, 'running')
