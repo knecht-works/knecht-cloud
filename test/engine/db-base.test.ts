@@ -289,6 +289,40 @@ describe('startDbBaseBuild', () => {
     expect(builderMysqlDir[0]!['case.cnf']).toContain('lower_case_table_names = 1')
   })
 
+  const shrink = (c: string) => c.includes('innodb_log_file_size')
+
+  it('shrinks the redo log right before the database stops for good, so no session copies it', async () => {
+    const project = projectWithDump()
+    startDbBaseBuild(project.id)
+    const builder = builderOf(project.id)
+    expect((await settled(project.id)).dbBase).toMatchObject({ volume: `${builder}-mariadb` })
+    const stop = commands.indexOf(`docker stop --time 3600 ddev-${builder}-db`)
+    expect(stop).toBeGreaterThan(0)
+    expect(shrink(commands[stop - 1]!)).toBe(true)
+  })
+
+  it('keeps the base when the redo log cannot be shrunk', async () => {
+    const project = projectWithDump()
+    startDbBaseBuild(project.id)
+    const first = builderOf(project.id)
+    await settled(project.id)
+    const command = commands.find(shrink)!
+    await new Promise(resolve => setTimeout(resolve, 2))
+    startDbBaseBuild(project.id)
+    const builder = builderOf(project.id)
+    failing.add(command.replace(first, builder))
+    expect(await settled(project.id)).toMatchObject({ dbBuild: null, dbBase: { volume: `${builder}-mariadb` } })
+    expect(commands).toContain(command.replace(first, builder))
+  })
+
+  it('leaves PostgreSQL alone, which has no such log', async () => {
+    const project = projectWithDump()
+    updateProjectConfig(project.id, { ddevEnv: { ...project.ddevEnv!, dbType: 'postgres', dbVersion: '17' } })
+    startDbBaseBuild(project.id)
+    expect((await settled(project.id)).dbBase).toMatchObject({ database: 'postgres:17' })
+    expect(commands.some(shrink)).toBe(false)
+  })
+
   it('records why a build failed and removes what it started', async () => {
     const project = projectWithDump()
     failing.add('ddev import-db')
