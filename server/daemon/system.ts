@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { availableParallelism, release } from 'node:os'
 import { execa } from 'execa'
-import { availableUpdate, currentVersion } from '#server/utils/version'
+import { currentVersion, newerReleases, type Release } from '#server/utils/version'
 import { getSettings } from '#server/utils/settings'
 
 export type ContainerStatus = 'running' | 'healthy' | 'starting' | 'unhealthy' | 'restarting' | 'paused'
@@ -15,7 +15,7 @@ export interface SystemInfo {
   dockerVersion: string
   ddevVersion: string | null
   hostContainers: HostContainer[]
-  version: { current: string, latest: string | null, updateAvailable: boolean }
+  version: { current: string, latest: string | null, updateAvailable: boolean, newReleases: Release[] }
   host: { cpus: number, kernel: string, swapBytes: number | null, startedAt: string }
 }
 
@@ -42,7 +42,7 @@ export function parseHostContainers(stdout: string): HostContainer[] {
 }
 
 export async function getSystemInfo(): Promise<SystemInfo> {
-  const [dockerVersion, ddevVersion, hostContainers, latest, swap] = await Promise.all([
+  const [dockerVersion, ddevVersion, hostContainers, newReleases, swap] = await Promise.all([
     execa('docker', ['version', '--format', '{{.Server.Version}}'])
       .then(r => r.stdout.trim() || 'unknown')
       .catch(() => 'not available'),
@@ -52,14 +52,16 @@ export async function getSystemInfo(): Promise<SystemInfo> {
     execa('docker', ['ps', '--format', '{{.Names}}\t{{.State}}\t{{.Status}}'])
       .then(r => parseHostContainers(String(r.stdout)))
       .catch(() => []),
-    availableUpdate(getSettings().prereleaseUpdates),
+    newerReleases(getSettings().prereleaseUpdates),
     swapBytes(),
   ])
 
+  const latest = newReleases[0]?.tag ?? null
   const version = {
     current: currentVersion(),
     latest,
     updateAvailable: latest !== null,
+    newReleases,
   }
 
   const host = { cpus: availableParallelism(), kernel: release(), swapBytes: swap, startedAt }
