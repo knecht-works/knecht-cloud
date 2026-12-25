@@ -82,8 +82,8 @@ function envName(serverName: string, index: number): string {
 
 // An unreachable server is left out: opencode would otherwise wait for it on every start.
 export async function prepareMcp(projectId: number): Promise<McpSetup> {
-  const setup: McpSetup = { servers: {}, env: {}, notices: [] }
-  await Promise.all(effectiveMcpServers(projectId).map(async (row) => {
+  const setups = await Promise.all(effectiveMcpServers(projectId).map(async (row) => {
+    const setup: McpSetup = { servers: {}, env: {}, notices: [] }
     try {
       const url = mcpServerUrl(row)
       const headers = await mcpHeaders(row)
@@ -104,6 +104,12 @@ export async function prepareMcp(projectId: number): Promise<McpSetup> {
     catch (e) {
       setup.notices.push(`The MCP server "${row.name}" is unavailable, so this turn runs without it: ${(e as Error).message}`)
     }
+    return setup
   }))
-  return setup
+  // Merged in list order, not as the probes finish: another order in opencode.json restarts the warm agent server.
+  return {
+    servers: Object.assign({}, ...setups.map(s => s.servers)),
+    env: Object.assign({}, ...setups.map(s => s.env)),
+    notices: setups.flatMap(s => s.notices),
+  }
 }

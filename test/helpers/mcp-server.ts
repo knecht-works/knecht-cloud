@@ -34,16 +34,20 @@ async function listen(handler: (req: IncomingMessage, res: ServerResponse, origi
   }
 }
 
-export async function withMcpServer(authorization: string | null, fn: (server: TestMcpServer) => Promise<void>): Promise<void> {
-  const authorizations: string[] = []
+export async function withMcpServer(authorization: string | null, fn: (server: TestMcpServer & { delayMs: number }) => Promise<void>): Promise<void> {
+  const server = { url: '', authorizations: [] as string[], delayMs: 0 }
   await listen(async (req, res) => {
-    authorizations.push(req.headers.authorization ?? '')
+    server.authorizations.push(req.headers.authorization ?? '')
+    await new Promise(resolve => setTimeout(resolve, server.delayMs))
     if (authorization !== null && req.headers.authorization !== authorization) {
       res.statusCode = 401
       return res.end()
     }
     await serveMcp(req, res)
-  }, origin => fn({ url: `${origin}/mcp`, authorizations }))
+  }, (origin) => {
+    server.url = `${origin}/mcp`
+    return fn(server)
+  })
 }
 
 export interface TestOAuthMcpServer extends TestMcpServer {
