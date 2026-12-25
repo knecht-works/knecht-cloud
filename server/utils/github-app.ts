@@ -1,7 +1,35 @@
-import type { Octokit } from 'octokit'
-import { App } from 'octokit'
+import { createError } from 'h3'
+import { App, Octokit } from 'octokit'
 import { githubAppCredentials } from '#server/utils/github-credentials'
 import { ofetch } from 'ofetch'
+
+// GitHub ends a request itself after 10 s, so this much silence means that no answer is coming.
+const SILENCE_MS = 15_000
+
+// Octokit has no timeout, and a request without an answer holds one of the 10 places all repositories share.
+async function fetchUnlessSilent(url: string, init: RequestInit): Promise<Response> {
+  const silence = new AbortController()
+  const timer = setTimeout(() => {
+    const error = createError({ statusCode: 504, statusMessage: `GitHub sent nothing for ${SILENCE_MS / 1000} seconds` })
+    // Octokit repeats a request that failed, a comment too, unless the error is an AbortError.
+    silence.abort(Object.assign(error, { name: 'AbortError' }))
+  }, SILENCE_MS)
+  try {
+    const response = await fetch(url, { ...init, signal: AbortSignal.any([silence.signal, ...init.signal ? [init.signal] : []]) })
+    if (!response.body) return response
+    // Read here, because Octokit takes a body that breaks off for a complete one.
+    const chunks: Uint8Array[] = []
+    for await (const chunk of response.body) {
+      chunks.push(chunk)
+      timer.refresh()
+    }
+    // Octokit's paging needs the url, which a new Response leaves empty.
+    return Object.defineProperty(new Response(Buffer.concat(chunks), response), 'url', { value: response.url })
+  }
+  finally {
+    clearTimeout(timer)
+  }
+}
 
 let cachedApp: App | null = null
 let cachedForAppId: string | null = null
@@ -14,7 +42,7 @@ function getApp(): App {
     )
   }
   if (cachedApp && cachedForAppId === creds.appId) return cachedApp
-  cachedApp = new App({ appId: creds.appId, privateKey: creds.privateKey })
+  cachedApp = new App({ appId: creds.appId, privateKey: creds.privateKey, Octokit: Octokit.defaults({ request: { fetch: fetchUnlessSilent } }) })
   cachedForAppId = creds.appId
   return cachedApp
 }
