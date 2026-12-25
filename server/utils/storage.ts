@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
+import { execa } from 'execa'
 
 export function dataDir(): string {
   return resolve(process.env.KNECHT_DATA_DIR || '.data')
@@ -40,7 +42,39 @@ export function partialArchive(dir: string, name: string): string {
 export function removePartialArchives(dir: string): void {
   if (!existsSync(dir)) return
   for (const name of readdirSync(dir)) {
-    if (name.endsWith('.partial')) rmSync(join(dir, name), { force: true })
+    if (name.endsWith('.partial')) removeFile(join(dir, name))
+  }
+}
+
+// A child process: node's own removal of tens of thousands of files keeps every other request waiting.
+export async function removeTree(path: string): Promise<void> {
+  const result = await execa('rm', ['-rf', '--', path], { reject: false })
+  // rm names every file it could not remove, which can be thousands of lines.
+  if (result.failed) throw new Error(result.stderr.split('\n')[0] || result.shortMessage)
+}
+
+export function removeFile(path: string): void {
+  freeLater(path, () => rmSync(path, { force: true }))
+}
+
+export function replaceFile(from: string, to: string): void {
+  freeLater(to, () => renameSync(from, to))
+}
+
+// Freeing a file of a gigabyte takes a while: a second link keeps it until a worker thread drops that one.
+function freeLater(path: string, unlink: () => void): void {
+  const link = partialArchive(dirname(path), basename(path))
+  try {
+    linkSync(path, link)
+  }
+  catch {
+    // Nothing there, or a file system without hard links, where the unlink itself frees the file.
+  }
+  try {
+    unlink()
+  }
+  finally {
+    void rm(link, { force: true }).catch(e => console.error(`could not remove ${link}:`, (e as Error).message))
   }
 }
 
