@@ -144,7 +144,7 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
   }
 
   useEventSource(`/api/sessions/${sessionId}/events`, {
-    // EventSource reconnects by itself; changes missed while it was down are refetched.
+    // Changes missed while the stream was down are refetched.
     'open': () => {
       if (loaded.value) refresh()
     },
