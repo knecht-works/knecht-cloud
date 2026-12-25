@@ -1,12 +1,11 @@
-import { renameSync, rmSync } from 'node:fs'
-import { open } from 'node:fs/promises'
+import { open, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { setProjectDump, requireProject } from '#server/stores/projects'
 import { projectUsesPostgres, startDbBaseBuild } from '#server/daemon/db-base'
 import { dumpRejection } from '#server/utils/dump'
 import { projectDetail } from '#server/utils/project-detail'
-import { projectDumpDir, sanitizeFilename } from '#server/utils/storage'
+import { projectDumpDir, replaceFile, sanitizeFilename } from '#server/utils/storage'
 import { receiveUpload } from '#server/utils/upload'
 import { defineEventHandler, createError, getQuery } from 'h3'
 import { requireIntParam } from '#server/utils/http'
@@ -41,10 +40,10 @@ export default defineEventHandler(async (event) => {
   await flushToDisk(uploaded)
   const rejected = await dumpRejection(uploaded, projectUsesPostgres(project))
   if (rejected) {
-    rmSync(uploaded)
+    await rm(uploaded)
     throw createError({ statusCode: 422, statusMessage: rejected })
   }
-  renameSync(uploaded, filePath)
+  replaceFile(uploaded, filePath)
 
   setProjectDump(id, filePath)
   startDbBaseBuild(id, true)

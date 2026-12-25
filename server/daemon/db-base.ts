@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -13,7 +13,7 @@ import { advanceProjectDbBuild, getProject, listRunningDbBuilds, setProjectDbSta
 import { getSessionRow } from '#server/stores/sessions'
 import { ddevErrorLine } from '#server/utils/ddev-error'
 import { dumpFormat, dumpRejection, zipSqlEntry } from '#server/utils/dump'
-import { dataDir, partialArchive, projectDumpDir, sessionArchiveDir, sessionSandboxName } from '#server/utils/storage'
+import { dataDir, partialArchive, projectDumpDir, removeFile, removeTree, replaceFile, sessionArchiveDir, sessionSandboxName } from '#server/utils/storage'
 import { freeHostPorts, readDdevConfig } from '#server/daemon/ddev'
 import { DDEV_ENV, ddevDefaultDatabase, ddevWebImage } from '#server/daemon/sandbox'
 import { inMailbox } from '#server/daemon/session-env'
@@ -186,7 +186,7 @@ function archivedKind(archive: string): DbVolumeKind | undefined {
 }
 
 export function removeArchivedDb(archiveDir: string): void {
-  for (const kind of DB_VOLUME_KINDS) rmSync(join(archiveDir, dbArchiveName(kind)), { force: true })
+  for (const kind of DB_VOLUME_KINDS) removeFile(join(archiveDir, dbArchiveName(kind)))
 }
 
 export function archivedDbVolume(archiveDir: string): string | null {
@@ -202,7 +202,7 @@ export async function archiveDbVolume(sessionId: number, archiveDir: string): Pr
     const file = dbArchiveName(kind)
     const partial = partialArchive(archiveDir, file)
     await runAsRoot('tar', [`${volume}:/from:ro`, `${archiveDir}:/to`], ['-czf', `/to/${basename(partial)}`, '-C', '/from', '.'])
-    renameSync(partial, join(archiveDir, file))
+    replaceFile(partial, join(archiveDir, file))
     return
   }
 }
@@ -251,7 +251,7 @@ export function cancelDbBaseBuild(projectId: number): void {
   cancels.get(build.builder)?.abort()
   setProjectDbState(projectId, { dbBuild: null })
   if (build.from === 'dump' && build.first && project?.dbDumpPath) {
-    rmSync(join(projectDumpDir(projectId), basename(project.dbDumpPath)), { force: true })
+    removeFile(join(projectDumpDir(projectId), basename(project.dbDumpPath)))
     setProjectDump(projectId, null)
   }
 }
@@ -330,7 +330,7 @@ function runBuild(projectId: number, builder: string, source: DbBuildSource, wor
       throw new Error(error, { cause: e })
     }
     finally {
-      rmSync(dir, { recursive: true, force: true })
+      await removeTree(dir)
       await removeVolumes([`ddev-${builder}-snapshots`])
       running.delete(builder)
       cancels.delete(builder)
@@ -346,9 +346,9 @@ function adopt(projectId: number, builder: string, { base, dump }: Built): void 
   if (!advanceProjectDbBuild(projectId, builder, { dbBuild: null, dbBase: base, ...patch })) throw new Error('Another import replaced this one.')
   // Only now: a build that no longer owns the project must not write over a dump of the same name.
   if (dump) {
-    renameSync(dump.exported, dump.path)
+    replaceFile(dump.exported, dump.path)
     const old = prior?.dbDumpPath && join(projectDumpDir(projectId), basename(prior.dbDumpPath))
-    if (old && old !== dump.path) rmSync(old, { force: true })
+    if (old && old !== dump.path) removeFile(old)
   }
   if (prior?.dbBase && prior.dbBase.volume !== base.volume) void removeVolumes([prior.dbBase.volume])
 }
@@ -681,7 +681,7 @@ export async function failInterruptedDbBases(): Promise<void> {
   for (const { id, build } of listRunningDbBuilds()) {
     if (running.has(build.builder)) continue
     await execa('ddev', ['delete', '--omit-snapshot', '-y', build.builder], { env: DDEV_ENV }).catch(() => {})
-    rmSync(join(dataDir(), 'db-bases', build.builder), { recursive: true, force: true })
+    await removeTree(join(dataDir(), 'db-bases', build.builder))
     advanceProjectDbBuild(id, build.builder, { dbBuild: { ...sourceOf(build), state: 'failed', error: 'Interrupted by a restart of Knecht', step: build.step, interrupted: true } })
   }
 }

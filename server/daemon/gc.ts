@@ -5,7 +5,7 @@ import semver from 'semver'
 import { listProjects } from '#server/stores/projects'
 import type { DbBase } from '#server/db/schema'
 import { GC_AUTO_CATEGORIES, type GcCategory } from '#shared/utils/gc'
-import { dataDir, PACKAGE_CACHE_VOLUME, projectsDir } from '#server/utils/storage'
+import { dataDir, PACKAGE_CACHE_VOLUME, projectsDir, removeFile, removeTree } from '#server/utils/storage'
 import { DDEV_ENV, ddevWebImage, ensurePackageCache, removeEnvStack, SHARED_WEB_IMAGE_REPO, sharedWebImage } from '#server/daemon/sandbox'
 import { DB_BASE_PREFIX, dbBaseBuilding } from '#server/daemon/db-base'
 import { envTransition, stopStrayStacks } from '#server/daemon/envs'
@@ -44,22 +44,23 @@ export interface GcResult {
 
 export async function collectGarbage(categories: readonly GcCategory[] = GC_AUTO_CATEGORIES): Promise<GcResult> {
   const liveSessions = new Set(listSessionIds())
-  const projects = listProjects()
-  const liveProjects = new Set(projects.map(p => p.id))
 
   const result: GcResult = { sandboxes: [], checkouts: [], archives: [], runLogs: [], dumpDirs: [], dumpFiles: [], dbBases: [], sharedDirs: [], memoryDirs: [], images: [], packageCache: [], dockerPruned: [], appCache: [] }
   if (categories.includes('sessions')) {
     result.sandboxes = [...await reapOrphanSandboxes(liveSessions), ...await stopStrayStacks(), ...await reapOrphanWorkspaces(liveSessions), ...await reapOrphanSessionVolumes()]
-    result.checkouts = reapOrphanCheckouts(liveSessions)
-    result.archives = reapOrphanArchives(liveSessions)
+    result.checkouts = await reapOrphanCheckouts(liveSessions)
+    result.archives = await reapOrphanArchives(liveSessions)
     result.runLogs = reapOrphanRunLogs(new Set(listRunIds()))
   }
   if (categories.includes('projects')) {
-    result.dumpDirs = reapOrphanDumpDirs(liveProjects)
+    // Read here: a project created while the checkouts above were removed is a live one.
+    const projects = listProjects()
+    const liveProjects = new Set(projects.map(p => p.id))
+    result.dumpDirs = await reapOrphanDumpDirs(liveProjects)
     result.dumpFiles = reapStaleDumpFiles(projects)
     result.dbBases = [...await reapStaleBuilders(), ...await reapOrphanDbBases(projects)]
-    result.sharedDirs = reapOrphanSharedDirs(liveProjects)
-    result.memoryDirs = reapOrphanMemoryDirs(liveProjects)
+    result.sharedDirs = await reapOrphanSharedDirs(liveProjects)
+    result.memoryDirs = await reapOrphanMemoryDirs(liveProjects)
   }
   if (categories.includes('images')) {
     result.images = await reapStaleImages()
@@ -151,17 +152,18 @@ async function reapOrphanSessionVolumes(): Promise<string[]> {
   return removed
 }
 
-function reapOrphanCheckouts(liveSessions: Set<number>): string[] {
-  return removeMatching(projectsDir(), /^run-(\d+)$/, id => !liveSessions.has(id))
+function reapOrphanCheckouts(liveSessions: Set<number>): Promise<string[]> {
+  return removeOrphanDirs(projectsDir(), /^run-(\d+)$/, id => !liveSessions.has(id))
 }
 
-function reapOrphanArchives(liveSessions: Set<number>): string[] {
-  return removeMatching(join(dataDir(), 'archives'), /^run-(\d+)$/, id => !liveSessions.has(id))
+function reapOrphanArchives(liveSessions: Set<number>): Promise<string[]> {
+  return removeOrphanDirs(join(dataDir(), 'archives'), /^run-(\d+)$/, id => !liveSessions.has(id))
 }
 
 export function reapOrphanRunLogs(liveRuns: Set<number>, now = Date.now()): string[] {
   const dir = runLogsDir()
-  const removed = removeMatching(dir, /^(\d+)\.log(?:\.gz)?$/, id => !liveRuns.has(id))
+  const removed = orphansIn(dir, /^(\d+)\.log(?:\.gz)?$/, id => !liveRuns.has(id))
+  for (const name of removed) rmSync(join(dir, name), { force: true })
   if (!existsSync(dir)) return removed
   for (const name of readdirSync(dir)) {
     if (!name.endsWith('.partial')) continue
@@ -174,17 +176,17 @@ export function reapOrphanRunLogs(liveRuns: Set<number>, now = Date.now()): stri
   return removed
 }
 
-function reapOrphanDumpDirs(liveProjects: Set<number>): string[] {
-  return removeMatching(join(dataDir(), 'dumps'), /^(\d+)$/, id => !liveProjects.has(id))
+function reapOrphanDumpDirs(liveProjects: Set<number>): Promise<string[]> {
+  return removeOrphanDirs(join(dataDir(), 'dumps'), /^(\d+)$/, id => !liveProjects.has(id))
 }
 
 // A folder merely removed from projects.sharedFolders keeps its data on purpose.
-function reapOrphanSharedDirs(liveProjects: Set<number>): string[] {
-  return removeMatching(join(dataDir(), 'shared'), /^(\d+)$/, id => !liveProjects.has(id))
+function reapOrphanSharedDirs(liveProjects: Set<number>): Promise<string[]> {
+  return removeOrphanDirs(join(dataDir(), 'shared'), /^(\d+)$/, id => !liveProjects.has(id))
 }
 
-function reapOrphanMemoryDirs(liveProjects: Set<number>): string[] {
-  return removeMatching(join(dataDir(), 'memory'), /^(\d+)$/, id => !liveProjects.has(id))
+function reapOrphanMemoryDirs(liveProjects: Set<number>): Promise<string[]> {
+  return removeOrphanDirs(join(dataDir(), 'memory'), /^(\d+)$/, id => !liveProjects.has(id))
 }
 
 function reapStaleDumpFiles(projects: { id: number, dbDumpPath: string | null }[]): string[] {
@@ -198,7 +200,7 @@ function reapStaleDumpFiles(projects: { id: number, dbDumpPath: string | null }[
       return stat ? [{ name: entry.name, mtimeMs: stat.mtimeMs }] : []
     })
     for (const name of staleDumpFiles(files, keep, Date.now())) {
-      rmSync(join(dir, name), { force: true })
+      removeFile(join(dir, name))
       removed.push(join(String(project.id), name))
     }
   }
@@ -211,16 +213,18 @@ export function staleDumpFiles(files: { name: string, mtimeMs: number }[], keep:
     .map(f => f.name)
 }
 
-function removeMatching(dir: string, pattern: RegExp, isOrphan: (id: number) => boolean): string[] {
+function orphansIn(dir: string, pattern: RegExp, isOrphan: (id: number) => boolean): string[] {
   if (!existsSync(dir)) return []
-  const removed: string[] = []
-  for (const name of readdirSync(dir)) {
+  return readdirSync(dir).filter((name) => {
     const id = Number(name.match(pattern)?.[1])
-    if (!id || !isOrphan(id)) continue
-    rmSync(join(dir, name), { recursive: true, force: true })
-    removed.push(name)
-  }
-  return removed
+    return id && isOrphan(id)
+  })
+}
+
+async function removeOrphanDirs(dir: string, pattern: RegExp, isOrphan: (id: number) => boolean): Promise<string[]> {
+  const orphans = orphansIn(dir, pattern, isOrphan)
+  for (const name of orphans) await removeTree(join(dir, name))
+  return orphans
 }
 
 export function staleBuilders(containers: string[], building: (name: string) => boolean): string[] {
@@ -245,7 +249,7 @@ async function reapStaleBuilders(): Promise<string[]> {
   for (const builder of staleBuilders(containers, dbBaseBuilding)) {
     try {
       await execa('ddev', ['delete', '--omit-snapshot', '-y', builder], { env: DDEV_ENV })
-      rmSync(join(dataDir(), 'db-bases', builder), { recursive: true, force: true })
+      await removeTree(join(dataDir(), 'db-bases', builder))
       removed.push(builder)
     }
     catch {
