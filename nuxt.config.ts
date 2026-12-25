@@ -135,4 +135,15 @@ export default defineNuxtConfig({
       stylistic: true,
     },
   },
+
+  // Names from logos and simple-icons are all literal, so the scan finds them. CodeIcon builds vscode-icons names at runtime.
+  icon: {
+    serverBundle: { collections: ['lucide', 'vscode-icons'] },
+    clientBundle: {
+      scan: {
+        globInclude: ['app/**/*.{vue,ts}', 'shared/**/*.ts'],
+        globExclude: ['node_modules'],
+      },
+    },
+  },
 })
