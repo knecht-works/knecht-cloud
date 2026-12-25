@@ -3,7 +3,8 @@
 # runs for PRs targeting main or a release branch, and on manual dispatch, so
 # the expensive checks are an explicit gesture (open a PR) instead of a tax on
 # every commit. PRs into a release branch get the same checks; the main
-# ruleset requires the single `e2e` check at the end of this file.
+# ruleset requires the single `e2e` check at the end of this file. Drafts wait
+# until they are marked ready.
 #
 # The repo is PUBLIC: nothing here may execute for fork PRs. The job-level
 # guard skips them (their pull_request runs get no secrets anyway, but the
@@ -14,6 +15,7 @@ name: e2e
 on:
   pull_request:
     branches: [main, "releases/**"]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +27,7 @@ concurrency:
 
 jobs:
   api:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     env:
       # A PAT with no scopes (identity lookup only): the dev login resolves the
@@ -68,7 +70,7 @@ jobs:
   # so a ddev bump (DDEV_VERSION in the Dockerfile) is checked against them too.
   boot-fixture:
     name: ${{ matrix.test }} (${{ matrix.fixture }})
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -134,7 +136,7 @@ jobs:
   # skipped where the matrix itself was.
   boot:
     needs: boot-fixture
-    if: always() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: always() && (github.event_name == 'workflow_dispatch' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     steps:
       - run: |
@@ -145,12 +147,17 @@ jobs:
 
   # The single check the main ruleset requires: green only when api and every
   # fixture boot passed. Same `always()` and fork guard as boot above.
+  # On a draft it fails: a skip would let the PR merge right after it is marked ready.
   e2e:
     needs: [api, boot]
     if: always() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - run: |
+          if [ "${{ github.event.pull_request.draft }}" = "true" ]; then
+            echo "::error::Mark the PR ready for review to run e2e."
+            exit 1
+          fi
           if [ "${{ needs.api.result }}" != "success" ] || [ "${{ needs.boot.result }}" != "success" ]; then
             echo "::error::e2e failed (api: ${{ needs.api.result }}, boot: ${{ needs.boot.result }})."
             exit 1
