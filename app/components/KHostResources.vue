@@ -19,23 +19,18 @@ const metrics = computed(() => {
     const share = usage.usedBytes / usage.totalBytes
     list.push({ label, value: `${Math.round(share * 100)}%`, share, tone: LEVEL_TONE[usage.level] })
   }
-  const { previews, runs } = capacity.value ?? {}
   // At the limit the next preview stops another one, and the next run waits.
-  if (previews) {
-    list.push({ label: 'Previews', value: `${previews.running} of ${previews.limit}`, share: previews.running / previews.limit, tone: previews.running >= previews.limit ? 'warning' : 'primary' })
-  }
-  if (runs) {
-    list.push({ label: 'Runs', value: `${runs.running} of ${runs.limit}`, share: runs.running / runs.limit, tone: runs.running >= runs.limit ? 'warning' : 'primary' })
+  for (const [label, usage] of [['Previews', capacity.value?.previews], ['Runs', capacity.value?.runs]] as const) {
+    // Kept in place until it is known, or the panels below move down.
+    if (!usage) list.push({ label, value: '…', share: 0, tone: 'primary' })
+    else list.push({ label, value: `${usage.running} of ${usage.limit}`, share: usage.running / usage.limit, tone: usage.running >= usage.limit ? 'warning' : 'primary' })
   }
   return list
 })
 </script>
 
 <template>
-  <div
-    v-if="metrics.length"
-    class="@container mb-4.5"
-  >
+  <div class="@container mb-4.5">
     <div class="grid grid-cols-1 gap-4 @xl:grid-cols-2 @5xl:grid-cols-4">
       <KMetric
         v-for="m in metrics"
