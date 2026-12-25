@@ -9,6 +9,9 @@ const props = defineProps<{
   service: string
 }>()
 
+// Far below what the server sends ahead (server/api/runs/[id]/terminal.ts), or both would wait for each other.
+const ACK_BYTES = 64 * 1024
+
 const host = ref<HTMLDivElement>()
 let term: Terminal | undefined
 let socket: WebSocket | undefined
@@ -26,11 +29,28 @@ onMounted(() => {
   const protocol = location.protocol === 'https:' ? 'wss' : 'ws'
   socket = new WebSocket(
     `${protocol}://${location.host}/api/runs/${props.runId}/terminal`
-    + `?service=${encodeURIComponent(props.service)}&cols=${term.cols}&rows=${term.rows}`,
+    + `?service=${encodeURIComponent(props.service)}&cols=${term.cols}&rows=${term.rows}&acks`,
   )
   socket.binaryType = 'arraybuffer'
-  socket.onmessage = (e: MessageEvent<ArrayBuffer | string>) => {
-    term?.write(typeof e.data === 'string' ? e.data : new Uint8Array(e.data))
+  let shown = 0
+  const ack = (bytes: number) => {
+    shown += bytes
+    if (shown < ACK_BYTES || socket?.readyState !== WebSocket.OPEN) return
+    socket.send(JSON.stringify({ t: 'a', n: shown }))
+    shown = 0
+  }
+  socket.onmessage = (e: MessageEvent<ArrayBuffer>) => {
+    const data = new Uint8Array(e.data)
+    // A hidden tab hardly draws, and must not hold up the command it left running.
+    const acked = document.hidden
+    if (acked) ack(data.length)
+    try {
+      term?.write(data, acked ? undefined : () => ack(data.length))
+    }
+    catch {
+      // xterm drops output once 50 MB wait to be drawn, as they can after a while in a hidden tab.
+      if (!acked) ack(data.length)
+    }
   }
   socket.onclose = () => term?.write('\r\n\x1B[2m[Session ended]\x1B[0m\r\n')
 

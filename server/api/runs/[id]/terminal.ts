@@ -11,9 +11,9 @@ import { useNitroApp } from 'nitropack/runtime'
 
 // The /api auth middleware does not cover the upgrade request: session and membership are checked here.
 // Rejections are Responses: crossws leaves the socket hanging on any other error.
-// Client frames are JSON ({t:'i',d} input, {t:'r',cols,rows} resize), server frames are raw TTY bytes.
+// Client frames are JSON ({t:'i',d} input, {t:'r',cols,rows} resize, {t:'a',n} n bytes shown), server frames are raw TTY bytes.
 
-const terminals = new Map<string, { terminal: RunTerminal, sessionId: number }>()
+const terminals = new Map<string, { terminal: RunTerminal, sessionId: number, unshown: number }>()
 const closedEarly = new Set<string>()
 
 // A shutdown drops the sockets and would exit before their terminals are closed.
@@ -29,7 +29,11 @@ function bumpPreviewSeen(sessionId: number): void {
   touchSessionPreview(sessionId)
 }
 
-function parseTerminalUrl(url: string): { runId: number, service: string, cols: number, rows: number } | null {
+// Output beyond this waits in the container, where Ctrl-C still discards it. More makes Ctrl-C slower on a
+// slow line, less makes output slower on a fast line with a long round trip.
+const MAX_UNSHOWN_BYTES = 2 * 1024 * 1024
+
+function parseTerminalUrl(url: string): { runId: number, service: string, cols: number, rows: number, acks: boolean } | null {
   const parsed = new URL(url, 'http://localhost')
   const match = /^\/api\/runs\/(\d+)\/terminal$/.exec(parsed.pathname)
   if (!match) return null
@@ -40,6 +44,8 @@ function parseTerminalUrl(url: string): { runId: number, service: string, cols: 
     service,
     cols: Math.max(2, Number(parsed.searchParams.get('cols')) || 80),
     rows: Math.max(2, Number(parsed.searchParams.get('rows')) || 24),
+    // A tab opened before an update sends no acks and must not be held back.
+    acks: parsed.searchParams.has('acks'),
   }
 }
 
@@ -80,8 +86,13 @@ export default defineWebSocketHandler({
         void terminal.close()
         return
       }
-      terminals.set(peer.id, { terminal, sessionId: anchor.sessionId })
-      terminal.stream.on('data', (chunk: Buffer) => peer.send(chunk))
+      const entry = { terminal, sessionId: anchor.sessionId, unshown: 0 }
+      terminals.set(peer.id, entry)
+      terminal.stream.on('data', (chunk: Buffer) => {
+        peer.send(chunk)
+        entry.unshown += chunk.length
+        if (target.acks && entry.unshown > MAX_UNSHOWN_BYTES) terminal.stream.pause()
+      })
       terminal.stream.on('close', () => peer.close(1000, 'Session ended'))
       terminal.stream.on('error', () => peer.close(1011, 'Session error'))
       bumpPreviewSeen(anchor.sessionId)
@@ -96,13 +107,17 @@ export default defineWebSocketHandler({
     const entry = terminals.get(peer.id)
     if (!entry) return
     try {
-      const frame = JSON.parse(message.text()) as { t?: string, d?: string, cols?: number, rows?: number }
+      const frame = JSON.parse(message.text()) as { t?: string, d?: string, cols?: number, rows?: number, n?: number }
       if (frame.t === 'i' && typeof frame.d === 'string') {
         entry.terminal.stream.write(frame.d)
         bumpPreviewSeen(entry.sessionId)
       }
       else if (frame.t === 'r' && frame.cols && frame.rows) {
         entry.terminal.resize(frame.cols, frame.rows)
+      }
+      else if (frame.t === 'a' && typeof frame.n === 'number') {
+        entry.unshown -= frame.n
+        if (entry.unshown <= MAX_UNSHOWN_BYTES) entry.terminal.stream.resume()
       }
     }
     catch {
