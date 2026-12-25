@@ -1,5 +1,4 @@
-import { startFollowup } from '#server/daemon/followups'
-import { dispatchRuns } from '#server/daemon/dispatcher'
+import { dispatchRuns, startFollowupNow } from '#server/daemon/dispatcher'
 import { sessionHasActiveWork } from '#server/utils/sessions'
 import { emitLive } from '#server/utils/live'
 import { followupView } from '#server/utils/transcript'
@@ -34,7 +33,7 @@ export default defineEventHandler((event) => {
   const view = followupView(id)!
   emitLive({ type: 'followup-reset', sessionId: session.id, followup: view })
 
-  if (session.envState === 'up' && !busy) void startFollowup(id)
+  if (session.envState === 'up' && !busy) startFollowupNow(id)
   else dispatchRuns()
 
   return view
