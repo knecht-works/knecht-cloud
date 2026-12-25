@@ -1,4 +1,4 @@
-import { createEventStream, type EventStreamMessage, type H3Event } from 'h3'
+import { createEventStream, setHeader, type EventStreamMessage, type H3Event } from 'h3'
 
 const HEARTBEAT_MS = 25_000
 
@@ -15,5 +15,8 @@ export function sendEventStream(event: H3Event, subscribe: (push: PushEvent) => 
     clearInterval(heartbeat)
     await stream.close()
   })
-  return stream.send()
+  const done = stream.send()
+  // send() has just set no-transform, which stops Caddy from compressing the stream.
+  setHeader(event, 'cache-control', 'private, no-store')
+  return done
 }
