@@ -30,6 +30,10 @@ Read [DESIGN.md](DESIGN.md) before you touch any UI. If you are done with the fe
 
 Don't mock things by default. Try to come up with clever ways to test features not the code. Write tests that don't break on code change but on behavior change that will break things.
 
+While you work, run only the test files that cover what you changed: `grep -rl "daemon/gc'" test/unit test/engine | xargs -r npx vitest run`. Not `--changed` or `related`, they find no tests here.
+Run lint, typecheck and the full suite once before you push, not all at the same time: a devbox has too little memory for that. Write the output to a file and search that instead of running
+the suite again.
+
 ## Fix Root Causes
 
 When reviews keep finding bugs in the same area, stop patching. Find the pattern that produces them and fix that instead. This codebase has to scale.
