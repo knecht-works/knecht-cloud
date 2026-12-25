@@ -8,7 +8,7 @@ vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/san
 vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/workspace').then(m => m.module(importOriginal)))
 
 const { db, schema } = await import('#server/db')
-const { reapIdleEnvs, stopEnv } = await import('#server/daemon/envs')
+const { reapIdleEnvs, stopEnv, stopStrayStacks } = await import('#server/daemon/envs')
 const { inMailbox } = await import('#server/daemon/session-env')
 const { touchSessionPreview } = await import('#server/stores/sessions')
 
@@ -94,5 +94,38 @@ describe('reapIdleEnvs', () => {
     release()
     await Promise.all([revive, reap, closed])
     expect(getSessionRow(run.sessionId).envState).toBe('stopped')
+  })
+})
+
+describe('stopStrayStacks', () => {
+  function makeStray() {
+    const run = makeUpRun(new Date())
+    db.update(schema.sessions).set({ envState: 'stopped' }).where(eq(schema.sessions.id, run.sessionId)).run()
+    return run
+  }
+
+  it('stops only the containers of sessions that count as stopped', async () => {
+    const up = makeUpRun(new Date())
+    const stray = makeStray()
+    expect(await stopStrayStacks()).toEqual([`knecht-run-${stray.sessionId}`])
+    expect(sandbox.isRunning(stray.sessionId)).toBe(false)
+    expect(sandbox.isRunning(up.sessionId)).toBe(true)
+  })
+
+  it('spares a session that a start under way brings up', async () => {
+    const run = makeStray()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const start = inMailbox(run.sessionId, null, async () => {
+      await gate
+      db.update(schema.sessions).set({ envState: 'up' }).where(eq(schema.sessions.id, run.sessionId)).run()
+    })
+    const sweep = stopStrayStacks()
+    release()
+    await start
+    expect(await sweep).toEqual([])
+    expect(sandbox.isRunning(run.sessionId)).toBe(true)
   })
 })
