@@ -1,4 +1,5 @@
-import { ACTION_KINDS, affects, createPlanner, loadNotices, PRESENCE_FILES, PROJECT_FILES, watchNotices, type Ecosystem, type Notice, type ProjectAction, type ProjectFiles, type ProjectPlan } from '@knecht-works/bote'
+import { setImmediate } from 'node:timers/promises'
+import { ACTION_KINDS, affects, createPlanner, loadNotices, match, PRESENCE_FILES, PROJECT_FILES, watchNotices, type Ecosystem, type Notice, type ProjectAction, type ProjectFiles, type ProjectPlan } from '@knecht-works/bote'
 import { gitProvider } from '#server/git'
 import type { Project, Trigger } from '#server/db/schema'
 import { liveTopics } from '#shared/utils/live-topics'
@@ -231,13 +232,34 @@ export function replanStale(): void {
   }
 }
 
+// A backlog brings thousands of notices at once. A batch lost in a restart comes again: the stream starts at the
+// oldest seq of the stored plans.
+const NOTICE_BATCH_MS = 100
+let noticeBatch: Notice[] = []
+
 // A notice only asks for a new plan; the plan reports what is new (see newIssueIds).
 export function onSecurityNotice(notice: Notice): void {
-  for (const row of listSecurityPlans()) {
+  if (noticeBatch.push(notice) > 1) return
+  setTimeout(() => {
+    const batch = noticeBatch
+    noticeBatch = []
+    replanAffected(batch).catch((error: Error) => console.warn(`[security] checking ${batch.length} notices failed: ${error.message}`))
+  }, NOTICE_BATCH_MS)
+}
+
+async function replanAffected(notices: Notice[]): Promise<void> {
+  const ids = new Set(notices.map(n => n.id))
+  // Matched apart: an advisory hides the release signal it covers, even when the project ignores that advisory.
+  const kinds = [notices.filter(n => n.kind === 'advisory'), notices.filter(n => n.kind === 'release_signal')]
+  for (const { id } of listProjects()) {
+    await setImmediate()
+    const plan = getSecurityPlan(id)?.plan
+    if (!plan) continue
+    const packages = plan.installed.map(p => ({ ...p, dev: false }))
     // A known notice that changed can bring a fixed release, so it plans again too.
-    const known = row.plan.issues.some(i => i.id === notice.id)
-    if (!known && (notice.withdrawn || !affects(row.plan, notice))) continue
-    const project = getProject(row.projectId)
+    const affected = plan.issues.some(i => ids.has(i.id))
+      || kinds.some(kind => match(packages, kind, { ignoreIds: plan.ignoreIds }).findings.some(f => f.status !== 'ignored'))
+    const project = affected && getProject(id)
     if (project) void planInBackground(project, true)
   }
 }
