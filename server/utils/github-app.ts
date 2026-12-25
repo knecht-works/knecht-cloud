@@ -58,12 +58,51 @@ export async function getInstallationToken(owner: string, repo: string): Promise
   return data.token
 }
 
-export async function listAppRepositories() {
-  const repos = []
-  for await (const { repository } of getApp().eachRepository.iterator()) {
-    repos.push(repository)
+// Octokit gives the whole process 10 request slots; the picker takes at most half, so runs and other pages keep going.
+const PICKER_REQUESTS = 5
+let pickerRequests = 0
+const waitingForSlot: (() => void)[] = []
+
+async function withPickerSlot<T>(request: () => Promise<T>): Promise<T> {
+  if (pickerRequests < PICKER_REQUESTS) pickerRequests++
+  else await new Promise<void>(resolve => waitingForSlot.push(resolve))
+  try {
+    return await request()
   }
-  return repos
+  finally {
+    const next = waitingForSlot.shift()
+    if (next) next()
+    else pickerRequests--
+  }
+}
+
+export async function listAppRepositories() {
+  const app = getApp()
+  const installations = await app.octokit.paginate('GET /app/installations', { per_page: 100 })
+  const active = installations.filter(i => !i.suspended_at)
+
+  let failure: unknown
+  const loadPage = (octokit: Octokit, page: number) => withPickerSlot(async () => {
+    if (failure) throw failure
+    try {
+      return (await octokit.rest.apps.listReposAccessibleToInstallation({ per_page: 100, page })).data
+    }
+    catch (e) {
+      failure ??= e
+      throw e
+    }
+  })
+
+  // With only suspended installations, asking anyway gets GitHub's reason instead of an empty list.
+  const repos = await Promise.all((active.length ? active : installations).map(async ({ id }) => {
+    const octokit = await app.getInstallationOctokit(id)
+    const first = await loadPage(octokit, 1)
+    const restCount = Math.max(0, Math.ceil(first.total_count / 100) - 1)
+    const rest = await Promise.all(Array.from({ length: restCount }, (_, i) => loadPage(octokit, i + 2)))
+    return [first, ...rest].flatMap(page => page.repositories)
+  }))
+  // A repository added or removed while the pages load can appear on two of them.
+  return [...new Map(repos.flat().map(repo => [repo.id, repo])).values()]
 }
 
 export async function listRepoBranches(owner: string, repo: string): Promise<string[]> {
