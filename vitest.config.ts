@@ -36,6 +36,8 @@ export default defineConfig({
           environment: 'node',
           setupFiles: ['test/engine/setup.ts'],
           testTimeout: 20_000,
+          // The browser's EventSource, which Node still hides behind a flag.
+          execArgv: ['--experimental-eventsource'],
         },
       },
     ],
