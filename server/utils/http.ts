@@ -1,3 +1,4 @@
+import { finished } from 'node:stream'
 import type { H3Event } from 'h3'
 import { createError, getHeader, getRouterParam, readFormData } from 'h3'
 
@@ -21,4 +22,16 @@ export async function readBoundedFormData(event: H3Event, maxBytes: number, stat
     throw createError({ statusCode: 413, statusMessage })
   }
   return await readFormData(event)
+}
+
+// Aborts once the client leaves before its response is complete, or if it already has.
+// Reads only: a site may still be saving what an abandoned write sent.
+export function clientGone({ node: { req, res } }: H3Event): AbortSignal {
+  const gone = new AbortController()
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    finished(res, (error) => {
+      if (error) gone.abort()
+    })
+  }
+  return gone.signal
 }
