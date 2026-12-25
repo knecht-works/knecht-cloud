@@ -1,9 +1,16 @@
+import { createHash } from 'node:crypto'
+import { globSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import withNuxt from './.nuxt/eslint.config.mjs'
 import { buttonClasses, buttonVariant, controlRowSize, defaultControlSize, iconButton, iconOrLabel, labeledControl, themedOnly, helpBelow } from './eslint/form-rules.mjs'
 import { neutralTokens } from './eslint/color-rules.mjs'
 import { badgeTone, emptyState, hoverFill, inlineLink, inset, noShadow, noDashes, noStatusDotWithText, noUAlert, noUBadge, noUModal, noUppercaseLabel, rareMono, spinner, statusSurface, typeScale } from './eslint/design-rules.mjs'
 
 const knechtDesign = { rules: { 'no-ubadge': noUBadge, 'badge-tone': badgeTone, 'inline-link': inlineLink, 'spinner': spinner, 'inset': inset, 'no-shadow': noShadow, 'no-umodal': noUModal, 'no-ualert': noUAlert, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes, 'hover-fill': hoverFill, 'empty-state': emptyState } }
+
+// ESLint's cache only notices a changed rule through its plugin's version.
+const ruleFiles = globSync(fileURLToPath(new URL('./{eslint.config,eslint/*}.mjs', import.meta.url))).sort()
+const rulesVersion = createHash('sha256').update(ruleFiles.map(file => readFileSync(file, 'utf8')).join('')).digest('hex')
 
 // Every query goes through a store, so live updates cannot be skipped.
 const storeQueries = {
@@ -27,6 +34,9 @@ export default withNuxt(
   // material, not part of the app, so keep it out of linting.
   {
     ignores: ['knecht-dashboard/**'],
+  },
+  {
+    plugins: { 'knecht-rules': { meta: { name: 'knecht-rules', version: rulesVersion } } },
   },
   {
     files: ['app/**/*.{ts,vue}', 'server/**/*.ts'],
