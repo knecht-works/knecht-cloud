@@ -4,6 +4,10 @@ on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
 
+concurrency:
+  group: security-audit-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   security-audit:
     if: github.event.pull_request.draft == false
