@@ -7,6 +7,7 @@ import { defineWebSocketHandler } from 'h3'
 import { isPreviewHost } from '#shared/utils/preview-host'
 import { actionRefusal } from '#shared/utils/run'
 import { isForeignOrigin } from '#server/utils/origin'
+import { useNitroApp } from 'nitropack/runtime'
 
 // The /api auth middleware does not cover the upgrade request: session and membership are checked here.
 // Rejections are Responses: crossws leaves the socket hanging on any other error.
@@ -14,6 +15,11 @@ import { isForeignOrigin } from '#server/utils/origin'
 
 const terminals = new Map<string, { terminal: RunTerminal, sessionId: number }>()
 const closedEarly = new Set<string>()
+
+// A shutdown drops the sockets and would exit before their terminals are closed.
+useNitroApp().hooks.hook('close', async () => {
+  await Promise.all([...terminals.values()].map(({ terminal }) => terminal.close()))
+})
 
 const lastBump = new Map<number, number>()
 function bumpPreviewSeen(sessionId: number): void {
@@ -71,7 +77,7 @@ export default defineWebSocketHandler({
       // close() ran before this terminal existed: discard it, or the
       // container-side shell leaks forever.
       if (closedEarly.delete(peer.id)) {
-        terminal.close()
+        void terminal.close()
         return
       }
       terminals.set(peer.id, { terminal, sessionId: anchor.sessionId })
@@ -107,8 +113,7 @@ export default defineWebSocketHandler({
   close(peer) {
     const entry = terminals.get(peer.id)
     if (entry) {
-      entry.terminal.close()
-      terminals.delete(peer.id)
+      void entry.terminal.close().finally(() => terminals.delete(peer.id))
     }
     else {
       closedEarly.add(peer.id)

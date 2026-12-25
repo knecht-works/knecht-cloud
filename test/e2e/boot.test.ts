@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { previewLabel } from '#shared/utils/preview-host'
 import type { DdevDatabase } from '#shared/utils/env-spec'
 import type { UrlMode } from '#server/daemon/ddev'
 import type { E2eClient, PreviewResponse } from './client'
-import { BASE_URL, connectFixture, expectJson, login, previewFetch } from './client'
+import { BASE_URL, connectFixture, expectJson, login, openTerminal, previewFetch } from './client'
 
 interface BootFixture {
   repo: string
@@ -298,6 +298,27 @@ for (const fixture of selected) {
       expect(anonNav.location).toContain('/login')
       const anonSub = await previewFetch(run.sessionId, { accept: '*/*' })
       expect(anonSub.status).toBe(401)
+    })
+
+    it('ends what a closed terminal left running, except what was detached', async () => {
+      const { services } = await expectJson<{ services: string[] }>(await client.fetch(`/api/runs/${runId}/ssh`))
+      for (const service of services.filter(s => s === 'web' || s === 'db')) {
+        const watcher = await openTerminal(client, runId!, service)
+        const left = await openTerminal(client, runId!, service)
+        left.type('nohup sleep 4001 & sleep 4002 & sleep 4003')
+        const running = async () => {
+          const seen = watcher.output().length
+          watcher.type('for p in /proc/[0-9]*/cmdline; do tr "\\0" " " < $p | command grep "^sleep 400"; done; echo listed-$((1+1))')
+          await vi.waitFor(() => expect(watcher.output().slice(seen)).toContain('listed-2'), 5_000)
+          return [...watcher.output().slice(seen).matchAll(/^sleep (400\d)/gm)].map(m => m[1]).sort()
+        }
+        await vi.waitFor(async () => expect(await running(), service).toEqual(['4001', '4002', '4003']), { timeout: 20_000, interval: 500 })
+
+        await left.close()
+
+        await vi.waitFor(async () => expect(await running(), service).toEqual(['4001']), { timeout: 20_000, interval: 500 })
+        await watcher.close()
+      }
     })
 
     it('tears the environment down when the session is deleted', async () => {

@@ -16,3 +16,4 @@ export const hashPassword = unmocked('hashPassword')
 export const verifyPassword = unmocked('verifyPassword')
 export const useStorage = unmocked('useStorage')
 export const defineNitroPlugin = <T>(plugin: T) => plugin
+export const useNitroApp = () => ({ hooks: { hook: () => {} } })

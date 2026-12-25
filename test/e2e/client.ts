@@ -117,3 +117,34 @@ export async function connectFixture(client: E2eClient, fullName: string): Promi
   const project = await expectJson<{ id: number, urlMode: UrlMode }>(created)
   return { projectId: project.id, own: true, defaultBranch, urlMode: project.urlMode }
 }
+
+export interface E2eTerminal {
+  type: (line: string) => void
+  output: () => string
+  close: () => Promise<void>
+}
+
+export async function openTerminal(client: E2eClient, runId: number, service: string): Promise<E2eTerminal> {
+  // Node's WebSocket takes headers, the DOM type does not know them.
+  const init = { headers: { cookie: client.cookie } } as unknown as string[]
+  const socket = new WebSocket(`${BASE_URL.replace(/^http/, 'ws')}/api/runs/${runId}/terminal?service=${service}`, init)
+  socket.binaryType = 'arraybuffer'
+  let output = ''
+  const decoder = new TextDecoder()
+  // Input sent before the prompt has no shell to go to yet.
+  await new Promise<void>((resolve, reject) => {
+    socket.onmessage = (e) => {
+      output += decoder.decode(e.data as ArrayBuffer, { stream: true })
+      resolve()
+    }
+    socket.onclose = () => reject(new Error(`The ${service} terminal of run ${runId} did not open`))
+  })
+  return {
+    type: line => socket.send(JSON.stringify({ t: 'i', d: `${line}\r` })),
+    output: () => output,
+    close: () => new Promise((resolve) => {
+      socket.onclose = () => resolve()
+      socket.close()
+    }),
+  }
+}

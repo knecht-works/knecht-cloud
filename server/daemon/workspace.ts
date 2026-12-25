@@ -58,7 +58,8 @@ async function startWorkspace(sessionId: number): Promise<void> {
     const envFile = join(envDir, 'env')
     await writeFile(envFile, environment.map(e => `${e}\n`).join(''), { mode: 0o600 })
     await execa('docker', [
-      'run', '-d', '--rm',
+      // An init, as in ddev's containers: `sleep` never reaps what a closed terminal or a killed step leaves behind.
+      'run', '-d', '--rm', '--init',
       '--name', name,
       '--label', `${WORKSPACE_LABEL}=${sessionId}`,
       '--network', name,
