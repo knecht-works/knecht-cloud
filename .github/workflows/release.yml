@@ -62,6 +62,12 @@ jobs:
           build-args: |
             KNECHT_VERSION=${{ github.ref_name }}
           tags: ghcr.io/knecht-works/knecht-cloud:${{ github.ref_name }}-${{ matrix.arch }}
+          # Unchanged layers keep the digest servers already have, so an update
+          # downloads only what differs from the latest stable release.
+          cache-from: type=registry,ref=ghcr.io/knecht-works/knecht-cloud:latest
+          cache-to: type=inline
+          # The way out if a cached layer is missing on GHCR: re-run the job.
+          no-cache: ${{ github.run_attempt > 1 }}
 
   release:
     needs: build
