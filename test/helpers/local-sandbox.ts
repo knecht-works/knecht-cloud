@@ -30,10 +30,13 @@ function mapSandboxPath(runId: number, text: string): string {
   return text.replaceAll(`/tmp/knecht-js-${runId}.mjs`, join(checkoutDirOf(runId), `knecht-js-${runId}.mjs`))
 }
 
+// A real opencode on the developer's PATH costs over a second a call and writes to their own session store.
+const STUB_PATH = `${join(import.meta.dirname, 'bin')}:${process.env.PATH}`
+
 export function execInSandbox(runId: number, command: string[], options?: Options, env?: Record<string, string>) {
   const mapped = command.map(part => mapSandboxPath(runId, part))
   const [cmd, ...args] = mapped
-  return execa(cmd!, args, { ...options, cwd: checkoutDirOf(runId), env: { ...env } })
+  return execa(cmd!, args, { ...options, cwd: checkoutDirOf(runId), env: { PATH: STUB_PATH, ...env } })
 }
 
 export async function copyIntoSandbox(runId: number, hostPath: string, sandboxPath: string): Promise<void> {
