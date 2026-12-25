@@ -6,6 +6,7 @@ import { devServerCorsOrigin, looksLikeDevServerLabel, verifyDevServerLabel } fr
 import { IDE_DEFAULT_SETTINGS, IDE_PORT, withIdeTokenCookie } from '#server/daemon/ide'
 import { forgetPreview } from '#server/daemon/sandbox'
 import { resolveSessionContainerIp, sessionContainer } from '#server/daemon/session-sandbox'
+import { clientGone } from '#server/utils/http'
 import { sessionMember } from '#server/utils/member-session'
 import { isForeignOrigin } from '#server/utils/origin'
 import { knownSessionService, type SessionService } from '#server/utils/session-services'
@@ -90,9 +91,10 @@ async function proxyToContainer(event: H3Event, sessionId: number, target: Conta
   const headers = { ...req.headers }
   if (target.cookie) headers.cookie = target.cookie(req.headers.cookie)
   if (wantsHtml) headers['accept-encoding'] = 'identity'
+  const gone = clientGone(event)
   await new Promise<void>((resolve, reject) => {
     const upstream = httpRequest(
-      { host: ip, port: target.port, method: req.method, path: `${url.pathname}${url.search}`, headers },
+      { host: ip, port: target.port, method: req.method, path: `${url.pathname}${url.search}`, headers, signal: gone },
       (up) => {
         const isHtml = /text\/html/i.test(String(up.headers['content-type'] ?? ''))
         const buffer = wantsHtml && isHtml && !up.headers['content-encoding']
@@ -120,16 +122,19 @@ async function proxyToContainer(event: H3Event, sessionId: number, target: Conta
       },
     )
     upstream.on('error', (e) => {
-      forgetPreview(sessionId)
+      if (!gone.aborted) forgetPreview(sessionId)
       reject(e)
     })
     req.pipe(upstream)
   }).catch((e: NodeJS.ErrnoException) => {
+    if (gone.aborted) return
     if (e?.code === 'ECONNREFUSED' || e?.code === 'EHOSTUNREACH' || e?.code === 'ETIMEDOUT') {
       throw createError({ statusCode: 503, statusMessage: target.notRunning })
     }
     throw e
   })
+  // Unanswered, h3 would pass the request on to the dashboard's own routes.
+  if (gone.aborted) res.end()
 }
 
 // The web workbench reads default overrides only from the top-level

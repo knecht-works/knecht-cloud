@@ -5,6 +5,7 @@ import { devServerIsPreview, previewTargetPort, readDdevHosts, type DdevHosts } 
 import { DEV_SERVER_TIMEOUT_MS } from '#server/daemon/dev-server'
 import { resolvePreview, forgetPreview } from '#server/daemon/sandbox'
 import { credentialDevServerTags, devServerCorsOrigin, devServerLabel, looksLikeDevServerLabel, pointTagsAtDevServer, verifyDevServerLabel } from '#server/utils/dev-origin'
+import { clientGone } from '#server/utils/http'
 import { sessionMember } from '#server/utils/member-session'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import { getSessionRow, touchSessionPreview, updateSession } from '#server/stores/sessions'
@@ -137,6 +138,7 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, label: 
 
   const corsOrigin = devOrigin ? devServerCorsOrigin(req.headers.origin, sessionId, baseHost) : null
 
+  const gone = clientGone(event)
   await new Promise<void>((resolve, reject) => {
     const send = (fresh: boolean) => httpRequest(
       {
@@ -146,6 +148,7 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, label: 
         path: `${url.pathname}${url.search}`,
         headers,
         agent: fresh ? false : undefined,
+        signal: gone,
       },
       (up) => {
         const type = String(up.headers['content-type'] ?? '')
@@ -215,7 +218,7 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, label: 
       },
     )
     const fail = (e: Error) => {
-      forgetPreview(sessionId)
+      if (!gone.aborted) forgetPreview(sessionId)
       reject(e)
     }
     const upstream = send(false)
@@ -230,11 +233,14 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, label: 
     })
     req.pipe(upstream)
   }).catch((e: NodeJS.ErrnoException) => {
+    if (gone.aborted) return
     if (e?.code === 'ECONNREFUSED' || e?.code === 'EHOSTUNREACH' || e?.code === 'ETIMEDOUT') {
       throw createError({ statusCode: 503, statusMessage: 'Environment is starting or failed to boot' })
     }
     throw e
   })
+  // Unanswered, h3 would pass the request on to the dashboard's own routes.
+  if (gone.aborted) res.end()
 }
 
 // The token moves into a cookie on all of the session's preview hosts and leaves the
