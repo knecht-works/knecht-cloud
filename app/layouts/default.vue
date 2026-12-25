@@ -68,7 +68,7 @@ async function logout() {
 
 const { data: system, status: systemStatus } = useSystemInfo()
 const systemLine = computed(() => {
-  if (systemStatus.value === 'pending') return { color: 'neutral' as const, text: 'Checking host…' }
+  if (systemStatus.value === 'pending' || systemStatus.value === 'idle') return { color: 'neutral' as const, text: 'Checking host…' }
   if (systemStatus.value === 'error') return { color: 'error' as const, text: 'Host unreachable' }
   if (!system.value?.ddevVersion) return { color: 'error' as const, text: 'ddev missing' }
   const n = system.value.hostContainers.length
