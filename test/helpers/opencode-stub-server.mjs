@@ -218,6 +218,51 @@ async function runTurnInner(session, text, command) {
     return
   }
 
+  // An interrupt that finds the agent idle is ignored, and its execution starts after it.
+  if (text.includes('STARTS_LATE')) {
+    broadcast('session.tool.called', { sessionID: sid, id: 't_wait', name: 'shell', input: { command: 'sleep 600' } })
+    await new Promise((resolve) => {
+      cancelHanging = resolve
+    })
+    const interrupted = new Promise((resolve) => {
+      cancelHanging = resolve
+    })
+    broadcast('session.execution.started', { sessionID: sid })
+    await interrupted
+    broadcast('session.execution.interrupted', { sessionID: sid })
+    return
+  }
+
+  // An interrupt ends only the main agent's own execution: an idle one answers nothing, and the subagent never ends.
+  if (text.includes('ENDLESS_SUBAGENT')) {
+    const openSubagent = () => {
+      const childId = `ses_child_${++counter}`
+      broadcast('session.tool.called', { sessionID: sid, id: 't_sub', name: 'subagent', input: { description: 'Endless job' } })
+      broadcast('session.created', { sessionID: childId, parentID: sid, title: 'Endless job' })
+      broadcast('session.tool.success', { sessionID: sid, id: 't_sub', content: [], metadata: { sessionID: childId, status: 'running' } })
+      broadcast('session.execution.started', { sessionID: childId })
+      broadcast('session.tool.called', { sessionID: childId, id: 'ct1', name: 'shell', input: { command: 'sleep 600' } })
+    }
+    const interrupted = new Promise((resolve) => {
+      cancelHanging = resolve
+    })
+    if (text.includes('OPENS_LATE')) {
+      broadcast('session.tool.called', { sessionID: sid, id: 't_wait', name: 'shell', input: { command: 'sleep 600' } })
+      await interrupted
+      openSubagent()
+      broadcast('session.execution.succeeded', { sessionID: sid })
+      return
+    }
+    openSubagent()
+    if (text.includes('MAIN_BUSY')) {
+      await interrupted
+      broadcast('session.execution.interrupted', { sessionID: sid })
+      return
+    }
+    broadcast('session.execution.succeeded', { sessionID: sid })
+    return
+  }
+
   if (text.includes('SLOW_SUBAGENT')) {
     const childId = `ses_child_${++counter}`
     broadcast('session.tool.called', { sessionID: sid, id: 't_sub', name: 'subagent', input: { description: 'Review diff' } })
