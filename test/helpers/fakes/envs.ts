@@ -42,6 +42,7 @@ export const module = {
   reconcileEnvStates: () => notFaked('reconcileEnvStates'),
   stopEnv: record('stop'),
   reapIdleEnvs: () => notFaked('reapIdleEnvs'),
+  stopStrayStacks: () => notFaked('stopStrayStacks'),
   archiveStaleEnvs: () => notFaked('archiveStaleEnvs'),
   archiveEnv: record('archive'),
   archiveExpiresAt: () => null,

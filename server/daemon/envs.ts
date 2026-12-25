@@ -6,7 +6,7 @@ import type { NewSession, Project } from '#server/db/schema'
 import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
 import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
-import { partialArchive, removePartialArchives, sessionArchiveDir, sessionCheckoutDir } from '#server/utils/storage'
+import { partialArchive, removePartialArchives, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
 import { configureSessionEnv } from '#server/daemon/ddev'
 import { archiveDbVolume, archivedDbVolume, cloneDbBase, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
 import { devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
@@ -515,6 +515,8 @@ async function reconcileSession(sessionId: number, overCap: boolean): Promise<vo
   }
   catch (err) {
     forgetPreview(sessionId)
+    // Whatever started goes again: the idle stop only looks at sessions that are up.
+    await stopEnvStack(sessionId).catch(() => {})
     tryEnvEvent(sessionId, 'stop')
     console.error(`[envs] boot restore of session ${sessionId} failed, marked stopped:`, err)
   }
@@ -592,6 +594,25 @@ export async function reapIdleEnvs(): Promise<void> {
       // Retried on the next tick.
     }
   }
+}
+
+// A stop cut short leaves containers that neither the idle stop nor the preview limit counts.
+export async function stopStrayStacks(): Promise<string[]> {
+  const stopped: string[] = []
+  for (const { id } of listSessionsInEnvState('stopped')) {
+    if (envOperation(id) || !await envStackRunning(id)) continue
+    try {
+      await inMailbox(id, null, async () => {
+        if (!stillIn(id, 'stopped')) return
+        await stopEnvStack(id)
+        stopped.push(sessionSandboxName(id))
+      })
+    }
+    catch {
+      // Retried on the next run.
+    }
+  }
+  return stopped
 }
 
 export async function archiveStaleEnvs(): Promise<void> {

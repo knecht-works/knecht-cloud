@@ -8,7 +8,7 @@ import { GC_AUTO_CATEGORIES, type GcCategory } from '#shared/utils/gc'
 import { dataDir, PACKAGE_CACHE_VOLUME, projectsDir } from '#server/utils/storage'
 import { DDEV_ENV, ddevWebImage, ensurePackageCache, removeEnvStack, SHARED_WEB_IMAGE_REPO, sharedWebImage } from '#server/daemon/sandbox'
 import { DB_BASE_PREFIX, dbBaseBuilding } from '#server/daemon/db-base'
-import { envTransition } from '#server/daemon/envs'
+import { envTransition, stopStrayStacks } from '#server/daemon/envs'
 import { removeWorkspace, WORKSPACE_LABEL, workspaceContainerName } from '#server/daemon/workspace'
 import { listSessionIds, listSessionsInEnvState } from '#server/stores/sessions'
 import { listRunIds } from '#server/stores/runs'
@@ -49,7 +49,7 @@ export async function collectGarbage(categories: readonly GcCategory[] = GC_AUTO
 
   const result: GcResult = { sandboxes: [], checkouts: [], archives: [], runLogs: [], dumpDirs: [], dumpFiles: [], dbBases: [], sharedDirs: [], memoryDirs: [], images: [], packageCache: [], dockerPruned: [], appCache: [] }
   if (categories.includes('sessions')) {
-    result.sandboxes = [...await reapOrphanSandboxes(liveSessions), ...await reapOrphanWorkspaces(liveSessions), ...await reapOrphanSessionVolumes()]
+    result.sandboxes = [...await reapOrphanSandboxes(liveSessions), ...await stopStrayStacks(), ...await reapOrphanWorkspaces(liveSessions), ...await reapOrphanSessionVolumes()]
     result.checkouts = reapOrphanCheckouts(liveSessions)
     result.archives = reapOrphanArchives(liveSessions)
     result.runLogs = reapOrphanRunLogs(new Set(listRunIds()))
