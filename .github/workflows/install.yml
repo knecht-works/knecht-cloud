@@ -14,6 +14,7 @@ name: install
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +26,7 @@ concurrency:
 
 jobs:
   install-leg:
+    if: ${{ !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:
@@ -73,6 +75,7 @@ jobs:
   # cloud image (GitHub only hosts Ubuntu runners). amd64 only: arm64 is
   # covered by the native legs, and the installer has no arch-specific branch.
   install-distro:
+    if: ${{ !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:
@@ -108,12 +111,17 @@ jobs:
   # The single "install" check the main ruleset requires, so the matrix can
   # change without touching the ruleset. `always()` so a failed leg reaches it
   # (a failed dependency would otherwise skip it, and a skipped check passes).
+  # On a draft it fails: a skip would let the PR merge right after it is marked ready.
   install:
     needs: [install-leg, install-distro]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - run: |
+          if [ "${{ github.event.pull_request.draft }}" = "true" ]; then
+            echo "::error::Mark the PR ready for review to run the install checks."
+            exit 1
+          fi
           if [ "${{ needs.install-leg.result }}" != "success" ] || [ "${{ needs.install-distro.result }}" != "success" ]; then
             echo "::error::An install leg failed (runners: ${{ needs.install-leg.result }}, VMs: ${{ needs.install-distro.result }})."
             exit 1
