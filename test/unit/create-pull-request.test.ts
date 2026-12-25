@@ -4,6 +4,7 @@ const pulls = { create: vi.fn(), list: vi.fn() }
 
 vi.mock('#server/utils/github-credentials', () => ({ githubAppCredentials: () => ({ appId: '1', privateKey: 'k' }) }))
 vi.mock('octokit', () => ({
+  Octokit: { defaults: () => null },
   App: class {
     octokit = { rest: { apps: { getRepoInstallation: async () => ({ data: { id: 1 } }) } } }
     getInstallationOctokit = async () => ({ rest: { pulls } })
