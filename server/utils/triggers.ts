@@ -75,11 +75,6 @@ export interface FireOverrides {
   existingSessionOnly?: boolean
 }
 
-// A pull request run works on the pull request's head branch.
-export function triggerTakesBranch(source: Trigger['source'], config: Record<string, unknown>): boolean {
-  return !(source === 'git' && config.kind === 'pull_request')
-}
-
 export function fireTrigger(t: Trigger, opts: FireOverrides = {}): number[] {
   const workflow = getWorkflowRow(t.workflowId)
   if (!isWorkflowLive(workflow)) return []
