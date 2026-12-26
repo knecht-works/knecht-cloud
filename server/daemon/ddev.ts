@@ -86,6 +86,10 @@ export async function configureSessionEnv(checkoutDir: string, project: SessionE
   return { env, warnings: detected.warnings, ...written }
 }
 
+export function checkoutEnv(checkoutDir: string, project: SessionEnvProject): ResolvedEnv {
+  return resolveEnv(detectEnv(checkoutReader(checkoutDir)), project)
+}
+
 export interface SharedFolderConfig {
   projectId: number
   folders: string[]
