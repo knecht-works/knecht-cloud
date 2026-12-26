@@ -154,10 +154,13 @@ export default withNuxt(
     // Monospace is strictly reserved for code editors, logs, diffs, URLs, slash commands, and variable paths.
     files: [
       'app/components/KCodeInput.vue',
+      'app/components/KDiffLines.vue',
       'app/components/KLogView.vue',
       'app/components/KRunLog.vue',
       'app/components/KPreviewBrowser.vue',
       'app/components/KRunFollowupChat.vue',
+      'app/components/KSetupPreview.vue',
+      'app/components/KSetupReview.vue',
       'app/components/chat/ToolRow.vue',
       'app/components/workflow/CodeEditor.vue',
       'app/components/workflow/VarField.vue',

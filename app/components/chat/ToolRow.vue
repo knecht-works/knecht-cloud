@@ -2,6 +2,7 @@
 import { lineDiff } from '#shared/utils/line-diff'
 import type { ChatItem } from '~/composables/useSessionTranscript'
 import { ref, computed } from 'vue'
+import KDiffLines from '~/components/KDiffLines.vue'
 import KInset from '~/components/KInset.vue'
 import KSpinner from '~/components/KSpinner.vue'
 import { UIcon } from '#components'
@@ -87,12 +88,7 @@ const diffCounts = computed(() => ({
         <p class="k-mono border-b border-muted px-3 py-1.5 text-xs text-dimmed">
           {{ item.diff.path }}
         </p>
-        <pre class="k-mono px-3 py-2 text-xs leading-relaxed"><span
-          v-for="(line, i) in diffLines"
-          :key="i"
-          class="block"
-          :style="line.type === 'added' ? 'color: var(--text-primary)' : line.type === 'removed' ? 'color: var(--status-error)' : 'color: var(--text-dimmed)'"
-        >{{ line.type === 'added' ? '+' : line.type === 'removed' ? '-' : ' ' }} {{ line.text }}</span></pre>
+        <KDiffLines :lines="diffLines" />
       </template>
       <pre
         v-else
