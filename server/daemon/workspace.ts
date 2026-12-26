@@ -49,7 +49,7 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
   const dir = sessionCheckoutDir(sessionId)
   const session = getSessionRow(sessionId)
   const project = session && getProject(session.projectId)
-  const environment = readWebEnvironment(dir, new Set(project?.envVars.map(e => e.key)))
+  const environment = readWebEnvironment(dir, new Set(project?.envVars?.map(e => e.key)))
   const env = project && checkoutEnv(dir, project)
   const volumes = webVolumes(env ? { projectId: project.id, folders: env.sharedFolders.value } : undefined)
   const image = env ? await stackImage(env, log) : await workspaceImage()
