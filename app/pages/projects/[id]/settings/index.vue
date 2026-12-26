@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DDEV_DATABASE_GROUPS, DDEV_PHP_VERSIONS, ENV_DEFAULTS, NODE_LTS_MAJORS, PACKAGE_MANAGERS, type EnvOverrides, type EnvSpec, type DdevDatabase, type PackageManagerName, formatDatabase, formatPackageManager, fromRepoConfig, projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
+import { DDEV_DATABASE_GROUPS, DDEV_PHP_VERSIONS, GENERATED_ENV_DEFAULTS, NODE_LTS_MAJORS, PACKAGE_MANAGERS, type EnvOverrides, type EnvSpec, type DdevDatabase, type PackageManagerName, formatDatabase, formatPackageManager, fromRepoConfig, projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
 import { sessionWorkspacePath } from '#shared/utils/routes'
 import { useToastError } from '~/composables/useToastError'
@@ -52,7 +52,7 @@ function overrideItems<K extends 'phpVersion' | 'nodeVersion' | 'packageManager'
   const detected = detectedEnv.value.fields[field]
   const label = detected
     ? `Detected: ${format(detected.value)}`
-    : `Default: ${format(ENV_DEFAULTS[field])}`
+    : `Default: ${format(GENERATED_ENV_DEFAULTS[field])}`
   return [{ label, value: null as string | null }, ...choices.map(v => ({ label: v, value: v }))]
 }
 const phpItems = computed(() => overrideItems('phpVersion', [...DDEV_PHP_VERSIONS].reverse(), String))

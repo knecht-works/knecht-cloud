@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { coreDependencies } from '#server/utils/health'
-import { DDEV_DEFAULT_NODE, DDEV_DEFAULT_PHP } from '#shared/utils/env-spec'
 import { makeProject } from '../helpers/db'
 
 const releases: Record<string, unknown[]> = {
@@ -47,6 +46,19 @@ describe('core dependencies', () => {
     })
 
     const deps = await coreDependencies(project)
-    expect(deps.map(d => [d.key, d.version])).toEqual([['php', DDEV_DEFAULT_PHP], ['node', DDEV_DEFAULT_NODE]])
+    expect(deps.map(d => [d.key, d.version])).toEqual([['php', '8.4'], ['node', '24']])
+  })
+
+  it('rates the Node version Knecht writes into an environment it generates', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })))
+    const project = makeProject({
+      ddevEnv: {
+        webserver: null, phpVersion: null, dbType: null, dbVersion: null, nodeVersion: null, packageManager: null,
+        detected: { source: 'generated', fields: {}, warnings: [] },
+      },
+    })
+
+    const deps = await coreDependencies(project)
+    expect(deps.map(d => [d.key, d.version])).toEqual([['php', '8.4'], ['node', '22']])
   })
 })
