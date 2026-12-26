@@ -221,7 +221,8 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     // A step timeout aborts the same signal, but it is a failure.
     const cancelled = plan.signal?.aborted && plan.signal.reason?.name !== 'TimeoutError' && !!getSessionRow(sessionId)
     if (!cancelled) log(await webContainerFailure(sessionId, since, { startFailed: !started }).catch(() => ''))
-    await stopEnvStack(sessionId).catch(() => {})
+    // Back to before its first boot, a code session has no database to keep, and a retry must not start on half of one.
+    await (cancelled && before?.tier === 'code' ? removeEnvStack(sessionId) : stopEnvStack(sessionId)).catch(() => {})
     // A failed boot leaves nothing running.
     if (!cancelled || before?.tier !== 'code') {
       await removeWorkspace(sessionId).catch(() => {})

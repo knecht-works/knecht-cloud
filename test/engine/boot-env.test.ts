@@ -133,7 +133,7 @@ describe('bootEnv', () => {
     await expect(bootEnv(session.id, { projectCommands: 'ddev npm install\nddev craft up', log: text => log.push(text), signal: cancel.signal })).rejects.toThrow()
     expect(sandbox.commands()).not.toContain('bash -lc ddev craft up')
     expect(log.join('')).not.toContain('ddev craft up')
-    expect(sandbox.stacks.get(session.id)).toBe('stopped')
+    expect(sandbox.stacks.has(session.id)).toBe(false)
   })
 
   it('shows the environment as stopping as soon as the run is cancelled', async () => {
@@ -163,7 +163,7 @@ describe('bootEnv', () => {
     expect(getSessionRow(session.id).envState).toBe('stopped')
   })
 
-  it('stops the stack when the run is cancelled while the dev server starts', async () => {
+  it('removes the stack when the run is cancelled while the dev server starts', async () => {
     const session = freshSession(makeProject())
     const cancel = new AbortController()
     noteDevServerUse.mockClear()
@@ -172,7 +172,7 @@ describe('bootEnv', () => {
       signal?.throwIfAborted()
     })
     await expect(bootEnv(session.id, { projectCommands: '', signal: cancel.signal })).rejects.toThrow()
-    expect(sandbox.stacks.get(session.id)).toBe('stopped')
+    expect(sandbox.stacks.has(session.id)).toBe(false)
     expect(noteDevServerUse).not.toHaveBeenCalled()
   })
 
@@ -265,7 +265,7 @@ describe('ddev-start action', () => {
     sandbox.whenRun('bash -lc ddev npm run build', () => cancel.abort())
     const log: string[] = []
     await expect(bootStep(project, session.id, cancel.signal, text => log.push(text))).rejects.toThrow()
-    expect(sandbox.stacks.get(session.id)).toBe('stopped')
+    expect(sandbox.stacks.has(session.id)).toBe(false)
     expect(workspace.running.has(session.id)).toBe(true)
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'code', envOperation: null })
     expect(log.join('')).toContain('Boot cancelled, the environment is back to how it was')
