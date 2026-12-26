@@ -155,7 +155,9 @@ const hasIncompleteEdits = computed(() => !!saved.value?.draftSteps)
 
 const { open, project, starting, activeRun, activeRunSteps, activeRunLog, testBranch, testBranchItems, mockInputs, start, detach, retest, cancel, cancelling, retry, retrying }
   = useWorkflowTestRun<(typeof projects.value)[number]>(() => saved.value?.id, {
-    beforeStart: () => draftSave.flush(),
+    beforeStart: async () => {
+      if (!await draftSave.flush()) throw new Error('The last edit is not saved')
+    },
     onStarted: () => openSteps.value.clear(),
   })
 
@@ -164,7 +166,7 @@ const mockOpen = ref(false)
 const runPickerOpen = computed({
   get: () => open.value,
   set: async (isOpen: boolean) => {
-    if (isOpen) await draftSave.flush()
+    if (isOpen && !await draftSave.flush()) return
     if (isOpen && !valid.value) {
       submitted.value = true
       issuesOpen.value = true
@@ -278,8 +280,8 @@ const menuItems = computed(() => [
       icon: 'i-lucide-file-down',
       disabled: !valid.value,
       onSelect: async () => {
-        await draftSave.flush()
-        if (saved.value && valid.value) window.location.assign(`/api/workflows/${saved.value.id}/export?format=${format}`)
+        const flushed = await Promise.all([draftSave.flush(), metaSave.flush()])
+        if (flushed.every(Boolean) && saved.value && valid.value) window.location.assign(`/api/workflows/${saved.value.id}/export?format=${format}`)
       },
     })),
     ...(hasIncompleteEdits.value
