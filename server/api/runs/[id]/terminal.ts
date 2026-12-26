@@ -1,9 +1,11 @@
 import { openRunTerminal, type RunTerminal } from '#server/daemon/terminal'
 import { sessionMember } from '#server/utils/member-session'
-import { getSessionRow, touchSessionPreview } from '#server/stores/sessions'
+import { touchSessionPreview } from '#server/stores/sessions'
+import { actionFacts } from '#server/utils/session-actions'
 import { getRun } from '#server/stores/runs'
 import { defineWebSocketHandler } from 'h3'
 import { isPreviewHost } from '#shared/utils/preview-host'
+import { actionRefusal } from '#shared/utils/run'
 import { isForeignOrigin } from '#server/utils/origin'
 
 // The /api auth middleware does not cover the upgrade request: session and membership are checked here.
@@ -50,12 +52,12 @@ export default defineWebSocketHandler({
       throw new Response('Bad terminal target', { status: 400 })
     }
     const run = getRun(target.runId)
-    const env = run && getSessionRow(run.sessionId)
-    if (!env) {
+    if (!run) {
       throw new Response('Run not found', { status: 404 })
     }
-    if (env.envState !== 'up') {
-      throw new Response('Environment is not running', { status: 409 })
+    const refusal = actionRefusal('terminal', actionFacts(run))
+    if (refusal) {
+      throw new Response(refusal, { status: 409 })
     }
   },
 
