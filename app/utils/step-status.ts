@@ -91,6 +91,6 @@ export const STEP_STATUS_META: Partial<Record<StepStatus, RunStatusMeta>> = {
 
 export function issueSummary(r: { step: WorkflowStep, issues: StepIssue[] }): string {
   const first = r.issues[0]!
-  const text = first.step === r.step ? first.message : `${workflowStepMeta(first.step).label}: ${first.message}`
+  const text = !first.step || first.step === r.step ? first.message : `${workflowStepMeta(first.step).label}: ${first.message}`
   return r.issues.length > 1 ? `${text} · +${r.issues.length - 1} more` : text
 }

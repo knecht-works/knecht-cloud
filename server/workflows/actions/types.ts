@@ -50,6 +50,11 @@ export interface ActionDef<T extends Step['type']> {
 
 export type RegisteredAction = Omit<ActionDef<Step['type']>, 'yaml'> & { yaml: z.ZodType<Step> }
 
+/** Refuses a value that is only whitespace too. */
+export function requiredText(message: string) {
+  return z.string({ error: message }).regex(/\S/, message)
+}
+
 export function defineAction<T extends Step['type']>(def: ActionDef<T>): RegisteredAction {
   return { yaml: defaultYaml(def.type, def.params), ...def } as unknown as RegisteredAction
 }
