@@ -32,6 +32,8 @@ The internet, the host's DNS and Knecht's bridge through its own port. Not the h
 - Whoever runs code in a session can read that session's AI key and MCP credentials.
 - A box shares the host's kernel. A kernel exploit is not stopped by it, a virtual machine would be.
 - At most 150 boxes per host, stopped ones included.
+- When the pool is full, no box can write until a session is deleted. Nothing watches it yet.
+- The host's kernel (6.8 and 7.0) keeps about 0.1 MB of every box that was ever started, until the host restarts.
 
 ## Tests
 

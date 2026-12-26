@@ -1,0 +1,163 @@
+diff --git a/docker-compose.dev.yml b/docker-compose.dev.yml
+index a9e2199..7b46c1f 100644
+--- a/docker-compose.dev.yml
++++ b/docker-compose.dev.yml
+@@ -24,6 +24,8 @@ services:
+       - KNECHT_TEST_GITHUB_APP_ID
+       - KNECHT_TEST_GITHUB_APP_PRIVATE_KEY
+       - KNECHT_TEST_GITHUB_APP_WEBHOOK_SECRET
++      - KNECHT_SPIKE_REPOS
++      - KNECHT_AI_MODEL
+       - KNECHT_AI_PROVIDER
+       - KNECHT_AI_KEY
+       - NUXT_SESSION_PASSWORD
+diff --git a/server/git/index.ts b/server/git/index.ts
+index 618128d..c3498d8 100644
+--- a/server/git/index.ts
++++ b/server/git/index.ts
+@@ -1,9 +1,10 @@
+ import type { RepoProvider } from '#shared/utils/integrations'
+ import type { GitProvider, GitRepo } from '#server/git/types'
+ import { githubProvider } from '#server/git/github'
++import { spikeProvider } from '#server/git/spike'
+ 
+ export const GIT_PROVIDERS: Record<RepoProvider, GitProvider> = {
+-  github: githubProvider,
++  github: process.env.KNECHT_SPIKE_REPOS ? spikeProvider : githubProvider,
+ }
+ 
+ export function gitProvider(repo: GitRepo): GitProvider {
+diff --git a/server/git/spike.ts b/server/git/spike.ts
+new file mode 100644
+index 0000000..ab1cbe7
+--- /dev/null
++++ b/server/git/spike.ts
+@@ -0,0 +1,49 @@
++import { execa } from 'execa'
++import { join } from 'node:path'
++import { existsSync, readFileSync } from 'node:fs'
++import { githubProvider } from '#server/git/github'
++import { resolveProjectMeta } from '#server/utils/framework'
++import { readRepoDir } from '#server/utils/github'
++import type { GitProvider, RemoteRepo } from '#server/git/types'
++
++const root = process.env.KNECHT_SPIKE_REPOS ?? ''
++const dir = (owner: string, name: string) => join(root, owner, `${name}.git`)
++
++async function git(owner: string, repo: string, args: string[]) {
++  const r = await execa('git', ['-c', 'safe.directory=*', '-C', dir(owner, repo), ...args], { reject: false, encoding: 'buffer' })
++  if (r.exitCode !== 0) throw Object.assign(new Error('not found'), { status: 404 })
++  return Buffer.from(r.stdout)
++}
++
++async function getContent({ owner, repo, path, ref, mediaType }: { owner: string, repo: string, path: string, ref?: string, mediaType?: { format: string } }) {
++  const rev = ref ?? 'HEAD'
++  const type = (await git(owner, repo, ['cat-file', '-t', `${rev}:${path}`])).toString().trim()
++  if (type === 'tree') {
++    const out = (await git(owner, repo, ['ls-tree', `${rev}:${path}`])).toString()
++    return { data: out.split('\n').filter(Boolean).map((l) => {
++      const [meta = '', name = ''] = l.split('\t')
++      const [, t, sha] = meta.split(' ')
++      return { type: t === 'tree' ? 'dir' : 'file', name, path: `${path}/${name}`.replace(/^\//, ''), sha }
++    }) }
++  }
++  const body = await git(owner, repo, ['cat-file', 'blob', `${rev}:${path}`])
++  return { data: mediaType?.format === 'raw' ? body.toString() : { type: 'file', content: body.toString('base64'), encoding: 'base64' } }
++}
++// eslint-disable-next-line @typescript-eslint/no-explicit-any
++const octokit = { rest: { repos: { getContent } } } as any
++
++export const spikeProvider: GitProvider = {
++  ...githubProvider,
++  credentials: async repo => ({ cloneUrl: `file://${dir(repo.owner, repo.name)}`, username: 'x', token: '' }),
++  listRepos: async () => existsSync(join(root, 'repos.json')) ? JSON.parse(readFileSync(join(root, 'repos.json'), 'utf8')) as RemoteRepo[] : [],
++  listBranches: async repo => (await git(repo.owner, repo.name, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])).toString().split('\n').filter(Boolean),
++  listLabels: async () => [],
++  listAssignees: async () => [],
++  projectMeta: (repo, ref) => resolveProjectMeta(octokit, repo.owner, repo.name, ref),
++  readDir: (repo, d, ref) => readRepoDir(octokit, repo.owner, repo.name, d, ref),
++  readFile: async (repo, path, ref) => {
++    try { return (await getContent({ owner: repo.owner, repo: repo.name, path, ref, mediaType: { format: 'raw' } })).data as string }
++    catch { return null }
++  },
++  fileShas: async () => ({}),
++}
+diff --git a/server/routes/_mock/v1/messages.post.ts b/server/routes/_mock/v1/messages.post.ts
+new file mode 100644
+index 0000000..aa1bf60
+--- /dev/null
++++ b/server/routes/_mock/v1/messages.post.ts
+@@ -0,0 +1,40 @@
++// Spike: a scripted model behind the Anthropic Messages API. Same turns in every variant.
++import { appendFileSync } from 'node:fs'
++import { defineEventHandler, readBody, setResponseHeaders } from 'h3'
++
++type Block = { type: string, text?: string }
++type Msg = { role: string, content: string | Block[] }
++const SCRIPT: ((tools: string[]) => { name: string, input: object } | null)[] = [
++  t => ({ name: t.includes('shell') ? 'shell' : 'bash', input: { command: 'echo PREVIEW=$KNECHT_PREVIEW_URL; git log --oneline | head -3; ls; id; (docker ps || true) 2>&1 | head -2', description: 'Look around' } }),
++  () => ({ name: 'execute', input: { code: 'const r = await tools["knecht-browser"].browser_navigate({ url: process.env.KNECHT_PREVIEW_URL ?? "PREVIEW" }); return r' } }),
++  () => ({ name: 'execute', input: { code: 'return await tools["knecht-browser"].browser_take_screenshot({ type: "png", scale: "css" })' } }),
++  t => ({ name: t.includes('shell') ? 'shell' : 'bash', input: { command: 'echo spike >> SPIKE.md; git status --short | head; curl -s -o /dev/null -w "%{http_code}" http://knecht-bridge:3333/api/_setup/status', description: 'Edit' } }),
++]
++
++export default defineEventHandler(async (event) => {
++  const body = await readBody(event) as { model: string, messages: Msg[], tools?: { name: string }[], system?: unknown, stream?: boolean }
++  const tools = (body.tools ?? []).map(t => t.name)
++  const last = body.messages.findLastIndex(m => m.role === 'user' && (typeof m.content === 'string' || m.content.some(b => b.type === 'text') && !m.content.some(b => b.type === 'tool_result')))
++  const done = body.messages.slice(last).filter(m => m.role === 'user' && Array.isArray(m.content) && m.content.some(b => b.type === 'tool_result')).length
++  appendFileSync(`${process.env.KNECHT_DATA_DIR}/mock.log`, JSON.stringify({ at: Date.now(), tools, done, last: body.messages.at(-1), n: body.messages.length }) + '\n')
++  // A prompt with RUN(<command>) makes the agent run that and nothing else.
++  const wanted = /RUN\(([^)]+)\)/.exec(JSON.stringify(body.messages[last]?.content ?? ''))?.[1]
++  const wantedCall = done ? null : { name: tools.includes('shell') ? 'shell' : 'bash', input: { command: wanted, description: 'Run' } }
++  const call = !tools.length ? null : wanted ? wantedCall : SCRIPT[done]?.(tools) ?? null
++  const text = JSON.stringify(body.messages) + JSON.stringify(body.system ?? '')
++  const preview = /PREVIEW=(https?:\/\/[\w.:-]+)/.exec(text)?.[1] ?? ''
++  if (call && 'code' in call.input) (call.input as { code: string }).code = (call.input as { code: string }).code.replace('process.env.KNECHT_PREVIEW_URL ?? "PREVIEW"', JSON.stringify(preview))
++  const usage = { input_tokens: 1000, output_tokens: 50 }
++  const block = call ? { type: 'tool_use', id: `toolu_${Date.now()}`, name: call.name, input: call.input } : { type: 'text', text: 'Spike turn done.' }
++  const stop = call ? 'tool_use' : 'end_turn'
++  const id = `msg_${Date.now()}`
++  if (!body.stream) return { id, type: 'message', role: 'assistant', model: body.model, content: [block], stop_reason: stop, stop_sequence: null, usage }
++  setResponseHeaders(event, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
++  const ev = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`
++  return ev('message_start', { message: { id, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage } })
++    + ev('content_block_start', { index: 0, content_block: call ? { ...block, input: {} } : { type: 'text', text: '' } })
++    + ev('content_block_delta', { index: 0, delta: call ? { type: 'input_json_delta', partial_json: JSON.stringify(call.input) } : { type: 'text_delta', text: 'Spike turn done.' } })
++    + ev('content_block_stop', { index: 0 })
++    + ev('message_delta', { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 50 } })
++    + ev('message_stop', {})
++})
+diff --git a/server/routes/_test/login.get.ts b/server/routes/_test/login.get.ts
+index 52aece7..d2778e0 100644
+--- a/server/routes/_test/login.get.ts
++++ b/server/routes/_test/login.get.ts
+@@ -19,12 +19,13 @@ export default defineEventHandler(async (event) => {
+     throw createError({ statusCode: 401, statusMessage: 'Bad or missing secret' })
+   }
+ 
+-  const token = process.env.KNECHT_TEST_GITHUB_TOKEN
++  const spike = process.env.KNECHT_SPIKE_REPOS
++  const token = process.env.KNECHT_TEST_GITHUB_TOKEN ?? spike
+   if (!token) {
+     throw createError({ statusCode: 500, statusMessage: 'Set KNECHT_TEST_GITHUB_TOKEN to seed a session' })
+   }
+ 
+-  const ghUser = await $fetch<{ id: number, login: string, name: string | null, avatar_url: string }>(
++  const ghUser = spike ? { id: 1, login: 'spike', name: 'Spike', avatar_url: '' } : await $fetch<{ id: number, login: string, name: string | null, avatar_url: string }>(
+     'https://api.github.com/user',
+     { headers: { 'Authorization': `Bearer ${token}`, 'User-Agent': 'knecht-dev-login' } },
+   ).catch(() => {
+diff --git a/server/utils/opencode-config.ts b/server/utils/opencode-config.ts
+index 531beaa..c8de9a2 100644
+--- a/server/utils/opencode-config.ts
++++ b/server/utils/opencode-config.ts
+@@ -85,7 +85,7 @@ export function buildOpencodeConfig(input: OpencodeConfigInput): OpencodeConfig
+   // Without an explicit apiKey opencode looks the key up under a per-provider env name.
+   // A model missing from the catalog bundled into the binary is "not found", and the session falls back to a free OpenCode model.
+   if (input.provider !== 'langdock') {
+-    config.provider = { [input.provider]: { options: { apiKey: AGENT_KEY_REF }, models: Object.fromEntries(models.map(m => [m, {}])) } }
++    config.provider = { [input.provider]: { options: { apiKey: AGENT_KEY_REF, ...(process.env.KNECHT_SPIKE_REPOS ? { baseURL: 'http://knecht-bridge:3333/_mock/v1' } : {}) }, models: Object.fromEntries(models.map(m => [m, {}])) } }
+   }
+   // @ai-sdk/openai, not openai-compatible: Langdock's chat/completions route rejects
+   // function tools combined with reasoning_effort (GPT-5.x); the Responses API accepts both.
