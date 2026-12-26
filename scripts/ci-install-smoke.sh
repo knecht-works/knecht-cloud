@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # The install smoke (.github/workflows/install.yml), run as root on a fresh
-# host: install exactly the way a new user does (curl | bash, no checkout),
+# host: install the way a new user does (the script on stdin, no checkout),
 # update to an image built from <ref> the way the in-app updater does, then
 # assert: a host with nothing but Docker, the app answering unconfigured and
 # warming up its ddev, and a routerless ddev project booted by the app's ddev
 # with its web container reachable by IP (what every run and preview depends on).
 #
-#   scripts/ci-install-smoke.sh <owner/repo> <ref> [<ref to install first>]
+#   scripts/ci-install-smoke.sh <install.sh of the first ref> <ref> [<ref to install first>]
 set -euo pipefail
 
-REPO="$1"
+INSTALLER="$1"
 REF="$2"
 FROM_REF="${3:-$REF}"
 
@@ -20,20 +20,19 @@ if [ -n "${SMOKE_TAKEN_UID:-}" ]; then
   useradd --uid "$SMOKE_TAKEN_UID" --no-create-home provisioned
 fi
 
+# Some hosted runners have a proxy on 127.0.0.2:443, so caddy cannot take the port on every address.
+# The mirror spares the runners' shared IPs the rate limit of Docker Hub.
+HOST_IP=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+mkdir -p /etc/docker
+cat > /etc/docker/daemon.json <<EOF
+{
+  "registry-mirrors": ["https://mirror.gcr.io"],
+  "default-network-opts": { "bridge": { "com.docker.network.bridge.host_binding_ipv4": "$HOST_IP" } }
+}
+EOF
+
 echo "▶ Installing $FROM_REF"
-if ! curl -fsSL "https://raw.githubusercontent.com/$REPO/$FROM_REF/scripts/install.sh" \
-  | KNECHT_DOMAIN=knecht.invalid KNECHT_REF="$FROM_REF" bash; then
-  # Hosted runners sometimes hold port 443 for a moment, failing the installer's
-  # last step (`docker compose up`); anything else fails the retry too.
-  [ -f /opt/knecht/.env ] || exit 1
-  echo "::warning::Install failed; listeners on 80/443:"
-  ss -ltnp '( sport = :80 or sport = :443 )'
-  for i in $(seq 1 30); do
-    ss -Hltn '( sport = :80 or sport = :443 )' | grep -q . || break
-    sleep 2
-  done
-  docker compose --project-directory /opt/knecht up -d
-fi
+KNECHT_DOMAIN=knecht.invalid KNECHT_REF="$FROM_REF" bash < "$INSTALLER"
 
 KNECHT_UID=$(sed -n 's/^KNECHT_UID=//p' /opt/knecht/.env)
 KNECHT_UID=${KNECHT_UID:-1000}
@@ -51,7 +50,7 @@ fi
 # in place of the release pull.
 echo "▶ Updating to an image built from $REF"
 cd /opt/knecht
-git fetch -q origin "$REF"
+git fetch -q origin "$REF" || { sleep 15; git fetch -q origin "$REF"; }
 git checkout -qf FETCH_HEAD
 apt-get install -y -qq docker-buildx-plugin >/dev/null
 docker build -q -t ghcr.io/knecht-works/knecht-cloud:ci .

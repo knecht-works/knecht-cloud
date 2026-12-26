@@ -93,6 +93,8 @@ if [ -n "${KNECHT_REF:-}" ]; then
     *) IMAGE_TAG="latest" ;;
   esac
   echo "⚠ KNECHT_REF=$KNECHT_REF (testing mode, image tag: $IMAGE_TAG)"
+  # A clone lacks a commit whose branch was deleted, as after a merge.
+  git -C "$INSTALL_DIR" fetch -q origin "$KNECHT_REF"
 else
   # The newest STABLE release: hyphenated tags are pre-releases (built and
   # published by CI, but only ever installed via an explicit KNECHT_REF).
