@@ -420,6 +420,20 @@ describe('follow-ups over opencode serve', () => {
     }
   })
 
+  it.each([
+    { ends: 'success', last: 'SERVER_PID' },
+    { ends: 'failed', last: 'PROVIDER_ERROR_BODY' },
+  ])('shares one agent between the steps of a run and ends it with the run ($ends)', async ({ ends, last }) => {
+    const project = makeProject()
+    const run = makeRun(project, ['SERVER_PID', 'SERVER_PID', last].map((prompt, i) => ({ type: 'ai' as const, id: `step${i}`, prompt })))
+    await startRun(run.id, project)
+    expect(getRun(run.id).status).toBe(ends)
+    const [first, second] = getSteps(run.id).slice(0, 2).map(step => Number(String((step.outputs as { text: string }).text).replace('pid: ', '')))
+    expect(first).toBeGreaterThan(0)
+    expect(second).toBe(first)
+    expect(() => process.kill(first!, 0)).toThrow('ESRCH')
+  })
+
   it('keeps the agent warm when the same MCP servers answer in another order, and restarts it when one goes away', async () => {
     const { insertMcpServer, updateMcpServer } = await import('#server/stores/mcp-servers')
     const { run } = await runAi({})
