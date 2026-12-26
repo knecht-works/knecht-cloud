@@ -193,7 +193,7 @@ fi
 # ── 5. Pull + start ───────────────────────────────────────────────────────────
 say "Starting Knecht"
 cd "$INSTALL_DIR"   # project name `knecht` derives from this dir; the updater relies on it
-docker compose pull -q
+docker compose pull -q || { say "Pulling the images failed, trying once more"; sleep 15; docker compose pull -q; }
 docker compose up -d
 
 DOMAIN="$(grep '^KNECHT_BASE_DOMAIN=' "$INSTALL_DIR/.env" | cut -d= -f2)"
