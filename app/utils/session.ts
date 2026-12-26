@@ -103,10 +103,11 @@ export function projectBadgeMeta(sessions: SessionView[]): RunStatusMeta | null 
     .sort((a, b) => rank(a) - rank(b))[0] ?? null
 }
 
+// Named after its object, else after what started it: a later run, such as a started preview, has no title of its own.
 export function sessionTitle(s: Pick<SessionView, 'objects' | 'runs'>): string {
   const o = s.objects[0]
   if (o) return o.title ?? `${sessionObjectMeta(o.integration, o.kind).prefix}${o.key}`
-  return s.runs.find(r => r.title)?.title ?? s.runs[0]!.workflow
+  return s.runs.find(r => r.title)?.title ?? s.runs.at(-1)!.workflow
 }
 
 // What started the session is its first run; later ones are follow-ups such as mentions.
