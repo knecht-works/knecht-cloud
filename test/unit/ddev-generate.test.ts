@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
-import { configureSessionEnv, devDaemonCommand, readDdevConfig } from '#server/daemon/ddev'
+import { configureSessionEnv, readDdevConfig, unescapeDdevCompose } from '#server/daemon/ddev'
 import type { SessionEnvProject } from '#server/daemon/ddev'
 
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
@@ -110,13 +110,24 @@ describe('configureSessionEnv', () => {
   })
 })
 
-describe('devDaemonCommand', () => {
-  it('wraps the command in knecht-run and a login shell and survives both quoting layers', () => {
-    expect(devDaemonCommand('npm run dev')).toBe(`exec knecht-run bash -lc 'npm run dev'`)
-    // Single quotes close and reopen the inner string; backslash, double quotes and $ are
-    // escaped once more for ddev's outer `bash -c "..."`, which unescapes them first.
-    expect(devDaemonCommand(`node -e 'console.log("$HOME")'`))
-      .toBe(String.raw`exec knecht-run bash -lc 'node -e '\\''console.log(\"\$HOME\")'\\'''`)
-    expect(devDaemonCommand('echo `date` \\n')).toBe(String.raw`exec knecht-run bash -lc 'echo \`date\` \\n'`)
+describe('the dev server command', () => {
+  // Undoes what compose does to the environment and supervisord to the double-quoted command line.
+  function startLikeDdev(dir: string): string {
+    const doc = parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8')) as { web_environment: string[], web_extra_daemons: { name: string, command: string }[] }
+    const env = Object.fromEntries(doc.web_environment.map((entry) => {
+      const text = unescapeDdevCompose(entry).replaceAll('$$', '$')
+      return [text.slice(0, text.indexOf('=')), text.slice(text.indexOf('=') + 1)]
+    }))
+    const line = doc.web_extra_daemons.find(d => d.name === 'knecht-dev')!.command.replace(/\\(["\\])/g, '$1')
+    const bin = repo({ 'knecht-run': '#!/bin/sh\nexec "$@"\n' })
+    chmodSync(join(bin, 'knecht-run'), 0o755)
+    return execFileSync('bash', ['-c', line], { encoding: 'utf8', env: { ...env, PATH: `${bin}:/usr/bin:/bin` } })
+  }
+
+  it('means the same as in a terminal, with the variables of the project', async () => {
+    const dir = repo({ 'package.json': '{}' })
+    const devServer = String.raw`printf '%s|' "$PORT_A" '$PORT_A' $(echo sub) "a\"b" 'c;d' ; echo end`
+    await configureSessionEnv(dir, project({ devServer, previewPort: 3000, envVars: [{ key: 'PORT_A', value: '30 01' }] }), SESSION)
+    expect(startLikeDdev(dir)).toBe('30 01|$PORT_A|sub|a"b|c;d|end\n')
   })
 })
