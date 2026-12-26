@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { close, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { execa } from 'execa'
 
 export function dataDir(): string {
@@ -61,20 +60,20 @@ export function replaceFile(from: string, to: string): void {
   freeLater(to, () => renameSync(from, to))
 }
 
-// Freeing a file of a gigabyte takes a while: a second link keeps it until a worker thread drops that one.
+// Freeing a file of a gigabyte takes a while: held open, it is only freed by the close, on a worker thread.
 function freeLater(path: string, unlink: () => void): void {
-  const link = partialArchive(dirname(path), basename(path))
+  let old: number | undefined
   try {
-    linkSync(path, link)
+    old = openSync(path, 'r')
   }
   catch {
-    // Nothing there, or a file system without hard links, where the unlink itself frees the file.
+    // Missing or unreadable: the unlink decides.
   }
   try {
     unlink()
   }
   finally {
-    void rm(link, { force: true }).catch(e => console.error(`could not remove ${link}:`, (e as Error).message))
+    if (old !== undefined) close(old, () => {})
   }
 }
 
