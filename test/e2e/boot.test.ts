@@ -3,12 +3,11 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import type { EnvVar } from '#shared/utils/env'
 import type { DdevDatabase } from '#shared/utils/env-spec'
 import { parsePreviewHost, previewHostname, previewLabel } from '#shared/utils/preview-host'
-import { withContainerDatabase } from '#shared/utils/container-database'
-import type { SetupGuess } from '#shared/utils/setup'
+import type { ProjectSetup } from '#shared/utils/setup'
 import type { UrlMode } from '#server/daemon/ddev'
+import { emptyForm, formSettings, guessedForm, repoSetup, UNREAD_REPO, withDatabase, withPastedEnv, type RepoMeta } from '~/utils/setup-form'
 import type { E2eClient, PreviewResponse } from './client'
 import { BASE_URL, connectFixture, expectJson, login, openTerminal, previewFetch, readLog } from './client'
 
@@ -161,33 +160,19 @@ if (!selected.length) {
   throw new Error(`KNECHT_E2E_FIXTURE=${only} matches none of: ${FIXTURES.map(f => f.repo).join(', ')}`)
 }
 
-interface GuessedSettings {
-  envVars: EnvVar[]
-  bootCommands: string
-  devServer: string | null
-  previewPort: number | null
-  database: DdevDatabase | null
+type SetupSettings = ReturnType<typeof formSettings>
+
+// What the setup dialog sends when someone only picks the database and pastes the secrets.
+async function guessedSettings(client: E2eClient, fixture: BootFixture, branch: string): Promise<SetupSettings> {
+  const repo = repoSetup(await expectJson<RepoMeta>(await client.fetch(`/api/github/repos/${fixture.repo}/meta?branch=${encodeURIComponent(branch)}`)))
+  const guessed = guessedForm(emptyForm(), repo, UNREAD_REPO)
+  const connected = fixture.database ? withDatabase(guessed, repo, fixture.database) : guessed
+  const form = withPastedEnv(connected, repo, Object.entries(fixture.secrets ?? {}).map(([key, value]) => ({ key, value })))
+  const server = fixture.devServer
+  return formSettings(server ? { ...form, devServer: server.command, previewPort: String(server.port) } : form, () => false)
 }
 
-// What the setup form sends when nobody changes the guess.
-async function guessedSettings(client: E2eClient, fixture: BootFixture, branch: string): Promise<GuessedSettings> {
-  const { setup } = await expectJson<{ setup: SetupGuess }>(await client.fetch(`/api/github/repos/${fixture.repo}/meta?branch=${encodeURIComponent(branch)}`))
-  const database = setup.database?.value ?? fixture.database ?? null
-  const secrets = fixture.secrets ?? {}
-  const devServer = setup.devServer ?? fixture.devServer
-  return {
-    envVars: [
-      ...withContainerDatabase(setup.envExample?.vars ?? [], database).filter(v => v.value && !(v.key in secrets)),
-      ...Object.entries(secrets).map(([key, value]) => ({ key, value })),
-    ],
-    bootCommands: setup.bootCommands.value,
-    devServer: devServer?.command ?? null,
-    previewPort: devServer?.port ?? null,
-    database,
-  }
-}
-
-async function patchProject(client: E2eClient, projectId: number, settings: Partial<GuessedSettings>): Promise<void> {
+async function patchProject(client: E2eClient, projectId: number, settings: Partial<SetupSettings>): Promise<void> {
   await expectJson(await client.fetch(`/api/projects/${projectId}`, {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
@@ -295,12 +280,12 @@ for (const fixture of selected) {
     let projectId: number
     let ownProject = false
     let defaultBranch: string
-    let settings: GuessedSettings
+    let settings: SetupSettings
     let workflowId: number | undefined
     let runId: number | undefined
     let sessionId: number | undefined
 
-    async function boot(): Promise<RunRow & { previewHosts: string[] }> {
+    async function boot(): Promise<RunRow> {
       const run = await expectJson<RunRow>(await client.fetch('/api/runs', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -312,9 +297,32 @@ for (const fixture of selected) {
       if (finished.status !== 'success') {
         throw new Error(`Run ${run.id} finished '${finished.status}'. Log:\n${(finished.log ?? '').slice(-4000)}`)
       }
-      const session = await expectJson<{ envState: string, previewHosts: string[] }>(await client.fetch(`/api/sessions/${sessionId}`))
+      const session = await expectJson<{ envState: string }>(await client.fetch(`/api/sessions/${sessionId}`))
       expect(session.envState).toBe('up')
-      return { ...finished, previewHosts: session.previewHosts }
+      return finished
+    }
+
+    // The way of the setup dialog: its boot counts as up only once the start page answers.
+    async function setUp(): Promise<RunRow> {
+      const started = await client.fetch(`/api/projects/${projectId}/setup/test`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(settings),
+      })
+      let setup = await expectJson<ProjectSetup>(started)
+      runId = setup.runId
+      sessionId = setup.sessionId
+      const deadline = Date.now() + deadlineMs
+      while (setup.status === 'working' && Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 5000))
+        setup = await expectJson<ProjectSetup>(await client.fetch(`/api/projects/${projectId}/setup`))
+      }
+      if (setup.status !== 'up') {
+        throw new Error(`The setup is '${setup.status}': ${JSON.stringify(setup.attempts)}. Log:\n${(await readLog(client, setup.runId)).slice(-4000)}`)
+      }
+      expect(setup.attempts).toHaveLength(1)
+      expect(setup.changes).toEqual([])
+      return await expectJson<RunRow>(await client.fetch(`/api/runs/${setup.runId}`))
     }
 
     async function deleteSession(): Promise<void> {
@@ -369,11 +377,12 @@ for (const fixture of selected) {
         expect(uploaded.ok).toBe(true)
       }
 
-      const run = await boot()
-      if (fixture.primaryHost) expect(run.previewHosts).toContain(fixture.primaryHost)
-      else expect(run.previewHosts).toEqual([])
+      const run = ownProject ? await setUp() : await boot()
+      const session = await expectJson<{ previewHosts: string[] }>(await client.fetch(`/api/sessions/${run.sessionId}`))
+      if (fixture.primaryHost) expect(session.previewHosts).toContain(fixture.primaryHost)
+      else expect(session.previewHosts).toEqual([])
       for (const host of fixture.extraHosts ?? []) {
-        expect(run.previewHosts).toContain(host)
+        expect(session.previewHosts).toContain(host)
       }
       if (fixture.serves === 'nothing') return
 
@@ -441,6 +450,14 @@ for (const fixture of selected) {
         await vi.waitFor(async () => expect(await running(), service).toEqual(['4001']), { timeout: 20_000, interval: 500 })
         await watcher.close()
       }
+    })
+
+    it('keeps the tested setup in the project', async (context) => {
+      if (!ownProject) return context.skip('the existing project is set up already')
+      const save = await client.fetch(`/api/projects/${projectId}/setup/save`, { method: 'POST' })
+      expect(save.ok, await save.text()).toBe(true)
+      const project = await expectJson<Record<string, unknown>>(await client.fetch(`/api/projects/${projectId}`))
+      expect(project).toMatchObject({ ...settings, setup: null })
     })
 
     it('tears the environment down when the session is deleted', async () => {
