@@ -8,7 +8,7 @@ import { segmentsText, type TriggerSegment } from '#shared/utils/trigger-form'
 vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 
 const { db, schema } = await import('#server/db')
-const { setProjectLink } = await import('#server/stores/project-links')
+const { deleteProjectLinks, setProjectLink } = await import('#server/stores/project-links')
 const create = (await import('#server/api/triggers/index.post')).default
 const patch = (await import('#server/api/triggers/[id].patch')).default
 const fireRoute = (await import('#server/api/triggers/[id]/fire.post')).default
@@ -151,6 +151,25 @@ describe('PATCH /api/triggers/:id', () => {
     const resumed = await update(id, { active: true })
     expect(resumed.json).toMatchObject({ active: true })
     expect(row(id).nextFireAt).not.toBeNull()
+  })
+
+  it('pauses a trigger that is no longer valid, and resumes it only once it is', async () => {
+    const project = makeProject()
+    setProjectLink(project.id, 'jira', 'PAUSE')
+    const { json } = await post({ source: 'tracker', integration: 'jira', workflowId: makeWorkflow().id, projectIds: [project.id], config: { kind: 'issue', event: { type: 'created' } } })
+    const { id } = json as { id: number }
+    deleteProjectLinks(project.id)
+
+    expect((await update(id, { active: false, projectIds: [project.id] })).status).toBe(400)
+    const paused = await update(id, { active: false })
+    expect(paused.status).toBe(200)
+    expect(paused.json).toMatchObject({ id, active: false })
+    expect(row(id).active).toBe(false)
+
+    expect((await update(id, { active: true })).status).toBe(400)
+    expect(row(id).active).toBe(false)
+    setProjectLink(project.id, 'jira', 'PAUSE')
+    expect((await update(id, { active: true })).status).toBe(200)
   })
 
   it('switching a git trigger to a schedule clears its config', async () => {

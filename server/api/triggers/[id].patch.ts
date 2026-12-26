@@ -29,6 +29,11 @@ export default defineEventHandler(async (event) => {
 
   const row = requireTrigger(id)
 
+  // Pausing works for a trigger that is no longer valid too, for example after its project was unlinked.
+  if (data.active === false && Object.keys(data).length === 1) {
+    return toSummaries([updateTrigger(id, { updatedAt: new Date(), active: false, nextFireAt: null })!])[0]
+  }
+
   if (data.workflowId !== undefined) requireWorkflowRow(data.workflowId)
 
   const source = data.source ?? row.source
