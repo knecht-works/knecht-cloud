@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { devServerIsPreview, previewTargetPort, readDdevHosts, reservedHostPortsIn, writeDdevConfig } from '#server/daemon/ddev'
 import { normalizeSharedFolder } from '#server/utils/storage'
 import { resolveEnv, type ResolvedEnv } from '#shared/utils/env-spec'
+import { stageSandboxScripts } from '../helpers/sandbox-tools'
 
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
@@ -108,6 +109,7 @@ describe('writeDdevConfig', () => {
   it('bind-mounts shared folders writable and creates their host dirs', async () => {
     const data = mkdtempSync(join(tmpdir(), 'knecht-data-'))
     vi.stubEnv('KNECHT_DATA_DIR', data)
+    stageSandboxScripts(data)
     try {
       const dir = checkout()
       await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env', shared: { projectId: 5, folders: ['web/uploads', '/etc', ''] } })

@@ -389,7 +389,7 @@ async function writeAgentConfig(rt: ActionRuntime, bareModel: string, connection
   }
   const global = sandboxAgentConfig()
   Object.assign(files, global.files)
-  const agents = (await readSandboxAsset('opencode/AGENTS.md'))?.toString('utf8') ?? ''
+  const agents = (await readSandboxAsset('opencode/AGENTS.md')).toString('utf8')
   const allAgents = [agents.trimEnd(), global.rules.trim()].filter(Boolean).join('\n\n')
   if (allAgents) files['AGENTS.md'] = `${allAgents}\n`
   // Always written, empty when unset, so the static path in the generated config resolves.
