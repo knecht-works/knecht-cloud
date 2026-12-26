@@ -1,13 +1,12 @@
-import { z } from 'zod'
 import { createBranch } from '#server/daemon/git'
-import { defineAction } from '#server/workflows/actions/types'
+import { defineAction, requiredText } from '#server/workflows/actions/types'
 import { isBaseBranch, requireSession, updateSession } from '#server/stores/sessions'
 import { updateRun } from '#server/stores/runs'
 
 export const createBranchAction = defineAction({
   type: 'create-branch',
   params: {
-    name: z.string().min(1),
+    name: requiredText('Branch name is required'),
   },
   legacyKey: 'branch',
   async run(step, rt) {

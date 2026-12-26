@@ -1,12 +1,11 @@
-import { z } from 'zod'
 import { gitProvider } from '#server/git'
 import { listSessionObjectRows } from '#server/stores/session-objects'
-import { ActionError, defineAction } from '#server/workflows/actions/types'
+import { ActionError, defineAction, requiredText } from '#server/workflows/actions/types'
 
 export const commentPrAction = defineAction({
   type: 'comment-pr',
   params: {
-    body: z.string().min(1),
+    body: requiredText('Comment is required'),
   },
   async run(step, rt) {
     const pr = listSessionObjectRows(rt.sessionId).find(o =>

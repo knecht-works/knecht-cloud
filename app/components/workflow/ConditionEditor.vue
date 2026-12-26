@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { CONDITION_OPS, type Condition, type ConditionOp } from '#shared/utils/workflow'
 import type { WorkflowStep } from '~/utils/dashboard'
-import type { VarGroup, StepField } from '~/utils/workflow-steps'
-import { ref, computed, inject } from 'vue'
-import { FORCE_STEP_ISSUES, stepPristine } from '~/utils/workflow-steps'
+import type { VarGroup, StepField, StepIssue } from '~/utils/workflow-steps'
+import { ref, computed } from 'vue'
 import WorkflowVarField from '~/components/workflow/VarField.vue'
 import KIconButton from '~/components/KIconButton.vue'
 import { USelect, UButton } from '#components'
 
 const props = defineProps<{
   step: Extract<WorkflowStep, { type: 'if' }>
+  issues: StepIssue[]
   groups: VarGroup[]
   editable: boolean
 }>()
@@ -48,8 +48,8 @@ const OP_ITEMS = CONDITION_OPS.map(op => ({ label: OP_LABELS[op], value: op }))
 
 const conditions = computed(() => props.step.conditions)
 
-const forced = inject(FORCE_STEP_ISSUES, () => ref(false), true)
-const pristine = computed(() => stepPristine(props.step))
+const leftInvalid = (gi: number, ci: number) =>
+  props.issues.some(({ field }) => field.join('.') === `conditions.${gi}.${ci}.left`)
 
 function hasRight(op: ConditionOp): boolean {
   return op !== 'empty' && op !== 'not-empty'
@@ -98,7 +98,7 @@ function removeCondition(gi: number, ci: number) {
               :field="LEFT_FIELD"
               :groups="groups"
               :disabled="!editable"
-              :invalid="(forced || !pristine) && !c.left.trim()"
+              :invalid="leftInvalid(gi, ci)"
               class="min-w-0 flex-1"
               @focus="focused = `${gi}:${ci}:left`"
             />

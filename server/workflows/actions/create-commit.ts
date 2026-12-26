@@ -1,12 +1,11 @@
-import { z } from 'zod'
 import { commitAll } from '#server/daemon/git'
 import { getBotIdentity } from '#server/utils/github-app'
-import { defineAction } from '#server/workflows/actions/types'
+import { defineAction, requiredText } from '#server/workflows/actions/types'
 
 export const createCommitAction = defineAction({
   type: 'create-commit',
   params: {
-    message: z.string().min(1),
+    message: requiredText('Commit message is required'),
   },
   legacyKey: 'commit',
   async run(step, rt) {
