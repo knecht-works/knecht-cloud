@@ -24,7 +24,7 @@ vi.mock('#server/daemon/ddev', async importOriginal => ({
 
 const auth = (await import('#server/middleware/auth')).default
 const preview = (await import('#server/middleware/preview')).default
-const terminal = (await import('#server/api/runs/[id]/terminal')).default
+const terminal = (await import('#server/api/sessions/[id]/terminal')).default
 const signInRoutes = {
   '/auth/password': (await import('#server/routes/auth/password.post')).default,
   '/auth/invite/:token': (await import('#server/routes/auth/invite/[token].post')).default,
@@ -55,7 +55,7 @@ beforeAll(async () => {
     .delete('/api/_auth/session', defineEventHandler(() => ({ loggedOut: true })))
     .get('/api/members', defineEventHandler(() => 'members'))
     .get('/auth/mcp/:id', mcpSignIn)
-    .use('/api/runs/:id/terminal', terminal)
+    .use('/api/sessions/:id/terminal', terminal)
   for (const [path, handler] of Object.entries(signInRoutes)) router.post(path, handler)
   // Registered by nuxt-auth-utils in the real server: it opens a session on every request, before any middleware.
   let onRequest: (event: H3Event) => Promise<void>
@@ -204,7 +204,7 @@ describe('a request without a login', () => {
 describe('websocket upgrades', () => {
   const sockets = {
     ide: (): Call => ({ host: host('ide') }),
-    terminal: (): Call => ({ path: '/api/runs/999999/terminal' }),
+    terminal: (): Call => ({ path: '/api/sessions/999999/terminal' }),
   }
 
   it.each(Object.entries(sockets))('answer the %s instead of leaving it hanging when the login does not count', async (_name, socket) => {

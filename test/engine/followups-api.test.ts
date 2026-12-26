@@ -31,13 +31,13 @@ vi.mock('#server/utils/member-session', async (original) => {
 
 const { db, schema } = await import('#server/db')
 const { onLive } = await import('#server/utils/live')
-const handler = await asMember('samuelreichor', (await import('#server/api/runs/[id]/followups.post')).default)
+const handler = await asMember('samuelreichor', (await import('#server/api/sessions/[id]/followups.post')).default)
 const deleteHandler = (await import('#server/api/followups/[id].delete')).default
 const attachmentHandler = (await import('#server/api/followups/[id]/attachments/[name].get')).default
 const retryHandler = (await import('#server/api/followups/[id]/retry.post')).default
 
-function post(runId: number, body: Record<string, unknown> = { prompt: 'more' }) {
-  return callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${runId}/followups`, body })
+function post(sessionId: number, body: Record<string, unknown> = { prompt: 'more' }) {
+  return callRoute(handler, { route: '/sessions/:id/followups', path: `/sessions/${sessionId}/followups`, body })
 }
 
 function liveRun(status: 'success' | 'failed' | 'running' | 'queued' | 'cancelled', envState: 'up' | 'stopped' | 'down' = 'up') {
@@ -46,16 +46,16 @@ function liveRun(status: 'success' | 'failed' | 'running' | 'queued' | 'cancelle
   return run
 }
 
-describe('POST /api/runs/:id/followups', () => {
+describe('POST /api/sessions/:id/followups', () => {
   it.each(['success', 'failed', 'cancelled'] as const)('refuses a %s run only once its environment is gone', async (status) => {
-    expect((await post(liveRun(status).id)).status).toBe(200)
-    expect((await post(liveRun(status, 'down').id)).status).toBe(409)
+    expect((await post(liveRun(status).sessionId)).status).toBe(200)
+    expect((await post(liveRun(status, 'down').sessionId)).status).toBe(409)
   })
 
   it('accepts a follow-up on a cancelled mention run: the conversation goes on', async () => {
     const run = liveRun('cancelled')
     db.update(schema.runs).set({ kind: 'mention' }).where(eq(schema.runs.id, run.id)).run()
-    expect((await post(run.id)).status).toBe(200)
+    expect((await post(run.sessionId)).status).toBe(200)
   })
 })
 
@@ -69,7 +69,7 @@ describe('a session that changes while a message is on its way', () => {
   it('refuses the message when the environment goes while its sender is looked up', async () => {
     const run = liveRun('running')
     duringUserLookup = () => loseEnvironment(run)
-    expect((await post(run.id)).status).toBe(409)
+    expect((await post(run.sessionId)).status).toBe(409)
     expect(turnsOf(run.sessionId)).toEqual([])
   })
 
@@ -81,7 +81,7 @@ describe('a session that changes while a message is on its way', () => {
     const files = join(process.env.KNECHT_DATA_DIR!, 'attachments')
     mkdirSync(files, { recursive: true })
     const uploading = () => readdirSync(files).some(name => name.startsWith('upload-'))
-    const sending = callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${run.id}/followups`, form })
+    const sending = callRoute(handler, { route: '/sessions/:id/followups', path: `/sessions/${run.sessionId}/followups`, form })
     while (!uploading()) await new Promise(resolve => setImmediate(resolve))
     loseEnvironment(run)
     expect((await sending).status).toBe(409)
@@ -95,7 +95,7 @@ describe('a session that changes while a message is on its way', () => {
     duringUserLookup = () => {
       db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'x', status: 'running' }).run()
     }
-    expect((await post(run.id, { prompt: '/clear' })).status).toBe(409)
+    expect((await post(run.sessionId, { prompt: '/clear' })).status).toBe(409)
     expect(db.select().from(schema.sessions).where(eq(schema.sessions.id, run.sessionId)).get()!.agentSessionId).toBe('ses_old')
   })
 })
@@ -104,9 +104,9 @@ describe('session title', () => {
   it('keeps a title the run already has and never names a run from /pr', async () => {
     const named = liveRun('success')
     db.update(schema.runs).set({ title: 'Fix the footer' }).where(eq(schema.runs.id, named.id)).run()
-    await post(named.id, { prompt: 'and the header' })
+    await post(named.sessionId, { prompt: 'and the header' })
     const published = liveRun('success')
-    await post(published.id, { prompt: '/pr' })
+    await post(published.sessionId, { prompt: '/pr' })
     expect(titled.map(t => t.runId)).not.toContain(named.id)
     expect(titled.map(t => t.runId)).not.toContain(published.id)
   })
@@ -116,7 +116,7 @@ describe('chat commands and options', () => {
   it('/clear finishes on the spot with a divider and makes the next turn start a fresh agent session', async () => {
     const run = liveRun('success')
     db.update(schema.sessions).set({ agentSessionId: 'ses_old', agentHandover: 'old summary' }).where(eq(schema.sessions.id, run.sessionId)).run()
-    const res = await post(run.id, { prompt: '/clear' })
+    const res = await post(run.sessionId, { prompt: '/clear' })
     expect(res.status).toBe(200)
     expect(res.json).toMatchObject({ prompt: '/clear', status: 'success' })
     expect(dispatcher.startedNow).not.toContain((res.json as { id: number }).id)
@@ -129,7 +129,7 @@ describe('chat commands and options', () => {
     const run = liveRun('running')
     const events: LiveEvent[] = []
     const off = onLive(run.sessionId, e => events.push(e))
-    const res = await post(run.id)
+    const res = await post(run.sessionId)
     const id = (res.json as { id: number }).id
     expect(events).toEqual([{ type: 'followup', sessionId: run.sessionId, followup: expect.objectContaining({ id, status: 'queued' }) }])
 
@@ -140,7 +140,7 @@ describe('chat commands and options', () => {
     off()
 
     db.update(schema.runs).set({ status: 'success' }).where(eq(schema.runs.id, run.id)).run()
-    const running = (await post(run.id)).json as { id: number }
+    const running = (await post(run.sessionId)).json as { id: number }
     db.update(schema.followups).set({ status: 'running' }).where(eq(schema.followups.id, running.id)).run()
     expect((await callRoute(deleteHandler, { method: 'DELETE', route: '/followups/:id', path: `/followups/${running.id}` })).status).toBe(409)
   })
@@ -151,7 +151,7 @@ describe('chat commands and options', () => {
     form.set('prompt', 'look at this')
     form.append('files', new File(['hello'], 'notes.txt', { type: 'text/plain' }))
     form.append('files', new File(['again'], 'notes.txt', { type: 'text/plain' }))
-    const res = await callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${run.id}/followups`, form })
+    const res = await callRoute(handler, { route: '/sessions/:id/followups', path: `/sessions/${run.sessionId}/followups`, form })
     expect(res.status).toBe(200)
     const created = res.json as { id: number, attachments: { name: string, size: number, type: string }[] }
     expect(created.attachments).toEqual([
@@ -173,7 +173,7 @@ describe('chat commands and options', () => {
     mkdirSync(files, { recursive: true })
     const existing = readdirSync(files).length
     let sent = false
-    const sending = callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${run.id}/followups`, form }).finally(() => {
+    const sending = callRoute(handler, { route: '/sessions/:id/followups', path: `/sessions/${run.sessionId}/followups`, form }).finally(() => {
       sent = true
     })
     const incomplete: unknown[] = []
@@ -181,7 +181,7 @@ describe('chat commands and options', () => {
     while (!sent) {
       const queued = db.select().from(schema.followups).where(eq(schema.followups.sessionId, run.sessionId)).all()
       incomplete.push(...queued.filter(f => f.prompt === 'look at these' && (f.attachments.length < 10 || !f.attachments.every(a => existsSync(join(files, String(f.id), a.name))))))
-      if (!meanwhile && readdirSync(files).length > existing) meanwhile = post(run.id, { prompt: 'and this' })
+      if (!meanwhile && readdirSync(files).length > existing) meanwhile = post(run.sessionId, { prompt: 'and this' })
       await new Promise(resolve => setImmediate(resolve))
     }
     const { id } = (await sending).json as { id: number }
@@ -198,7 +198,7 @@ describe('chat commands and options', () => {
       const form = new FormData()
       form.set('prompt', 'look at this')
       for (const file of files) form.append('files', file)
-      return callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${run.id}/followups`, form })
+      return callRoute(handler, { route: '/sessions/:id/followups', path: `/sessions/${run.sessionId}/followups`, form })
     }
     const sized = (mb: number, name = 'big.bin') => new File([new Uint8Array(Math.round(mb * 1024 * 1024))], name)
 
@@ -216,7 +216,7 @@ describe('chat commands and options', () => {
     form.set('prompt', 'look at this')
     form.append('files', new File(['<script>alert(1)</script>'], 'page.html', { type: 'text/html' }))
     form.append('files', new File(['png'], 'shot.png', { type: 'image/png' }))
-    const created = (await callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${run.id}/followups`, form })).json as { id: number }
+    const created = (await callRoute(handler, { route: '/sessions/:id/followups', path: `/sessions/${run.sessionId}/followups`, form })).json as { id: number }
     const get = (name: string) => callRoute(attachmentHandler, { method: 'GET', route: '/followups/:id/attachments/:name', path: `/followups/${created.id}/attachments/${name}` })
 
     const html = await get('page.html')
@@ -233,7 +233,7 @@ describe('chat commands and options', () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'
     const part = (name: string, type: string) => `--b\r\nContent-Disposition: form-data; name="files"; filename="${name}"\r\nContent-Type: ${type}\r\n\r\n${svg}\r\n`
     const body = `--b\r\nContent-Disposition: form-data; name="prompt"\r\n\r\nlook\r\n${part('a.svg', 'image/SVG+xml')}${part('b.svg', 'image/svg+xml,image/png')}${part('c.svg', 'IMAGE/PNG;x=svg')}${part('d.html', 'image/png,text/html')}--b--\r\n`
-    const created = (await callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${run.id}/followups`, body, headers: { 'content-type': 'multipart/form-data; boundary=b' } })).json as { id: number }
+    const created = (await callRoute(handler, { route: '/sessions/:id/followups', path: `/sessions/${run.sessionId}/followups`, body, headers: { 'content-type': 'multipart/form-data; boundary=b' } })).json as { id: number }
     const get = (name: string) => callRoute(attachmentHandler, { method: 'GET', route: '/followups/:id/attachments/:name', path: `/followups/${created.id}/attachments/${name}` })
 
     for (const name of ['a.svg', 'b.svg']) {
@@ -296,18 +296,18 @@ describe('chat commands and options', () => {
       },
     })
     try {
-      const cmd = await post(run.id, { prompt: '/review src/auth.ts', mode: 'steer', model: 'claude-opus-4-6' })
+      const cmd = await post(run.sessionId, { prompt: '/review src/auth.ts', mode: 'steer', model: 'claude-opus-4-6' })
       expect(cmd.status).toBe(200)
       expect(cmd.json).toMatchObject({ status: 'queued', prompt: '/review src/auth.ts', model: 'claude-opus-4-6' })
       expect(steered).toEqual([])
 
       // Switching the model queues the message so the new model actually runs instead of being ignored.
-      const switched = await post(run.id, { prompt: 'try with opus', mode: 'steer', model: 'claude-opus-4-6' })
+      const switched = await post(run.sessionId, { prompt: 'try with opus', mode: 'steer', model: 'claude-opus-4-6' })
       expect(switched.status).toBe(200)
       expect(switched.json).toMatchObject({ status: 'queued', prompt: 'try with opus', model: 'claude-opus-4-6' })
       expect(steered).toEqual([])
 
-      const plain = await post(run.id, { prompt: 'focus on tests', mode: 'steer' })
+      const plain = await post(run.sessionId, { prompt: 'focus on tests', mode: 'steer' })
       expect(plain.status).toBe(200)
       expect(plain.json).toEqual({ steered: true })
       expect(steered).toEqual([{ text: 'focus on tests', by: 'samuelreichor' }])

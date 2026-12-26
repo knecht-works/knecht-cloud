@@ -16,7 +16,7 @@ const props = defineProps<{
     defaultBranch: string
   }
 }>()
-const emit = defineEmits<{ runStarted: [runId: number] }>()
+const emit = defineEmits<{ sessionStarted: [sessionId: number] }>()
 
 const { data: workflowList } = useWorkflows()
 const startableWorkflows = computed(() => (workflowList.value ?? []).filter(w => !w.issues.length))
@@ -40,9 +40,9 @@ const filteredWorkflows = computed(() => {
     w.name.toLowerCase().includes(q) || w.description?.toLowerCase().includes(q))
 })
 
-const { starting, start, startSession } = useStartRun(props.project.id, (runId) => {
+const { starting, start, startSession } = useStartRun(props.project.id, (sessionId) => {
   open.value = false
-  return emit('runStarted', runId)
+  return emit('sessionStarted', sessionId)
 })
 
 watch(open, (isOpen) => {

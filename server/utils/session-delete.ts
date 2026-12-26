@@ -1,8 +1,7 @@
-import { liveTopics } from '#shared/utils/live-topics'
-import { emitTopics } from '#server/utils/live'
 import { removeAttachments } from '#server/utils/attachments'
 import { deleteSession } from '#server/stores/sessions'
 import { deleteRun, listSessionRunIds } from '#server/stores/runs'
+import { sessionChanged } from '#server/utils/live'
 import { deleteRunSteps } from '#server/stores/run-steps'
 import { listFollowupIds, deleteFollowups } from '#server/stores/followups'
 import { deleteAgentItems } from '#server/stores/agent-items'
@@ -19,5 +18,5 @@ export function deleteSessionRows(id: number): void {
   for (const runId of runIds) deleteRun(runId)
   deleteSessionObjectRows(id)
   deleteSession(id)
-  emitTopics(liveTopics.runs)
+  sessionChanged(id)
 }

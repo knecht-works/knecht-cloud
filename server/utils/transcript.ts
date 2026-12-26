@@ -1,6 +1,5 @@
 import type { AgentItem } from '#server/db/schema'
 import { emitLive } from '#server/utils/live'
-import { listSessionRunSummaries } from '#server/stores/runs'
 import { getFollowupView, listSessionFollowupViews } from '#server/stores/followups'
 import { listAgentItems } from '#server/stores/agent-items'
 
@@ -25,9 +24,7 @@ export function emitItem(item: AgentItem): void {
 export function sessionTranscript(sessionId: number) {
   const followups = listSessionFollowupViews(sessionId)
   const items = listAgentItems(followups.map(f => f.id))
-  const runs = listSessionRunSummaries(sessionId)
   return {
-    runs,
     followups: followups.map(f => ({
       ...f,
       items: items.filter(i => i.followupId === f.id).map(itemView),

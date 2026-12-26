@@ -1,23 +1,33 @@
 <script setup lang="ts">
-import type { EnvState, SessionAction } from '#shared/utils/run'
+import type { SessionRequestAction } from '~/composables/useSessionActions'
+import type { SessionDetail } from '~/utils/session'
+import type { PrimaryAction } from '#shared/utils/session'
+import { computed } from 'vue'
 import KEmptyState from '~/components/KEmptyState.vue'
 import { NuxtTime } from '#components'
 
 const props = defineProps<{
-  actions: SessionAction[]
-  envState: EnvState
-  workflowId: number | null
-  bootUnfinished: boolean
-  archiveExpiresAt: string | null
+  session: SessionDetail
+  acting: boolean
   restarting: boolean
+  canStartOver: boolean
 }>()
 
-const can = (action: SessionAction) => props.actions.includes(action)
-
-defineEmits<{
-  start: []
-  runAgain: []
+const emit = defineEmits<{
+  act: [action: SessionRequestAction]
+  startOver: []
 }>()
+
+const canStart = computed(() => props.session.actions.includes('start'))
+
+// Names the button there is: the one step the session's header offers too.
+const FINISH: Record<PrimaryAction, { label: string, text: string }> = {
+  start: { label: 'Start', text: 'Start the environment to finish the boot.' },
+  startPreview: { label: 'Start', text: 'Start the environment to finish the boot.' },
+  retry: { label: 'Retry', text: 'Retry the run to boot it.' },
+  runAgain: { label: 'Run again', text: 'Run the workflow again to boot it.' },
+}
+const finish = computed(() => props.session.primaryAction && { action: props.session.primaryAction, ...FINISH[props.session.primaryAction] })
 </script>
 
 <template>
@@ -29,64 +39,55 @@ defineEmits<{
     Knecht is starting a new run. It opens as soon as it exists.
   </KEmptyState>
   <KEmptyState
-    v-else-if="envState === 'stopped' && !bootUnfinished"
+    v-else-if="session.preview === 'unfinished'"
     icon="i-lucide-monitor-off"
-    action-label="Start"
-    :action-disabled="!can('start')"
+    :action-label="finish?.label"
+    :action-disabled="acting"
     class="p-0!"
-    @action="$emit('start')"
+    @action="finish && emit('act', finish.action)"
   >
-    The environment is stopped. Start it to work in it again.
+    The last run ended before the preview was up. {{ finish?.text }}
   </KEmptyState>
   <KEmptyState
-    v-else-if="envState === 'archived' && !bootUnfinished"
+    v-else-if="session.envState === 'down'"
     icon="i-lucide-monitor-off"
-    action-label="Start"
-    :action-disabled="!can('start')"
+    :action-label="canStartOver ? 'Run in a new session' : undefined"
     class="p-0!"
-    @action="$emit('start')"
+    @action="emit('startOver')"
   >
-    This environment was archived. Its exact code state and database are kept
-    <template v-if="archiveExpiresAt">
-      until
-      <NuxtTime
-        :datetime="archiveExpiresAt"
-        day="numeric"
-        month="short"
-        year="numeric"
-      />,
-    </template>
-    <template v-else>
-      until you delete the session,
-    </template>
-    and starting it takes a few minutes.
-  </KEmptyState>
-  <KEmptyState
-    v-else-if="envState === 'down' && !can('start')"
-    icon="i-lucide-monitor-off"
-    :action-label="workflowId ? 'Run again' : undefined"
-    class="p-0!"
-    @action="$emit('runAgain')"
-  >
-    This run's environment and its archive are gone, so there is nothing left to
-    restore. {{ workflowId ? 'Run the workflow again to get a fresh environment.' : 'Its workflow was deleted, so it cannot run again.' }}
-  </KEmptyState>
-  <KEmptyState
-    v-else-if="!bootUnfinished"
-    icon="i-lucide-monitor-off"
-    action-label="Start"
-    :action-disabled="!can('start')"
-    class="p-0!"
-    @action="$emit('start')"
-  >
-    The preview of this session is not running. Start it to boot it with the
-    project's database and boot commands.
+    This session's environment and its archive are gone, so there is nothing left to
+    restore. {{ canStartOver ? 'Run the workflow in a new session to get a fresh environment.' : 'Start a new session to go on.' }}
   </KEmptyState>
   <KEmptyState
     v-else
     icon="i-lucide-monitor-off"
+    action-label="Start"
+    :action-disabled="!canStart || acting"
     class="p-0!"
+    @action="emit('act', 'start')"
   >
-    The boot step didn't finish, so this run has no preview. Retry the run to boot it.
+    <template v-if="session.envState === 'stopped'">
+      The environment is stopped. Start it to work in it again.
+    </template>
+    <template v-else-if="session.envState === 'archived'">
+      This environment was archived. Its exact code state and database are kept
+      <template v-if="session.archiveExpiresAt">
+        until
+        <NuxtTime
+          :datetime="session.archiveExpiresAt"
+          day="numeric"
+          month="short"
+          year="numeric"
+        />,
+      </template>
+      <template v-else>
+        until you delete the session,
+      </template>
+      and starting it takes a few minutes.
+    </template>
+    <template v-else>
+      The preview of this session is not running. Start it to boot it with the
+      project's database and boot commands.
+    </template>
   </KEmptyState>
 </template>

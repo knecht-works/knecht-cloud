@@ -78,16 +78,16 @@ const { readRunLog } = await import('#server/stores/runs')
 const { listAgentItems } = await import('#server/stores/agent-items')
 const cancelHandler = (await import('#server/api/runs/[id]/cancel.post')).default
 const retryRunHandler = (await import('#server/api/runs/[id]/retry.post')).default
-const stopHandler = (await import('#server/api/runs/[id]/followups/cancel.post')).default
-const sendHandler = await asMember('ann', (await import('#server/api/runs/[id]/followups.post')).default)
+const stopHandler = (await import('#server/api/sessions/[id]/followups/cancel.post')).default
+const sendHandler = await asMember('ann', (await import('#server/api/sessions/[id]/followups.post')).default)
 const deleteHandler = (await import('#server/api/followups/[id].delete')).default
 const retryTurnHandler = (await import('#server/api/followups/[id]/retry.post')).default
 const recover = (await import('#server/plugins/runs-recover')).default as unknown as () => void
 
 const cancel = (runId: number) => callRoute(cancelHandler, { route: '/runs/:id/cancel', path: `/runs/${runId}/cancel` })
 const retryRun = (runId: number) => callRoute(retryRunHandler, { route: '/runs/:id/retry', path: `/runs/${runId}/retry` })
-const stop = (runId: number) => callRoute(stopHandler, { route: '/runs/:id/followups/cancel', path: `/runs/${runId}/followups/cancel` })
-const send = async (runId: number, prompt = 'more') => ((await callRoute(sendHandler, { route: '/runs/:id/followups', path: `/runs/${runId}/followups`, body: { prompt } })).json as { id: number }).id
+const stop = (sessionId: number) => callRoute(stopHandler, { route: '/sessions/:id/followups/cancel', path: `/sessions/${sessionId}/followups/cancel` })
+const send = async (sessionId: number, prompt = 'more') => ((await callRoute(sendHandler, { route: '/sessions/:id/followups', path: `/sessions/${sessionId}/followups`, body: { prompt } })).json as { id: number }).id
 const remove = (id: number) => callRoute(deleteHandler, { method: 'DELETE', route: '/followups/:id', path: `/followups/${id}` })
 const retryTurn = (id: number) => callRoute(retryTurnHandler, { route: '/followups/:id/retry', path: `/followups/${id}/retry` })
 
@@ -186,7 +186,7 @@ describe('a workflow run', () => {
   it('keeps a message sent before its cancel waiting until it has wound down', async () => {
     let id = 0
     const { winding } = await cancelledButWindingDown(ticketSession(), async (run) => {
-      id = await send(run.id)
+      id = await send(run.sessionId)
     })
     await settle()
     expect([turnRow(id).status, agent.turns.length, hasRunningWork()]).toEqual(['queued', 0, true])
@@ -244,7 +244,7 @@ describe('a mention and its run', () => {
     expect(sessionHasActiveWork(at.session.id)).toBe(false)
     await vi.waitFor(() => expect(at.holder()).toBe('ann'))
     expect(events).toEqual([{ type: 'followup-removed', sessionId: at.session.id, id: turn.id }])
-    await vi.waitFor(() => expect(topics).toContain(`run:${run.id}`))
+    await vi.waitFor(() => expect(topics).toContain(`session:${at.session.id}`))
     for (const off of offs) off()
   })
 
@@ -334,10 +334,10 @@ describe('a chat turn', () => {
   it('retried while its cancelled attempt still winds down is not ended by that attempt', async () => {
     const at = ticketSession()
     const run = finished(at)
-    const id = await send(run.id)
+    const id = await send(run.sessionId)
     await turnStarted(1)
     agent.turns[0]!.say('first try')
-    await stop(run.id)
+    await stop(run.sessionId)
     expect((await retryTurn(id)).status).toBe(200)
     agent.turns[0]!.say('first try')
     agent.turns[0]!.say('too late')
@@ -355,10 +355,10 @@ describe('a chat turn', () => {
   it('stopped but still winding down keeps a queued run of its session waiting', async () => {
     const at = ticketSession()
     const run = finished(at)
-    await send(run.id)
+    await send(run.sessionId)
     await turnStarted(1)
     const next = makeRun(at.project, [], { sessionId: at.session.id })
-    await stop(run.id)
+    await stop(run.sessionId)
     dispatchRuns()
     await settle()
     expect([getRun(next.id).status, hasRunningWork()]).toEqual(['queued', true])
@@ -380,24 +380,24 @@ describe('a chat turn', () => {
 
   it('sent after a stop starts once the first one is gone, and can be stopped as well', async () => {
     const run = finished(ticketSession())
-    await send(run.id)
+    await send(run.sessionId)
     await turnStarted(1)
-    await stop(run.id)
-    await send(run.id)
+    await stop(run.sessionId)
+    await send(run.sessionId)
     await settle()
     expect(agent.turns).toHaveLength(1)
     agent.turns[0]!.fail('aborted')
     await turnStarted(2)
-    expect((await stop(run.id)).status).toBe(200)
+    expect((await stop(run.sessionId)).status).toBe(200)
     expect(agent.turns[1]!.aborted).toBe(true)
   })
 
   it('deleted or stopped while queued hands back the ticket a finished run left to it', async () => {
-    for (const end of [(_runId: number, id: number) => remove(id), (runId: number) => stop(runId)]) {
+    for (const end of [(turnId: number) => remove(turnId), (_turnId: number, sessionId: number) => stop(sessionId)]) {
       const at = ticketSession()
       const run = finished(at)
       const turn = turnOf(at, run)
-      expect((await end(run.id, turn.id)).status).toBe(200)
+      expect((await end(turn.id, at.session.id)).status).toBe(200)
       await vi.waitFor(() => expect(at.holder()).toBe('ann'))
     }
   })

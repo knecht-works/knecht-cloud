@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { canSteerPrompt, CHAT_COMMANDS, checkAttachments, CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
 import type { AgentCatalog } from '#shared/utils/agent-config'
-import { isActiveStatus, type EnvState } from '#shared/utils/run'
-import type { RunStatus } from '~/utils/dashboard'
-import type { ChatRun, ChatTurn } from '~/composables/useSessionTranscript'
+import { isActiveStatus } from '#shared/utils/run'
+import type { SessionDetail, SessionRun } from '~/utils/session'
+import type { ChatTurn } from '~/composables/useSessionTranscript'
 import { CHAT_IMAGES, chatImages, copyToClipboard, PROMPT_TOKEN_NAMES, recallPrompt } from '~/utils/chat'
 import { AGENT_IMAGE_FILE } from '#shared/utils/agent-images'
 import { replyItems } from '~/utils/chat-activity'
@@ -30,25 +30,19 @@ import KAlertBanner from '~/components/KAlertBanner.vue'
 import { UChatAttachment, UChatMessages, UChatPromptSubmit, UChatPrompt } from '#components'
 
 const props = defineProps<{
-  runId: number
-  sessionId: number
-  projectId: number
-  status: RunStatus
-  envState: EnvState
-  refusal: string | null
+  session: SessionDetail
 }>()
 
-const emit = defineEmits<{
-  changed: []
-}>()
+const { id: sessionId, projectId } = props.session
+const refusal = computed(() => props.session.followupRefusal)
 
 const toastError = useToastError()
 const toast = useToast()
 
-const { runs, turns, active, ready, refresh, send, steer, unqueue, retry, stop } = useSessionTranscript(props.sessionId, () => props.runId)
+const { turns, active, ready, send, steer, unqueue, retry, stop } = useSessionTranscript(sessionId)
 
 const catalogRequest = useFetch<AgentCatalog>(
-  () => `/api/sessions/${props.sessionId}/agent-catalog`,
+  `/api/sessions/${sessionId}/agent-catalog`,
   { default: () => ({ commands: [], agents: [], skills: [] }) },
 )
 const { data: agentCatalog, refresh: refreshCatalog } = catalogRequest
@@ -59,20 +53,17 @@ watch(active, (v, was) => {
   // A finished turn may have changed .opencode/.
   if (was && !v) void refreshCatalog()
 }, { immediate: true })
-// What the session offers changes with its work, and a finished turn may have moved the branch or opened a PR.
-watch(() => turns.value.some(t => !t.optimistic && isActiveStatus(t.status)), () => emit('changed'))
-watch(() => props.status, () => refresh())
 
 const followupHint = computed(() => {
-  if (props.envState === 'stopped') return 'The environment is stopped. Sending a message starts it, so the first reply takes a few seconds longer.'
-  if (props.envState === 'archived') return 'The environment is archived. Sending a message starts it, so the first reply takes a few minutes longer.'
+  if (props.session.envState === 'stopped') return 'The environment is stopped. Sending a message starts it, so the first reply takes a few seconds longer.'
+  if (props.session.envState === 'archived') return 'The environment is archived. Sending a message starts it, so the first reply takes a few minutes longer.'
   return null
 })
 
-const projectAiRequest = useProjectAi(props.projectId)
+const projectAiRequest = useProjectAi(projectId)
 const { data: projectAi } = projectAiRequest
 const aiConfigured = computed(() => !!projectAi.value?.effective.aiKeyConfigured)
-const promptDisabled = computed(() => !aiConfigured.value || !!props.refusal)
+const promptDisabled = computed(() => !aiConfigured.value || !!refusal.value)
 
 const { data: members } = useMembers()
 const { user: currentUser } = useUserSession()
@@ -86,7 +77,7 @@ function authorAvatar(turn: ChatTurn) {
   return avatarFor(turn.requestedBy)
 }
 
-type Entry = { key: string, at: number, order: number } & ({ kind: 'run', run: ChatRun } | { kind: 'turn', turn: ChatTurn, continued: ChatTurn[] })
+type Entry = { key: string, at: number, order: number } & ({ kind: 'run', run: SessionRun } | { kind: 'turn', turn: ChatTurn, continued: ChatTurn[] })
 // The turn after a knecht-preview boot reads as the rest of the reply that asked for it.
 function continuationsOf(turn: ChatTurn): ChatTurn[] {
   const next = turns.value.find(t => t.id > turn.id && t.origin !== 'agent')
@@ -95,9 +86,9 @@ function continuationsOf(turn: ChatTurn): ChatTurn[] {
 
 // /clear and /compact empty the window: only what came after the last one is shown, the rows stay in the DB.
 const entries = computed<Entry[]>(() => {
-  const at = (v: string) => new Date(v).getTime()
+  const at = (v: string | number | Date | null) => v ? new Date(v).getTime() : 0
   const list: Entry[] = [
-    ...runs.value.filter(r => r.kind === 'workflow').map(r => ({ key: `run-${r.id}`, kind: 'run' as const, run: r, at: at(r.createdAt), order: 0 })),
+    ...props.session.runs.filter(r => r.kind === 'workflow').map(r => ({ key: `run-${r.id}`, kind: 'run' as const, run: r, at: at(r.createdAt), order: 0 })),
     ...turns.value.filter(t => t.origin !== 'agent').map(t => ({ key: t.key ?? `turn-${t.id}`, kind: 'turn' as const, turn: t, continued: continuationsOf(t), at: at(t.createdAt), order: 1 })),
   ].sort((a, b) => a.at - b.at || a.order - b.order)
   const cleared = list.findLastIndex(e => e.kind === 'turn' && e.turn.prompt === CLEAR_COMMAND)
@@ -116,7 +107,7 @@ watch(expanded, (file) => {
   if (!file && route.query.image) router.replace({ query: { ...route.query, image: undefined } })
 })
 provide(CHAT_IMAGES, {
-  sessionId: props.sessionId,
+  sessionId: sessionId,
   open: (file) => {
     expanded.value = file
   },
@@ -155,7 +146,7 @@ const tokenNames = computed(() => ({
 }))
 provide(PROMPT_TOKEN_NAMES, tokenNames)
 
-const MODEL_KEY = `knecht.chat.model:${props.projectId}`
+const MODEL_KEY = `knecht.chat.model:${projectId}`
 const model = ref<string | null>(null)
 onMounted(() => {
   try {

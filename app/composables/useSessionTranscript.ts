@@ -1,5 +1,4 @@
 import { CLEAR_COMMAND, COMPACT_COMMAND, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
-import type { RunStatus } from '~/utils/dashboard'
 import type { IntegrationId } from '#shared/utils/integrations'
 import { isActiveStatus } from '#shared/utils/run'
 import { ref, computed, watch } from 'vue'
@@ -38,7 +37,8 @@ export type FollowupStatus = 'queued' | 'running' | 'success' | 'failed'
 
 export interface ChatTurn {
   id: number
-  runId: number
+  // Unknown until the server took the message.
+  runId: number | null
   prompt: string
   model: string | null
   attachments: ChatAttachment[]
@@ -58,27 +58,14 @@ export interface ChatTurn {
   key?: string
 }
 
-export interface ChatRun {
-  id: number
-  workflow: string
-  kind: 'workflow' | 'mention'
-  status: RunStatus
-  prUrl: string | null
-  createdAt: string
-  finishedAt: string | null
-  freshContext: boolean
-}
-
 interface TranscriptResponse {
-  runs: ChatRun[]
   followups: ChatTurn[]
 }
 
 const STATUS_RANK: Record<FollowupStatus, number> = { queued: 0, running: 1, success: 2, failed: 2 }
 
 // The chat's state for one Knecht session: loaded once, then patched from the session's event stream.
-export function useSessionTranscript(sessionId: number, runId: () => number) {
-  const runs = ref<ChatRun[]>([])
+export function useSessionTranscript(sessionId: number) {
   const turns = ref<ChatTurn[]>([])
 
   // Client only: turns show local times, which the server would render in its own zone.
@@ -89,7 +76,6 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
   // A fetch answers from before the newest events: never let it move a turn backwards.
   function apply(d: TranscriptResponse | null | undefined) {
     if (!d) return
-    runs.value = d.runs
     const known = new Map(turns.value.map(t => [t.id, t]))
     turns.value = [
       ...d.followups.map((f) => {
@@ -157,7 +143,7 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
   async function send(prompt: string, extra: Record<string, string> = {}, files: File[] = [], requestedBy: string | null = null): Promise<void> {
     const temp: ChatTurn = {
       id: nextTempId--,
-      runId: runId(),
+      runId: null,
       prompt,
       model: extra.model ?? null,
       attachments: files.map(f => ({ name: f.name, size: f.size, type: f.type })),
@@ -177,7 +163,7 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
     const tempId = temp.id
     turns.value.push(temp)
     try {
-      const created = await $fetch<Omit<ChatTurn, 'items'>>(`/api/runs/${runId()}/followups`, { method: 'POST', body: followupBody(prompt, extra, files) })
+      const created = await $fetch<Omit<ChatTurn, 'items'>>(`/api/sessions/${sessionId}/followups`, { method: 'POST', body: followupBody(prompt, extra, files) })
       const i = turns.value.findIndex(t => t.id === tempId)
       if (i === -1) return
       if (turns.value.some(t => t.id === created.id)) turns.value.splice(i, 1)
@@ -196,7 +182,7 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
   async function steer(prompt: string, model?: string): Promise<boolean> {
     const trimmed = prompt.trim()
     if (!trimmed || trimmed === CLEAR_COMMAND || trimmed === COMPACT_COMMAND) return false
-    const res = await $fetch<{ steered: true } | Omit<ChatTurn, 'items'>>(`/api/runs/${runId()}/followups`, {
+    const res = await $fetch<{ steered: true } | Omit<ChatTurn, 'items'>>(`/api/sessions/${sessionId}/followups`, {
       method: 'POST',
       body: { prompt: trimmed, mode: 'steer', model },
     })
@@ -224,10 +210,10 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
     const step = turns.value.find(t => t.origin === 'workflow' && isActiveStatus(t.status))
     const followup = turns.value.some(t => t.origin !== 'workflow' && isActiveStatus(t.status))
     if (step) await $fetch(`/api/runs/${step.runId}/cancel`, { method: 'POST' })
-    if (followup) await $fetch(`/api/runs/${runId()}/followups/cancel`, { method: 'POST' })
+    if (followup) await $fetch(`/api/sessions/${sessionId}/followups/cancel`, { method: 'POST' })
   }
 
-  return { runs, turns, active, loaded, ready, refresh, send, steer, unqueue, retry, stop }
+  return { turns, active, ready, send, steer, unqueue, retry, stop }
 }
 
 function mergeItems(current: ChatItem[], fetched: ChatItem[]): ChatItem[] {

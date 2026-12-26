@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import type { RunStatusMeta, SessionGroup, SessionHeaderRun } from '~/utils/dashboard'
+import type { SessionView } from '~/utils/session'
 import { computed } from 'vue'
-import { sessionTitle, sessionObjectMeta } from '~/utils/dashboard'
+import { sessionObjectMeta } from '~/utils/dashboard'
+import { sessionStatusMeta, sessionTitle } from '~/utils/session'
 import { integrationUi } from '~/utils/integrations'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import { UIcon, UTooltip } from '#components'
 
 const props = defineProps<{
-  group: SessionGroup<SessionHeaderRun>
-  status: RunStatusMeta
+  session: SessionView
 }>()
 
-const title = computed(() => sessionTitle(props.group))
-const objects = computed(() => props.group.objects
+const title = computed(() => sessionTitle(props.session))
+const objects = computed(() => props.session.objects
   .filter(o => o.url && o.kind !== 'pull_request')
   .map(o => ({ ...o, meta: sessionObjectMeta(o.integration, o.kind), source: integrationUi(o.integration).label })))
 </script>
@@ -21,7 +21,7 @@ const objects = computed(() => props.group.objects
   <div class="flex items-center gap-4">
     <div class="flex min-w-0 flex-1 items-center gap-1.5">
       <KStatusBadge
-        :meta="status"
+        :meta="sessionStatusMeta(session)"
         size="md"
         class="mr-1.5"
       />

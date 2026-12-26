@@ -1,14 +1,13 @@
 import { cancelFollowupWork } from '#server/daemon/followups'
 import { cancelRun, endRun, isRunExecuting } from '#server/daemon/runner'
 import { cancelOperation } from '#server/daemon/session-env'
-import { requireAction } from '#server/utils/session-actions'
-import { withRunSessionEnv } from '#server/utils/run-view'
+import { requireRunAction } from '#server/utils/session-actions'
 import { cancelActiveRun, requireRun } from '#server/stores/runs'
 import { defineEventHandler } from 'h3'
 import { requireIntParam } from '#server/utils/http'
 
 export default defineEventHandler((event) => {
-  const run = requireAction(requireIntParam(event), 'cancelRun')
+  const run = requireRunAction(requireIntParam(event), 'cancelRun')
   const { id } = run
 
   if (run.kind === 'mention') cancelFollowupWork({ runId: id })
@@ -21,5 +20,5 @@ export default defineEventHandler((event) => {
   }
   // A queued run has no executor to end it, unless the attempt before a retry still winds down.
   if (run.kind === 'workflow' && run.status === 'queued' && !isRunExecuting(id)) void endRun(id)
-  return withRunSessionEnv(requireRun(id))
+  return requireRun(id)
 })

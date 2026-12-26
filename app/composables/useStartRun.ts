@@ -2,15 +2,15 @@ import { useToastError } from '~/composables/useToastError'
 import { ref } from 'vue'
 import { $fetch } from '#imports'
 
-export function useStartRun(projectId: number, onStarted: (runId: number) => void | Promise<void>) {
+export function useStartRun(projectId: number, onStarted: (sessionId: number) => void | Promise<void>) {
   const toastError = useToastError()
   const starting = ref(false)
 
-  async function launch(request: () => Promise<{ id: number }>, failure: string) {
+  async function launch(request: () => Promise<{ sessionId: number }>, failure: string) {
     starting.value = true
     try {
       const created = await request()
-      await onStarted(created.id)
+      await onStarted(created.sessionId)
     }
     catch (e) {
       toastError(failure, e)

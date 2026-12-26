@@ -1,4 +1,4 @@
-import { cancellable, type EnvTransition } from '#shared/utils/run'
+import { cancellable, type EnvTransition } from '#shared/utils/session'
 import { getSessionRow, updateSession } from '#server/stores/sessions'
 
 interface Mailbox {

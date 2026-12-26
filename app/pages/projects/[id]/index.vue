@@ -4,11 +4,13 @@ import { previewHostname } from '#shared/utils/preview-host'
 import { formatDatabase, projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { useRoute, useRequestURL, navigateTo } from '#imports'
 import { useProject } from '~/composables/useProjects'
-import { useRuns, useRunStats, useRunStatsBy } from '~/composables/useRuns'
+import { useRunStats, useRunStatsBy } from '~/composables/useRuns'
+import { useSessions } from '~/composables/useSessions'
 import { useProjectSecurity, useSecurityFix } from '~/composables/useProjectSecurity'
 import { computed } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { groupRunsBySession, sessionObjectMeta, sessionStatusMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, sessionStatusLine, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
+import { sessionObjectMeta, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
+import { previewOnline, sessionBranch, sessionOrigin, sessionPrs, sessionRun, sessionStatusLine, sessionStatusMeta, sessionTicket, sessionTitle, type SessionView } from '~/utils/session'
 import { integrationUi } from '~/utils/integrations'
 import { useWorkflows, useTriggers } from '~/composables/useWorkflows'
 import { useStartRun } from '~/composables/useStartRun'
@@ -34,68 +36,61 @@ if (route.query.run || route.query.session) {
 }
 
 // Awaited together: the page appears complete, after its slowest request instead of the sum of them.
-const [{ data: project }, { data: runs }, { data: security }, { data: workflowList }, { data: triggers }] = await Promise.all([
+const [{ data: project }, { data: sessions }, { data: security }, { data: workflowList }, { data: triggers }] = await Promise.all([
   useProject(id),
-  useRuns(id),
+  useSessions(id),
   useProjectSecurity(id),
   useWorkflows(),
   useTriggers(),
   useRunStats(),
 ])
 
-const sessionGroups = computed(() => groupRunsBySession(runs.value ?? []))
-const sessionTo = (g: { sessionId: number }) => ({ path: sessionsPath, query: { session: String(g.sessionId) } })
+const sessionTo = (s: { id: number }) => ({ path: sessionsPath, query: { session: String(s.id) } })
 
-const fullTime = (at: string | null | undefined) => (at ? new Date(at).toLocaleString() : undefined)
+const fullTime = (at: string | number | Date | null | undefined) => (at ? new Date(at).toLocaleString() : undefined)
 
-const activeGroups = computed(() => sessionGroups.value.filter(g => g.runs[0]!.sessionStatus !== 'closed'))
-const latestGroup = computed(() => activeGroups.value[0] ?? sessionGroups.value[0] ?? null)
-const latest = computed(() => latestGroup.value?.runs[0] ?? null)
-// What started the session is its first run; later runs are follow-ups such as mentions.
-// A session started by hand has no workflow and is named "New Preview Session" or "New Code Session".
-function startedAs(g: (typeof sessionGroups.value)[number]) {
-  const first = g.runs.at(-1)!
-  if (first.workflowId === null) return first.workflow.replace(/^New /, '')
-  return first.workflow === sessionTitle(g) ? null : first.workflow
-}
+const activeSessions = computed(() => sessions.value.filter(s => s.status !== 'closed'))
+const latest = computed<SessionView | null>(() => activeSessions.value[0] ?? sessions.value[0] ?? null)
 
-const otherGroups = computed(() => activeGroups.value.filter(g => g !== latestGroup.value).map((g) => {
-  const ticket = sessionTicket(g)
+const otherSessions = computed(() => activeSessions.value.filter(s => s.id !== latest.value?.id).map((s) => {
+  const ticket = sessionTicket(s)
   const meta = ticket && sessionObjectMeta(ticket.integration, ticket.kind)
   return {
-    group: g,
+    session: s,
     icon: meta?.icon ?? 'i-lucide-messages-square',
     color: meta && !ticket!.closed ? meta.color : 'var(--text-dimmed)',
-    detail: [meta && `${meta.prefix}${ticket!.key}`, startedAs(g)].filter(Boolean).join(' · '),
+    detail: [meta && `${meta.prefix}${ticket!.key}`, sessionOrigin(s)].filter(Boolean).join(' · '),
+    lastRunAt: s.runs[0]!.createdAt,
   }
 }))
-const doneSessions = computed(() => sessionGroups.value.filter(g => g !== latestGroup.value).length - otherGroups.value.length)
+const doneSessions = computed(() => sessions.value.filter(s => s.id !== latest.value?.id).length - otherSessions.value.length)
 
-const latestDiagnosis = computed(() => latest.value?.status === 'failed' ? latest.value.failureDiagnosis : null)
+const latestRun = computed(() => latest.value && sessionRun(latest.value))
+const latestDiagnosis = computed(() => latestRun.value?.status === 'failed' ? latestRun.value.failureDiagnosis : null)
 const latestTicket = computed(() => {
-  const o = latestGroup.value && sessionTicket(latestGroup.value)
+  const o = latest.value && sessionTicket(latest.value)
   return o ? { ...o, meta: sessionObjectMeta(o.integration, o.kind) } : null
 })
 const latestFacts = computed(() => {
-  const g = latestGroup.value
-  if (!g) return []
-  const pr = sessionPr(g)
-  const run = g.runs[0]!
+  const s = latest.value
+  if (!s) return []
+  const pr = sessionPrs(s)[0]
+  const run = s.runs[0]!
   const ticket = latestTicket.value
   const facts: { label: string, text?: string | null, to?: RouteLocationRaw, href?: string, tip?: string }[] = [
     { label: ticket ? `${integrationUi(ticket.integration).label} ${ticket.meta.label}` : '', text: ticket && `${ticket.meta.prefix}${ticket.key}`, href: ticket?.url ?? undefined },
-    { label: 'Last run in session', text: timeAgo(run.createdAt), to: sessionTo(g), tip: fullTime(run.createdAt) },
-    { label: 'Branch', text: sessionBranch(g), to: sessionTo(g) },
-    { label: 'Pull request', text: pr?.label, href: pr?.url },
+    { label: 'Last run in session', text: timeAgo(run.createdAt), to: sessionTo(s), tip: fullTime(run.createdAt) },
+    { label: 'Branch', text: sessionBranch(s), to: sessionTo(s) },
+    { label: 'Pull request', text: pr && `PR ${pr.ref}`.trim(), href: pr?.url },
   ]
   return facts.filter(f => f.text)
 })
 
 const reqUrl = useRequestURL()
 const previewUrl = computed(() => {
-  const r = latest.value
-  return r && r.envState === 'up' && r.previewReady && !r.envTransition
-    ? `${reqUrl.protocol}//${previewHostname(r.sessionId, reqUrl.host)}/`
+  const s = latest.value
+  return s && previewOnline(s) && !s.envTransition
+    ? `${reqUrl.protocol}//${previewHostname(s.id, reqUrl.host)}/`
     : null
 })
 
@@ -132,9 +127,9 @@ const workflowRows = computed(() => (workflowList.value ?? []).filter(w => !w.is
   return trigger ? [{ id: w.id, name: w.name, trigger, more: own.length - 1, direct, paused }] : []
 }).sort((a, b) => Number(b.direct) - Number(a.direct) || Number(a.paused) - Number(b.paused) || a.name.localeCompare(b.name)))
 
-const { starting, start: startRun } = useStartRun(id, async (runId) => {
+const { starting, start: startRun } = useStartRun(id, async (sessionId) => {
   await invalidate(liveTopics.runs)
-  await navigateTo({ path: sessionsPath, query: { run: String(runId) } })
+  await navigateTo(sessionTo({ id: sessionId }))
 })
 const securityFix = useSecurityFix(id)
 // The trigger's branch is the base of its runs, as when the trigger fires on its own.
@@ -157,7 +152,7 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
         :security="security"
       />
       <KPanel
-        v-if="!latestGroup || !latest"
+        v-if="!latest || !latestRun"
         title="Sessions"
         icon="i-lucide-messages-square"
         :pad="0"
@@ -192,8 +187,8 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
         <div class="grid grid-cols-1 gap-6 p-5 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <div class="min-w-0">
             <NuxtLink
-              :to="sessionTo(latestGroup)"
-              :aria-label="`Open session ${sessionTitle(latestGroup)}`"
+              :to="sessionTo(latest)"
+              :aria-label="`Open session ${sessionTitle(latest)}`"
               class="relative block aspect-3/2 sm:aspect-auto sm:h-full overflow-hidden rounded-md border border-default bg-base transition-colors hover:border-accented"
             >
               <iframe
@@ -218,11 +213,11 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
           <div class="relative flex min-w-0 flex-col">
             <div class="flex min-w-0 items-center gap-3">
               <h2 class="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight text-highlighted">
-                <NuxtLink :to="sessionTo(latestGroup)">
-                  {{ sessionTitle(latestGroup) }}
+                <NuxtLink :to="sessionTo(latest)">
+                  {{ sessionTitle(latest) }}
                 </NuxtLink>
               </h2>
-              <KStatusBadge :meta="sessionStatusMeta(latestGroup.runs)" />
+              <KStatusBadge :meta="sessionStatusMeta(latest)" />
             </div>
             <p class="mt-2 max-w-[60ch] text-sm text-default">
               <KSpinner
@@ -231,13 +226,13 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
               />{{ sessionStatusLine(latest) }}
             </p>
             <div
-              v-if="latestDiagnosis?.state === 'done' && latestDiagnosis.steps.length && latest.workflowId"
+              v-if="latestDiagnosis?.state === 'done' && latestDiagnosis.steps.length && latestRun.workflowId"
               class="mt-3 flex flex-wrap gap-1.5"
             >
               <UButton
                 v-for="s in latestDiagnosis.steps"
                 :key="s.id"
-                :to="{ path: `/workflows/${latest.workflowId}`, query: { step: s.stepId } }"
+                :to="{ path: `/workflows/${latestRun.workflowId}`, query: { step: s.stepId } }"
                 :label="`Open step ${s.label}`"
                 color="neutral"
                 variant="subtle"
@@ -277,8 +272,8 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
               </div>
             </dl>
             <NuxtLink
-              :to="sessionTo(latestGroup)"
-              :aria-label="`Open session ${sessionTitle(latestGroup)}`"
+              :to="sessionTo(latest)"
+              :aria-label="`Open session ${sessionTitle(latest)}`"
               class="absolute right-0 bottom-px flex text-dimmed transition-[color,translate] hover:translate-x-0.5 hover:text-highlighted"
             >
               <UIcon
@@ -290,13 +285,13 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
         </div>
 
         <div
-          v-if="otherGroups.length || doneSessions"
+          v-if="otherSessions.length || doneSessions"
           class="border-t border-muted"
         >
           <NuxtLink
-            v-for="o in otherGroups"
-            :key="o.group.sessionId"
-            :to="sessionTo(o.group)"
+            v-for="o in otherSessions"
+            :key="o.session.id"
+            :to="sessionTo(o.session)"
             class="flex items-center gap-3 border-b border-muted px-5 py-3 transition-colors last:border-b-0 hover:bg-elevated"
           >
             <UIcon
@@ -305,15 +300,15 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
               :style="{ color: o.color }"
             />
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-sm font-medium text-highlighted">{{ sessionTitle(o.group) }}</span>
+              <span class="block truncate text-sm font-medium text-highlighted">{{ sessionTitle(o.session) }}</span>
               <span class="block truncate text-sm text-muted">{{ o.detail }}</span>
             </span>
-            <KStatusBadge :meta="sessionStatusMeta(o.group.runs)" />
+            <KStatusBadge :meta="sessionStatusMeta(o.session)" />
             <UTooltip
-              :text="fullTime(o.group.runs[0]!.createdAt)"
-              :disabled="!o.group.runs[0]!.createdAt"
+              :text="fullTime(o.lastRunAt)"
+              :disabled="!o.lastRunAt"
             >
-              <span class="w-14 flex-none text-right text-xs tabular-nums text-dimmed">{{ timeAgo(o.group.runs[0]!.createdAt) }}</span>
+              <span class="w-14 flex-none text-right text-xs tabular-nums text-dimmed">{{ timeAgo(o.lastRunAt) }}</span>
             </UTooltip>
           </NuxtLink>
           <NuxtLink

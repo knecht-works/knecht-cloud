@@ -7,7 +7,7 @@ vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/san
 vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/workspace').then(m => m.module(importOriginal)))
 
 const { reviveEnv, stopEnv } = await import('#server/daemon/envs')
-const stopHandler = (await import('#server/api/runs/[id]/stop.post')).default
+const stopHandler = (await import('#server/api/sessions/[id]/stop.post')).default
 
 function previewRun(envState: 'up' | 'stopped') {
   const project = makeProject()
@@ -56,11 +56,11 @@ describe('stopping while the environment starts', () => {
   })
 })
 
-describe('POST /api/runs/:id/stop', () => {
+describe('POST /api/sessions/:id/stop', () => {
   it('stops the containers of a session the dashboard already shows as stopped', async () => {
     const run = previewRun('stopped')
     sandbox.stacks.set(run.sessionId, 'running')
-    const res = await callRoute(stopHandler, { method: 'POST', route: '/runs/:id/stop', path: `/runs/${run.id}/stop` })
+    const res = await callRoute(stopHandler, { method: 'POST', route: '/sessions/:id/stop', path: `/sessions/${run.sessionId}/stop` })
     expect(res.status).toBe(200)
     expect(sandbox.stacks.get(run.sessionId)).toBe('stopped')
     expect(getSessionRow(run.sessionId).envState).toBe('stopped')

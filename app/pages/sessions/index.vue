@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { runWorkspacePath, sessionWorkspacePath } from '#shared/utils/routes'
+import { sessionWorkspacePath } from '#shared/utils/routes'
 import { computeRunStats } from '#shared/utils/run-stats'
 import { useNow } from '~/composables/useNow'
-import { useRuns, useRunStats } from '~/composables/useRuns'
+import { useRunStats } from '~/composables/useRuns'
+import { useSessions } from '~/composables/useSessions'
 import { computed, onMounted, ref } from 'vue'
-import { formatDuration, groupRunsBySession, runDuration, RUN_STATUS_META, sessionObjectMeta, sessionStatusMeta, sessionTitle, timeAgo } from '~/utils/dashboard'
+import { formatDuration, runDuration, RUN_STATUS_META, sessionObjectMeta, timeAgo } from '~/utils/dashboard'
+import { sessionStatusMeta, sessionTitle } from '~/utils/session'
 import { NuxtLink, UIcon } from '#components'
 import KTopBar from '~/components/KTopBar.vue'
 import KEmptyState from '~/components/KEmptyState.vue'
@@ -17,7 +19,7 @@ import KTable from '~/components/KTable.vue'
 import KTableRow from '~/components/KTableRow.vue'
 import KTableTitle from '~/components/KTableTitle.vue'
 
-const { data: runs } = await useRuns()
+const { data: sessions } = await useSessions()
 
 const { data: statsRuns } = useRunStats()
 // Stats bucket by the viewer's local days, which the server can't know, so they wait for hydration.
@@ -56,29 +58,29 @@ const GRID = 'grid grid-cols-[minmax(0,1fr)_6.5rem_1rem] items-center gap-x-3 @l
 
 const sort = ref({ key: 'last', asc: false })
 
-// The API lists runs newest first, so the position of a session is its recency.
+// The API lists the session with the newest run first, so the position of a session is its recency.
 const rows = computed(() => {
   const sign = sort.value.asc ? 1 : -1
-  return groupRunsBySession(runs.value ?? [])
-    .map((group, index) => {
-      const latest = group.runs[0]!
-      const title = sessionTitle(group)
+  return sessions.value
+    .map((session, index) => {
+      const latest = session.runs[0]!
+      const title = sessionTitle(session)
       const label = latest.title ?? latest.workflow
       return {
-        group,
+        session,
         index,
         latest,
         title,
-        status: sessionStatusMeta(group.runs),
-        detail: [`${group.runs.length} ${group.runs.length === 1 ? 'run' : 'runs'}`, label === title ? '' : label].filter(Boolean).join(' · '),
-        objects: group.objects.map(o => ({ ...o, meta: sessionObjectMeta(o.integration, o.kind) })),
+        status: sessionStatusMeta(session),
+        detail: [`${session.runs.length} ${session.runs.length === 1 ? 'run' : 'runs'}`, label === title ? '' : label].filter(Boolean).join(' · '),
+        objects: session.objects.map(o => ({ ...o, meta: sessionObjectMeta(o.integration, o.kind) })),
       }
     })
     .sort((a, b) => {
       const order = sort.value.key === 'name'
         ? a.title.localeCompare(b.title)
         : sort.value.key === 'project'
-          ? a.latest.project.localeCompare(b.latest.project)
+          ? a.session.project.localeCompare(b.session.project)
           : sort.value.key === 'status'
             ? a.status.label.localeCompare(b.status.label)
             : b.index - a.index
@@ -148,7 +150,7 @@ function toggle(sessionId: number) {
     </div>
 
     <KEmptyState
-      v-if="!runs.length"
+      v-if="!sessions.length"
       icon="i-lucide-play"
       class="k-card"
     >
@@ -167,12 +169,12 @@ function toggle(sessionId: number) {
       >
         <KTableRow
           v-for="r in rows"
-          :key="r.group.sessionId"
+          :key="r.session.id"
           :grid="GRID"
-          :open="open.has(r.group.sessionId)"
-          :to="sessionWorkspacePath(r.latest.projectId, r.group.sessionId)"
+          :open="open.has(r.session.id)"
+          :to="sessionWorkspacePath(r.session.projectId, r.session.id)"
           :label="`Open session ${r.title}`"
-          @toggle="toggle(r.group.sessionId)"
+          @toggle="toggle(r.session.id)"
         >
           <KTableTitle :title="r.title">
             <template #meta>
@@ -194,14 +196,14 @@ function toggle(sessionId: number) {
               </component>
             </template>
             <template #description>
-              <span class="@3xl:hidden">{{ r.latest.project }} · </span>{{ r.detail }}
+              <span class="@3xl:hidden">{{ r.session.project }} · </span>{{ r.detail }}
             </template>
           </KTableTitle>
           <NuxtLink
-            :to="`/projects/${r.latest.projectId}`"
+            :to="`/projects/${r.session.projectId}`"
             class="relative z-1 hidden max-w-full justify-self-start truncate text-sm text-default transition-colors hover:text-highlighted @3xl:block"
           >
-            {{ r.latest.project }}
+            {{ r.session.project }}
           </NuxtLink>
           <KStatusBadge
             class="w-fit"
@@ -210,9 +212,9 @@ function toggle(sessionId: number) {
           <span class="hidden text-right text-sm tabular-nums text-muted @lg:block">{{ timeAgo(r.latest.createdAt) }}</span>
           <template #expanded>
             <NuxtLink
-              v-for="run in r.group.runs"
+              v-for="run in r.session.runs"
               :key="run.id"
-              :to="runWorkspacePath(run.projectId, run.id)"
+              :to="sessionWorkspacePath(r.session.projectId, r.session.id)"
               class="rounded-md px-2.5 py-2 transition-colors hover:bg-elevated"
               :class="GRID"
             >

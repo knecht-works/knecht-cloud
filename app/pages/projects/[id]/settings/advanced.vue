@@ -2,7 +2,7 @@
 import { useToast, useRoute, navigateTo, $fetch } from '#imports'
 import { useToastError } from '~/composables/useToastError'
 import { useProject } from '~/composables/useProjects'
-import { useRuns } from '~/composables/useRuns'
+import { useSessions } from '~/composables/useSessions'
 import { useBranchPicker } from '~/composables/useBranchPicker'
 import { useAutosave } from '~/composables/useAutosave'
 import { computed, ref, watch } from 'vue'
@@ -20,9 +20,9 @@ const toastError = useToastError()
 const id = Number(useRoute().params.id)
 
 const { data: project } = await useProject(id)
-const { data: runs } = useRuns(id)
+const { data: sessions } = useSessions(id)
 const activeRunCount = computed(() =>
-  (runs.value ?? []).filter(r => isActiveStatus(r.status)).length)
+  sessions.value.flatMap(s => s.runs).filter(r => isActiveStatus(r.status)).length)
 
 const defaultBranch = ref(project.value?.defaultBranch ?? '')
 const { items: branchItems } = useBranchPicker(

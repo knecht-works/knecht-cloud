@@ -29,10 +29,8 @@ import KToggle from '~/components/KToggle.vue'
 import KTopBar from '~/components/KTopBar.vue'
 import ChatComark from '~/components/chat/Comark'
 import {
-  IDLE_STATUS_META,
   RUN_STATUS_META,
   SEVERITY_COLOR,
-  runStatusMeta,
   severityMeta,
 } from '~/utils/dashboard'
 import type { RunStatusMeta } from '~/utils/dashboard'
@@ -112,9 +110,6 @@ const STATUS_BADGES: RunStatusMeta[] = [
   RUN_STATUS_META.failed,
   RUN_STATUS_META.queued,
   RUN_STATUS_META.cancelled,
-  runStatusMeta({ status: 'success', envState: 'stopped' }),
-  runStatusMeta({ status: 'success', envState: 'archived' }),
-  IDLE_STATUS_META,
 ]
 
 const SEVERITIES: Severity[] = ['critical', 'high', 'moderate', 'low', 'unknown']

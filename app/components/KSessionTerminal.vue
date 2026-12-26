@@ -5,11 +5,11 @@ import { FitAddon } from '@xterm/addon-fit'
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 
 const props = defineProps<{
-  runId: number
+  sessionId: number
   service: string
 }>()
 
-// Far below what the server sends ahead (server/api/runs/[id]/terminal.ts), or both would wait for each other.
+// Far below what the server sends ahead (server/api/sessions/[id]/terminal.ts), or both would wait for each other.
 const ACK_BYTES = 64 * 1024
 
 const host = ref<HTMLDivElement>()
@@ -28,7 +28,7 @@ onMounted(() => {
 
   const protocol = location.protocol === 'https:' ? 'wss' : 'ws'
   socket = new WebSocket(
-    `${protocol}://${location.host}/api/runs/${props.runId}/terminal`
+    `${protocol}://${location.host}/api/sessions/${props.sessionId}/terminal`
     + `?service=${encodeURIComponent(props.service)}&cols=${term.cols}&rows=${term.rows}&acks`,
   )
   socket.binaryType = 'arraybuffer'

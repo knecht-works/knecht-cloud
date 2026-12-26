@@ -17,7 +17,7 @@ The mechanism that fires a trigger: schedule, manual, or an integration, named b
 _Avoid_: Kind, trigger type
 
 **Run**:
-One execution of a workflow on one project, inside a session.
+One operation inside a session: a workflow, the start of a preview, or a mention. A session can have many, one after the other.
 
 **Inputs**:
 The fixed set of values a source hands to a run about the thing that fired it: event, identifier, title, body, url, status, assignee, labels, author. Every source supplies every key, empty where the concept does not exist, so a workflow works unchanged under any trigger. People appear by the name the tool shows.
