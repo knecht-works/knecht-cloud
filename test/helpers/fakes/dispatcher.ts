@@ -16,7 +16,7 @@ export const module = {
   dispatchRuns: () => {
     dispatcher.dispatches++
   },
-  startFollowupNow: (id) => {
+  startFollowupNow: ({ id }) => {
     dispatcher.startedNow.push(id)
   },
 } satisfies typeof Dispatcher

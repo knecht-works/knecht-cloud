@@ -4,7 +4,7 @@ import { db, schema } from '#server/db'
 import { fireTrigger } from '#server/utils/triggers'
 import { makeProject } from '../helpers/db'
 
-// Created runs are marked failed immediately: the test env has no GitHub App.
+// Created runs fail as soon as the runner takes them: the test env has no GitHub App.
 
 let n = 0
 function makeWorkflow(overrides: Partial<typeof schema.workflows.$inferInsert> = {}) {

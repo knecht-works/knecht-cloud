@@ -44,7 +44,7 @@ vi.mock('#server/workflows/actions/ai', async importOriginal => ({
 }))
 
 const { db, schema } = await import('#server/db')
-const { cancelFollowup, startFollowup } = await import('#server/daemon/followups')
+const { cancelFollowupWork, startFollowup } = await import('#server/daemon/followups')
 // The dev container sets them, CI does not: replies here carry no session footer either way.
 delete process.env.KNECHT_BASE_URL
 delete process.env.KNECHT_BASE_DOMAIN
@@ -167,7 +167,7 @@ describe('an agent turn after knecht-preview', () => {
       const { session, agentTurn } = mentionSession(makeProject(), { tier: 'preview', envState })
       sandbox.around = async (event, apply) => {
         const result = await apply()
-        if (event.op === 'start') cancelFollowup(session.id)
+        if (event.op === 'start') cancelFollowupWork({ sessionId: session.id })
         return result
       }
       const turn = agentTurn(action)

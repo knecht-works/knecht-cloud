@@ -16,7 +16,7 @@ export function deleteProject(id: number): Promise<void> {
   const sessionIds = listSessionIds(id)
   const runIds = listProjectRunIds(id)
   for (const runId of listRunningWorkflowRunIds(id)) cancelRun(runId)
-  for (const sessionId of sessionIds) cancelFollowupWork(sessionId)
+  for (const sessionId of sessionIds) cancelFollowupWork({ sessionId })
 
   removeAttachments(listFollowupIds({ sessionIds }))
   dropDbBase(id)

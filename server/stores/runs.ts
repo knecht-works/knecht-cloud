@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, notInArray, sql, type SQL } from 'drizzle-orm'
 import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
 import type { NewRun, Project, Run } from '#server/db/schema'
@@ -11,6 +11,8 @@ import { primaryObjectId } from '#server/stores/session-objects'
 
 type RunStatus = Run['status']
 type FinalStatus = 'success' | 'failed' | 'cancelled'
+
+const ENDED: RunStatus[] = ['success', 'failed', 'cancelled']
 
 const runSessionColumns = {
   envState: schema.sessions.envState,
@@ -297,15 +299,33 @@ export function runsChanged(ids: number[]): void {
   emitTopics(liveTopics.runs, ...ids.map(liveTopics.run))
 }
 
+// Run views join their session and its other work, so a session change is a change of its runs.
+export function sessionChanged(sessionId: number): void {
+  runsChanged(listSessionRunIds(sessionId))
+}
+
 export function createRun(values: NewRun): Run {
   const run = db.insert(schema.runs).values(values).returning().get()
-  runsChanged([run.id])
+  sessionChanged(run.sessionId)
   return run
 }
 
-export function updateRun(id: number, patch: Partial<NewRun>): void {
+type RunLifecycle = 'status' | 'startedAt' | 'finishedAt'
+
+export function updateRun(id: number, patch: Partial<Omit<NewRun, RunLifecycle>>): void {
   db.update(schema.runs).set(patch).where(eq(schema.runs.id, id)).run()
   runsChanged([id])
+}
+
+// The only write of a status: a run that already moved on stays as it is.
+function moveRuns(which: SQL | undefined, from: readonly RunStatus[], patch: Partial<NewRun> & { status: RunStatus }, tx: Executor = db): Pick<Run, 'id' | 'sessionId'>[] {
+  const moved = tx.update(schema.runs)
+    .set(patch)
+    .where(and(which, inArray(schema.runs.status, from)))
+    .returning({ id: schema.runs.id, sessionId: schema.runs.sessionId })
+    .all()
+  for (const run of moved) sessionChanged(run.sessionId)
+  return moved
 }
 
 export function appendRunLog(runId: number, text: string): void {
@@ -317,54 +337,52 @@ export function appendRunLog(runId: number, text: string): void {
 
 // A cancel can land while the run sits queued; the claim must lose that race.
 export function claimQueuedRun(id: number): boolean {
-  const claimed = db.update(schema.runs)
-    .set({ status: 'running', startedAt: new Date(), finishedAt: null })
-    .where(and(eq(schema.runs.id, id), eq(schema.runs.status, 'queued')))
-    .run()
-    .changes > 0
-  if (claimed) runsChanged([id])
-  return claimed
+  const run = getRun(id)
+  // Cut here and not when the retry is clicked: until now the attempt before may still have been writing.
+  const retryLogStarts = run?.startedAt ? [...run.retryLogStarts, runLogBytes(id)] : undefined
+  return moveRuns(eq(schema.runs.id, id), ['queued'], { status: 'running', startedAt: new Date(), finishedAt: null, retryLogStarts }).length > 0
 }
 
-export function startQueuedRun(id: number): void {
-  db.update(schema.runs)
-    .set({ status: 'running', startedAt: new Date() })
-    .where(and(eq(schema.runs.id, id), eq(schema.runs.status, 'queued')))
-    .run()
-  runsChanged([id])
+export function failQueuedRun(id: number): boolean {
+  return moveRuns(eq(schema.runs.id, id), ['queued'], { status: 'failed', finishedAt: new Date() }).length > 0
 }
 
-export function requeueRun(id: number): void {
-  const retryLogStarts = [...(getRun(id)?.retryLogStarts ?? []), runLogBytes(id)]
-  updateRun(id, { status: 'queued', finishedAt: null, failureDiagnosis: null, retryLogStarts })
+// For the attempt that runs. After a cancel and a retry the row is queued or cancelled until this attempt is gone
+// (the dispatcher starts no run twice at once), so an old attempt never ends a new one.
+export function finishRunningRun(id: number, status: FinalStatus): boolean {
+  return moveRuns(eq(schema.runs.id, id), ['running'], { status, finishedAt: new Date() }).length > 0
 }
 
-export function finishRun(id: number, status: FinalStatus): void {
-  updateRun(id, { status, finishedAt: new Date() })
+export function cancelActiveRun(id: number): boolean {
+  return moveRuns(eq(schema.runs.id, id), ACTIVE_STATUSES, { status: 'cancelled', finishedAt: new Date() }).length > 0
 }
 
-// Guarded so a user cancel, which flips the row first, is never overwritten.
-export function finishActiveRun(id: number, status: FinalStatus): boolean {
-  const finished = db.update(schema.runs)
-    .set({ status, finishedAt: new Date() })
-    .where(and(eq(schema.runs.id, id), inArray(schema.runs.status, ACTIVE_STATUSES)))
-    .run()
-    .changes > 0
-  if (finished) runsChanged([id])
-  return finished
+export function retryEndedRun(id: number): boolean {
+  return moveRuns(eq(schema.runs.id, id), ['failed', 'cancelled'], { status: 'queued', finishedAt: null, failureDiagnosis: null }).length > 0
 }
 
-export function cancelActiveMentionRuns(scope: { sessionId: number } | { runId: number }): void {
-  const cancelled = db.update(schema.runs)
-    .set({ status: 'cancelled', finishedAt: new Date() })
-    .where(and(
-      'runId' in scope ? eq(schema.runs.id, scope.runId) : eq(schema.runs.sessionId, scope.sessionId),
-      eq(schema.runs.kind, 'mention'),
-      inArray(schema.runs.status, ACTIVE_STATUSES),
-    ))
-    .returning({ id: schema.runs.id })
-    .all()
-  if (cancelled.length) runsChanged(cancelled.map(r => r.id))
+// A mention's run follows its turns: only server/stores/followups.ts moves it, in the transaction that moves the turn.
+const isMention = eq(schema.runs.kind, 'mention')
+
+export function startMentionRun(id: number, tx: Executor): void {
+  moveRuns(and(eq(schema.runs.id, id), isMention), ['queued'], { status: 'running', startedAt: new Date() }, tx)
+}
+
+export function endMentionRun(id: number, status: FinalStatus, tx: Executor): void {
+  moveRuns(and(eq(schema.runs.id, id), isMention), ACTIVE_STATUSES, { status, finishedAt: new Date() }, tx)
+}
+
+export function requeueMentionRun(id: number, tx: Executor): void {
+  moveRuns(and(eq(schema.runs.id, id), isMention), ENDED, { status: 'queued', finishedAt: null }, tx)
+}
+
+export function cancelMentionRuns(scope: { sessionId: number } | { runId: number }, tx: Executor): number[] {
+  const which = 'runId' in scope ? eq(schema.runs.id, scope.runId) : eq(schema.runs.sessionId, scope.sessionId)
+  return moveRuns(and(which, isMention), ACTIVE_STATUSES, { status: 'cancelled', finishedAt: new Date() }, tx).map(r => r.id)
+}
+
+export function failMentionRunsExcept(working: number[], tx: Executor): void {
+  moveRuns(and(isMention, notInArray(schema.runs.id, working)), ACTIVE_STATUSES, { status: 'failed', finishedAt: new Date() }, tx)
 }
 
 // A retry reuses the id, so finishedAt tells which failed attempt the diagnosis belongs to.
@@ -385,13 +403,8 @@ export function clearPendingDiagnoses(): void {
 }
 
 export function failInterruptedRuns(note: string): Pick<Run, 'id' | 'sessionId'>[] {
-  const failed = db.update(schema.runs)
-    .set({ status: 'failed', finishedAt: new Date() })
-    .where(eq(schema.runs.status, 'running'))
-    .returning({ id: schema.runs.id, sessionId: schema.runs.sessionId })
-    .all()
+  const failed = moveRuns(eq(schema.runs.kind, 'workflow'), ['running'], { status: 'failed', finishedAt: new Date() })
   for (const run of failed) appendRunLog(run.id, note)
-  runsChanged(failed.map(r => r.id))
   return failed
 }
 

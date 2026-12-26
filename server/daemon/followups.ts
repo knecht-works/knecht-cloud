@@ -10,7 +10,6 @@ import { sessionCheckoutDir } from '#server/utils/storage'
 import { agentRepliedSince, reopenSession, taskBriefing, workObject, withSessionLinks } from '#server/utils/sessions'
 import { brokenPreviewLinks, withoutLinks } from '#server/utils/preview-links'
 import { transcriptSink } from '#server/utils/agent-items'
-import { emitFollowup, finishFollowup } from '#server/utils/transcript'
 import { notice } from '#server/daemon/agent'
 import { currentBranch } from '#server/daemon/git'
 import { dropPreview, rebootEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview } from '#server/daemon/envs'
@@ -18,77 +17,70 @@ import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { COMPACT_COMMAND, PREVIEW_ACTIONS, type PreviewAction } from '#shared/utils/followup'
 import { sessionAgentCatalog } from '#server/utils/agent-catalog'
 import { matchCommand, referencedSkills, skillHint } from '#shared/utils/agent-config'
-import { followupAttachmentsDir, SANDBOX_ATTACHMENTS_DIR, sandboxAttachmentPath } from '#server/utils/attachments'
+import { followupAttachmentsDir, SANDBOX_ATTACHMENTS_DIR, removeAttachments, sandboxAttachmentPath } from '#server/utils/attachments'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow, isBaseBranch, requireSession, touchSessionPreview, updateSession } from '#server/stores/sessions'
-import { appendRunLog, getRun, latestWorkflowRun, readRunLog, runLogBytes, updateRun, startQueuedRun, finishActiveRun, cancelActiveMentionRuns } from '#server/stores/runs'
+import { appendRunLog, getRun, latestWorkflowRun, readRunLog, runLogBytes, updateRun } from '#server/stores/runs'
 import { createRunStep, lastSuccessfulSessionStep, updateRunStep } from '#server/stores/run-steps'
-import { getFollowup, claimQueuedFollowup, cancelActiveFollowups, queuedAgentFollowup } from '#server/stores/followups'
+import { answersThread, cancelActiveFollowups, claimQueuedFollowup, deleteQueuedFollowup, finishRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
 
 const controllers = new Map<number, AbortController>()
 
-export function cancelFollowup(sessionId: number): boolean {
-  const controller = controllers.get(sessionId)
-  if (!controller) return false
-  controller.abort()
-  return true
-}
-
 export async function startFollowup(followupId: number): Promise<void> {
+  const followup = claimQueuedFollowup(followupId)
+  if (!followup) return
+  const controller = new AbortController()
+  controllers.set(followupId, controller)
   try {
-    if (!claimQueuedFollowup(followupId)) return
-    emitFollowup(followupId)
-
-    const followup = getFollowup(followupId)
-    const session = followup && getSessionRow(followup.sessionId)
-    const run = followup && getRun(followup.runId)
-    const project = session && getProject(session.projectId)
-    if (!followup || !session || !run || !project) {
-      if (followup) finishFollowup(followupId, 'failed', 'Session or project no longer exists')
-      return
-    }
-
-    reopenSession(session)
-
-    // The runner never touches a mention's run row, so its lifecycle is mirrored here.
-    const mirrorsRun = followup.origin !== 'dashboard' && run.kind === 'mention'
-    if (mirrorsRun) {
-      startQueuedRun(run.id)
-    }
-
-    const controller = new AbortController()
-    controllers.set(session.id, controller)
-    touchSessionPreview(session.id)
-    const log = (text: string) => transcriptSink(session.id, followupId).item(notice(text.trim()))
-    const fromThread = answersThread(followup)
-    if (fromThread) await takeObject(session, run.id, project, log)
-    try {
-      const reply = await execFollowup(followup, session, run, project, controller)
-      finishFollowup(followupId, 'success')
-      if (mirrorsRun && !queuedAgentFollowup(session.id)) finishActiveRun(run.id, 'success')
-      await postMentionReply(followup, session, project, reply)
-    }
-    catch (e) {
-      const cancelled = controller.signal.aborted
-      finishFollowup(followupId, 'failed', cancelled ? 'Cancelled' : (e as Error).message)
-      if (mirrorsRun && !queuedAgentFollowup(session.id)) finishActiveRun(run.id, cancelled ? 'cancelled' : 'failed')
-      if (!cancelled) {
-        await postMentionReply(followup, session, project, `I could not finish this: ${(e as Error).message}`)
-      }
-    }
-    finally {
-      controllers.delete(session.id)
-      touchSessionPreview(session.id)
-    }
-    // A dashboard turn never takes the ticket, but a run that ended during it left the hand-back to this turn.
-    await handBackObject(session, run.id, project, fromThread ? log : () => {})
+    await runTurn(followup, controller.signal)
   }
   catch (e) {
-    finishFollowup(followupId, 'failed', (e as Error).message)
+    finishRunningFollowup(followupId, 'failed', (e as Error).message)
+  }
+  finally {
+    controllers.delete(followupId)
   }
 }
 
-async function execFollowup(followup: Followup, session: Session, run: Run, project: Project, controller: AbortController): Promise<string> {
+async function runTurn(followup: Followup, signal: AbortSignal): Promise<void> {
+  const session = getSessionRow(followup.sessionId)
+  const run = getRun(followup.runId)
+  const project = session && getProject(session.projectId)
+  if (!session || !run || !project) throw new Error('Session or project no longer exists')
+
+  reopenSession(session)
+  touchSessionPreview(session.id)
+  if (answersThread(followup)) await takeObject(session, run.id, project, turnLog(followup))
+  let reply: string | null
+  try {
+    reply = await execFollowup(followup, session, run, project, signal)
+    signal.throwIfAborted()
+    finishRunningFollowup(followup.id, 'success')
+  }
+  catch (e) {
+    const { message } = e as Error
+    finishRunningFollowup(followup.id, signal.aborted ? 'cancelled' : 'failed', message)
+    reply = signal.aborted ? null : failureReply(message)
+  }
+  touchSessionPreview(session.id)
+  await endTurn(followup, reply)
+}
+
+function turnLog(followup: Followup): (text: string) => void {
+  return text => transcriptSink(followup.sessionId, followup.id).item(notice(text.trim()))
+}
+
+function failureReply(message: string): string {
+  return `I could not finish this: ${message}`
+}
+
+async function endTurn(followup: Followup, reply: string | null): Promise<void> {
+  if (reply !== null) await postMentionReply(followup, reply)
+  // A dashboard turn never takes the ticket, but a run that ended during it left the hand-back to this turn.
+  await handBackObject(followup.runId, answersThread(followup) ? turnLog(followup) : () => {})
+}
+
+async function execFollowup(followup: Followup, session: Session, run: Run, project: Project, signal: AbortSignal): Promise<string> {
   // A follow-up has no log segment: everything it produces is a transcript item.
   const sink = transcriptSink(session.id, followup.id)
   const log = (text: string) => {
@@ -107,8 +99,8 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
     checkoutDir: sessionCheckoutDir(session.id),
     ctx: createContext(run.id, project, run.inputs ?? {}),
     log,
-    signal: controller.signal,
-    sandbox: sessionSandbox(session.id, () => {}, controller.signal),
+    signal,
+    sandbox: sessionSandbox(session.id, () => {}, signal),
   }
   // A preview the action left stopped would only fail the same way again, so the agent works on the cause in a workspace.
   let inWorkspace = false
@@ -141,20 +133,16 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
   }
 }
 
-// An agent follow-up has a thread to answer only when it continues a mention.
-function answersThread(followup: Followup): boolean {
-  return followup.origin === 'mention' || (followup.origin === 'agent' && !!followup.replyTo)
-}
-
-async function postMentionReply(followup: Followup, session: Session, project: Project, text: string): Promise<void> {
-  const object = answersThread(followup) ? workObject(session.id, followup.objectId) : null
-  if (!object) return
+async function postMentionReply(followup: Followup, text: string): Promise<void> {
+  const session = getSessionRow(followup.sessionId)
+  const project = session && getProject(session.projectId)
+  const object = session && answersThread(followup) ? workObject(session.id, followup.objectId) : null
+  if (!session || !project || !object) return
   if (agentRepliedSince(session.id, followup.startedAt ?? followup.createdAt)) return
   // The agent asked for a preview: the turn after the boot answers the thread.
-  if (queuedAgentFollowup(session.id)) return
+  if (queuedAgentFollowup({ runId: followup.runId })) return
   try {
-    // The turn may have booted the preview, which the row read before it does not show.
-    const broken = await brokenPreviewLinks(getSessionRow(session.id) ?? session, text)
+    const broken = await brokenPreviewLinks(session, text)
     if (broken.length) {
       transcriptSink(session.id, followup.id).item(notice(`Removed links from the reply that do not lead to a working page: ${broken.map(b => `${b.url} (${b.reason})`).join(', ')}`))
     }
@@ -278,11 +266,22 @@ async function syncSessionBranch(sessionId: number, runId: number, rt: ActionRun
   }
 }
 
-// Mention anchor runs go with their follow-ups: nothing else moves those rows out of queued/running.
-export function cancelFollowupWork(sessionId: number, runId?: number): number {
-  const flipped = cancelActiveFollowups(runId === undefined ? { sessionId } : { runId })
-  for (const id of flipped) emitFollowup(id)
-  cancelActiveMentionRuns(runId === undefined ? { sessionId } : { runId })
-  cancelFollowup(sessionId)
-  return flipped.length
+// Answers whether there was anything to cancel. Only turns it cancelled are aborted, whatever else the session runs goes on.
+export function cancelFollowupWork(scope: { sessionId: number } | { runId: number }): boolean {
+  const { followupIds, runIds } = cancelActiveFollowups(scope)
+  const executing = followupIds.flatMap(id => controllers.get(id) ?? [])
+  for (const controller of executing) controller.abort()
+  const runId = runIds.at(-1)
+  if (runId === undefined) return false
+  // An aborted turn hands the ticket back once it has wound down.
+  if (!executing.length) void handBackObject(runId, () => {})
+  return true
+}
+
+export function removeQueuedFollowup(id: number): boolean {
+  const removed = deleteQueuedFollowup(id)
+  if (!removed) return false
+  removeAttachments([id])
+  void handBackObject(removed.runId, () => {})
+  return true
 }
