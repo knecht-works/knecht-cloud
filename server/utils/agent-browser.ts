@@ -1,4 +1,5 @@
-import { agentCookieName, previewAuthToken } from '#server/utils/preview-fetch'
+import { agentCookieName } from '#server/utils/cookies'
+import { previewAuthToken } from '#server/utils/preview-fetch'
 import { dashboardOrigin } from '#server/utils/origin'
 import { BRIDGE_HOST } from '#server/utils/agent-bridge'
 import type { OpencodeMcpServer } from '#server/utils/opencode-config'

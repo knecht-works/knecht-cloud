@@ -1,9 +1,10 @@
 import type { H3Event } from 'h3'
 import type { Session } from '#server/db/schema'
 import type { MemberSummary } from '#server/stores/members'
+import { agentCookieName, cookieValue, REDIRECT_COOKIE, shareCookieName } from '#server/utils/cookies'
 import { sessionMember } from '#server/utils/member-session'
-import { agentCookieName, isPreviewAuthToken } from '#server/utils/preview-fetch'
-import { cookieValue, guestAllowed, shareCookieName } from '#server/utils/preview-share'
+import { isPreviewAuthToken } from '#server/utils/preview-fetch'
+import { guestAllowed } from '#server/utils/preview-share'
 import { stripPreviewPrefix } from '#shared/utils/preview-host'
 import { createError, getRequestHeader, getRequestURL, sendRedirect, setCookie } from 'h3'
 
@@ -32,7 +33,7 @@ export function askForLogin(event: H3Event): Promise<void> {
     throw createError({ statusCode: 401, statusMessage: 'Login required' })
   }
   const { protocol, host, pathname, search } = getRequestURL(event)
-  setCookie(event, 'knecht-redirect', `${protocol}//${host}${pathname}${search}`, {
+  setCookie(event, REDIRECT_COOKIE, `${protocol}//${host}${pathname}${search}`, {
     domain: process.env.KNECHT_BASE_DOMAIN || undefined,
     path: '/',
     maxAge: 600,

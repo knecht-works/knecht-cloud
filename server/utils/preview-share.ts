@@ -18,10 +18,6 @@ export function shareToken(sessionId: number): string {
   return createHmac('sha256', shareKey()).update(`share-${sessionId}`).digest('base64url')
 }
 
-export function shareCookieName(sessionId: number): string {
-  return `knecht-share-${sessionId}`
-}
-
 export function shareTokenValid(session: Pick<Session, 'id' | 'shareExpiresAt'>, token: string | undefined): boolean {
   if (!token || !session.shareExpiresAt || session.shareExpiresAt.getTime() <= Date.now()) return false
   const expected = Buffer.from(shareToken(session.id))
@@ -38,14 +34,6 @@ export function previewAccess(project: Pick<Project, 'previewAccess'>): PreviewA
 export function guestAllowed(env: Session, shareCookie: string | undefined): boolean {
   const project = getProject(env.projectId)
   return (!!project && previewAccess(project) === 'public') || shareTokenValid(env, shareCookie)
-}
-
-export function cookieValue(header: string, name: string): string | undefined {
-  for (const part of header.split(';')) {
-    const [key, ...value] = part.trim().split('=')
-    if (key === name) return value.join('=')
-  }
-  return undefined
 }
 
 // Touched so the link starts on a live env, which the idle reaper counts from now.

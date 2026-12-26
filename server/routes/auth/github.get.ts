@@ -3,6 +3,7 @@ import type { H3Event } from 'h3'
 import { withQuery } from 'ufo'
 import { safeRedirectPath } from '#shared/utils/account'
 import { dashboardOrigin } from '#server/utils/origin'
+import { REDIRECT_COOKIE } from '#server/utils/cookies'
 import { githubAppCredentials } from '#server/utils/github-credentials'
 import { consumeInvite } from '#server/stores/invites'
 import { rememberLoginMethod } from '#server/utils/last-login'
@@ -100,9 +101,9 @@ export default defineEventHandler(async (event) => {
 
 // Only our own base domain is honored (no open redirect).
 function popRedirect(event: H3Event): string {
-  const raw = getCookie(event, 'knecht-redirect')
+  const raw = getCookie(event, REDIRECT_COOKIE)
   const domain = process.env.KNECHT_BASE_DOMAIN || undefined
-  deleteCookie(event, 'knecht-redirect', { domain, path: '/' })
+  deleteCookie(event, REDIRECT_COOKIE, { domain, path: '/' })
   if (!raw) return '/'
   try {
     const { hostname } = new URL(raw)
