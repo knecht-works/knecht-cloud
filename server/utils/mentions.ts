@@ -5,7 +5,6 @@ import type { Integration, ReplyTarget, WebhookComment } from '#server/integrati
 import { withKnownStack } from '#server/utils/framework'
 import { emptyInputs } from '#server/utils/inputs'
 import { resolveObjectSession } from '#server/utils/sessions'
-import { emitFollowup } from '#server/utils/transcript'
 import { sessionHasActiveWork } from '#server/stores/sessions'
 import { appendRunLog, createRun } from '#server/stores/runs'
 import { getWorkflowRow } from '#server/stores/workflows'
@@ -71,7 +70,7 @@ function queueMentionRun(project: Project, session: Session, objectId: number | 
     branch: session.branch ?? project.defaultBranch,
     actor: replyTo.person,
   }).id
-  const followup = createFollowup({
+  createFollowup({
     sessionId: session.id,
     runId,
     prompt,
@@ -80,7 +79,6 @@ function queueMentionRun(project: Project, session: Session, objectId: number | 
     replyTo,
     origin: 'mention',
   })
-  emitFollowup(followup.id)
   void titleRun(runId, prompt)
   return runId
 }

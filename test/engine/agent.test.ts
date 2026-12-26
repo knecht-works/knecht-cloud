@@ -231,7 +231,7 @@ describe('an ai step in the chat', () => {
     expect(workflowTurns(run.id)[0]!.status).toBe('running')
     expect(getRunningFollowup(run.sessionId)).toBeUndefined()
     expect(sessionHasActiveFollowup(run.sessionId)).toBe(false)
-    expect(cancelActiveFollowups({ sessionId: run.sessionId })).toEqual([])
+    expect(cancelActiveFollowups({ sessionId: run.sessionId })).toEqual({ followupIds: [], runIds: [] })
     expect(workflowTurns(run.id)[0]!.status).toBe('running')
     cancelRun(run.id)
     await done

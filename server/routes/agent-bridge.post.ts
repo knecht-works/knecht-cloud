@@ -8,7 +8,6 @@ import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { getIntegration, type Integration } from '#server/integrations'
 import { addressee, applyLabels, moveToStatus } from '#server/integrations/capabilities'
 import { verifyBridgeToken } from '#server/utils/agent-bridge'
-import { emitFollowup } from '#server/utils/transcript'
 import { gitProvider } from '#server/git'
 import { brokenLinksMessage, brokenPreviewLinks } from '#server/utils/preview-links'
 import { attachPullRequest, describeObject, primaryObject, recordAgentReply, sessionObjects, withSessionFooter, withSessionLinks, workObject, type SessionObject } from '#server/utils/sessions'
@@ -171,9 +170,9 @@ export default defineEventHandler(async (event) => {
         const followup = getRunningFollowup(sessionId)
         if (!followup) throw new BridgeError('knecht-preview works in follow-ups and mentions; a workflow boots its preview with a boot step')
         const noun = PREVIEW_ACTIONS[body.action].verb
-        const queued = queuedAgentFollowup(sessionId)
+        const queued = queuedAgentFollowup({ sessionId })
         if (queued) throw new BridgeError(`\`knecht-preview ${queued.previewAction ?? 'start'}\` is already queued: finish your turn now`)
-        const next = createFollowup({
+        createFollowup({
           sessionId,
           runId: followup.runId,
           prompt: body.task?.trim() ?? '',
@@ -184,7 +183,6 @@ export default defineEventHandler(async (event) => {
           replyTo: followup.replyTo,
           previewAction: body.action,
         })
-        emitFollowup(next.id)
         log(`\nagent-preview: queued a preview ${noun}\n`)
         return reply(event, 200, `queued a preview ${noun}. It replaces this sandbox, so do not reply on the thread yet: finish your turn now with a short note on what you will check. Knecht runs it and then continues this session in a new turn`)
       }

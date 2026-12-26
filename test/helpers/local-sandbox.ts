@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execa, type Options } from 'execa'
 import { toSandboxProcess, type SandboxProcess } from '#server/daemon/sandbox-process'
 import type { Project } from '#server/db/schema'
+import { sessionCheckoutDir } from '#server/utils/storage'
 import type { ActionRuntime } from '#server/workflows/actions/types'
 
 // Keyed by runId so a resumed run gets the same dir back, marker files included.
@@ -13,7 +13,7 @@ const checkouts = new Map<number, string>()
 export async function fakeCheckout(_project: Project, runId: number): Promise<string> {
   const existing = checkouts.get(runId)
   if (existing) return existing
-  const dir = mkdtempSync(join(tmpdir(), `knecht-run-${runId}-`))
+  const dir = sessionCheckoutDir(runId)
   mkdirSync(join(dir, '.ddev'), { recursive: true })
   await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir })
   checkouts.set(runId, dir)

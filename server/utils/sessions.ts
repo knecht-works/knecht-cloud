@@ -4,9 +4,9 @@ import { getIntegration } from '#server/integrations'
 import { dashboardOrigin } from '#server/utils/origin'
 import { linkAgentImages } from '#shared/utils/agent-images'
 import { sessionWorkspacePath } from '#shared/utils/routes'
-import { getSessionRow, findBranchSession, createSession, requireSession, sessionChanged, sessionHasActiveWork, updateSession } from '#server/stores/sessions'
+import { getSessionRow, findBranchSession, createSession, requireSession, sessionHasActiveWork, updateSession } from '#server/stores/sessions'
 import { findObjectRow, getObjectRow, insertObjectRow, listSessionObjectRows, updateObjectRow } from '#server/stores/session-objects'
-import { latestSessionPrUrl } from '#server/stores/runs'
+import { latestSessionPrUrl, sessionChanged } from '#server/stores/runs'
 import { stopEnv } from '#server/daemon/envs'
 
 export interface SessionObject {

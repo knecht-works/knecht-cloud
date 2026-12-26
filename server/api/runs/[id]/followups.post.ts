@@ -4,7 +4,7 @@ import { sessionAgentCatalog } from '#server/utils/agent-catalog'
 import { dispatchRuns, startFollowupNow } from '#server/daemon/dispatcher'
 import { titleRun } from '#server/daemon/run-title'
 import { requireAction } from '#server/utils/session-actions'
-import { emitFollowup, emitItem } from '#server/utils/transcript'
+import { emitItem } from '#server/utils/transcript'
 import { canSteerPrompt, checkAttachments, CLEAR_COMMAND, MAX_ATTACHMENTS, MAX_ATTACHMENTS_BYTES, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
 import { MODEL_NAME_RE } from '#shared/utils/ai'
 import { createWithAttachments } from '#server/utils/attachments'
@@ -64,7 +64,6 @@ export default defineEventHandler(async (event) => {
       type: 'divider',
       text: 'New conversation. The agent no longer knows the messages above.',
     })
-    emitFollowup(followup.id)
     emitItem(item)
     return followup
   }
@@ -105,12 +104,11 @@ export default defineEventHandler(async (event) => {
       attachments,
     })
   })
-  emitFollowup(followup.id)
   // A session started without a workflow only says "New Code Session" or "New Preview Session" until its first prompt names it.
   if (run.workflowId === null && run.kind === 'workflow' && result.data.prompt !== PR_COMMAND && !sessionHasRunTitle(session.id))
     void titleRun(run.id, result.data.prompt)
 
-  if (startNow) startFollowupNow(followup.id)
+  if (startNow) startFollowupNow(followup)
   else dispatchRuns()
 
   return followup

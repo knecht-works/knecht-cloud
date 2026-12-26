@@ -27,7 +27,7 @@ vi.mock('#server/workflows/actions/ai', async importOriginal => ({
 const holds = vi.hoisted(() => ({ taken: [] as number[], handedBack: [] as number[] }))
 vi.mock('#server/integrations/assignee', () => ({
   takeObject: async (_s: unknown, runId: number) => { holds.taken.push(runId) },
-  handBackObject: async (_s: unknown, runId: number) => {
+  handBackObject: async (runId: number) => {
     holds.handedBack.push(runId)
     return null
   },
