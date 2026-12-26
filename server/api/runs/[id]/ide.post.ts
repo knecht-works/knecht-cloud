@@ -1,7 +1,6 @@
 import { ideMountMissing, ideStaged, startRunIde } from '#server/daemon/ide'
 import { rebootEnv, reviveEnv } from '#server/daemon/envs'
-import { sessionHasActiveWork } from '#server/utils/sessions'
-import { requireSession } from '#server/stores/sessions'
+import { requireSession, sessionHasActiveWork } from '#server/stores/sessions'
 import { requireRun } from '#server/stores/runs'
 import { defineEventHandler, createError, getRequestURL } from 'h3'
 import { requireIntParam } from '#server/utils/http'

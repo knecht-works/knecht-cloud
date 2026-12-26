@@ -235,15 +235,6 @@ export function listRunningRunSessionIds(): number[] {
     .map(r => r.sessionId)
 }
 
-export function listRunSessionIds(runIds: number[]): number[] {
-  if (!runIds.length) return []
-  return db.select({ sessionId: schema.runs.sessionId })
-    .from(schema.runs)
-    .where(inArray(schema.runs.id, runIds))
-    .all()
-    .map(r => r.sessionId)
-}
-
 // A mention run is executed by its follow-up, so only workflow runs are dispatched.
 export function listQueuedWorkflowRuns(): { run: Pick<Run, 'id' | 'sessionId'>, project: Project }[] {
   return db

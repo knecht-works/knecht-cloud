@@ -1,6 +1,5 @@
 import { replaceDbBaseWithSession } from '#server/daemon/db-base'
-import { requireSession } from '#server/stores/sessions'
-import { sessionHasActiveWork } from '#server/utils/sessions'
+import { requireSession, sessionHasActiveWork } from '#server/stores/sessions'
 import { defineEventHandler, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
 

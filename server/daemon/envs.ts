@@ -16,11 +16,10 @@ import { ensureWorkspaceUp, removeWorkspace, runOnCheckout } from '#server/daemo
 import { envStackRunning, forgetPreview, removeEnvStack, runTag, startEnvStack, stopEnvStack, streamInSandbox } from '#server/daemon/sandbox'
 import { warmPreviewCertificates } from '#server/utils/preview-certs'
 import { getProject } from '#server/stores/projects'
-import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, updateSession, touchSessionPreview } from '#server/stores/sessions'
-import { getRunningSessionRun, listRunSessionIds, listSessionRunIds, sessionHasActiveRun } from '#server/stores/runs'
+import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, sessionHasActiveWork, sessionHasRunningWork, updateSession, touchSessionPreview } from '#server/stores/sessions'
+import { listSessionRunIds } from '#server/stores/runs'
 import { archiveRunLogs } from '#server/utils/run-logs'
-import { lastSuccessfulSessionStep, listRunIdsWithRunningSteps } from '#server/stores/run-steps'
-import { getRunningFollowup, listRunningFollowupSessionIds, sessionHasActiveFollowup } from '#server/stores/followups'
+import { lastSuccessfulSessionStep } from '#server/stores/run-steps'
 import { bootSlot, withBootSlot } from '#server/daemon/boot-gate'
 import { webContainerFailure } from '#server/daemon/web-container'
 import { abortOperation, asOperation, envOperation, inMailbox, mailboxDrained, operationSignal, relabelOperation, showWaiting } from '#server/daemon/session-env'
@@ -89,7 +88,7 @@ export function runningPreviewCount(): number {
 
 // Not queued work: it waits for a run slot, which the boot asking for this place may hold.
 function inUse(sessionId: number): boolean {
-  return startingPreviews.has(sessionId) || !!envOperation(sessionId) || !!getRunningSessionRun(sessionId) || !!getRunningFollowup(sessionId)
+  return startingPreviews.has(sessionId) || !!envOperation(sessionId) || sessionHasRunningWork(sessionId)
 }
 
 // A session that already counts as a running preview keeps its place.
@@ -586,6 +585,7 @@ export function stopEnv(sessionId: number, { byHand = false, idleBefore }: { byH
     if (!session) return
     // Whatever ran ahead of it in the mailbox may have put the session back to use.
     if (idleBefore && !(session.envState === 'up' && session.previewLastSeen && session.previewLastSeen < idleBefore)) return
+    if (idleBefore ? sessionHasRunningWork(sessionId) : sessionHasActiveWork(sessionId)) return
     // Any state: containers a state no longer accounts for must stay stoppable.
     await closeSessionOpencodeServer(sessionId).catch(() => {})
     if (session.tier === 'preview') {
@@ -603,16 +603,9 @@ export function stopEnv(sessionId: number, { byHand = false, idleBefore }: { byH
 export async function reapIdleEnvs(): Promise<void> {
   const { idleStopMinutes } = getSettings()
   const cutoff = new Date(Date.now() - idleStopMinutes * 60_000)
-  const idle = listSessionsInEnvState('up', { seenBefore: cutoff })
-  if (!idle.length) return
-  const runningRuns = listRunIdsWithRunningSteps()
-  const busy = new Set([
-    ...listRunSessionIds(runningRuns),
-    ...listRunningFollowupSessionIds(),
-  ])
-  for (const { id } of idle) {
+  for (const { id } of listSessionsInEnvState('up', { seenBefore: cutoff })) {
     try {
-      if (busy.has(id)) {
+      if (sessionHasRunningWork(id)) {
         touchSessionPreview(id)
         continue
       }
@@ -661,7 +654,7 @@ export async function archiveStaleEnvs(): Promise<void> {
 
 export async function archiveEnv(sessionId: number, { byHand = false } = {}): Promise<void> {
   await inMailbox(sessionId, 'archiving', async () => {
-    if (!stillIn(sessionId, 'stopped') || sessionHasActiveRun(sessionId) || sessionHasActiveFollowup(sessionId)) return
+    if (!stillIn(sessionId, 'stopped') || sessionHasActiveWork(sessionId)) return
     await snapshotSession(sessionId)
     await teardownSession(sessionId)
     envEvent(sessionId, 'archive', byHand ? { wakeOnVisit: false } : {})
@@ -778,7 +771,7 @@ export async function reapExpiredArchives(): Promise<void> {
   for (const { id } of expired) {
     try {
       await inMailbox(id, 'expiring', async () => {
-        if (!stillIn(id, 'archived')) return
+        if (!stillIn(id, 'archived') || sessionHasActiveWork(id)) return
         // A failed restore can leave an unpacked checkout behind.
         await teardownSession(id)
         await removeTree(sessionArchiveDir(id))
