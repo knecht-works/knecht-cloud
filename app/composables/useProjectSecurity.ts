@@ -7,7 +7,7 @@ import { $fetch, navigateTo } from '#imports'
 
 export function useProjectSecurity(id: number) {
   const key = `project-security:${id}`
-  useLiveTopics(key, [liveTopics.project(id), liveTopics.triggers])
+  useLiveTopics(key, [liveTopics.project(id), liveTopics.triggers, liveTopics.workflows])
   return useKeptFetch(`/api/projects/${id}/security`, { key })
 }
 
