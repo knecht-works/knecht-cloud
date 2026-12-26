@@ -3,30 +3,39 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { previewLabel } from '#shared/utils/preview-host'
+import type { EnvVar } from '#shared/utils/env'
 import type { DdevDatabase } from '#shared/utils/env-spec'
+import { parsePreviewHost, previewHostname, previewLabel } from '#shared/utils/preview-host'
+import { withContainerDatabase } from '#shared/utils/container-database'
+import type { SetupGuess } from '#shared/utils/setup'
 import type { UrlMode } from '#server/daemon/ddev'
 import type { E2eClient, PreviewResponse } from './client'
 import { BASE_URL, connectFixture, expectJson, login, openTerminal, previewFetch, readLog } from './client'
 
+// Every fixture boots on what Knecht guesses for its repo. A field here is something only a person can know, or what to expect.
 interface BootFixture {
   repo: string
   primaryHost?: string
   extraHosts?: string[]
-  envVars?: { key: string, value: string }[]
-  bootCommands: string
-  devServer?: string
-  previewPort?: number
+  /** Secrets an env example leaves empty. */
+  secrets?: Record<string, string>
+  /** For a repo without ddev that supports several databases and names none. */
   database?: DdevDatabase
+  /** For a repo whose dev script Knecht does not know as a server. */
+  devServer?: { command: string, port: number }
   /** The mode Knecht must pick for the detected framework when it connects the repo; 'env' when unset. */
   urlMode?: UrlMode
   loginPath?: string
   dbProbe?: { path: string, json: Record<string, string>, expect: string[] }
   seedDbPath?: string
+  /** The installer that has to answer on an empty database; without one the boot alone counts. */
+  installer?: { path: string, host?: string }
+  /** Set where the repo has no page (no dev server) or a page without assets. */
+  serves?: 'nothing' | 'plain text'
   bootDeadlineMs?: number
 }
 
-const DEFAULT_BOOT_DEADLINE_MS = 8 * 60_000
+const DEFAULT_BOOT_DEADLINE_MS = 12 * 60_000
 
 const BOOT_WORKFLOW = `
 version: 1
@@ -36,112 +45,111 @@ steps:
   - ddev-start
 `
 
-const JS_BOOT = 'ddev npm install && ddev npm run build'
-const PHP_BOOT = `ddev composer install\n${JS_BOOT}`
+// Must decode to exactly 32 bytes: AES-256-CBC rejects any other length on the first web request, after a clean boot.
+const APP_KEY = 'base64:a25lY2h0LWUyZS1sYXJhdmVsLWFwcC1rZXktMDEyMzQ='
+// Deliberately NOT the one of the seed: that only invalidates sessions, and proves a fresh key is enough to boot a dump.
+const CRAFT_SECRETS = { CRAFT_APP_ID: 'CraftKnechtE2E', CRAFT_SECURITY_KEY: 'knecht-e2e-security-key-0123456789' }
 
 const FIXTURES: BootFixture[] = [
   {
     repo: 'knecht-works/test-php',
     primaryHost: 'test-php.ddev.site',
     extraHosts: ['alpha.test-php.ddev.site'],
-    bootCommands: PHP_BOOT,
   },
   {
     repo: 'knecht-works/test-craftcms',
     primaryHost: 'test-craftcms.ddev.site',
     extraHosts: ['en.craftcms.ddev.site', 'de.craftcms.ddev.site', 'cp.craftcms.ddev.site'],
     seedDbPath: 'seed/db.sql.gz',
-    bootCommands: PHP_BOOT,
-    bootDeadlineMs: 12 * 60_000,
-    // The security key deliberately does NOT match the seed's: that only
-    // invalidates sessions, and proves a fresh key is enough to boot a dump.
-    envVars: envList({
-      CRAFT_ENVIRONMENT: 'dev',
-      CRAFT_APP_ID: 'CraftKnechtE2E',
-      CRAFT_SECURITY_KEY: 'knecht-e2e-security-key-0123456789',
-      CRAFT_DEV_MODE: 'true',
-      CRAFT_WEB_ROOT: '/var/www/html/web',
-      CRAFT_DB_DRIVER: 'mysql',
-      CRAFT_DB_SERVER: 'db',
-      CRAFT_DB_PORT: '3306',
-      CRAFT_DB_DATABASE: 'db',
-      CRAFT_DB_USER: 'db',
-      CRAFT_DB_PASSWORD: 'db',
-      CRAFT_BASE_CP_URL: 'https://cp.craftcms.ddev.site',
-      PRIMARY_SITE_URL: 'https://en.craftcms.ddev.site',
-      PRIMARY_SITE_URL_DE: 'https://de.craftcms.ddev.site',
-    }),
+    installer: { path: '/admin/install', host: 'cp.craftcms.ddev.site' },
+    secrets: CRAFT_SECRETS,
+  },
+  {
+    repo: 'knecht-works/test-craftcms-mix',
+    primaryHost: 'test-craftcms-mix.ddev.site',
+    extraHosts: ['en.craftcms-mix.ddev.site', 'de.craftcms-mix.ddev.site', 'cp.craftcms-mix.ddev.site'],
+    seedDbPath: 'seed/db.sql.gz',
+    installer: { path: '/admin/install', host: 'cp.craftcms-mix.ddev.site' },
+    secrets: CRAFT_SECRETS,
+  },
+  {
+    repo: 'knecht-works/test-craftcms6',
+    primaryHost: 'test-craftcms6.ddev.site',
+    extraHosts: ['en.craftcms6.ddev.site', 'de.craftcms6.ddev.site', 'cp.craftcms6.ddev.site'],
+    seedDbPath: 'seed/db.sql.gz',
+    installer: { path: '/admin/install', host: 'cp.craftcms6.ddev.site' },
+    secrets: { APP_KEY },
   },
   {
     repo: 'knecht-works/test-kirby',
     primaryHost: 'test-kirby.ddev.site',
-    bootCommands: PHP_BOOT,
-    bootDeadlineMs: 12 * 60_000,
+  },
+  {
+    // Its content folder is git-ignored, so even a complete environment has no page to serve.
+    repo: 'knecht-works/test-kirby-mise',
+    serves: 'nothing',
   },
   {
     repo: 'knecht-works/test-drupal10',
     primaryHost: 'test-drupal10.ddev.site',
     seedDbPath: 'seed/db.sql.gz',
-    bootCommands: `ddev composer install && ddev drush cr\n${JS_BOOT}`,
-    bootDeadlineMs: 12 * 60_000,
+    installer: { path: '/core/install.php' },
     loginPath: '/user/login',
   },
   {
     repo: 'knecht-works/test-drupal11',
     primaryHost: 'test-drupal11.ddev.site',
     seedDbPath: 'seed/db.sql.gz',
-    bootCommands: `ddev composer install && ddev drush cr\n${JS_BOOT}`,
-    bootDeadlineMs: 12 * 60_000,
+    installer: { path: '/core/install.php' },
     loginPath: '/user/login',
   },
   {
     repo: 'knecht-works/test-laravel',
     primaryHost: 'test-laravel.ddev.site',
-    bootCommands: `ddev composer install\nddev artisan migrate --force\n${JS_BOOT}`,
-    bootDeadlineMs: 12 * 60_000,
-    // APP_KEY must decode to exactly 32 bytes: AES-256-CBC rejects any other length
-    // on the first web request, after a clean boot.
-    envVars: envList({
-      APP_NAME: 'test-laravel',
-      APP_ENV: 'local',
-      APP_KEY: 'base64:a25lY2h0LWUyZS1sYXJhdmVsLWFwcC1rZXktMDEyMzQ=',
-      APP_DEBUG: 'true',
-      APP_URL: 'https://test-laravel.ddev.site',
-      DB_CONNECTION: 'mysql',
-      DB_HOST: 'db',
-      DB_PORT: '3306',
-      DB_DATABASE: 'db',
-      DB_USERNAME: 'db',
-      DB_PASSWORD: 'db',
-      SESSION_DRIVER: 'database',
-      CACHE_STORE: 'database',
-      QUEUE_CONNECTION: 'database',
-    }),
+    secrets: { APP_KEY },
   },
   {
+    repo: 'knecht-works/test-statamic',
+    primaryHost: 'test-statamic.ddev.site',
+    secrets: { APP_KEY },
+    loginPath: '/cp/auth/login',
+  },
+  {
+    // TYPO3 has no installer page to test: its committed settings make every page fail on an empty database.
     repo: 'knecht-works/test-typo3',
     primaryHost: 'test-typo3.ddev.site',
     seedDbPath: 'seed/db.sql.gz',
-    bootCommands: PHP_BOOT,
-    bootDeadlineMs: 12 * 60_000,
   },
   {
     repo: 'knecht-works/test-wordpress',
     primaryHost: 'test-wordpress.ddev.site',
     seedDbPath: 'seed/db.sql.gz',
-    bootCommands: PHP_BOOT,
-    bootDeadlineMs: 12 * 60_000,
+    installer: { path: '/wp/wp-admin/install.php' },
     urlMode: 'rewrite',
     loginPath: '/wp/wp-login.php',
   },
   {
+    repo: 'knecht-works/test-shopware',
+    primaryHost: 'test-shopware.ddev.site',
+    seedDbPath: 'seed/db.sql.gz',
+    installer: { path: '/installer' },
+    secrets: { APP_SECRET: 'knecht-e2e-app-secret-0123456789abcdef' },
+    urlMode: 'rewrite',
+    loginPath: '/admin',
+  },
+  {
     repo: 'knecht-works/test-no-ddev',
-    bootCommands: 'pnpm install',
-    devServer: 'pnpm dev',
-    previewPort: 3000,
     database: 'mysql:8.4',
-    envVars: envList({ DATABASE_URL: 'mysql://db:db@db:3306/db' }),
     dbProbe: { path: '/api/notes', json: { text: 'written by the e2e boot' }, expect: ['"driver":"mysql"', 'written by the e2e boot'] },
+  },
+  {
+    repo: 'knecht-works/test-nextjs',
+    dbProbe: { path: '/api/notes', json: { text: 'written by the e2e boot' }, expect: ['"driver":"postgres"', 'written by the e2e boot'] },
+  },
+  {
+    repo: 'knecht-works/test-bun',
+    devServer: { command: 'bun run dev', port: 3000 },
+    serves: 'plain text',
   },
 ]
 
@@ -153,8 +161,38 @@ if (!selected.length) {
   throw new Error(`KNECHT_E2E_FIXTURE=${only} matches none of: ${FIXTURES.map(f => f.repo).join(', ')}`)
 }
 
-function envList(vars: Record<string, string>): { key: string, value: string }[] {
-  return Object.entries(vars).map(([key, value]) => ({ key, value }))
+interface GuessedSettings {
+  envVars: EnvVar[]
+  bootCommands: string
+  devServer: string | null
+  previewPort: number | null
+  database: DdevDatabase | null
+}
+
+// What the setup form sends when nobody changes the guess.
+async function guessedSettings(client: E2eClient, fixture: BootFixture, branch: string): Promise<GuessedSettings> {
+  const { setup } = await expectJson<{ setup: SetupGuess }>(await client.fetch(`/api/github/repos/${fixture.repo}/meta?branch=${encodeURIComponent(branch)}`))
+  const database = setup.database?.value ?? fixture.database ?? null
+  const secrets = fixture.secrets ?? {}
+  const devServer = setup.devServer ?? fixture.devServer
+  return {
+    envVars: [
+      ...withContainerDatabase(setup.envExample?.vars ?? [], database).filter(v => v.value && !(v.key in secrets)),
+      ...Object.entries(secrets).map(([key, value]) => ({ key, value })),
+    ],
+    bootCommands: setup.bootCommands.value,
+    devServer: devServer?.command ?? null,
+    previewPort: devServer?.port ?? null,
+    database,
+  }
+}
+
+async function patchProject(client: E2eClient, projectId: number, settings: Partial<GuessedSettings>): Promise<void> {
+  await expectJson(await client.fetch(`/api/projects/${projectId}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(settings),
+  }))
 }
 
 interface RunRow {
@@ -197,6 +235,52 @@ function readFromRepo(repo: string, branch: string, path: string): Buffer {
   }
 }
 
+interface Asset {
+  url: URL
+  stylesheet: boolean
+}
+
+function assetsOf(sessionId: number, html: string): Asset[] {
+  const page = `http://${previewHostname(sessionId, new URL(BASE_URL).host)}/`
+  return [...html.matchAll(/<(link|script)\b[^>]*>/g)].flatMap(([tag, name]) => {
+    const stylesheet = name === 'link'
+    if (stylesheet && !/\brel=["']?stylesheet/.test(tag)) return []
+    const address = /\b(?:href|src)=["']?([^"'\s>]+)/.exec(tag)?.[1]
+    if (!address) return []
+    const url = new URL(address.replaceAll('&amp;', '&'), page)
+    return parsePreviewHost(url.host)?.sessionId === sessionId ? [{ url, stylesheet }] : []
+  })
+}
+
+// Leaves out what a page loads from other sites: only its own files say whether the build or the dev server works.
+async function expectAssets(client: E2eClient, sessionId: number, page: PreviewResponse): Promise<Asset[]> {
+  const assets = assetsOf(sessionId, page.body)
+  expect(assets, 'the page loads no stylesheet or script of its own').not.toEqual([])
+  for (const { url, stylesheet } of assets) {
+    // Vite sends a stylesheet as JavaScript to anyone who does not ask for it like a browser's <link>.
+    const accept = stylesheet ? 'text/css,*/*;q=0.1' : '*/*'
+    const res = await previewFetch(sessionId, { host: url.host, path: url.pathname + url.search, cookie: client.cookie, accept })
+    expect(res.status, previewFailure(url.href, res)).toBe(200)
+    if (stylesheet) expect(res.contentType, url.href).toContain('text/css')
+  }
+  return assets
+}
+
+async function readEnv(client: E2eClient, sessionId: number, name: string): Promise<string> {
+  const terminal = await openTerminal(client, sessionId, 'web')
+  try {
+    terminal.type(`echo "value=[$${name}]"`)
+    return await vi.waitFor(() => {
+      const value = /^value=\[(.*)\]/m.exec(terminal.output())?.[1]
+      expect(value).toBeDefined()
+      return value!
+    }, { timeout: 10_000, interval: 200 })
+  }
+  finally {
+    await terminal.close()
+  }
+}
+
 async function cleanup(client: E2eClient, path: string): Promise<void> {
   const res = await client.fetch(path, { method: 'DELETE' })
   if (!res.ok) console.warn(`Cleanup DELETE ${path} failed: ${res.status} ${await res.text()}`)
@@ -204,43 +288,79 @@ async function cleanup(client: E2eClient, path: string): Promise<void> {
 
 for (const fixture of selected) {
   const deadlineMs = fixture.bootDeadlineMs ?? DEFAULT_BOOT_DEADLINE_MS
+  const timeout = deadlineMs + 3 * 60_000
 
   describe(`boot of ${fixture.repo}`, () => {
     let client: E2eClient
-    let projectId: number | undefined
+    let projectId: number
     let ownProject = false
+    let defaultBranch: string
+    let settings: GuessedSettings
     let workflowId: number | undefined
     let runId: number | undefined
     let sessionId: number | undefined
 
+    async function boot(): Promise<RunRow & { previewHosts: string[] }> {
+      const run = await expectJson<RunRow>(await client.fetch('/api/runs', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, workflowId }),
+      }))
+      runId = run.id
+      sessionId = run.sessionId
+      const finished = await pollUntilFinished(client, run.id, deadlineMs)
+      if (finished.status !== 'success') {
+        throw new Error(`Run ${run.id} finished '${finished.status}'. Log:\n${(finished.log ?? '').slice(-4000)}`)
+      }
+      const session = await expectJson<{ envState: string, previewHosts: string[] }>(await client.fetch(`/api/sessions/${sessionId}`))
+      expect(session.envState).toBe('up')
+      return { ...finished, previewHosts: session.previewHosts }
+    }
+
+    async function deleteSession(): Promise<void> {
+      if (sessionId) await cleanup(client, `/api/sessions/${sessionId}`)
+      sessionId = undefined
+    }
+
     beforeAll(async () => {
       client = await login()
-    })
-
-    afterAll(async () => {
-      if (sessionId) await cleanup(client, `/api/sessions/${sessionId}`)
-      if (projectId && ownProject) await cleanup(client, `/api/projects/${projectId}`)
-      if (workflowId) await cleanup(client, `/api/workflows/${workflowId}`)
-    })
-
-    it('boots the fixture and serves every preview origin', { timeout: deadlineMs + 3 * 60_000 }, async () => {
       const connected = await connectFixture(client, fixture.repo)
       projectId = connected.projectId
       ownProject = connected.own
-
+      defaultBranch = connected.defaultBranch
+      settings = await guessedSettings(client, fixture, defaultBranch)
       if (ownProject) {
         expect(connected.urlMode).toBe(fixture.urlMode ?? 'env')
-        const { envVars, bootCommands, devServer, previewPort, database } = fixture
-        const patched = await client.fetch(`/api/projects/${projectId}`, {
-          method: 'PATCH',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ envVars, bootCommands, devServer, previewPort, database }),
-        })
-        expect(patched.ok).toBe(true)
+        await patchProject(client, projectId, settings)
       }
+      const imported = await expectJson<{ id: number }>(await client.fetch('/api/workflows/import', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ source: BOOT_WORKFLOW }),
+      }))
+      workflowId = imported.id
+    })
 
+    afterAll(async () => {
+      await deleteSession()
+      if (ownProject) await cleanup(client, `/api/projects/${projectId}`)
+      if (workflowId) await cleanup(client, `/api/workflows/${workflowId}`)
+    })
+
+    it.runIf(fixture.seedDbPath)('boots without a dump, up to the installer', { timeout }, async (context) => {
+      if (!ownProject) return context.skip('the existing project may have a dump')
+      const { sessionId: id } = await boot()
+      if (fixture.installer) {
+        const { path, host } = fixture.installer
+        const page = await previewFetch(id, { path, label: host && previewLabel(host), cookie: client.cookie })
+        expect(page.status, previewFailure(path, page)).toBeLessThan(400)
+      }
+      await deleteSession()
+    })
+
+    it('boots the guessed setup and serves every preview origin', { timeout }, async () => {
       if (ownProject && fixture.seedDbPath) {
-        const seed = readFromRepo(fixture.repo, connected.defaultBranch, fixture.seedDbPath)
+        const seed = readFromRepo(fixture.repo, defaultBranch, fixture.seedDbPath)
         const uploaded = await client.fetch(`/api/projects/${projectId}/dump?name=seed.sql.gz`, {
           method: 'POST',
           headers: { 'content-type': 'application/octet-stream' },
@@ -249,36 +369,25 @@ for (const fixture of selected) {
         expect(uploaded.ok).toBe(true)
       }
 
-      const imported = await expectJson<{ id: number }>(await client.fetch('/api/workflows/import', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ source: BOOT_WORKFLOW }),
-      }))
-      workflowId = imported.id
-
-      const run = await expectJson<RunRow>(await client.fetch('/api/runs', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ projectId, workflowId }),
-      }))
-      runId = run.id
-      sessionId = run.sessionId
-
-      const finished = await pollUntilFinished(client, run.id, deadlineMs)
-      if (finished.status !== 'success') {
-        throw new Error(`Run ${run.id} finished '${finished.status}'. Log:\n${(finished.log ?? '').slice(-4000)}`)
-      }
-      const session = await expectJson<{ envState: string, previewHosts: string[] }>(await client.fetch(`/api/sessions/${sessionId}`))
-      expect(session.envState).toBe('up')
-      if (fixture.primaryHost) expect(session.previewHosts).toContain(fixture.primaryHost)
-      else expect(session.previewHosts).toEqual([])
+      const run = await boot()
+      if (fixture.primaryHost) expect(run.previewHosts).toContain(fixture.primaryHost)
+      else expect(run.previewHosts).toEqual([])
       for (const host of fixture.extraHosts ?? []) {
-        expect(session.previewHosts).toContain(host)
+        expect(run.previewHosts).toContain(host)
       }
+      if (fixture.serves === 'nothing') return
 
       const primary = await previewFetch(run.sessionId, { cookie: client.cookie })
       expect(primary.status, previewFailure('primary origin', primary)).toBe(200)
       expect(primary.body.length).toBeGreaterThan(0)
+      if (!fixture.serves) await expectAssets(client, run.sessionId, primary)
+
+      if (fixture.primaryHost && settings.devServer) {
+        const devServer = new URL(await readEnv(client, run.sessionId, 'KNECHT_DEV_SERVER_URL'))
+        const viteClient = await previewFetch(run.sessionId, { host: devServer.host, path: '/@vite/client', cookie: client.cookie, accept: '*/*' })
+        expect(viteClient.status, previewFailure('dev server', viteClient)).toBe(200)
+        expect(viteClient.contentType).toContain('javascript')
+      }
 
       if (fixture.loginPath) {
         const loginPage = await previewFetch(run.sessionId, { path: fixture.loginPath, cookie: client.cookie })
@@ -342,11 +451,23 @@ for (const fixture of selected) {
       expect(gone.status).toBe(404)
       const preview = await previewFetch(sessionId!, { cookie: client.cookie })
       expect(preview.status).toBe(404)
-      runId = undefined
+      sessionId = undefined
+    })
+
+    // While the dev server runs, a page takes its assets from there and would hide a broken build.
+    it.runIf(fixture.primaryHost)('shows its styles from the build when no dev server runs', { timeout }, async (context) => {
+      if (!ownProject || !settings.devServer) return context.skip('the boot above already ran without one')
+      await patchProject(client, projectId, { devServer: null, previewPort: null })
+      const { sessionId: id } = await boot()
+      const page = await previewFetch(id, { cookie: client.cookie })
+      expect(page.status, previewFailure('primary origin', page)).toBe(200)
+      const assets = await expectAssets(client, id, page)
+      expect(assets.some(asset => asset.stylesheet), 'the page loads no stylesheet of its own').toBe(true)
     })
   })
 }
 
+// Hand-written, because it tests that a knecht.yaml sets up a project without any guess or setting.
 const REPO_CONFIG_FIXTURE = selected.find(f => f.repo === 'knecht-works/test-no-ddev')
 
 function writesKnechtYaml(name: string, lines: string[]): string {
@@ -396,12 +517,7 @@ if (REPO_CONFIG_FIXTURE) {
       projectId = connected.projectId
       ownProject = connected.own
       if (!ownProject) return
-      const patched = await client.fetch(`/api/projects/${projectId}`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ envVars: fixture.envVars }),
-      })
-      expect(patched.ok).toBe(true)
+      await patchProject(client, projectId, { envVars: [{ key: 'DATABASE_URL', value: 'mysql://db:db@db:3306/db' }] })
     })
 
     afterAll(async () => {
@@ -442,13 +558,13 @@ if (REPO_CONFIG_FIXTURE) {
     it('boots on the file the run wrote, database and dev server included', { timeout: DEFAULT_BOOT_DEADLINE_MS + 3 * 60_000 }, async () => {
       const finished = await runWorkflow(writesKnechtYaml('e2e-knecht-yaml', [
         'stack:',
-        `  database: ${fixture.database}`,
+        '  database: mysql:8.4',
         'bootCommands:',
-        `  - ${fixture.bootCommands}`,
+        '  - pnpm install',
         '  - echo booted-from-knecht-yaml',
         'devServer:',
-        `  command: ${fixture.devServer}`,
-        `  port: ${fixture.previewPort}`,
+        '  command: pnpm dev',
+        '  port: 3000',
       ]))
       if (finished.status !== 'success') {
         throw new Error(`Run ${finished.id} finished '${finished.status}'. Log:\n${finished.log.slice(-4000)}`)
