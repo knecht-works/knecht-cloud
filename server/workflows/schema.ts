@@ -1,6 +1,7 @@
 import { parse, stringify } from 'yaml'
 import { z } from 'zod'
 import {
+  COMPOSITE_CHILD_KEYS,
   CONDITION_OPS,
   ensureStepIds,
   MAX_STEP_DEPTH,
@@ -90,7 +91,7 @@ const stepOptions = [
 const normalizedStepSchema = z.discriminatedUnion('type', stepOptions) as unknown as z.ZodType<Step>
 
 // Unknown keys pass through: the client diffs against the stored bytes.
-const DRAFT_STEP_TYPES = [...ACTIONS.map(a => a.type), 'if', 'loop'] as unknown as [string, ...string[]]
+const DRAFT_STEP_TYPES = [...ACTIONS.map(a => a.type), ...Object.keys(COMPOSITE_CHILD_KEYS)] as unknown as [string, ...string[]]
 const draftStepSchema: z.ZodType<Step> = z.lazy(() => z.looseObject({
   type: z.enum(DRAFT_STEP_TYPES),
   then: z.array(draftStepSchema).optional(),
