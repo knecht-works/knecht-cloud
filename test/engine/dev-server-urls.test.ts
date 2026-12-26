@@ -12,7 +12,6 @@ vi.mock('#server/daemon/ddev', async importOriginal => ({
   previewTargetPort: () => upstream.port,
   readDdevHosts: () => ({ primary: 'rotax.ddev.site', all: ['rotax.ddev.site'] }),
 }))
-vi.mock('#imports', () => ({ getUserSession: async () => ({}), clearUserSession: async () => {} }))
 
 const { proxyRunPreview } = await import('#server/utils/preview-proxy')
 const { devServerLabel } = await import('#server/utils/dev-origin')
@@ -31,7 +30,7 @@ afterAll(() => site.close())
 
 async function page(sessionId: number, html: string): Promise<string> {
   upstream.html = html
-  const app = createApp().use(event => proxyRunPreview(event, sessionId, undefined, false))
+  const app = createApp().use(event => proxyRunPreview(event, sessionId, { internal: false }))
   const server = createServer(toNodeListener(app))
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   try {

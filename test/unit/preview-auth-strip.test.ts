@@ -3,17 +3,17 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, toNodeListener, type H3Event } from 'h3'
 import { agentCookieName, PREVIEW_AUTH_HEADER, previewAuthToken, previewAwareFetch } from '#server/utils/preview-fetch'
+import type { PreviewVisitor } from '#server/utils/preview-gate'
 
 const { seen, recorder } = vi.hoisted(() => {
-  const seen: { proxy: string, headers: IncomingHttpHeaders, internal?: boolean }[] = []
-  const recorder = (proxy: string) => async (event: H3Event, _sessionId: number, ...rest: unknown[]) => {
-    seen.push({ proxy, headers: { ...event.node.req.headers }, internal: rest[1] as boolean | undefined })
+  const seen: { proxy: string, headers: IncomingHttpHeaders, internal: boolean }[] = []
+  const recorder = (proxy: string) => async (event: H3Event, _sessionId: number, visitor: PreviewVisitor) => {
+    seen.push({ proxy, headers: { ...event.node.req.headers }, internal: visitor.internal })
     event.node.res.end('ok')
   }
   return { seen, recorder }
 })
 
-vi.mock('#server/utils/preview-share', () => ({ shareCookieName: (id: number) => `knecht-share-${id}` }))
 vi.mock('#server/utils/session-services', () => ({
   findSessionService: async (_id: number, label: string) => label === 'mailpit' ? { label } : undefined,
 }))
@@ -27,7 +27,6 @@ vi.mock('#server/utils/preview-proxy', async importOriginal => ({
   proxyRunPreview: recorder('preview'),
 }))
 
-vi.mock('#imports', () => ({ getUserSession: async () => ({}) }))
 const middleware = (await import('#server/middleware/preview')).default
 
 async function liveToken(sessionId = 5): Promise<string> {

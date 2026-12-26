@@ -5,7 +5,6 @@ import { getRun } from '#server/stores/runs'
 import { defineWebSocketHandler } from 'h3'
 import { isPreviewHost } from '#shared/utils/preview-host'
 import { isForeignOrigin } from '#server/utils/origin'
-import { getUserSession } from '#imports'
 
 // The /api auth middleware does not cover the upgrade request: session and membership are checked here.
 // Rejections are Responses: crossws leaves the socket hanging on any other error.
@@ -43,12 +42,8 @@ export default defineWebSocketHandler({
     if (isPreviewHost(host) || isForeignOrigin(request.headers.get('origin'), host)) {
       throw new Response('Cross-origin request refused', { status: 403 })
     }
-    const session = await getUserSession(request)
-    if (!session?.user) {
+    if (!await sessionMember(request.headers.get('cookie'))) {
       throw new Response('Login required', { status: 401 })
-    }
-    if (!sessionMember(session)) {
-      throw new Response('Membership revoked', { status: 403 })
     }
     const target = parseTerminalUrl(request.url)
     if (!target) {

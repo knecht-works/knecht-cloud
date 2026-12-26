@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { sessionCookie, signIn } from '../helpers/login'
 
 const { addMember, getMemberById, hasVerifiedIdentity, loginWithIdentity } = await import('#server/stores/members')
 
@@ -70,19 +71,23 @@ describe('linkIdentity and unlinkIdentity', () => {
 })
 
 describe('sessionMember', () => {
-  const session = (id: number, sessionVersion?: number) => ({ id: String(id), user: { id, login: '', name: null, avatarUrl: null }, sessionVersion })
-
   it('ends the sessions from before a password change', async () => {
     const { setPasswordHash } = await import('#server/stores/members')
     const { sessionMember } = await import('#server/utils/member-session')
-    const member = addMember({ login: 'changes-password', passwordHash: 'old' })
-    expect(sessionMember(session(member.id, member.sessionVersion))?.id).toBe(member.id)
-    expect(sessionMember(session(member.id))?.id).toBe(member.id)
+    const { member, cookie } = await signIn()
+    expect((await sessionMember(`theme=dark; ${cookie}`))?.id).toBe(member.id)
 
     const changed = setPasswordHash(member.id, 'new')
-    expect(sessionMember(session(member.id, member.sessionVersion))).toBeUndefined()
-    expect(sessionMember(session(member.id))).toBeUndefined()
-    expect(sessionMember(session(member.id, changed.sessionVersion))?.id).toBe(member.id)
+    expect(await sessionMember(cookie)).toBeUndefined()
+    expect((await sessionMember(await sessionCookie(changed)))?.id).toBe(member.id)
+  })
+
+  it('ends the sessions of a removed member', async () => {
+    const { removeMember } = await import('#server/stores/members')
+    const { sessionMember } = await import('#server/utils/member-session')
+    const { member, cookie } = await signIn()
+    removeMember(member.login)
+    expect(await sessionMember(cookie)).toBeUndefined()
   })
 })
 

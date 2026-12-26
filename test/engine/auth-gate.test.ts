@@ -1,17 +1,7 @@
 import { request, createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp, createRouter, defineEventHandler, toNodeListener } from 'h3'
-
-vi.mock('#imports', async () => {
-  const { createError } = await import('h3')
-  return {
-    requireUserSession: async () => {
-      throw createError({ statusCode: 401, statusMessage: 'No session' })
-    },
-    clearUserSession: async () => {},
-  }
-})
 
 const authMiddleware = (await import('#server/middleware/auth')).default
 
