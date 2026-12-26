@@ -40,8 +40,8 @@ export interface StepDef<T extends Step['type']> {
   meta?(step: Extract<Step, { type: T }>): Partial<StepMeta>
 }
 
-export type RegisteredStepDef = StepDef<Step['type']>
+export type RegisteredStepDef<T extends Step['type'] = Step['type']> = Omit<StepDef<Step['type']>, 'type'> & { type: T }
 
-export function defineStep<T extends Step['type']>(def: StepDef<T>): RegisteredStepDef {
-  return def as unknown as RegisteredStepDef
+export function defineStep<T extends Step['type']>(def: StepDef<T>): RegisteredStepDef<T> {
+  return def as unknown as RegisteredStepDef<T>
 }
