@@ -3,7 +3,8 @@ import type { SandboxProcess } from '#server/daemon/sandbox-process'
 import { ModelListResponseSchema } from '#server/daemon/opencode-protocol'
 
 const STDERR_TAIL = 4 * 1024
-const DEFAULT_IDLE_TTL_MS = process.env.VITEST ? 2_000 : 30_000
+// Long enough to read an answer and type the next message. A run closes its server itself when it ends.
+const DEFAULT_IDLE_TTL_MS = process.env.VITEST ? 2_000 : 5 * 60_000
 const RECONNECT_DELAYS_MS = [200, 500, 1_000]
 
 export interface ServerEvent {
