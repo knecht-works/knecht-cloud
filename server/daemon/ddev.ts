@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { parse, stringify } from 'yaml'
 import type { Session } from '#server/db/schema'
 import { ENV_VARS_UNREADABLE, type EnvVar } from '#shared/utils/env'
-import { resolveEnv, type DdevDatabase, type EnvOverrides, type ResolvedEnv, type UrlMode } from '#shared/utils/env-spec'
+import { resolveEnv, type DdevDatabase, type EnvOverrides, type PackageManager, type ResolvedEnv, type UrlMode } from '#shared/utils/env-spec'
 import { PREVIEW_FORWARD_PORT, previewHostname, previewLabel } from '#shared/utils/preview-host'
 import { checkoutReader, detectEnv, GENERATED_MARKER, parseDdevConfig, repoShipsDdevConfig, type DdevConfigFile } from '#server/utils/env-detect'
 import { sessionEnv } from '#server/utils/knecht-env'
@@ -98,7 +98,7 @@ function shieldGeneratedFiles(dir: string, sharedFolders: string[]): void {
   const exclude = join(dir, '.git', 'info', 'exclude')
   const patterns = [
     ...(repoShipsDdevConfig(checkoutReader(dir)('.ddev/config.yaml'))
-      ? [`/.ddev/${KNECHT_CONFIG_FILE}`, `/.ddev/${KNECHT_COMPOSE_FILE}`, '/.ddev/mysql/00-knecht-lowmem.cnf', `/.ddev/web-build/${AGENT_BROWSER_IMAGE_FILE}`]
+      ? [`/.ddev/${KNECHT_CONFIG_FILE}`, `/.ddev/${KNECHT_COMPOSE_FILE}`, '/.ddev/mysql/00-knecht-lowmem.cnf', `/.ddev/web-build/${AGENT_BROWSER_IMAGE_FILE}`, `/.ddev/web-build/${BUN_IMAGE_FILE}`]
       : ['/.ddev/']),
     '/.knecht/',
     ...sharedFolders.map(normalizeSharedFolder).filter(p => p !== null).map(p => `/${p}/`),
@@ -132,6 +132,7 @@ export interface DdevConfigInput {
   shared?: SharedFolderConfig
 }
 
+const BUN_IMAGE_FILE = 'Dockerfile.knecht'
 export const KNECHT_COMPOSE_FILE = 'docker-compose.zzz-knecht.yaml'
 // ddev would merge leftover old override files in (list fields get appended), so every write removes them.
 const LEGACY_OVERRIDE_FILES = ['config.knecht.yaml', 'docker-compose.knecht.yaml']
@@ -158,10 +159,11 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
       corepack_enable: true,
       disable_settings_management: true,
     })) || changed
-    changed = writeBunImageFile(ddevDir, env) || changed
   }
+  changed = writeBunImageFile(ddevDir, env) || changed
   const doc: {
     name: string
+    corepack_enable?: true
     webimage?: string
     host_db_port: string
     host_webserver_port: string
@@ -170,6 +172,7 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
     web_environment?: string[]
     web_extra_daemons?: { name: string, command: string, directory: string }[]
   } = { name, host_db_port: String(dbPort), host_webserver_port: String(webserverPort), host_https_port: String(httpsPort), host_mailpit_port: String(mailpitPort) }
+  if (env.source === 'ddev' && needsCorepack(env.packageManager.value)) doc.corepack_enable = true
   const translate = urlMode === 'env'
     ? envUrlTranslator(env.hosts.value, sessionId)
     : (v: string) => v
@@ -356,8 +359,13 @@ export function devDaemonCommand(devServer: string): string {
   return inner.replace(/[\\"$`]/g, m => `\\${m}`)
 }
 
+// ddev's image has npm and yarn 1. Developers often run the others on their own machine, so a repo's config may not mention them.
+function needsCorepack({ name, version }: PackageManager): boolean {
+  return name === 'pnpm' || (name === 'yarn' && version !== null && !version.startsWith('1.'))
+}
+
 function writeBunImageFile(ddevDir: string, env: ResolvedEnv): boolean {
-  const dockerfile = join(ddevDir, 'web-build', 'Dockerfile.knecht')
+  const dockerfile = join(ddevDir, 'web-build', BUN_IMAGE_FILE)
   const { name, version } = env.packageManager.value
   if (name !== 'bun') return removeFile(dockerfile)
   mkdirSync(join(ddevDir, 'web-build'), { recursive: true })
