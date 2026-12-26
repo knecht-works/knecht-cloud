@@ -57,6 +57,12 @@ const runListColumns = {
     select max(coalesce(f.finished_at, f.started_at, f.created_at)) from followups f where f.session_id = ${schema.runs.sessionId}
   ))`.mapWith(schema.runs.createdAt),
   failureDiagnosis: schema.runs.failureDiagnosis,
+  // The newest failed step: a failed if or loop only wraps the child after it.
+  failedStep: sql<string | null>`case when ${schema.runs.status} = 'failed' then (
+    select s.step_id || ': ' || substr(s.error, 1, 300) from run_steps s
+    where s.run_id = ${schema.runs.id} and s.status = 'failed' and s.origin = 'workflow' and not s.replaced_by_retry and s.error is not null
+    order by s.id desc limit 1
+  ) end`,
   retryLogStarts: schema.runs.retryLogStarts,
   branch: schema.runs.branch,
   prUrl: schema.runs.prUrl,
@@ -398,7 +404,11 @@ export function clearPendingDiagnoses(): void {
 }
 
 export function failInterruptedRuns(note: string): Pick<Run, 'id' | 'sessionId'>[] {
-  const failed = moveRuns(eq(schema.runs.kind, 'workflow'), ['running'], { status: 'failed', finishedAt: new Date() })
+  const failed = moveRuns(eq(schema.runs.kind, 'workflow'), ['running'], {
+    status: 'failed',
+    finishedAt: new Date(),
+    failureDiagnosis: { state: 'done', summary: 'Knecht restarted while the last run was working, so it was cut off.', steps: [] },
+  })
   for (const run of failed) appendRunLog(run.id, note)
   return failed
 }
