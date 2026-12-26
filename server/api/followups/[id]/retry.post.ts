@@ -7,6 +7,7 @@ import { getFollowup, requeueFollowup } from '#server/stores/followups'
 import { deleteAgentItems } from '#server/stores/agent-items'
 import { defineEventHandler, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
+import { isActiveStatus } from '#shared/utils/run'
 
 // The failed turn is reused as is (prompt, model, attachments): its transcript starts over.
 export default defineEventHandler((event) => {
@@ -21,7 +22,7 @@ export default defineEventHandler((event) => {
   if (run.status === 'cancelled') {
     throw createError({ statusCode: 409, statusMessage: 'A cancelled run accepts no follow-ups. Retry it first.' })
   }
-  const pending = run.status === 'queued' || run.status === 'running'
+  const pending = isActiveStatus(run.status)
   if (!pending && session.envState === 'down') {
     throw createError({ statusCode: 409, statusMessage: 'The session\'s environment is gone. Run the workflow again.' })
   }

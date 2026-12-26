@@ -5,7 +5,8 @@ import { TRACKER_IDS } from '#shared/utils/integrations'
 import { useProjects, useProjectActivity } from '~/composables/useProjects'
 import { useRuns, useRunStatsBy } from '~/composables/useRuns'
 import { computed, ref } from 'vue'
-import { frameworkMeta, projectBadgeMeta, isLiveStatus } from '~/utils/dashboard'
+import { isActiveStatus } from '#shared/utils/run'
+import { frameworkMeta, projectBadgeMeta } from '~/utils/dashboard'
 import { integrationUi } from '~/utils/integrations'
 import { useFilterPreference, useQueryPreference, oneOf } from '~/composables/useQueryPreference'
 import { invalidate } from '~/composables/useLiveTopics'
@@ -88,7 +89,7 @@ function lastActivity(id: number) {
 function attentionRank(id: number) {
   const run = runsByProject.value.latest.get(id)
   if (run?.status === 'failed') return 0
-  if (run && (isLiveStatus(run.status) || run.envTransition)) return 1
+  if (run && (isActiveStatus(run.status) || run.envTransition)) return 1
   if (activityByProject.value.get(id)?.live) return 2
   return 3
 }

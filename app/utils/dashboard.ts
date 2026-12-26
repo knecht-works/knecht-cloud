@@ -1,5 +1,5 @@
 import type { Step } from '#shared/utils/workflow'
-import type { EnvState, EnvTransition, RunDiagnosis } from '#shared/utils/run'
+import { isActiveStatus, type EnvState, type EnvTransition, type RunDiagnosis } from '#shared/utils/run'
 import { INTEGRATION_IDS, type IntegrationId, type ObjectKind } from '#shared/utils/integrations'
 import { FRAMEWORKS } from '#shared/utils/frameworks'
 import { INTEGRATION_UI, integrationUi, type SessionObjectMeta } from '~/utils/integrations'
@@ -34,10 +34,6 @@ export const RUN_STATUS_META: Record<RunStatus, RunStatusMeta> = {
   cancelled: { dot: 'neutral', text: 'var(--text-dimmed)', label: 'Cancelled' },
 }
 
-export function isLiveStatus(status: RunStatus | null | undefined): boolean {
-  return status === 'queued' || status === 'running'
-}
-
 export const IDLE_STATUS_META: RunStatusMeta = {
   dot: 'neutral',
   text: 'var(--text-dimmed)',
@@ -60,7 +56,7 @@ const TRANSITION_LABEL: Record<EnvTransition, string> = {
 export function runStatusMeta(run: { status: RunStatus, envState: EnvState, envTransition?: EnvTransition | null } | null | undefined): RunStatusMeta {
   if (!run) return IDLE_STATUS_META
   const meta = RUN_STATUS_META[run.status]
-  if (run.envTransition && !isLiveStatus(run.status)) {
+  if (run.envTransition && !isActiveStatus(run.status)) {
     return { dot: 'orange', text: 'var(--status-orange)', label: TRANSITION_LABEL[run.envTransition] }
   }
   if (run.status !== 'success' || run.envState === 'up') return meta
