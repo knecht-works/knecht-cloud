@@ -1,6 +1,6 @@
 // A minimal opencode serve stub for tests: speaks HTTP + SSE exactly like `opencode serve --stdio`.
 // Prompt text drives its behaviour so tests can script a turn from the outside.
-import { writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 
 const KNOWN_SESSION = 'ses_stub_known'
@@ -8,6 +8,10 @@ const REFUSING_SESSION = 'ses_stub_refusing'
 const DEFAULT_MODEL = { providerID: 'anthropic', id: 'claude-sonnet-4-5' }
 const PASSWORD = process.env.OPENCODE_PASSWORD ?? process.env.OPENCODE_SERVER_PASSWORD ?? ''
 const EXPECTED_AUTH = `Basic ${Buffer.from(`opencode:${PASSWORD}`, 'utf8').toString('base64')}`
+
+// Like the real one, it knows only the rules it read at its start or its last reload.
+const readRules = () => existsSync('.knecht/opencode/AGENTS.md') ? readFileSync('.knecht/opencode/AGENTS.md', 'utf8') : ''
+let rules = readRules()
 
 let counter = 0
 const sessions = new Map()
@@ -102,6 +106,13 @@ async function runTurnInner(session, text, command) {
 
   if (text.includes('SERVER_PID')) {
     broadcast('session.text.delta', { sessionID: sid, assistantMessageID: 'm0', delta: `pid: ${process.pid}` })
+    broadcast('session.step.ended', { sessionID: sid, finish: 'stop' })
+    broadcast('session.execution.succeeded', { sessionID: sid })
+    return
+  }
+
+  if (text.includes('LOADED_RULES')) {
+    broadcast('session.text.delta', { sessionID: sid, assistantMessageID: 'm0', delta: `pid: ${process.pid} ${rules}` })
     broadcast('session.step.ended', { sessionID: sid, finish: 'stop' })
     broadcast('session.execution.succeeded', { sessionID: sid })
     return
@@ -344,6 +355,15 @@ const server = createServer(async (req, res) => {
         { id: 'claude-opus-4-6', providerID: 'anthropic', limit: { context: 200000 } },
       ],
     })
+    return
+  }
+
+  if (req.method === 'POST' && path === '/api/location/reload') {
+    const next = readRules()
+    if (next.includes('RELOAD_FAILS')) return sendJson(res, 503, { message: 'reload failed' })
+    rules = next
+    res.writeHead(204)
+    res.end()
     return
   }
 
