@@ -1,4 +1,5 @@
 import { COMPACT_COMMAND } from '#shared/utils/followup'
+import { isActiveStatus } from '#shared/utils/run'
 
 type Status = 'pending' | 'in_progress' | 'completed' | 'failed' | null
 
@@ -17,7 +18,6 @@ export interface ActivityTurn<I extends ActivityItem = ActivityItem> {
   items: I[]
 }
 
-const live = (turn: Pick<ActivityTurn, 'status'>) => turn.status === 'queued' || turn.status === 'running'
 const running = (item: ActivityItem) => item.type === 'tool' && (item.status === 'pending' || item.status === 'in_progress')
 
 const isPreview = (item: ActivityItem) => item.type === 'tool' && item.kind === 'preview'
@@ -26,7 +26,7 @@ const isPreview = (item: ActivityItem) => item.type === 'tool' && item.kind === 
 // An agent turn opens with the boot, restart or rebuild it ran, which stays; the knecht-preview call that asked for it gives way.
 export function replyItems<I extends ActivityItem>(turns: ActivityTurn<I>[]): I[] {
   const items = turns.flatMap((turn) => {
-    const own = live(turn)
+    const own = isActiveStatus(turn.status)
       ? turn.items
       : turn.items.map(i => running(i) ? { ...i, status: turn.status === 'failed' ? 'failed' : 'completed' } : i)
     const result = turn.origin === 'agent' ? own.find(isPreview) : undefined
@@ -38,7 +38,7 @@ export function replyItems<I extends ActivityItem>(turns: ActivityTurn<I>[]): I[
 
 // One line that is there for as long as the reply is still being made, unless a running tool row already says so.
 export function replyActivity(turns: ActivityTurn[]): string | null {
-  const current = turns.find(live)
+  const current = turns.find(t => isActiveStatus(t.status))
   if (!current) return null
   if (replyItems(turns).some(running)) return null
   if (current.prompt === COMPACT_COMMAND) return 'Compacting the conversation'

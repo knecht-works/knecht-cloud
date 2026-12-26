@@ -1,6 +1,7 @@
 import { CLEAR_COMMAND, COMPACT_COMMAND, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
 import type { RunStatus } from '~/utils/dashboard'
 import type { IntegrationId } from '#shared/utils/integrations'
+import { isActiveStatus } from '#shared/utils/run'
 import { ref, computed, watch } from 'vue'
 import { useFetch, $fetch } from '#imports'
 import { useEventSource } from '~/composables/useEventSource'
@@ -74,10 +75,6 @@ interface TranscriptResponse {
 }
 
 const STATUS_RANK: Record<FollowupStatus, number> = { queued: 0, running: 1, success: 2, failed: 2 }
-
-export function isTurnActive(turn: Pick<ChatTurn, 'status'>): boolean {
-  return turn.status === 'queued' || turn.status === 'running'
-}
 
 // The chat's state for one Knecht session: loaded once, then patched from the session's event stream.
 export function useSessionTranscript(sessionId: number, runId: () => number) {
@@ -154,7 +151,7 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
     'followup-reset': e => reset(JSON.parse(e.data)),
   })
 
-  const active = computed(() => turns.value.some(isTurnActive))
+  const active = computed(() => turns.value.some(t => isActiveStatus(t.status)))
 
   let nextTempId = -1
   async function send(prompt: string, extra: Record<string, string> = {}, files: File[] = [], requestedBy: string | null = null): Promise<void> {
@@ -224,8 +221,8 @@ export function useSessionTranscript(sessionId: number, runId: () => number) {
 
   // A workflow step stops with its run; any queued user follow-up behind it stops with follow-ups.
   async function stop(): Promise<void> {
-    const step = turns.value.find(t => t.origin === 'workflow' && isTurnActive(t))
-    const followup = turns.value.some(t => t.origin !== 'workflow' && isTurnActive(t))
+    const step = turns.value.find(t => t.origin === 'workflow' && isActiveStatus(t.status))
+    const followup = turns.value.some(t => t.origin !== 'workflow' && isActiveStatus(t.status))
     if (step) await $fetch(`/api/runs/${step.runId}/cancel`, { method: 'POST' })
     if (followup) await $fetch(`/api/runs/${runId()}/followups/cancel`, { method: 'POST' })
   }
