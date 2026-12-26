@@ -348,6 +348,13 @@ describe('reviveEnv', () => {
     expect(sandbox.stacks.has(session.id)).toBe(false)
   })
 
+  it.each(['up', 'stopped'] as const)('passes on what the workspace of an %s code session logs', async (envState) => {
+    const session = makeSession(makeProject(), { envState })
+    let log = ''
+    await reviveEnv(session.id, text => log += text)
+    expect(log).toContain('Workspace starts')
+  })
+
   function sessionThatBooted(envState: 'up' | 'stopped') {
     const project = makeProject({ bootCommands: 'pnpm install' })
     const session = makeSession(project, { envState })

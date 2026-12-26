@@ -257,7 +257,7 @@ export function rebootEnv(sessionId: number): Promise<void> {
   return inMailbox(sessionId, 'rebooting', () => reboot(sessionId))
 }
 
-async function reboot(sessionId: number): Promise<void> {
+async function reboot(sessionId: number, log?: (text: string) => void): Promise<void> {
   // Regenerate first, or the reboot runs on the original boot's compose override.
   const session = getSessionRow(sessionId)
   const project = session && getProject(session.projectId)
@@ -273,7 +273,7 @@ async function reboot(sessionId: number): Promise<void> {
       pinDevServerPort(sessionId, await configureEnv(dir, project, sessionId, session.urlMode ?? 'rewrite'))
     }
     signal?.throwIfAborted()
-    await startSandbox(sessionId, session.tier, true, undefined, signal)
+    await startSandbox(sessionId, session.tier, true, log, signal)
     signal?.throwIfAborted()
     if (!tryEnvEvent(sessionId, 'start')) touchSessionPreview(sessionId)
   }
@@ -296,7 +296,7 @@ async function startSandbox(sessionId: number, tier: SessionTier, fresh: boolean
     return
   }
   if (fresh) await removeWorkspace(sessionId)
-  await ensureWorkspaceUp(sessionId)
+  await ensureWorkspaceUp(sessionId, log)
 }
 
 async function configureEnv(dir: string, project: Project, sessionId: number, urlMode: 'env' | 'rewrite'): Promise<number | null> {
@@ -370,7 +370,7 @@ async function restore(sessionId: number, log: (text: string) => void, signal: A
     })
   }
   else {
-    await ensureWorkspaceUp(sessionId)
+    await ensureWorkspaceUp(sessionId, log)
     envEvent(sessionId, 'restore')
   }
 }
@@ -417,7 +417,7 @@ async function revive(sessionId: number, log: ((text: string) => void) | undefin
   if (!session || session.envState === 'down') throw new Error('The session has no checkout')
   if (session.envState === 'archived') return asOperation(sessionId, 'restoring', () => restoreFromArchive(sessionId, log ?? (() => {})))
   if (bootLostPreview && previewLost(sessionId)) return rebootLostPreview(sessionId, log)
-  if (session.envState === 'stopped') return asOperation(sessionId, 'rebooting', () => reboot(sessionId))
+  if (session.envState === 'stopped') return asOperation(sessionId, 'rebooting', () => reboot(sessionId, log))
   await startSandbox(sessionId, session.tier, false, log)
   touchSessionPreview(sessionId)
 }
@@ -435,7 +435,7 @@ export function reviveWithoutPreview(sessionId: number, log?: (text: string) => 
       touchSessionPreview(sessionId)
       return { inWorkspace: false }
     }
-    await ensureWorkspaceUp(sessionId)
+    await ensureWorkspaceUp(sessionId, log)
     return { inWorkspace: true }
   })
 }

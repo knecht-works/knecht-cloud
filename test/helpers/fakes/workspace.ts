@@ -30,7 +30,8 @@ async function effect<T>(event: WorkspaceEvent, apply: () => T): Promise<T> {
 }
 
 const fakes = {
-  ensureWorkspaceUp: (sessionId: number) => effect({ op: 'up', sessionId }, () => {
+  ensureWorkspaceUp: (sessionId: number, log?: (text: string) => void) => effect({ op: 'up', sessionId }, () => {
+    log?.('Workspace starts\n')
     workspace.running.add(sessionId)
   }),
   removeWorkspace: (sessionId: number) => effect({ op: 'remove', sessionId }, () => {

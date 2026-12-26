@@ -8,7 +8,8 @@ import { writeBridgeCredentialHelper } from '#server/utils/agent-bridge'
 import { sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
-import { LOG_DRIVER, LOG_OPTIONS, PACKAGE_CACHE_MOUNT, unescapeDdevCompose, WEB_MEM_LIMIT, WEB_PIDS_LIMIT, webVolumes } from '#server/daemon/ddev'
+import { checkoutEnv, LOG_DRIVER, LOG_OPTIONS, PACKAGE_CACHE_MOUNT, unescapeDdevCompose, WEB_MEM_LIMIT, WEB_PIDS_LIMIT, webVolumes } from '#server/daemon/ddev'
+import { DDEV_DEFAULT_NODE, DDEV_DEFAULT_PHP, type ResolvedEnv } from '#shared/utils/env-spec'
 import { attachKnecht, ddevWebImage, ensurePackageCache, forgetPreview, KNECHT_CONFIG_FILE, knechtContainer, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
 
 export const WORKSPACE_LABEL = 'works.knecht.workspace'
@@ -22,10 +23,10 @@ export function workspaceContainerName(sessionId: number): string {
 
 const starting = new Map<number, Promise<void>>()
 
-export function ensureWorkspaceUp(sessionId: number): Promise<void> {
+export function ensureWorkspaceUp(sessionId: number, log: (text: string) => void = () => {}): Promise<void> {
   let pending = starting.get(sessionId)
   if (!pending) {
-    pending = startWorkspace(sessionId).finally(() => starting.delete(sessionId))
+    pending = startWorkspace(sessionId, log).finally(() => starting.delete(sessionId))
     starting.set(sessionId, pending)
   }
   return pending
@@ -41,7 +42,7 @@ export async function workspaceRunning(sessionId: number): Promise<boolean> {
   }
 }
 
-async function startWorkspace(sessionId: number): Promise<void> {
+async function startWorkspace(sessionId: number, log: (text: string) => void): Promise<void> {
   if (await workspaceRunning(sessionId)) return
   const name = workspaceContainerName(sessionId)
   const dir = sessionCheckoutDir(sessionId)
@@ -49,6 +50,7 @@ async function startWorkspace(sessionId: number): Promise<void> {
   const project = session && getProject(session.projectId)
   const environment = readWebEnvironment(dir, new Set(project?.envVars.map(e => e.key)))
   const volumes = webVolumes(project ? { projectId: project.id, folders: project.sharedFolders } : undefined)
+  const image = project ? await stackImage(checkoutEnv(dir, project), log) : await workspaceImage()
   await execa('docker', ['rm', '-f', name]).catch(() => {})
   await ensurePackageCache()
   await createNetwork(sessionId, name)
@@ -77,7 +79,7 @@ async function startWorkspace(sessionId: number): Promise<void> {
       '-v', PACKAGE_CACHE_MOUNT,
       ...volumes.flatMap(v => ['-v', v]),
       '--entrypoint', 'sleep',
-      await workspaceImage(),
+      image,
       'infinity',
     ])
   }
@@ -111,29 +113,58 @@ async function createNetwork(sessionId: number, name: string): Promise<void> {
   if (exitCode !== 0 && !stderr.includes('already exists')) throw new Error(`docker network create ${name} failed: ${stderr.trim()}`)
 }
 
-let image: Promise<string> | undefined
+const builds = new Map<string, Promise<void>>()
 
-// ddev's per-project build adds the host user; without a passwd entry HOME falls back to /tmp.
-function workspaceImage(): Promise<string> {
-  image ??= buildWorkspaceImage().catch((e: unknown) => {
-    image = undefined
-    throw e
-  })
-  return image
+// Only a running build is remembered: a failed one is retried, and a removed image is built again.
+function ensureImage(tag: string, dockerfile: string, onBuild = () => {}): Promise<void> {
+  let build = builds.get(tag)
+  if (!build) {
+    build = (async () => {
+      if (await execa('docker', ['image', 'inspect', tag]).then(() => true, () => false)) return
+      onBuild()
+      await execa('docker', ['build', '-t', tag, '-'], { input: dockerfile })
+    })().finally(() => builds.delete(tag))
+    builds.set(tag, build)
+  }
+  return build
 }
 
-async function buildWorkspaceImage(): Promise<string> {
+// ddev's per-project build adds the host user; without a passwd entry HOME falls back to /tmp.
+async function workspaceImage(): Promise<string> {
   const base = await ddevWebImage()
   const uid = process.getuid?.() ?? 1000
   const gid = process.getgid?.() ?? 1000
   const tag = `knecht-workspace:${base.split(':').at(-1)}-${uid}-${gid}`
-  const exists = await execa('docker', ['image', 'inspect', tag]).then(() => true, () => false)
-  if (!exists) {
-    await execa('docker', ['build', '-t', tag, '-'], {
-      input: `FROM ${base}\nRUN (getent group ${gid} || groupadd -g ${gid} knecht) && (getent passwd ${uid} || useradd -m -u ${uid} -g ${gid} -s /bin/bash knecht)\n`,
-    })
-  }
+  await ensureImage(tag, `FROM ${base}\nRUN (getent group ${gid} || groupadd -g ${gid} knecht) && (getent passwd ${uid} || useradd -m -u ${uid} -g ${gid} -s /bin/bash knecht)\n`)
   return tag
+}
+
+const installPhp = (version: string) =>
+  `([ -x /usr/bin/php${version} ] || install_php_extensions.sh php${version} "$(dpkg --print-architecture)") && update-alternatives --set php /usr/bin/php${version}`
+const installNode = (version: string) => `N_PREFIX=/usr/local/n n install --cleanup ${version}`
+
+// ddev installs the project's versions in its per-project build and start script; a workspace runs neither.
+async function stackImage(env: ResolvedEnv, log: (text: string) => void): Promise<string> {
+  let image = await workspaceImage()
+  for (const { name, version, stock, install } of [
+    // Node first: its layer is the big one, and this way projects on different PHP versions share it.
+    { name: 'Node', version: env.nodeVersion.value, stock: DDEV_DEFAULT_NODE, install: installNode },
+    { name: 'PHP', version: env.phpVersion.value, stock: DDEV_DEFAULT_PHP, install: installPhp },
+  ]) {
+    if (version === stock) continue
+    try {
+      // The repo's own ddev config may name anything, and this ends up in a Dockerfile.
+      if (!/^v?\d+(\.\d+){0,2}$/.test(version)) throw new Error('not a version number')
+      const tag = `${image}-${name.toLowerCase()}${version}`
+      await ensureImage(tag, `FROM ${image}\nRUN ${install(version)}\n`, () => log(`\n▶ Installing ${name} ${version} for code sessions (only once)\n`))
+      image = tag
+    }
+    catch (e) {
+      console.warn(`[workspace] ${name} ${version}: ${(e as Error).message}`)
+      log(`\n${name} ${version} could not be installed: this session runs on ${name} ${stock}\n`)
+    }
+  }
+  return image
 }
 
 export async function removeWorkspace(sessionId: number): Promise<void> {
