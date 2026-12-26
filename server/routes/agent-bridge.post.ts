@@ -20,6 +20,8 @@ import { getSessionRow, isBaseBranch, sessionBase, updateSession } from '#server
 import { createFollowup, getExecutingRun, getRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
 import { latestSessionRun, getRunningWorkflowRun, updateRun, appendRunLog } from '#server/stores/runs'
 import { logLinesSchema, readSessionLogs } from '#server/utils/session-logs'
+import { requestEnvValue } from '#server/stores/env-requests'
+import { ENV_KEY_PATTERN } from '#shared/utils/env'
 import { PREVIEW_ACTIONS } from '#shared/utils/followup'
 import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody } from 'h3'
 
@@ -48,6 +50,8 @@ import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody }
 //     restarts or rebuilds the session's preview and then continues the
 //     agent's work. Each replaces the container the agent runs in, so it
 //     cannot happen mid-turn.
+//   - `env` (knecht-env): asks the user for the value of an env variable. The
+//     dashboard shows a field for it; the value goes to the project, never here.
 // Outside /api on purpose: the session gate (server/middleware/auth.ts) skips
 // non-API paths, and this route authenticates with its own per-session token
 // (server/utils/agent-bridge.ts) instead. The x-knecht-run-id header carries
@@ -65,6 +69,11 @@ const bodySchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('context'), key: z.string().min(1).optional() }),
   z.object({ op: z.literal('preview'), action: z.enum(['start', 'restart', 'rebuild']).default('start'), task: z.string().optional() }),
   z.object({ op: z.literal('logs'), source: z.string().min(1).default('web'), lines: logLinesSchema }),
+  z.object({
+    op: z.literal('env'),
+    key: z.string().regex(ENV_KEY_PATTERN, 'the key is only the name of an env variable, such as STRIPE_KEY, never its value'),
+    reason: z.string().trim().min(1, 'say in one sentence why the value is needed').max(500, 'keep the reason under 500 characters'),
+  }),
 ])
 
 // Replies are plain text: the CLI prints the body verbatim to the agent, and
@@ -185,6 +194,13 @@ export default defineEventHandler(async (event) => {
         })
         log(`\nagent-preview: queued a preview ${noun}\n`)
         return reply(event, 200, `queued a preview ${noun}. It replaces this sandbox, so do not reply on the thread yet: finish your turn now with a short note on what you will check. Knecht runs it and then continues this session in a new turn`)
+      }
+      case 'env': {
+        const working = getExecutingRun(sessionId)
+        if (!working) throw new BridgeError('nothing is running in this session, so nobody would use the value')
+        requestEnvValue(sessionId, { key: body.key, reason: body.reason, runId: working.id, followupId: getRunningFollowup(sessionId)?.id ?? null })
+        log(`\nagent-env: asked for ${body.key}\n`)
+        return reply(event, 200, `asked the user for ${body.key}. They fill it in in the Knecht dashboard; you never see it here. Ask for anything else that is missing, then finish your turn with a short note on what you wait for, without knecht-preview: once every value is there, Knecht boots the preview with them and continues this session in a new turn`)
       }
       case 'open-pr': {
         await requireWorkingLinks(session, body.body ?? '')

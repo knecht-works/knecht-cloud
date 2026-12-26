@@ -1,11 +1,13 @@
 import { parseSlashCommand, referencedSkills } from './agent-config'
 import { formatBytes } from './bytes'
 
-// What an agent's knecht-preview asks Knecht to do between two of its turns.
+// What Knecht does between two turns of an agent: what its knecht-preview asked for, or `env`, which
+// brings the preview up with the values it asked for, whatever state the session is in by then.
 export const PREVIEW_ACTIONS = {
   start: { verb: 'boot', past: 'booted', running: 'Booting the preview', done: 'Booted the preview' },
   restart: { verb: 'restart', past: 'restarted', running: 'Restarting the preview', done: 'Restarted the preview' },
   rebuild: { verb: 'rebuild', past: 'rebuilt', running: 'Rebuilding the preview', done: 'Rebuilt the preview' },
+  env: { verb: 'boot', past: 'booted', running: 'Booting the preview with the new values', done: 'Booted the preview with the new values' },
 } as const
 
 export type PreviewAction = keyof typeof PREVIEW_ACTIONS

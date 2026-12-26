@@ -1,3 +1,4 @@
+import type { EnvRequest } from '#shared/utils/env'
 import { isActiveStatus, type RunDiagnosis } from '#shared/utils/run'
 import type { EnvState, EnvTransition, PreviewState, PrimaryAction, SessionAction } from '#shared/utils/session'
 import type { IntegrationId, ObjectKind } from '#shared/utils/integrations'
@@ -52,6 +53,7 @@ export interface SessionView {
 export interface SessionDetail extends SessionView {
   actions: SessionAction[]
   primaryAction: PrimaryAction | null
+  envRequests: EnvRequest[]
   archiveExpiresAt: string | null
 }
 

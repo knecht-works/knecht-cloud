@@ -2,6 +2,7 @@ import { cancelFollowupWork } from '#server/daemon/followups'
 import { cancelRun, endRun, isRunExecuting } from '#server/daemon/runner'
 import { cancelOperation } from '#server/daemon/session-env'
 import { requireRunAction } from '#server/utils/session-actions'
+import { dropEnvRequests } from '#server/stores/env-requests'
 import { cancelActiveRun, requireRun } from '#server/stores/runs'
 import { defineEventHandler } from 'h3'
 import { requireIntParam } from '#server/utils/http'
@@ -11,7 +12,10 @@ export default defineEventHandler((event) => {
   const { id } = run
 
   if (run.kind === 'mention') cancelFollowupWork({ runId: id })
-  else cancelActiveRun(id)
+  else {
+    cancelActiveRun(id)
+    dropEnvRequests(run.sessionId, r => r.runId === id && r.followupId === null)
+  }
 
   if (run.kind === 'workflow' && run.status === 'running') {
     cancelRun(id)
