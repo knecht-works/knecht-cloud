@@ -3,7 +3,8 @@ import type { EnvState, SessionAction } from '#shared/utils/run'
 import { useToastError } from '~/composables/useToastError'
 import { computed, ref } from 'vue'
 import { useRunServices } from '~/composables/useRuns'
-import { useRunRetry } from '~/composables/useRunRetry'
+import { invalidate } from '~/composables/useLiveTopics'
+import { liveTopics } from '#shared/utils/live-topics'
 import { $fetch, useToast } from '#imports'
 import { errMsg } from '~/utils/dashboard'
 import KConfirmModal from '~/components/KConfirmModal.vue'
@@ -39,7 +40,6 @@ const KNOWN_SERVICES: Record<string, { label: string, icon: string }> = {
   adminer: { label: 'Adminer', icon: 'i-lucide-database' },
   phpmyadmin: { label: 'phpMyAdmin', icon: 'i-lucide-database' },
 }
-const { retrying, retry } = useRunRetry(props.runId, () => emit('changed'))
 
 const confirmDelete = ref(false)
 const deleting = ref(false)
@@ -78,65 +78,32 @@ async function replaceDbBase() {
   }
 }
 
-const cancelling = ref(false)
-async function cancel() {
-  cancelling.value = true
+const acting = ref(false)
+// Busy until the new state is here: a button of the old one would take another click that can only be refused.
+async function act(error: string, request: () => Promise<unknown>) {
+  if (acting.value) return
+  acting.value = true
   try {
-    await $fetch(`/api/runs/${props.runId}/cancel`, { method: 'POST' })
+    await request()
     emit('changed')
   }
   catch (e) {
-    toastError('Cancel failed', e)
+    toastError(error, e)
   }
   finally {
-    cancelling.value = false
+    await invalidate(liveTopics.run(props.runId))
+    acting.value = false
   }
 }
-
-const cancellingEnv = ref(false)
-async function cancelEnv() {
-  cancellingEnv.value = true
-  try {
-    await $fetch(`/api/sessions/${props.sessionId}/cancel-env`, { method: 'POST' })
-    emit('changed')
-  }
-  catch (e) {
-    toastError('Cancel failed', e)
-  }
-  finally {
-    cancellingEnv.value = false
-  }
-}
-
-const restarting = ref(false)
-async function runAgain() {
-  restarting.value = true
-  try {
-    const created = await $fetch(`/api/runs/${props.runId}/again`, { method: 'POST' })
-    emit('started', created.id)
-  }
-  catch (e) {
-    toastError('Failed to start run', e)
-  }
-  finally {
-    restarting.value = false
-  }
-}
-
-const startingPreview = ref(false)
-async function startPreview() {
-  startingPreview.value = true
-  try {
-    const created = await $fetch(`/api/sessions/${props.sessionId}/preview`, { method: 'POST' })
-    emit('started', created.id)
-  }
-  catch (e) {
-    toastError('Failed to start the preview', e)
-  }
-  finally {
-    startingPreview.value = false
-  }
-}
+const cancel = () => act('Cancel failed', () => $fetch(`/api/runs/${props.runId}/cancel`, { method: 'POST' }))
+const cancelEnv = () => act('Cancel failed', () => $fetch(`/api/sessions/${props.sessionId}/cancel-env`, { method: 'POST' }))
+const retry = () => act('Retry failed', () => $fetch(`/api/runs/${props.runId}/retry`, { method: 'POST' }))
+const runAgain = () => act('Failed to start run', async () => {
+  emit('started', (await $fetch(`/api/runs/${props.runId}/again`, { method: 'POST' })).id)
+})
+const startPreview = () => act('Failed to start the preview', async () => {
+  emit('started', (await $fetch(`/api/sessions/${props.sessionId}/preview`, { method: 'POST' })).id)
+})
 
 // The tab opens synchronously (popup blockers kill windows opened after an
 // await) and navigates once the server confirms the IDE is up.
@@ -169,7 +136,7 @@ const startEnv = computed(() => ({
   ...(props.envState === 'up' ? { label: 'Start preview', icon: 'i-lucide-monitor-play' } : { label: 'Start environment', icon: 'i-lucide-power' }),
   onSelect: () => emit('envAction', 'start'),
 }))
-const addPreview = computed(() => ({ label: 'Start preview', icon: 'i-lucide-monitor-play', disabled: startingPreview.value, onSelect: startPreview }))
+const addPreview = computed(() => ({ label: 'Start preview', icon: 'i-lucide-monitor-play', disabled: acting.value, onSelect: startPreview }))
 
 const menuItems = computed(() => {
   const lifecycle = [
@@ -188,7 +155,7 @@ const menuItems = computed(() => {
     onSelect: () => { confirmDelete.value = true },
   }]
   const run = can('retry') && props.primaryAction !== 'retry'
-    ? [{ label: 'Resume from the failed step', icon: 'i-lucide-step-forward', disabled: retrying.value, onSelect: retry }]
+    ? [{ label: 'Resume from the failed step', icon: 'i-lucide-step-forward', disabled: acting.value, onSelect: retry }]
     : []
   return [run, [...preview, ...lifecycle, ...dbBase, ...remove]].filter(group => group.length)
 })
@@ -204,15 +171,15 @@ interface PinnedAction {
 
 const pinned = computed<PinnedAction[]>(() => [
   ...(can('cancelRun')
-    ? [{ label: 'Cancel run', icon: 'i-lucide-square', disabled: cancelling.value, onSelect: cancel, color: 'error' as const }]
+    ? [{ label: 'Cancel run', icon: 'i-lucide-square', disabled: acting.value, onSelect: cancel, color: 'error' as const }]
     : can('cancel')
-      ? [{ label: 'Cancel', icon: 'i-lucide-square', disabled: cancellingEnv.value, onSelect: cancelEnv, color: 'error' as const }]
+      ? [{ label: 'Cancel', icon: 'i-lucide-square', disabled: acting.value, onSelect: cancelEnv, color: 'error' as const }]
       : []),
   ...(can('runAgain')
-    ? [{ label: 'Run workflow again', icon: 'i-lucide-rotate-ccw', disabled: restarting.value, onSelect: runAgain, color: 'primary' as const }]
+    ? [{ label: 'Run workflow again', icon: 'i-lucide-rotate-ccw', disabled: acting.value, onSelect: runAgain, color: 'primary' as const }]
     : []),
   ...(props.primaryAction === 'retry'
-    ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', disabled: retrying.value, onSelect: retry, color: 'primary' as const }]
+    ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', disabled: acting.value, onSelect: retry, color: 'primary' as const }]
     : []),
   ...(props.primaryAction === 'start'
     ? [{ ...startEnv.value, color: 'primary' as const }]
