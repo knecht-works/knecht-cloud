@@ -10,8 +10,8 @@ export interface ProjectSecurity {
   plannedAt: number | null
   planning: boolean
   error: string | null
-  // The workflow the project's security trigger runs.
-  automation: SecurityWorkflowRef | null
+  // The workflow the project's security trigger runs. A paused one starts nothing.
+  automation: SecurityWorkflowRef & { paused: boolean } | null
   // The workflow a project without automation is offered to join.
   sharedWorkflow: SecurityWorkflowRef | null
 }
