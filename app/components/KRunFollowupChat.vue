@@ -510,6 +510,7 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
                 :turn="entry.turn"
                 :continued="entry.continued"
                 :waiting="isWaiting(entry.turn)"
+                :accepts-turns="!refusal"
                 :avatar="authorAvatar(entry.turn)"
                 :avatar-for="avatarFor"
                 @copy="copyText"
