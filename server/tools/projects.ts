@@ -39,7 +39,7 @@ export const getProjectTool = defineTool({
       database: env.database.value,
       devServer: env.devServer.value,
       previewPort: env.previewPort.value,
-      envVarKeys: p.envVars.map(v => v.key),
+      envVarKeys: p.envVars?.map(v => v.key) ?? null,
       sharedFolders: env.sharedFolders.value,
       bootCommands: env.bootCommands.value,
       agentInstructions: p.agentInstructions,

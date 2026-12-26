@@ -148,7 +148,7 @@ Once the matching stable release is published, the instance offers it as a regul
 
 ### Backup and rollback
 
-All state lives in `/data/knecht/data` (SQLite database, run archives, uploaded dumps). Back that folder up, or snapshot the server. Database migrations run forward only: rolling back to an older release does not roll the schema back, so take a copy of `/data/knecht/data` before updating if you want a safe return path.
+All state lives in `/data/knecht/data` (SQLite database, run archives, uploaded dumps). Back that folder up, or snapshot the server. Keep `NUXT_SESSION_PASSWORD` from `/opt/knecht/.env` with the backup: stored secrets, a project's env variables included, can only be read with it. Database migrations run forward only: rolling back to an older release does not roll the schema back, so take a copy of `/data/knecht/data` before updating if you want a safe return path.
 
 ### Notes for operators
 

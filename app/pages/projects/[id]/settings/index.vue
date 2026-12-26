@@ -8,9 +8,10 @@ import { useProject } from '~/composables/useProjects'
 import { computed, ref, watch } from 'vue'
 import { frameworkMeta } from '~/utils/dashboard'
 import { useAutosave } from '~/composables/useAutosave'
-import { envVarsToText, parseEnvText } from '#shared/utils/env'
+import { ENV_VARS_UNREADABLE, envVarsToText, parseEnvText } from '#shared/utils/env'
 import { useProjectDump } from '~/composables/useProjectDump'
 import { emptyingFailed } from '#shared/utils/dump-tables'
+import KAlertBanner from '~/components/KAlertBanner.vue'
 import KSaveStatus from '~/components/KSaveStatus.vue'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KPanel from '~/components/KPanel.vue'
@@ -548,8 +549,16 @@ watch(bootCommands, () => {
       <p class="mb-2.5 text-sm text-muted">
         One <code class="k-code">KEY=value</code> per line, like a .env file. Values can use
         <code class="k-code">$KNECHT_PREVIEW_URL</code> and <code class="k-code">$KNECHT_DEV_SERVER_URL</code>
-        to follow the run's URLs.
+        to follow the run's URLs. They are stored encrypted.
       </p>
+      <KAlertBanner
+        v-if="project?.envVars === null"
+        icon="i-lucide-triangle-alert"
+        tone="error"
+        class="mb-2.5"
+      >
+        {{ ENV_VARS_UNREADABLE }} What you enter here replaces them.
+      </KAlertBanner>
       <div class="k-code-box">
         <WorkflowCodeEditor
           v-model="envText"
