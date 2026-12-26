@@ -27,73 +27,121 @@ export function cancellable(operation: EnvTransition | null): boolean {
   return !!operation && CANCELLABLE.includes(operation)
 }
 
-export type EnvAction = 'terminal' | 'ide' | 'stop' | 'archive' | 'reboot' | 'restore' | 'startPreview' | 'bootPreview' | 'replaceDbBase' | 'cancel'
+// In the order the dashboard lists them.
+export const SESSION_ACTIONS = ['cancelRun', 'runAgain', 'retry', 'cancel', 'terminal', 'ide', 'stop', 'archive', 'reboot', 'restore', 'startPreview', 'bootPreview', 'replaceDbBase', 'followup'] as const
+export type SessionAction = (typeof SESSION_ACTIONS)[number]
 
-export interface EnvActionInput {
-  envState: EnvState
-  operation: EnvTransition | null
-  // A run or follow-up of the session is executing.
-  working: boolean
-  hasEnv: boolean
-  previewReady: boolean
-  previewLost: boolean
-  // Every run of the session was cancelled before it finished: a reboot would bring back only a code workspace nobody used.
-  neverBooted?: boolean
-}
-
-// A session becomes a preview only once its boot finishes, so a stopped half-boot is retried, not rebooted.
-export function bootUnfinished({ hasEnv, previewReady, previewLost }: Pick<EnvActionInput, 'hasEnv' | 'previewReady' | 'previewLost'>): boolean {
-  return hasEnv && !previewReady && !previewLost
-}
-
-// What the dashboard offers for a session's environment. While an operation runs, at most its cancel: anything else would only queue.
-// A run's own operation is cancelled with the run.
-export function envActions(input: EnvActionInput): EnvAction[] {
-  const { envState, operation, working, hasEnv, previewLost } = input
-  if (operation) return cancellable(operation) && !working ? ['cancel'] : []
-  const unfinished = bootUnfinished(input)
-  const actions: EnvAction[] = []
-  if (envState === 'up') actions.push('terminal', 'ide')
-  if (envState === 'up' && !working) actions.push('stop')
-  if (envState === 'stopped' && !working) actions.push('archive')
-  if (envState === 'stopped' && !working && !unfinished && !input.neverBooted) actions.push('reboot')
-  if (envState === 'archived' && !working) actions.push('restore')
-  if (!hasEnv && !previewLost && !working) actions.push('startPreview')
-  if (envState === 'up' && previewLost && !working) actions.push('bootPreview')
-  if (input.previewReady && envState !== 'down' && !working) actions.push('replaceDbBase')
-  return actions
-}
-
-export type SessionAction = EnvAction | 'cancelRun' | 'runAgain' | 'retry' | 'resume'
-
-export interface SessionActionInput extends EnvActionInput {
+export interface ActionFacts {
   status: string
   kind: 'workflow' | 'mention'
   workflowId: number | null
   rolledBack: boolean
+  hasSteps: boolean
+  // Steps completed before, so a retry goes on with the files they left.
+  resumes: boolean
+  hasCheckout: boolean
+  envState: EnvState
+  operation: EnvTransition | null
+  // The session has queued or running work.
+  working: boolean
+  // The session's latest run was cancelled with steps left. A cancelled mention is just a turn that ended.
+  unfinished: boolean
+  hasEnv: boolean
+  previewReady: boolean
+  previewLost: boolean
+  // Every run of the session was cancelled before it finished: a reboot would bring back only a code workspace nobody used.
+  neverBooted: boolean
 }
 
-export function sessionActions(input: SessionActionInput): { actions: SessionAction[], primaryAction: SessionAction | null } {
-  const env = envActions(input)
-  const run: SessionAction[] = []
-  if (isActiveStatus(input.status)) run.push('cancelRun')
-  const retryable = !input.operation && input.kind !== 'mention' && (input.status === 'failed' || (input.status === 'cancelled' && !input.rolledBack))
-  // Run again would reset the checkout, and a session's own boot runs on top of its work.
-  if (retryable) run.push(...(input.workflowId === null ? ['retry' as const] : ['runAgain' as const, 'resume' as const]))
-  const primaryAction = run.find(a => a === 'runAgain' || a === 'retry')
-    ?? (input.rolledBack && env.includes('startPreview') && !env.includes('restore') ? 'startPreview' : null)
-  return { actions: [...run, ...env], primaryAction }
+// A session becomes a preview only once its boot finishes, so a stopped half-boot is retried, not rebooted.
+export function bootUnfinished({ hasEnv, previewReady, previewLost }: Pick<ActionFacts, 'hasEnv' | 'previewReady' | 'previewLost'>): boolean {
+  return hasEnv && !previewReady && !previewLost
+}
+
+const DURING_OPERATION: SessionAction[] = ['cancelRun', 'cancel', 'followup']
+const DURING_WORK: SessionAction[] = [...DURING_OPERATION, 'terminal', 'ide']
+
+// Null when the action is allowed, else the reason the user reads. The dashboard offers from this and the endpoints refuse with its reason.
+export function actionRefusal(action: SessionAction, facts: ActionFacts): string | null {
+  const refusal = stateRefusal(action, facts)
+  if (refusal) return refusal
+  if (facts.operation && !DURING_OPERATION.includes(action)) return 'The environment is changing right now. Wait for it to finish.'
+  if (facts.working && !DURING_WORK.includes(action)) return 'Something is running in this session. Wait for it to finish or cancel it first.'
+  return null
+}
+
+const LOST_PREVIEW: Record<EnvState, string> = {
+  up: 'This session had a preview before. Boot it again to bring it back.',
+  stopped: 'This session had a preview before. Reboot the environment to bring it back.',
+  archived: 'This session had a preview before. Restore the environment to bring it back.',
+  down: 'The environment of this session is gone. Start a new session to get a preview.',
+}
+
+function stateRefusal(action: SessionAction, facts: ActionFacts): string | null {
+  const { status, kind, envState } = facts
+  const ended = status === 'failed' || status === 'cancelled'
+  switch (action) {
+    case 'cancelRun':
+      return isActiveStatus(status) ? null : 'The run already finished.'
+    case 'runAgain':
+      if (!ended) return 'Only failed or cancelled runs can be run again.'
+      if (kind === 'mention') return 'A mention run cannot be run again. Mention Knecht on the thread again instead.'
+      return facts.workflowId === null ? 'This run has no workflow to run again.' : null
+    case 'retry':
+      if (!ended) return 'Only failed or cancelled runs can be retried.'
+      if (kind === 'mention') return 'A mention run cannot be retried. Mention Knecht on the thread again instead.'
+      if (facts.rolledBack) return 'There is nothing to retry: the cancel put the session back as it was.'
+      if (!facts.hasSteps) return 'This run has no steps to resume. Run the workflow again.'
+      if (!facts.resumes) return null
+      if (envState === 'archived') return 'The environment is archived. Restore it first, then retry.'
+      return facts.hasCheckout ? null : 'The session\'s checkout is gone, so it cannot resume. Run the workflow again.'
+    case 'followup':
+      if (facts.unfinished) return 'The last run was cancelled. Retry it to continue the conversation.'
+      // Active work boots the environment itself, and the message waits behind it.
+      return envState === 'down' && !facts.working ? 'The environment is gone. Run the workflow again to continue the conversation.' : null
+    case 'cancel':
+      if (!cancellable(facts.operation)) return 'There is nothing to cancel.'
+      return facts.working ? 'The environment is changing for the work in this session. Cancel that work instead.' : null
+    case 'terminal':
+    case 'ide':
+      return envState === 'up' ? null : 'The environment is not running. Boot or reboot it first.'
+    // In any state: containers a state no longer accounts for must stay stoppable.
+    case 'stop':
+      return null
+    case 'archive':
+      if (envState === 'up') return 'Stop the environment first, that is what exports its database.'
+      return envState === 'stopped' ? null : 'Only a stopped environment can be archived.'
+    case 'reboot':
+      if (envState === 'down') return 'No environment left. Run the workflow again.'
+      if (envState !== 'stopped') return 'Only a stopped environment can be rebooted.'
+      if (bootUnfinished(facts)) return 'The boot of this session did not finish. Retry the run instead.'
+      return facts.neverBooted && !facts.previewLost ? 'This session was cancelled before it had an environment to reboot.' : null
+    case 'restore':
+      return envState === 'archived' ? null : 'Only an archived environment can be restored.'
+    case 'startPreview':
+      if (facts.previewReady) return 'This session already has a preview.'
+      if (facts.previewLost) return LOST_PREVIEW[envState]
+      return facts.hasEnv ? 'The run of this session boots its preview. Retry that run if the boot failed.' : null
+    case 'bootPreview':
+      if (envState !== 'up') return 'The environment is not running. Boot or reboot it first.'
+      return facts.previewLost ? null : 'The environment is already running.'
+    case 'replaceDbBase':
+      return facts.previewReady && envState !== 'down' ? null : 'This session has no database.'
+  }
+}
+
+export function sessionActions(facts: ActionFacts): { actions: SessionAction[], primaryAction: SessionAction | null } {
+  const actions = SESSION_ACTIONS.filter(action => !actionRefusal(action, facts) && (action !== 'stop' || facts.envState === 'up'))
+  // Run again resets the checkout, so it comes first and a retry is offered beside it. A session's own boot only has the retry: it runs on top of its work.
+  const primaryAction = actions.find(a => a === 'runAgain' || a === 'retry')
+    ?? (facts.rolledBack && actions.includes('startPreview') && !actions.includes('restore') ? 'startPreview' : null)
+  return { actions, primaryAction }
 }
 
 // A run that only boots the preview leaves nothing to finish once cancelled: the cancel put the session back as it was.
 // A workflow's run is retried even when it only boots: its boot step carries the workflow's own commands.
 export function runRolledBack(run: { status: string, workflowId: number | null, steps: Step[] | null }): boolean {
   return run.status === 'cancelled' && run.workflowId === null && (run.steps ?? []).every(s => s.type === 'ddev-start')
-}
-
-// A cancelled workflow run is retried to finish its steps first. A cancelled mention is just a turn that ended.
-export function cancelledRunBlocksFollowups(run: { status: string, kind: 'workflow' | 'mention', workflowId: number | null, steps: Step[] | null }): boolean {
-  return run.status === 'cancelled' && run.kind !== 'mention' && !runRolledBack(run)
 }
 
 // The env belongs to the session, so every run in it shows the env once one

@@ -3,10 +3,10 @@ import { activeSteerTarget, steerActiveSession } from '#server/daemon/opencode-s
 import { sessionAgentCatalog } from '#server/utils/agent-catalog'
 import { dispatchRuns, startFollowupNow } from '#server/daemon/dispatcher'
 import { titleRun } from '#server/daemon/run-title'
+import { requireAction } from '#server/utils/session-actions'
 import { emitFollowup, emitItem } from '#server/utils/transcript'
 import { canSteerPrompt, checkAttachments, CLEAR_COMMAND, MAX_ATTACHMENTS, MAX_ATTACHMENTS_BYTES, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
 import { MODEL_NAME_RE } from '#shared/utils/ai'
-import { cancelledRunBlocksFollowups, isActiveStatus } from '#shared/utils/run'
 import { createWithAttachments } from '#server/utils/attachments'
 import { requireSession, sessionHasActiveWork, updateSession } from '#server/stores/sessions'
 import { requireRun, sessionHasRunTitle } from '#server/stores/runs'
@@ -39,16 +39,9 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: attachmentIssue.statusCode, statusMessage: attachmentIssue.message })
   }
 
-  if (cancelledRunBlocksFollowups(run)) {
-    throw createError({ statusCode: 409, statusMessage: 'A cancelled run accepts no follow-ups. Retry it first.' })
-  }
-  // A queued or running run boots the environment itself; the follow-up waits behind it.
-  const pending = isActiveStatus(run.status)
-  if (!pending && session.envState === 'down') {
-    throw createError({ statusCode: 409, statusMessage: 'The session\'s environment is gone. Run the workflow again.' })
-  }
-  const busy = pending || sessionHasActiveWork(session.id)
   const user = await requireMember(event)
+  requireAction(id, 'followup')
+  const busy = sessionHasActiveWork(session.id)
 
   if (result.data.prompt === CLEAR_COMMAND) {
     if (busy) throw createError({ statusCode: 409, statusMessage: 'Wait for the running turn to finish before clearing.' })
@@ -99,7 +92,8 @@ export default defineEventHandler(async (event) => {
 
   let startNow = false
   const followup = await createWithAttachments(files, (attachments) => {
-    // Another message may have started while the files were written.
+    // The run may have been cancelled, or another message started, while this one was steered or its files written.
+    requireAction(id, 'followup')
     startNow = requireSession(session.id).envState === 'up' && !sessionHasActiveWork(session.id)
     return createFollowup({
       sessionId: session.id,
