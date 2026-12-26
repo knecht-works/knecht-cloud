@@ -22,7 +22,7 @@ import { getProject } from '#server/stores/projects'
 import { getSessionRow, isBaseBranch, requireSession, touchSessionPreview, updateSession } from '#server/stores/sessions'
 import { appendRunLog, getRun, latestWorkflowRun, readRunLog, runLogBytes, updateRun } from '#server/stores/runs'
 import { createRunStep, lastSuccessfulSessionStep, updateRunStep } from '#server/stores/run-steps'
-import { answersThread, cancelActiveFollowups, claimQueuedFollowup, deleteQueuedFollowup, finishRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
+import { answersThread, cancelActiveFollowups, claimQueuedFollowup, deleteQueuedFollowup, failInterruptedFollowups, finishRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
 
 const controllers = new Map<number, AbortController>()
 
@@ -78,6 +78,12 @@ async function endTurn(followup: Followup, reply: string | null): Promise<void> 
   if (reply !== null) await postMentionReply(followup, reply)
   // A dashboard turn never takes the ticket, but a run that ended during it left the hand-back to this turn.
   await handBackObject(followup.runId, answersThread(followup) ? turnLog(followup) : () => {})
+}
+
+export function recoverFollowups(error: string): void {
+  for (const followup of failInterruptedFollowups(error)) {
+    endTurn(followup, failureReply(error)).catch(e => console.error(`[followups] ending the interrupted follow-up ${followup.id} failed:`, e))
+  }
 }
 
 async function execFollowup(followup: Followup, session: Session, run: Run, project: Project, signal: AbortSignal): Promise<string> {
