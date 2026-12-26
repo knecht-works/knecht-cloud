@@ -9,6 +9,7 @@ import { sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
 import { checkoutEnv, LOG_DRIVER, LOG_OPTIONS, PACKAGE_CACHE_MOUNT, unescapeDdevCompose, WEB_MEM_LIMIT, WEB_PIDS_LIMIT, webVolumes } from '#server/daemon/ddev'
+import { ENV_KEY_PATTERN } from '#shared/utils/env'
 import { DDEV_DEFAULT_NODE, DDEV_DEFAULT_PHP, type ResolvedEnv } from '#shared/utils/env-spec'
 import { attachKnecht, ddevWebImage, ensurePackageCache, forgetPreview, KNECHT_CONFIG_FILE, knechtContainer, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
 import { prepareMountPoints } from '#server/daemon/sandbox-files'
@@ -49,7 +50,8 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
   const dir = sessionCheckoutDir(sessionId)
   const session = getSessionRow(sessionId)
   const project = session && getProject(session.projectId)
-  const environment = readWebEnvironment(dir, new Set(project?.envVars?.map(e => e.key)))
+  const projectKeys = new Set(project?.envVars?.map(e => e.key))
+  const { lines, multiline } = splitEnvironment(readWebEnvironment(dir, projectKeys), projectKeys)
   const env = project && checkoutEnv(dir, project)
   const volumes = webVolumes(env ? { projectId: project.id, folders: env.sharedFolders.value } : undefined)
   const image = env ? await stackImage(env, log) : await workspaceImage()
@@ -61,7 +63,7 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
   try {
     // A file, not `-e`: the project's env vars hold secrets.
     const envFile = join(envDir, 'env')
-    await writeFile(envFile, environment.map(e => `${e}\n`).join(''), { mode: 0o600 })
+    await writeFile(envFile, lines.map(e => `${e}\n`).join(''), { mode: 0o600 })
     await execa('docker', [
       // An init, as in ddev's containers: `sleep` never reaps what a closed terminal or a killed step leaves behind.
       'run', '-d', '--rm', '--init',
@@ -71,6 +73,7 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
       '--user', `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
       '--workdir', WEB_PROJECT_DIR,
       '--env-file', envFile,
+      ...Object.keys(multiline).flatMap(key => ['--env', key]),
       '--memory', WEB_MEM_LIMIT,
       '--pids-limit', String(WEB_PIDS_LIMIT),
       '--log-driver', LOG_DRIVER,
@@ -85,7 +88,7 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
       '--entrypoint', 'sleep',
       image,
       'infinity',
-    ])
+    ], { env: multiline })
   }
   finally {
     await rm(envDir, { recursive: true, force: true })
@@ -202,6 +205,27 @@ export function readWebEnvironment(checkoutDir: string, projectKeys: Set<string>
     .filter(e => !PREVIEW_ENV.test(e) || projectKeys.has(e.slice(0, e.indexOf('='))))
   // An env file takes values literally, without compose's `$$` or ddev's YAML escapes.
   return [...ddevProjectEnv({ ...repo, ...knecht }), ...environment].map(e => unescapeDdevCompose(e).replaceAll('$$', '$'))
+}
+
+// These steer the docker command itself, which runs outside the sandbox.
+const HOST_ENV = /^(?:PATH|HOME|TMPDIR|(?:DOCKER|BUILDX|BUILDKIT|LD_|DYLD_|SSL_CERT|OTEL|XDG)\w*|GO(?:DEBUG|GC|MAXPROCS|MEMLIMIT|TRACEBACK|COVERDIR|RACE)|\w+_PROXY)$/i
+
+// An env file has one variable per line, so a longer value goes through docker's own environment. Code in the
+// checkout can change that value, so only a variable of the project goes there, and none that docker itself reads.
+function splitEnvironment(environment: string[], projectKeys: Set<string>): { lines: string[], multiline: Record<string, string> } {
+  const lines: string[] = []
+  const multiline = new Map<string, string>()
+  for (const entry of environment) {
+    const key = entry.slice(0, entry.indexOf('='))
+    if (entry.includes('\n') && ENV_KEY_PATTERN.test(key) && projectKeys.has(key) && !HOST_ENV.test(key)) {
+      multiline.set(key, entry.slice(key.length + 1))
+      continue
+    }
+    // `--env` beats the env file, but the last entry has to win.
+    multiline.delete(key)
+    lines.push(entry.replaceAll('\n', '\\n'))
+  }
+  return { lines, multiline: Object.fromEntries(multiline) }
 }
 
 // What ddev sets in every web container; the shim and CMS settings files read it.
