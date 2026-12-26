@@ -5,6 +5,7 @@ import { createApp, toNodeListener } from 'h3'
 import { callRoute } from '../helpers/routes'
 import { getSessionRow, makeProject, makeSession } from '../helpers/db'
 import type { Project } from '#server/db/schema'
+import { cookieValue } from '#server/utils/cookies'
 import { signIn } from '../helpers/login'
 import { envs } from '../helpers/fakes/envs'
 import { sandbox } from '../helpers/fakes/sandbox'
@@ -13,7 +14,7 @@ vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
 const preview = (await import('#server/middleware/preview')).default
-const { cookieValue, shareSession, shareToken } = await import('#server/utils/preview-share')
+const { shareSession, shareToken } = await import('#server/utils/preview-share')
 const { updateSettings } = await import('#server/utils/settings')
 const share = (await import('#server/api/sessions/[id]/share.post')).default
 const { deleteSession } = await import('#server/stores/sessions')

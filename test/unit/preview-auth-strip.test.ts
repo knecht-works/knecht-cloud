@@ -2,7 +2,8 @@ import { createServer, request, type IncomingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, toNodeListener, type H3Event } from 'h3'
-import { agentCookieName, PREVIEW_AUTH_HEADER, previewAuthToken, previewAwareFetch } from '#server/utils/preview-fetch'
+import { agentCookieName } from '#server/utils/cookies'
+import { PREVIEW_AUTH_HEADER, previewAuthToken, previewAwareFetch } from '#server/utils/preview-fetch'
 import type { PreviewVisitor } from '#server/utils/preview-gate'
 
 const { seen, recorder } = vi.hoisted(() => {

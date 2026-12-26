@@ -1,9 +1,10 @@
 import type { H3Event } from 'h3'
 import { defineEventHandler, getRequestHeader, removeResponseHeader } from 'h3'
 import { parsePreviewHost } from '#shared/utils/preview-host'
+import { withoutKnechtCookies } from '#server/utils/cookies'
 import { PREVIEW_AUTH_HEADER } from '#server/utils/preview-fetch'
 import { previewVisitor, type PreviewVisitor } from '#server/utils/preview-gate'
-import { isWakePoll, withoutKnechtCookies, proxyRunPreview } from '#server/utils/preview-proxy'
+import { isWakePoll, proxyRunPreview } from '#server/utils/preview-proxy'
 import { isIdeLabel, proxyRunIde, proxyRunService } from '#server/utils/ide-proxy'
 import { findSessionService } from '#server/utils/session-services'
 
