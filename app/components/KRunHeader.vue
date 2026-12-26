@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { EnvTransition, SessionAction } from '#shared/utils/run'
+import type { EnvState, EnvTransition, SessionAction } from '#shared/utils/run'
 import { useToastError } from '~/composables/useToastError'
 import { computed, ref } from 'vue'
 import { useRunServices } from '~/composables/useRuns'
@@ -16,6 +16,7 @@ const props = defineProps<{
   sessionId: number
   actions: SessionAction[]
   primaryAction: SessionAction | null
+  envState: EnvState
   prs: { url: string, label: string }[]
 }>()
 
@@ -25,6 +26,7 @@ const emit = defineEmits<{
   openTerminal: []
   pending: [transition: EnvTransition | null]
   started: [runId: number]
+  startEnv: []
 }>()
 
 const toast = useToast()
@@ -110,14 +112,12 @@ async function cancelEnv() {
 const ENV_ACTIONS = {
   stop: { transition: 'stopping', error: 'Stop failed' },
   archive: { transition: 'archiving', error: 'Archive failed' },
-  reboot: { transition: 'rebooting', error: 'Reboot failed' },
-  restore: { transition: 'restoring', error: 'Restore failed' },
 } as const satisfies Record<string, { transition: EnvTransition, error: string }>
 
 async function envAction(action: keyof typeof ENV_ACTIONS) {
   emit('pending', ENV_ACTIONS[action].transition)
   try {
-    await $fetch(`/api/runs/${props.runId}/${action === 'restore' ? 'reboot' : action}`, { method: 'POST' })
+    await $fetch(`/api/runs/${props.runId}/${action}`, { method: 'POST' })
     emit('changed')
   }
   catch (e) {
@@ -184,12 +184,16 @@ const tools = computed(() => can('terminal')
     }))
   : [])
 
+// A running environment can only be missing its preview.
+const startLabel = computed(() => props.envState === 'up' ? 'Start preview' : 'Start environment')
+
 const menuItems = computed(() => {
   const lifecycle = [
+    ...(can('start') && props.primaryAction !== 'start' ? [{ label: startLabel.value, icon: 'i-lucide-power', onSelect: () => emit('startEnv') }] : []),
     ...(can('stop') ? [{ label: 'Stop environment', icon: 'i-lucide-power-off', onSelect: () => envAction('stop') }] : []),
     ...(can('archive') ? [{ label: 'Archive environment', icon: 'i-lucide-archive', onSelect: () => envAction('archive') }] : []),
   ]
-  const preview = can('startPreview') && props.primaryAction !== 'startPreview'
+  const preview = can('startPreview')
     ? [{ label: 'Start preview', icon: 'i-lucide-monitor-play', disabled: startingPreview.value, onSelect: startPreview }]
     : []
   const dbBase = can('replaceDbBase')
@@ -222,19 +226,16 @@ const pinned = computed<PinnedAction[]>(() => [
     : can('cancel')
       ? [{ label: 'Cancel', icon: 'i-lucide-square', disabled: cancellingEnv.value, onSelect: cancelEnv, color: 'error' as const }]
       : []),
-  ...(props.primaryAction === 'startPreview'
-    ? [{ label: 'Start preview', icon: 'i-lucide-monitor-play', disabled: startingPreview.value, onSelect: startPreview, color: 'primary' as const }]
-    : []),
   ...(can('runAgain')
     ? [{ label: 'Run workflow again', icon: 'i-lucide-rotate-ccw', disabled: restarting.value, onSelect: runAgain, color: 'primary' as const }]
     : []),
   ...(props.primaryAction === 'retry'
     ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', disabled: retrying.value, onSelect: retry, color: 'primary' as const }]
     : []),
-  ...props.prs.map(pr => ({ label: `Open ${pr.label}`, icon: 'i-lucide-git-pull-request', to: pr.url, color: 'primary' as const })),
-  ...(can('reboot') || can('restore')
-    ? [{ label: 'Reboot environment', icon: 'i-lucide-power', onSelect: () => envAction(can('restore') ? 'restore' : 'reboot') }]
+  ...(props.primaryAction === 'start'
+    ? [{ label: startLabel.value, icon: 'i-lucide-power', onSelect: () => emit('startEnv'), color: 'primary' as const }]
     : []),
+  ...props.prs.map(pr => ({ label: `Open ${pr.label}`, icon: 'i-lucide-git-pull-request', to: pr.url, color: 'primary' as const })),
   ...(can('ide')
     ? [{ label: 'Open in IDE', icon: 'i-lucide-code-xml', onSelect: openInVscode }]
     : []),

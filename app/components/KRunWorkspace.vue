@@ -4,10 +4,12 @@ import { liveTopics } from '#shared/utils/live-topics'
 import type { SessionRun } from '~/composables/useSessionLogs'
 import type { SessionGroup, SessionHeaderRun } from '~/utils/dashboard'
 import { useRun } from '~/composables/useRuns'
+import { $fetch } from '#imports'
 import { computed, ref } from 'vue'
 import { runStatusMeta, sessionObjectMeta, sessionStatusMeta } from '~/utils/dashboard'
 import { useSessionLogs } from '~/composables/useSessionLogs'
 import { invalidate } from '~/composables/useLiveTopics'
+import { useToastError } from '~/composables/useToastError'
 import KRunHeader from '~/components/KRunHeader.vue'
 import KPreviewShareButton from '~/components/KPreviewShareButton.vue'
 import KSessionHeader from '~/components/KSessionHeader.vue'
@@ -57,6 +59,7 @@ const followupActive = ref(false)
 const logRuns = useSessionLogs(props.sessionId, () => props.sessionRuns, () => followupActive.value)
 const terminalOpen = ref(false)
 
+const toastError = useToastError()
 const pending = ref<EnvTransition | null>(null)
 const busy = computed(() => run.value?.envTransition ?? pending.value)
 
@@ -75,6 +78,21 @@ function refreshWorkspace() {
 const actions = computed<SessionAction[]>(() => pending.value ? (cancellable(pending.value) ? ['cancel'] : []) : run.value?.actions ?? [])
 const primaryAction = computed(() => pending.value ? null : run.value?.primaryAction ?? null)
 
+async function startEnv() {
+  const { envState, previewLost } = run.value!
+  pending.value = envState === 'archived' ? 'restoring' : previewLost ? 'booting' : 'rebooting'
+  try {
+    await $fetch(`/api/runs/${id}/start`, { method: 'POST' })
+    headerEvents.changed()
+  }
+  catch (e) {
+    toastError('Could not start the environment', e)
+  }
+  finally {
+    pending.value = null
+  }
+}
+
 const header = computed(() => {
   const r = run.value!
   return {
@@ -82,6 +100,7 @@ const header = computed(() => {
     sessionId: r.sessionId,
     actions: actions.value,
     primaryAction: primaryAction.value,
+    envState: r.envState,
     prs: prs.value,
   }
 })
@@ -94,6 +113,7 @@ const headerEvents = {
   started: (runId: number) => emit('started', runId),
   openTerminal: () => { terminalOpen.value = true },
   pending: (t: EnvTransition | null) => { pending.value = t },
+  startEnv,
 }
 
 // The parent's Suspense keeps the previous session on screen until this one is loaded.
@@ -127,15 +147,13 @@ await runRequest
       :actions="actions"
       :env-state="run.envState"
       :has-env="run.hasEnv || run.previewLost"
-      :preview-lost="run.previewLost"
       :boot-unfinished="run.bootUnfinished"
       :archive-expires-at="run.archiveExpiresAt"
       :preview-online="!!previewOnline"
       :is-live="isLive"
       :busy="busy"
-      @changed="() => { refreshWorkspace(); emit('changed') }"
       @started="(runId) => emit('started', runId)"
-      @pending="(t) => { pending = t }"
+      @start-env="startEnv"
     >
       <template #actions>
         <KPreviewShareButton :session-id="run.sessionId" />

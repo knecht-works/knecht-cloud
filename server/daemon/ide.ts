@@ -112,7 +112,7 @@ export async function startRunIde(sessionId: number): Promise<void> {
   if (await ideMountMissing(sessionId)) {
     throw createError({
       statusCode: 409,
-      statusMessage: 'The environment is missing the IDE mount. Reboot it and try again.',
+      statusMessage: 'The environment is missing the IDE mount. Stop it, start it and try again.',
     })
   }
 
