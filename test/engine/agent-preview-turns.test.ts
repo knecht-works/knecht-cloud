@@ -45,6 +45,7 @@ vi.mock('#server/workflows/actions/ai', async importOriginal => ({
 
 const { db, schema } = await import('#server/db')
 const { cancelFollowupWork, startFollowup } = await import('#server/daemon/followups')
+const { rebootEnv } = await import('#server/daemon/envs')
 // The dev container sets them, CI does not: replies here carry no session footer either way.
 delete process.env.KNECHT_BASE_URL
 delete process.env.KNECHT_BASE_DOMAIN
@@ -178,6 +179,31 @@ describe('an agent turn after knecht-preview', () => {
       expect(getSessionRow(session.id).envState).toBe('stopped')
       expect(agent.messages).toHaveLength(before)
     }
+  })
+
+  it('stops the start of a stopped preview a chat message waits for, but not one somebody else asked for', async () => {
+    const idle = (envState: 'stopped') => {
+      const session = makeSession(makeProject(), { tier: 'preview', envState })
+      const run = makeRun(makeProject(), [], { sessionId: session.id, status: 'success' })
+      return { session, turn: db.insert(schema.followups).values({ sessionId: session.id, runId: run.id, prompt: 'more' }).returning().get() }
+    }
+    const own = idle('stopped')
+    const waiting = idle('stopped')
+    sandbox.around = async (event, apply) => {
+      const result = await apply()
+      if (event.op === 'start') cancelFollowupWork({ sessionId: event.sessionId })
+      return result
+    }
+
+    await startFollowup(own.turn.id)
+    expect(followupRow(own.turn.id)).toMatchObject({ status: 'failed', error: 'Cancelled' })
+    expect(getSessionRow(own.session.id).envState).toBe('stopped')
+
+    const byHand = rebootEnv(waiting.session.id)
+    await startFollowup(waiting.turn.id)
+    await byHand
+    expect(followupRow(waiting.turn.id)).toMatchObject({ status: 'failed', error: 'Cancelled' })
+    expect(getSessionRow(waiting.session.id).envState).toBe('up')
   })
 
   it('rebuilds a preview from the dump with the boot commands again', async () => {

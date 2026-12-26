@@ -90,7 +90,7 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
   // failure reaches the agent, and no other boot runs the config the agent is fixing.
   const action = followup.origin === 'agent' ? followup.previewAction ?? 'start' : null
   // Only the restore notices: a reboot's ddev output would flood the transcript.
-  if (!action || session.envState === 'archived') await reviveEnv(session.id, session.envState === 'archived' ? log : undefined)
+  if (!action || session.envState === 'archived') await reviveEnv(session.id, session.envState === 'archived' ? log : undefined, { signal })
 
   const rt: ActionRuntime = {
     runId: run.id,
