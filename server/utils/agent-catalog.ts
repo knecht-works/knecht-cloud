@@ -84,7 +84,7 @@ export function readProjectOpencodeFiles(checkoutDir: string): [string, string][
 }
 
 // Fingerprints root opencode.json(c) plus everything under .opencode/ (commands, agents, skills, plugins, tools)
-// so any edit to project opencode files rotates a warm server instead of running stale definitions.
+// so a warm server reloads after any edit to project opencode files instead of running stale definitions.
 export function hashProjectOpencodeFiles(checkoutDir: string): string {
   const hash = createHash('sha256')
   if (!existsSync(checkoutDir)) return hash.digest('hex')

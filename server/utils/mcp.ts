@@ -156,7 +156,7 @@ export async function prepareMcp(projectId: number): Promise<McpSetup> {
     }
     return setup
   }))
-  // Merged in list order, not as the probes finish: another order in opencode.json restarts the warm agent server.
+  // Merged in list order, not as the probes finish: another order in opencode.json reloads the warm agent server.
   return {
     servers: Object.assign({}, ...setups.map(s => s.servers)),
     env: Object.assign({}, ...setups.map(s => s.env)),

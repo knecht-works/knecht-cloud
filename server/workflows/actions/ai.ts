@@ -84,7 +84,7 @@ async function runAiStep(
   const briefing = taskBriefing(rt.sessionId, run?.objectId, run?.actor?.name)
   const prompt = `${handover ? handoverPreamble(handover) : ''}${notes ? notesPreamble(notes) : ''}${briefing}${await refreshTicket(rt)}${step.prompt}`
   const agent = fresh
-    ? await startAgent(rt, { ...env, ...mcpEnv }, null, sink, configHash, model)
+    ? await startAgent(rt, { ...env, ...mcpEnv }, null, sink, configHash, model, rt.runId)
     : await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, configHash, model, rt.runId)
   const defaultModel = connection.aiModel ? stripLegacyModelPrefix(connection.aiModel) : null
   const unregisterSteer = fresh
@@ -145,9 +145,9 @@ const MIGRATE_SESSIONS = 'opencode session list --standalone >/dev/null 2>&1 || 
 
 // Include runTagId so a workflow run never borrows an untagged follow-up server or another run's server;
 // otherwise cancelling the run via stopRunProcesses would miss child processes spawned by opencode serve.
-function serverFingerprint(host: string, cwd: string, configHash: string, env: Record<string, string>, runTagId: number | null): string {
+function serverFingerprint(host: string, cwd: string, env: Record<string, string>, runTagId: number | null): string {
   return createHash('sha256')
-    .update(JSON.stringify({ host, cwd, configHash, runTagId, env: Object.entries(env).sort(([a], [b]) => a.localeCompare(b)) }))
+    .update(JSON.stringify({ host, cwd, runTagId, env: Object.entries(env).sort(([a], [b]) => a.localeCompare(b)) }))
     .digest('hex')
 }
 
@@ -157,9 +157,8 @@ async function startAgent(
   sessionId: string | null,
   sink: TranscriptSink,
   configHash: string,
-  model?: string,
-  poolSessionId?: number,
-  runTagId: number | null = null,
+  model: string | undefined,
+  runTagId: number | null,
 ): Promise<AgentSession> {
   let host = '127.0.0.1'
   if (rt.sandbox.host) {
@@ -167,13 +166,14 @@ async function startAgent(
     if (!resolved) throw new Error('Could not resolve sandbox container address for opencode')
     host = resolved
   }
-  const fingerprint = serverFingerprint(host, rt.sandbox.projectDir, configHash, env, runTagId)
-  if (poolSessionId === undefined || !hasWarmOpencodeServer(poolSessionId, fingerprint)) {
+  const fingerprint = serverFingerprint(host, rt.sandbox.projectDir, env, runTagId)
+  if (!hasWarmOpencodeServer(rt.sessionId, fingerprint)) {
     await rt.sandbox.exec(['sh', '-c', MIGRATE_SESSIONS])
   }
   const server = await acquireOpencodeServer({
-    poolKey: poolSessionId,
+    poolKey: rt.sessionId,
     fingerprint,
+    configHash,
     host,
     cwd: rt.sandbox.projectDir,
     spawn: password => rt.sandbox.spawn(['opencode', 'serve', '--stdio', '--hostname', '0.0.0.0', '--port', '0'], {
@@ -269,7 +269,7 @@ export async function compactAgentSession(rt: ActionRuntime, sink: TranscriptSin
   const current = getSessionRow(rt.sessionId)?.agentSessionId ?? null
   let summary = ''
   if (current) {
-    const agent = await startAgent(rt, { ...env, ...mcpEnv }, current, SILENT_SINK, configHash, undefined, rt.sessionId, null)
+    const agent = await startAgent(rt, { ...env, ...mcpEnv }, current, SILENT_SINK, configHash, undefined, null)
     try {
       if (agent.loaded) summary = (await agent.prompt(HANDOVER_PROMPT)).text.trim()
     }
@@ -326,7 +326,7 @@ async function startSessionAgent(
   model: string,
   runTagId: number | null,
 ): Promise<AgentSession> {
-  const agent = await startAgent(rt, env, getSessionRow(rt.sessionId)?.agentSessionId ?? null, sink, configHash, model, rt.sessionId, runTagId)
+  const agent = await startAgent(rt, env, getSessionRow(rt.sessionId)?.agentSessionId ?? null, sink, configHash, model, runTagId)
   if (!agent.loaded) updateSession(rt.sessionId, { agentSessionId: agent.sessionId })
   return agent
 }
@@ -404,7 +404,7 @@ async function writeAgentConfig(rt: ActionRuntime, bareModel: string, connection
   await installAgentFiles(rt.sandbox, files)
   const hash = createHash('sha256')
   for (const [path, content] of Object.entries(files).sort(([a], [b]) => a.localeCompare(b))) {
-    // Rewritten every turn and read on use: the preview token's expiry and memory notes must not rotate a warm server.
+    // Rewritten every turn and read on use: the preview token's expiry and memory notes must not reload a warm server.
     if (path === AGENT_BROWSER_CONFIG_FILE || path.startsWith('memory/')) continue
     hash.update(path).update('\0').update(content).update('\0')
   }
