@@ -73,6 +73,12 @@ export async function saveSetup(project: Project, target: SetupTarget): Promise<
   updateProjectConfig(project.id, { ...settings, setup: null })
 }
 
+// For a repo without a page there is no boot that could pass.
+export function skipSetup(project: Project): void {
+  if (project.setup?.sessionId != null) cancelFollowupWork({ sessionId: project.setup.sessionId })
+  updateProjectConfig(project.id, { setup: null })
+}
+
 async function openConfigPullRequest(project: Project, session: Session): Promise<void> {
   const sandbox = sessionSandbox(session.id, () => {})
   await sandbox.ensureUp()

@@ -74,6 +74,7 @@ const { db, schema } = await import('#server/db')
 const { updateSettings } = await import('#server/utils/settings')
 const { sessionCheckoutDir } = await import('#server/utils/storage')
 const { requireProject } = await import('#server/stores/projects')
+const { sessionHasActiveWork } = await import('#server/stores/sessions')
 const { bridgeToken } = await import('#server/utils/agent-bridge')
 const { asMember } = await import('../helpers/login')
 const { callRoute } = await import('../helpers/routes')
@@ -81,6 +82,7 @@ const bridge = (await import('#server/routes/agent-bridge.post')).default
 const testHandler = await asMember('setup-user', (await import('#server/api/projects/[id]/setup/test.post')).default)
 const valuesHandler = await asMember('value-user', (await import('#server/api/sessions/[id]/env-values.post')).default)
 const viewHandler = (await import('#server/api/projects/[id]/setup/index.get')).default
+const skipHandler = (await import('#server/api/projects/[id]/setup/index.delete')).default
 const saveHandler = (await import('#server/api/projects/[id]/setup/save.post')).default
 
 const server = createServer((_req, res) => {
@@ -277,6 +279,19 @@ describe('the setup of a project', () => {
     const setup = await settled(project.id)
     expect(setup).toMatchObject({ sessionId: failed.sessionId, status: 'up' })
     expect(setup.attempts).toHaveLength(2)
+  })
+
+  it('is over when the user skips it, also while the agent still works on it', async () => {
+    const project = newProject()
+    site.status = 500
+    agent.turns.push(async () => {
+      expect((await callRoute(skipHandler, { ...onProject(project.id, ''), method: 'DELETE' })).status).toBe(200)
+      return 'This repo has no page.'
+    })
+    const { sessionId } = (await test(project.id, { bootCommands: 'make dev' })).json as ProjectSetup
+    await vi.waitFor(() => expect(sessionHasActiveWork(sessionId) || !agent.messages.length).toBe(false), { timeout: 10_000 })
+    expect(requireProject(project.id)).toMatchObject({ setup: null, bootCommands: 'make dev' })
+    expect(await view(project.id)).toBeNull()
   })
 
   it('takes an edit of the user over what the agent had set, and keeps the rest of what it found', async () => {
