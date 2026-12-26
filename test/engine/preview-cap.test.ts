@@ -55,6 +55,18 @@ describe('the limit on running previews', () => {
     expect([stateOf(working), stateOf(idle), stateOf(waking)]).toEqual(['up', 'stopped', 'up'])
   })
 
+  it('takes the place of a mention that waits for its next turn: that turn may need the slot this boot holds', async () => {
+    updateSettings({ maxRunningPreviews: 1 })
+    const between = preview('up', hoursAgo(3))
+    const run = makeRun(makeProject(), [], { sessionId: between, status: 'running', kind: 'mention' })
+    db.insert(schema.followups).values({ sessionId: between, runId: run.id, prompt: 'go on', origin: 'agent', status: 'queued' }).run()
+    const waking = preview('stopped', hoursAgo(5))
+
+    await reviveEnv(waking)
+
+    expect([stateOf(between), stateOf(waking)]).toEqual(['stopped', 'up'])
+  })
+
   it('waits while every running preview is in use and starts as soon as one is free', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     updateSettings({ maxRunningPreviews: 1 })

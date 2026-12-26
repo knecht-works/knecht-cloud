@@ -1,11 +1,11 @@
 import { and, asc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
 import { db, schema, type Executor } from '#server/db'
-import type { Followup, NewFollowup } from '#server/db/schema'
+import type { Followup, NewFollowup, Run } from '#server/db/schema'
 import type { IntegrationId } from '#shared/utils/integrations'
 import { ACTIVE_STATUSES } from '#shared/utils/run'
 import { emitLive } from '#server/utils/live'
 import { deleteAgentItems } from '#server/stores/agent-items'
-import { cancelMentionRuns, endMentionRun, failMentionRunsExcept, requeueMentionRun, sessionChanged, startMentionRun } from '#server/stores/runs'
+import { cancelMentionRuns, endMentionRun, failMentionRunsExcept, getRun, getRunningWorkflowRun, requeueMentionRun, sessionChanged, startMentionRun } from '#server/stores/runs'
 
 type Scope = { runId: number } | { sessionId: number } | { sessionIds: number[] }
 
@@ -66,6 +66,12 @@ export function getRunningFollowup(sessionId: number): Followup | undefined {
   return db.select().from(schema.followups)
     .where(and(eq(schema.followups.sessionId, sessionId), eq(schema.followups.status, 'running'), USER_FOLLOWUP))
     .get()
+}
+
+// The run whose work executes in the session. A mention's run can be 'running' and still only wait for its next turn.
+export function getExecutingRun(sessionId: number): Run | undefined {
+  const turn = getRunningFollowup(sessionId)
+  return turn ? getRun(turn.runId) : getRunningWorkflowRun(sessionId)
 }
 
 export function listRunningFollowupSessionIds(): number[] {

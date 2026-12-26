@@ -2,7 +2,7 @@ import type { Followup } from '#server/db/schema'
 import { startRun } from '#server/daemon/runner'
 import { startFollowup } from '#server/daemon/followups'
 import { capacityLimits } from '#server/utils/settings'
-import { listRunningRunSessionIds, listQueuedWorkflowRuns } from '#server/stores/runs'
+import { listRunningWorkflowRunSessionIds, listQueuedWorkflowRuns } from '#server/stores/runs'
 import { listRunningFollowupSessionIds, listQueuedFollowups } from '#server/stores/followups'
 
 // By id, with their session: from the start until the attempt is gone. The row says 'queued' for a moment
@@ -13,7 +13,7 @@ const followupSlots = new Set<number>()
 
 function busySessions(): Set<number> {
   const busy = new Set<number>([...active.values(), ...activeFollowups.values()])
-  for (const sessionId of listRunningRunSessionIds()) busy.add(sessionId)
+  for (const sessionId of listRunningWorkflowRunSessionIds()) busy.add(sessionId)
   for (const sessionId of listRunningFollowupSessionIds()) busy.add(sessionId)
   return busy
 }
