@@ -33,12 +33,12 @@ function parseComment(payload: GithubPayload): WebhookComment | undefined {
   if (payload.action !== 'created') return undefined
   // A comment on a pull request arrives as issue_comment: the subject is payload.issue either way.
   const object = githubObject(payload.issue?.pull_request ? 'pull_request' : 'issue', payload.issue)
-  const login = (payload.comment?.user?.login ?? '').toLowerCase()
-  if (!object || !login) return undefined
+  const { id, login } = payload.comment?.user ?? {}
+  if (!object || !id || !login) return undefined
   const body = payload.comment?.body ?? ''
   return {
     id: String(payload.comment?.id ?? ''),
-    author: { id: login, name: login },
+    author: { id: String(id), name: login.toLowerCase() },
     body: withoutLeadingMention(body, handles()),
     // Includes Knecht's own replies: the guaranteed reply would otherwise loop.
     fromSelf: payload.comment?.user?.type === 'Bot',

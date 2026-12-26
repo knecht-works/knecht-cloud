@@ -19,7 +19,7 @@ export interface GithubPayload {
   issue?: GithubSubject & {
     pull_request?: object
   }
-  comment?: { id?: number, body?: string, user?: { login?: string, type?: string } }
+  comment?: { id?: number, body?: string, user?: { id?: number, login?: string, type?: string } }
   label?: { name?: string }
   assignee?: { login?: string }
 }
