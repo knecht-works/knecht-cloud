@@ -42,6 +42,7 @@ const POSTS: Record<string, { args: string[], json: Record<string, unknown> }> =
   'knecht-object': { args: [AWKWARD], json: { op: 'context', key: AWKWARD } },
   'knecht-preview': { args: ['start', AWKWARD], json: { op: 'preview', action: 'start', task: AWKWARD } },
   'knecht-logs': { args: ['--service', AWKWARD, '--lines', '08'], json: { op: 'logs', source: AWKWARD, lines: 8 } },
+  'knecht-env': { args: ['request', 'STRIPE_KEY', AWKWARD], json: { op: 'env', key: 'STRIPE_KEY', reason: AWKWARD } },
 }
 
 describe('bridge CLIs', () => {
@@ -50,6 +51,7 @@ describe('bridge CLIs', () => {
   it.each([
     ['knecht-preview', ['check the footer']],
     ['knecht-logs', ['web', '-n', '-300']],
+    ['knecht-env', ['request', 'STRIPE_KEY']],
     ['knecht-label', ['add']],
     ['knecht-reply', []],
     ['knecht-status', []],
@@ -88,7 +90,7 @@ describe('bridge CLIs', () => {
     })
   })
 
-  it.each(['knecht-git', 'knecht-preview', 'knecht-logs'])('%s works in a session without a ticket', async (name) => {
+  it.each(['knecht-git', 'knecht-preview', 'knecht-logs', 'knecht-env'])('%s works in a session without a ticket', async (name) => {
     const { received } = await post(name, POSTS[name]!.args, { env: { KNECHT_OBJECT: '' } })
     expect(received).toHaveLength(1)
   })

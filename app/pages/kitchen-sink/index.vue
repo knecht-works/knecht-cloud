@@ -22,6 +22,7 @@ import KAlertBanner from '~/components/KAlertBanner.vue'
 import KModal from '~/components/KModal.vue'
 import KBgField from '~/components/KBgField.vue'
 import KLastUsedBadge from '~/components/KLastUsedBadge.vue'
+import KEnvRequest from '~/components/KEnvRequest.vue'
 import KPanel from '~/components/KPanel.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import KStatusDot from '~/components/KStatusDot.vue'
@@ -1100,6 +1101,13 @@ const dropdownItems = computed(() => [
               <ChatComark :markdown="chatMarkdownSample" />
             </template>
           </UChatMessage>
+          <KEnvRequest
+            :session-id="0"
+            :requests="[
+              { key: 'STRIPE_SECRET_KEY', reason: 'The checkout page fails without it. A test key from the Stripe dashboard is enough.' },
+              { key: 'CRAFT_LICENSE_KEY', reason: 'Craft refuses to boot in this environment without a license.' },
+            ]"
+          />
         </div>
       </KPanel>
 

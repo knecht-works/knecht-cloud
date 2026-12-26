@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
 import { db, schema, type Executor } from '#server/db'
 import type { Followup, NewFollowup, Run } from '#server/db/schema'
 import type { IntegrationId } from '#shared/utils/integrations'
+import type { PreviewAction } from '#shared/utils/followup'
 import { ACTIVE_STATUSES } from '#shared/utils/run'
 import { emitLive } from '#server/utils/live'
 import { deleteAgentItems } from '#server/stores/agent-items'
@@ -100,6 +101,19 @@ export function createFollowup(values: NewFollowup): Followup {
   const followup = db.insert(schema.followups).values(values).returning().get()
   followupsChanged([followup.id])
   return followup
+}
+
+export function setQueuedPreviewAction(id: number, previewAction: PreviewAction): void {
+  db.update(schema.followups).set({ previewAction }).where(and(eq(schema.followups.id, id), eq(schema.followups.status, 'queued'))).run()
+}
+
+// Continues a turn that has ended, so a mention's run is in work again.
+export function continueFollowup(values: NewFollowup): Followup {
+  return db.transaction((tx) => {
+    const followup = createFollowup(values)
+    if (answersThread(followup)) requeueMentionRun(followup.runId, tx)
+    return followup
+  })
 }
 
 function followupsChanged(ids: number[]): void {

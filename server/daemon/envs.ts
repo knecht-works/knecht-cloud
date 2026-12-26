@@ -42,8 +42,8 @@ const EVENTS: Record<EnvEvent, { from: EnvState[], to: Partial<NewSession> & { e
   stop: { from: ['up'], to: { envState: 'stopped' } },
   archive: { from: ['stopped'], to: { envState: 'archived' } },
   restore: { from: ['archived'], to: { envState: 'up' } },
-  // Or the boot step treats the session as already booted.
-  expire: { from: ['archived'], to: { envState: 'down', tier: 'code' } },
+  // Or the boot step treats the session as already booted. Without a checkout, no turn can use a requested value.
+  expire: { from: ['archived'], to: { envState: 'down', tier: 'code', envRequests: [] } },
 }
 
 // Read inside the transition: the listing that picked the session may be stale by now.

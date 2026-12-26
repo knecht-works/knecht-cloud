@@ -1,5 +1,6 @@
 import { archiveExpiresAt } from '#server/daemon/envs'
 import { actionFacts } from '#server/utils/session-actions'
+import { openEnvRequests } from '#server/stores/env-requests'
 import { getRunView, latestSessionPrUrl } from '#server/stores/runs'
 import { getProject } from '#server/stores/projects'
 import { gitProvider } from '#server/git'
@@ -32,6 +33,7 @@ export default defineEventHandler((event) => {
     // Only the workflow can finish its own boot step: a start would bring the session back without a preview.
     bootUnfinished: view.hasEnv && !facts.previewReady && !facts.previewLost && !facts.startUnfinished,
     sessionPrUrl: latestSessionPrUrl(run.sessionId),
+    envRequests: openEnvRequests(run.sessionId),
     archiveExpiresAt: archiveExpiresAt(run.sessionId),
   }
 })

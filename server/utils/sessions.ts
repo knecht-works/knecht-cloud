@@ -112,9 +112,14 @@ export function attachObject(session: Session, object: SessionObject): SessionOb
   return row
 }
 
+// Work that is done waits for no value any more.
+function setSessionStatus(id: number, status: 'open' | 'closed'): void {
+  updateSession(id, status === 'closed' ? { status, closedAt: new Date(), envRequests: [] } : { status, closedAt: null })
+}
+
 // Work someone starts brings any session back, even one whose objects are all closed.
 export function reopenSession(session: Session): void {
-  if (session.status === 'closed') updateSession(session.id, { status: 'open', closedAt: null })
+  if (session.status === 'closed') setSessionStatus(session.id, 'open')
 }
 
 // A PR opened from a session belongs to its work; the webhook of the PR then finds this session.
@@ -130,21 +135,21 @@ export function syncObjectStatus(projectId: number, object: SessionObject, statu
   const session = requireSession(row.sessionId)
   const next = listSessionObjectRows(session.id).some(r => r.status === 'open') ? 'open' : 'closed'
   if (session.status === next) return session
-  updateSession(session.id, { status: next, closedAt: next === 'closed' ? new Date() : null })
+  setSessionStatus(session.id, next)
   return requireSession(session.id)
 }
 
 // A session without objects has nothing to mirror, so it stays open until someone closes it by hand.
 export function setObjectlessSessionStatus(session: Session, status: 'open' | 'closed'): boolean {
   if (listSessionObjectRows(session.id).length) return false
-  if (session.status !== status) updateSession(session.id, { status, closedAt: status === 'closed' ? new Date() : null })
+  if (session.status !== status) setSessionStatus(session.id, status)
   return true
 }
 
 // Besides sessions without objects, one that work brought back after all its objects closed is closed by hand.
 export function markSessionDone(session: Session): boolean {
   if (listSessionObjectRows(session.id).some(r => r.status === 'open')) return false
-  if (session.status !== 'closed') updateSession(session.id, { status: 'closed', closedAt: new Date() })
+  if (session.status !== 'closed') setSessionStatus(session.id, 'closed')
   stopEnvIfDone(session.id)
   return true
 }

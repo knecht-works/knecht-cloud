@@ -177,6 +177,7 @@ await runRequest
       :status="run.status"
       :env-state="run.envState"
       :refusal="run.followupRefusal"
+      :env-requests="run.envRequests"
       @changed="() => { refreshWorkspace(); emit('changed') }"
     />
 
