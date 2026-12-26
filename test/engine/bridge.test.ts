@@ -1,10 +1,12 @@
-import { mkdirSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
 import { execa } from 'execa'
-import { attachTestObject, makeProject, makeRun, makeSession } from '../helpers/db'
+import { attachTestObject, getRun, makeProject, makeRun, makeSession } from '../helpers/db'
+import { remoteWithMain } from '../helpers/git-remote'
 import { github } from '../helpers/fakes/github'
 import type { GithubIssueSnapshot } from '#server/utils/github-app'
 
@@ -108,6 +110,7 @@ vi.mock('#server/daemon/session-sandbox', async () => {
 const { db, schema } = await import('#server/db')
 const { bridgeToken } = await import('#server/utils/agent-bridge')
 const { sessionCheckoutDir } = await import('#server/utils/storage')
+const { readRunLog } = await import('#server/stores/runs')
 const { setProjectLink } = await import('#server/stores/project-links')
 const handler = (await import('#server/routes/agent-bridge.post')).default
 // The dev container sets them, CI does not: replies here carry no session footer either way.
@@ -252,6 +255,42 @@ describe('agent bridge', () => {
     const res = await call(sessionId, { op: 'comment', body: 'hi' })
     expect(res.status).toBe(400)
     expect(res.text).toContain('disabled for this workflow')
+  })
+
+  it('works for the workflow run while a mention of the session waits for its queued turn', async () => {
+    const { project, run: mention, sessionId } = objectSession({ status: 'running', kind: 'mention' })
+    const ticket = attachTestObject(sessionId, { integration: 'jira', kind: 'issue', key: 'PROJ-8' })
+    db.insert(schema.followups).values({ sessionId, runId: mention.id, prompt: 'go on', origin: 'agent', status: 'queued', replyTo: { thread: null, person: { id: 'gh-1', name: 'octo' } } }).run()
+    const workflow = db.insert(schema.workflows).values({ name: 'loud', steps: [] }).returning().get()
+    const run = makeRun(project, [], { sessionId, status: 'running', workflowId: workflow.id, objectId: ticket.id, actor: { id: 'user-2', name: 'Ann' } })
+    const origin = remoteWithMain().replace('file://', '')
+    rmSync(sessionCheckoutDir(sessionId), { recursive: true })
+    execFileSync('git', ['clone', '-q', '-b', 'pushed', origin, sessionCheckoutDir(sessionId)])
+    github.openPullRequest = { url: 'https://github.com/acme/app/pull/9', number: 9 }
+
+    expect((await call(sessionId, { op: 'open-pr', title: 'Fix' })).text).toContain('opened PR #9')
+    expect([getRun(run.id), getRun(mention.id)]).toMatchObject([
+      { branch: 'pushed', prUrl: 'https://github.com/acme/app/pull/9' },
+      { branch: null, prUrl: null },
+    ])
+    expect(readRunLog(run.id, 0).text).toContain('opened PR #9')
+    expect(readRunLog(mention.id, 0).text).toBe('')
+
+    expect((await call(sessionId, { op: 'comment', body: 'Done' })).status).toBe(200)
+    expect(jiraApi.comments.at(-1)!.key).toBe('PROJ-8')
+    expect(JSON.stringify(jiraApi.comments.at(-1)!.body)).toContain('"id":"user-2"')
+
+    db.update(schema.workflows).set({ repliesEnabled: false }).where(eq(schema.workflows.id, workflow.id)).run()
+    expect((await call(sessionId, { op: 'comment', body: 'Again' })).text).toContain('disabled for this workflow')
+  })
+
+  it('logs what a chat turn does in the run the turn belongs to', async () => {
+    const { project, run, sessionId } = objectSession()
+    const newer = makeRun(project, [], { sessionId, status: 'success' })
+    db.insert(schema.followups).values({ sessionId, runId: run.id, prompt: 'x', status: 'running' }).run()
+    await call(sessionId, { op: 'credential' })
+    expect(readRunLog(run.id, 0).text).toContain('issued a repo credential')
+    expect(readRunLog(newer.id, 0).text).toBe('')
   })
 
   it('hands the agent the current state of the object', async () => {

@@ -3,8 +3,8 @@ import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
 import type { NewSession, Project, Run, Session } from '#server/db/schema'
 import type { SessionObject } from '#server/utils/sessions'
-import { getRunningSessionRun, sessionChanged, sessionHasActiveRun } from '#server/stores/runs'
-import { getRunningFollowup, sessionHasActiveFollowup } from '#server/stores/followups'
+import { sessionChanged, sessionHasActiveRun } from '#server/stores/runs'
+import { getExecutingRun, sessionHasActiveFollowup } from '#server/stores/followups'
 import { findObjectRow } from '#server/stores/session-objects'
 
 export function getSessionRow(id: number): Session | undefined {
@@ -55,7 +55,7 @@ export function sessionHasActiveWork(sessionId: number): boolean {
 
 // Executing right now. Queued work may wait long for a slot, so on its own it keeps no environment up.
 export function sessionHasRunningWork(sessionId: number): boolean {
-  return !!getRunningSessionRun(sessionId) || !!getRunningFollowup(sessionId)
+  return !!getExecutingRun(sessionId)
 }
 
 export function listSessionIds(projectId?: number): number[] {
