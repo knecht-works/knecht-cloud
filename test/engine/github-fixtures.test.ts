@@ -40,7 +40,7 @@ const outcomes: Record<string, string | undefined> = {}
 
 beforeAll(async () => {
   saveGithubAppCredentials({ appId: '1', slug: 'knecht-test', clientId: 'c', clientSecret: 'x', privateKey: 'x', webhookSecret: SECRET })
-  makeMember('samuelreichor')
+  makeMember('samuelreichor', 98765339)
   const project = makeProject({ repoId: String(fixtures[0]!.repositoryId) })
   const workflows = Object.entries(CONFIGS).map(([name, configs]) => {
     const workflowId = makeWorkflow().id

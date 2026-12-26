@@ -56,7 +56,7 @@ function makeRepoProject() {
 const ISSUE = { number: 12, title: 'Login broken', body: 'It fails on submit.', html_url: 'https://x/issues/12' }
 const FILLED = { ...ISSUE, user: { login: 'ann' }, assignees: [{ login: 'bob' }], labels: [{ name: 'bug' }] }
 
-function commented(project: Project, body: string, user: { login: string, type: string }): GithubDelivery {
+function commented(project: Project, body: string, user: { id: number, login: string, type: string }): GithubDelivery {
   return { event: 'issue_comment', payload: { action: 'created', issue: ISSUE, comment: { id: 1, body, user }, repository: repo(project) } }
 }
 
@@ -65,7 +65,7 @@ describeIntegrationWebhook<Project, GithubDelivery>({
   handler,
   configure: () => {
     saveGithubAppCredentials({ appId: '1', slug: 'knecht-test', clientId: 'c', clientSecret: 'x', privateKey: 'x', webhookSecret: SECRET })
-    makeMember('samuelreichor')
+    makeMember('samuelreichor', 42)
   },
   request,
   makeProject: makeRepoProject,
@@ -104,9 +104,9 @@ describeIntegrationWebhook<Project, GithubDelivery>({
   closed: project => ({ event: 'issues', payload: { action: 'closed', issue: ISSUE, repository: repo(project) } }),
   reopened: project => ({ event: 'issues', payload: { action: 'reopened', issue: ISSUE, repository: repo(project) } }),
   comment: {
-    mention: project => commented(project, '@knecht-works please', { login: 'samuelreichor', type: 'User' }),
-    fromSelf: project => commented(project, '@knecht-works I am Knecht', { login: 'knecht-test[bot]', type: 'Bot' }),
-    withoutMention: project => commented(project, 'just chatting', { login: 'samuelreichor', type: 'User' }),
+    mention: project => commented(project, '@knecht-works please', { id: 42, login: 'samuelreichor', type: 'User' }),
+    fromSelf: project => commented(project, '@knecht-works I am Knecht', { id: 43, login: 'knecht-test[bot]', type: 'Bot' }),
+    withoutMention: project => commented(project, 'just chatting', { id: 42, login: 'samuelreichor', type: 'User' }),
     replyCount: project => githubApp.comments.filter(c => c.repo === project.name && c.issue === 12).length,
   },
 })

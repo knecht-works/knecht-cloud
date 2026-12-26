@@ -46,14 +46,15 @@ export function memberCount(): number {
   return db.select({ count: count() }).from(members).get()?.count ?? 0
 }
 
-export function getIdentity(provider: RepoProvider, username: string): MemberIdentity | undefined {
+function getIdentity(provider: RepoProvider, subject: string): MemberIdentity | undefined {
   return db.select().from(memberIdentities)
-    .where(and(eq(memberIdentities.provider, provider), eq(memberIdentities.username, norm(username))))
+    .where(and(eq(memberIdentities.provider, provider), eq(memberIdentities.subject, subject)))
     .get()
 }
 
-export function hasVerifiedIdentity(provider: RepoProvider, username: string): boolean {
-  return getIdentity(provider, username)?.verified ?? false
+// By subject only: a username is free for anyone to take once its holder renames the account.
+export function hasVerifiedIdentity(provider: RepoProvider, subject: string): boolean {
+  return getIdentity(provider, subject)?.verified ?? false
 }
 
 // The identity stays pending until its first login.
@@ -82,10 +83,7 @@ export function addMember(p: Profile & { isOwner?: boolean, invitedBy?: string |
 // instance makes the first login its owner. Answers undefined for anyone else.
 export function loginWithIdentity(provider: RepoProvider, account: ProviderAccount, profile: Omit<Profile, 'login'>): Member | undefined {
   const username = norm(account.username)
-  const known = db.select().from(memberIdentities)
-    .where(and(eq(memberIdentities.provider, provider), eq(memberIdentities.subject, account.subject)))
-    .get()
-  const identity = known ?? db.select().from(memberIdentities)
+  const identity = getIdentity(provider, account.subject) ?? db.select().from(memberIdentities)
     .where(and(eq(memberIdentities.provider, provider), eq(memberIdentities.username, username), isNull(memberIdentities.subject)))
     .get()
 
