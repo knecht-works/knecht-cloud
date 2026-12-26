@@ -5,6 +5,8 @@ export function useAutosave(save: () => Promise<void>, delayMs = 800) {
   const state = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const error = ref('')
   let timer: ReturnType<typeof setTimeout> | undefined
+  // Counts what the state is about: a save that ends after a newer edit has nothing to say.
+  let revision = 0
   // Saves are chained: a schedule() firing while a request is in flight waits
   // for it instead of racing it, so PATCHes can't persist out of order.
   let chain: Promise<void> = Promise.resolve()
@@ -12,11 +14,15 @@ export function useAutosave(save: () => Promise<void>, delayMs = 800) {
   function run(): Promise<void> {
     timer = undefined
     chain = chain.then(async () => {
+      const saving = revision
+      state.value = 'saving'
       try {
         await save()
+        if (saving !== revision) return
         state.value = 'saved'
       }
       catch (e) {
+        if (saving !== revision) return
         state.value = 'error'
         error.value = errMsg(e, 'Not saved')
       }
@@ -24,23 +30,27 @@ export function useAutosave(save: () => Promise<void>, delayMs = 800) {
     return chain
   }
 
+  function settle() {
+    revision++
+    clearTimeout(timer)
+    timer = undefined
+  }
+
   function schedule() {
+    settle()
     error.value = ''
     state.value = 'saving'
-    clearTimeout(timer)
     timer = setTimeout(run, delayMs)
   }
 
   function invalid(message: string) {
-    clearTimeout(timer)
-    timer = undefined
+    settle()
     state.value = 'error'
     error.value = message
   }
 
   function cancel() {
-    clearTimeout(timer)
-    timer = undefined
+    settle()
     error.value = ''
     state.value = 'idle'
   }
