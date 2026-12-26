@@ -8,7 +8,7 @@ import type { Step } from '#shared/utils/workflow'
 import type { LiveEvent } from '#server/utils/live'
 import type { TranscriptSink } from '#server/daemon/agent'
 import { callRoute } from '../helpers/routes'
-import { attachTestObject, getRun, makeProject, makeRun, makeSession } from '../helpers/db'
+import { attachTestObject, getRun, getSteps, makeProject, makeRun, makeSession } from '../helpers/db'
 import { asMember } from '../helpers/login'
 
 // Real runner, follow-ups, dispatcher and routes: only the containers, the agent and Jira are fakes, each with a hook to hold it.
@@ -208,6 +208,18 @@ describe('a workflow run', () => {
     await settle()
     expect(getRun(run.id).status).toBe('cancelled')
     expect(jira.comments).toEqual([])
+  })
+
+  it('cancelled while a step waits for its next attempt ends at once', async () => {
+    const at = ticketSession()
+    const flaky: Step[] = [{ type: 'bash', id: 'flaky', command: 'exit 1', retry: { attempts: 2, backoffSeconds: 600 } }]
+    const run = makeRun(at.project, flaky, { sessionId: at.session.id, actor: ann })
+    dispatchRuns()
+    await vi.waitFor(() => expect(readRunLog(run.id, 0).text).toContain('Retrying in 600s'))
+    await cancel(run.id)
+
+    await vi.waitFor(() => expect(hasRunningWork()).toBe(false))
+    expect(getSteps(run.id)).toMatchObject([{ status: 'cancelled', attempt: 1, error: null }])
   })
 
   it('cancelled while queued hands the ticket back', async () => {

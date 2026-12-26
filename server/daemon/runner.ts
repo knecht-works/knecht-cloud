@@ -301,8 +301,12 @@ async function execStep(
     updateRunStep(rowId, { ...patch, finishedAt: new Date() })
 
   const maxAttempts = Math.max(1, step.retry?.attempts ?? 1)
-  for (let attempt = 1; ; attempt++) {
+  let backoffSeconds = 0
+  let attempt = 0
+  while (true) {
     try {
+      if (backoffSeconds) await sleep(backoffSeconds * 1000, undefined, { signal: rt.signal })
+      attempt++
       const outputs = capOutputs(action
         ? await runActionTimed(action, withTemplateParams(rendered, step, action), rt, step.timeoutSeconds ?? defaultStepTimeout(step.type))
         : await runComposite(runId, step as CompositeStep, ctx, rt, scope))
@@ -318,10 +322,9 @@ async function execStep(
         throw e
       }
       if (attempt < maxAttempts) {
-        const delay = (step.retry?.backoffSeconds ?? 0) * 2 ** (attempt - 1)
-        rt.log(`\nStep failed (attempt ${attempt}/${maxAttempts}): ${error}. Retrying in ${delay}s\n`)
+        backoffSeconds = (step.retry?.backoffSeconds ?? 0) * 2 ** (attempt - 1)
+        rt.log(`\nStep failed (attempt ${attempt}/${maxAttempts}): ${error}. Retrying in ${backoffSeconds}s\n`)
         updateRunStep(rowId, { error, attempt })
-        await sleep(delay * 1000)
         continue
       }
       const failOutputs = capOutputs((e as ActionError).outputs)
