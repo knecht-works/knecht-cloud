@@ -5,9 +5,10 @@ const run = (status: 'queued' | 'running' | 'success' | 'failed' | 'cancelled', 
   ({ status, envState, previewReady: true, sessionStatus: 'open' as const })
 
 describe('the session badge', () => {
-  it('shows Cancelled when the newest run was cancelled and the environment is not up', () => {
-    expect(sessionStatusMeta([run('cancelled', 'stopped'), run('success')]).label).toBe('Cancelled')
-    expect(sessionStatusMeta([run('cancelled', 'up')]).label).toBe('Live')
+  it.each(['success', 'failed', 'cancelled'] as const)('shows the environment, not that the newest run ended as %s', (status) => {
+    expect(sessionStatusMeta([run(status, 'up')]).label).toBe('Live')
+    expect(sessionStatusMeta([run(status, 'stopped'), run('success')]).label).toBe('Stopped')
+    expect(sessionStatusMeta([run(status, 'archived')]).label).toBe('Archived')
   })
 })
 
