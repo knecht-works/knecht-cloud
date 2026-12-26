@@ -5,6 +5,7 @@ import { gitProvider } from '#server/git'
 import { defineEventHandler, readBody, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
 import { onSecurityChecksChanged } from '#server/utils/security'
+import { dropAgentSettings } from '#server/utils/project-setup'
 
 export default defineEventHandler(async (event) => {
   const id = requireIntParam(event)
@@ -27,6 +28,7 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  await dropAgentSettings(project, result.data)
   const updated = updateProjectConfig(id, result.data)
 
   if (!updated) {

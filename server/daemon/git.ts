@@ -77,6 +77,11 @@ export async function checkoutHead(dir: string): Promise<string | null> {
   return exitCode === 0 ? stdout.trim() : null
 }
 
+export async function commitHasFile(dir: string, sha: string, path: string): Promise<boolean> {
+  const { exitCode } = await execa('git', ['-C', dir, 'rev-parse', '--verify', '-q', `${sha}:${path}`], { reject: false })
+  return exitCode === 0
+}
+
 // Everything below runs inside the sandbox: the sandbox can write .git, and git
 // on the host would run its hooks, fsmonitor and filters with Knecht's privileges.
 type Sandbox = ActionRuntime['sandbox']
@@ -125,6 +130,8 @@ function authEnv(credentials: GitCredentials): Record<string, string> {
 export async function pushBranch(sandbox: Sandbox, branch: string, credentials: GitCredentials): Promise<void> {
   try {
     await sandbox.exec(['git', 'push', 'origin', `HEAD:refs/heads/${branch}`], { env: authEnv(credentials) })
+    // The clone fetches one branch only, so git does not note the push itself.
+    await sandbox.exec(['git', 'update-ref', `refs/remotes/origin/${branch}`, 'HEAD'])
   }
   catch (e) {
     throw new Error(redact(String((e as Error).message), credentials), { cause: e })

@@ -4,6 +4,7 @@ import type { H3Event } from 'h3'
 import { z } from 'zod'
 import type { Session } from '#server/db/schema'
 import { currentBranch, pushBranch } from '#server/daemon/git'
+import { isSetupSession, uncommittedChanges } from '#server/daemon/setup-boot'
 import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { getIntegration, type Integration } from '#server/integrations'
 import { addressee, applyLabels, moveToStatus } from '#server/integrations/capabilities'
@@ -174,17 +175,23 @@ export default defineEventHandler(async (event) => {
         return reply(event, 200, text || `the '${body.source}' log is empty`)
       }
       case 'preview': {
-        if (body.action === 'start' && session.tier === 'preview' && session.envState === 'up') return reply(event, 200, 'the preview is already running: `ddev describe` shows it. `knecht-preview restart` or `knecht-preview rebuild` boots it again')
-        if (body.action !== 'start' && session.tier !== 'preview') throw new BridgeError('this session has no preview yet: `knecht-preview start` boots it')
+        const setup = isSetupSession(project, sessionId)
+        if (!setup && body.action === 'start' && session.tier === 'preview' && session.envState === 'up') return reply(event, 200, 'the preview is already running: `ddev describe` shows it. `knecht-preview restart` or `knecht-preview rebuild` boots it again')
+        if (!setup && body.action !== 'start' && session.tier !== 'preview') throw new BridgeError('this session has no preview yet: `knecht-preview start` boots it')
         const followup = getRunningFollowup(sessionId)
         if (!followup) throw new BridgeError('knecht-preview works in follow-ups and mentions; a workflow boots its preview with a boot step')
         const noun = PREVIEW_ACTIONS[body.action].verb
         const queued = queuedAgentFollowup({ sessionId })
         if (queued) throw new BridgeError(`\`knecht-preview ${queued.previewAction ?? 'start'}\` is already queued: finish your turn now`)
+        const ownTurn = setup && followup.origin === 'agent'
+        if (setup && !ownTurn) {
+          const changes = await uncommittedChanges(sessionId)
+          if (changes) throw new BridgeError(`this session sets up the project, so a boot starts from your last commit and would lose these changes:\n${changes}\nCommit what you need on a work branch, discard the rest, and run this again`)
+        }
         createFollowup({
           sessionId,
           runId: followup.runId,
-          prompt: body.task?.trim() ?? '',
+          prompt: ownTurn ? followup.prompt : body.task?.trim() || (setup ? followup.prompt : ''),
           model: followup.model,
           requestedBy: followup.requestedBy,
           objectId: followup.objectId,
