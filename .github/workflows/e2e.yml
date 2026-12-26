@@ -60,8 +60,8 @@ jobs:
         run: bash scripts/dev-compose.sh logs --tail 200 knecht
 
   # The boot e2e: on the runner's own Docker, start the PR's code as a dev
-  # server and let the boot test connect the fixture repo, boot it with the
-  # suite's own bare boot workflow and hit the preview origins.
+  # server and let the boot test connect the fixture repo, boot it on the setup
+  # Knecht guesses for it (server/utils/setup-guess.ts) and hit the preview origins.
   # One matrix job per fixture repo (test/e2e/boot.test.ts FIXTURES, selected
   # via KNECHT_E2E_FIXTURE): the boots run in parallel on their own runners,
   # and a failing CMS names itself in the check list.
@@ -75,14 +75,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [php, craftcms, kirby, drupal10, drupal11, laravel, typo3, wordpress, no-ddev]
+        fixture: [php, craftcms, craftcms-mix, craftcms6, kirby, kirby-mise, drupal10, drupal11, laravel, statamic, typo3, wordpress, shopware, no-ddev, nextjs, bun]
         test: [boot]
         include:
           - test: dump-import
             fixture: no-ddev
-    # Provisioning plus one boot (composer install and a vite build for the
-    # CMS fixtures) fits comfortably; a wedged boot still dies.
-    timeout-minutes: 30
+    # Provisioning plus three boots (without a dump, as guessed, without the dev
+    # server) fits comfortably; a wedged boot still dies.
+    timeout-minutes: 45
     env:
       KNECHT_E2E_FIXTURE: knecht-works/test-${{ matrix.fixture }}
       KNECHT_TEST_GITHUB_TOKEN: ${{ secrets.KNECHT_TEST_GITHUB_TOKEN }}
