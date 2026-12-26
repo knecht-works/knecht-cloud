@@ -16,7 +16,6 @@ const props = defineProps<{
   sessionId: number
   actions: SessionAction[]
   primaryAction: SessionAction | null
-  busy: EnvTransition | null
   prs: { url: string, label: string }[]
 }>()
 
@@ -32,7 +31,6 @@ const toast = useToast()
 const toastError = useToastError()
 
 const can = (action: SessionAction) => props.actions.includes(action)
-const tone = (action: SessionAction) => props.primaryAction === action ? 'primary' as const : undefined
 
 const { data: services } = useRunServices(props.runId)
 const KNOWN_SERVICES: Record<string, { label: string, icon: string }> = {
@@ -203,8 +201,8 @@ const menuItems = computed(() => {
     color: 'error' as const,
     onSelect: () => { confirmDelete.value = true },
   }]
-  const run = can('resume')
-    ? [{ label: 'Resume from the failed step', icon: 'i-lucide-step-forward', disabled: retrying.value || !!props.busy, onSelect: retry }]
+  const run = can('retry') && props.primaryAction !== 'retry'
+    ? [{ label: 'Resume from the failed step', icon: 'i-lucide-step-forward', disabled: retrying.value, onSelect: retry }]
     : []
   return [run, [...preview, ...lifecycle, ...dbBase, ...remove]].filter(group => group.length)
 })
@@ -228,10 +226,10 @@ const pinned = computed<PinnedAction[]>(() => [
     ? [{ label: 'Start preview', icon: 'i-lucide-monitor-play', disabled: startingPreview.value, onSelect: startPreview, color: 'primary' as const }]
     : []),
   ...(can('runAgain')
-    ? [{ label: 'Run workflow again', icon: 'i-lucide-rotate-ccw', disabled: restarting.value, onSelect: runAgain, color: tone('runAgain') }]
+    ? [{ label: 'Run workflow again', icon: 'i-lucide-rotate-ccw', disabled: restarting.value, onSelect: runAgain, color: 'primary' as const }]
     : []),
-  ...(can('retry')
-    ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', disabled: retrying.value, onSelect: retry, color: tone('retry') }]
+  ...(props.primaryAction === 'retry'
+    ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', disabled: retrying.value, onSelect: retry, color: 'primary' as const }]
     : []),
   ...props.prs.map(pr => ({ label: `Open ${pr.label}`, icon: 'i-lucide-git-pull-request', to: pr.url, color: 'primary' as const })),
   ...(can('reboot') || can('restore')

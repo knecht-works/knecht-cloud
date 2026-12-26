@@ -2,20 +2,19 @@ import { cancelFollowupWork } from '#server/daemon/followups'
 import { cancelRun } from '#server/daemon/runner'
 import { cancelOperation } from '#server/daemon/session-env'
 import { handBackObject } from '#server/integrations/assignee'
+import { requireAction } from '#server/utils/session-actions'
 import { withRunSessionEnv } from '#server/utils/run-view'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
 import { requireRun, appendRunLog, finishActiveRun } from '#server/stores/runs'
-import { defineEventHandler, createError } from 'h3'
+import { defineEventHandler } from 'h3'
 import { requireIntParam } from '#server/utils/http'
 
 export default defineEventHandler((event) => {
-  const id = requireIntParam(event)
-  const run = requireRun(id)
+  const run = requireAction(requireIntParam(event), 'cancelRun')
+  const { id } = run
 
-  if (!finishActiveRun(id, 'cancelled')) {
-    throw createError({ statusCode: 409, statusMessage: 'Run already finished' })
-  }
+  finishActiveRun(id, 'cancelled')
 
   if (run.kind === 'mention') {
     cancelFollowupWork(run.sessionId, id)

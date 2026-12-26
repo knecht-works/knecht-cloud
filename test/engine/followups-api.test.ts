@@ -15,6 +15,19 @@ vi.mock('#server/daemon/run-title', () => ({
     titled.push({ runId, prompt })
   },
 }))
+let duringUserLookup: (() => void) | null = null
+vi.mock('#server/utils/member-session', async (original) => {
+  const real = await original<typeof import('#server/utils/member-session')>()
+  return {
+    ...real,
+    requireMember: async (event: Parameters<typeof real.requireMember>[0]) => {
+      const member = await real.requireMember(event)
+      duringUserLookup?.()
+      duringUserLookup = null
+      return member
+    },
+  }
+})
 
 const { db, schema } = await import('#server/db')
 const { onLive } = await import('#server/utils/live')
@@ -51,6 +64,46 @@ describe('POST /api/runs/:id/followups', () => {
     const run = liveRun('cancelled')
     db.update(schema.runs).set({ kind: 'mention' }).where(eq(schema.runs.id, run.id)).run()
     expect((await post(run.id)).status).toBe(200)
+  })
+})
+
+describe('a session that changes while a message is on its way', () => {
+  const turnsOf = (sessionId: number) => db.select().from(schema.followups).where(eq(schema.followups.sessionId, sessionId)).all()
+  const cancelWorkflow = (runId: number) => {
+    db.update(schema.runs).set({ status: 'cancelled', steps: [{ type: 'bash', id: 'work', command: 'true' }] }).where(eq(schema.runs.id, runId)).run()
+  }
+
+  it('refuses the message when the run is cancelled while its sender is looked up', async () => {
+    const run = liveRun('running')
+    duringUserLookup = () => cancelWorkflow(run.id)
+    expect((await post(run.id)).status).toBe(409)
+    expect(turnsOf(run.sessionId)).toEqual([])
+  })
+
+  it('refuses the message when the run is cancelled while its files are written', async () => {
+    const run = liveRun('running')
+    const form = new FormData()
+    form.append('prompt', 'look at these')
+    for (let i = 0; i < 10; i++) form.append('files', new File([new Uint8Array(5 * 1024 * 1024)], `shot-${i}.png`, { type: 'image/png' }))
+    const files = join(process.env.KNECHT_DATA_DIR!, 'attachments')
+    mkdirSync(files, { recursive: true })
+    const uploading = () => readdirSync(files).some(name => name.startsWith('upload-'))
+    const sending = callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${run.id}/followups`, form })
+    while (!uploading()) await new Promise(resolve => setImmediate(resolve))
+    cancelWorkflow(run.id)
+    expect((await sending).status).toBe(409)
+    expect(turnsOf(run.sessionId)).toEqual([])
+    expect(uploading()).toBe(false)
+  })
+
+  it('does not clear the conversation under a turn that starts while the sender is looked up', async () => {
+    const run = liveRun('success')
+    db.update(schema.sessions).set({ agentSessionId: 'ses_old' }).where(eq(schema.sessions.id, run.sessionId)).run()
+    duringUserLookup = () => {
+      db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'x', status: 'running' }).run()
+    }
+    expect((await post(run.id, { prompt: '/clear' })).status).toBe(409)
+    expect(db.select().from(schema.sessions).where(eq(schema.sessions.id, run.sessionId)).get()!.agentSessionId).toBe('ses_old')
   })
 })
 

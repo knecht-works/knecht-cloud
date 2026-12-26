@@ -46,6 +46,15 @@ export function listTopLevelWorkflowSteps(runId: number) {
     .all()
 }
 
+// Where a retry continues.
+export function resumePoint(runId: number): { fromIndex: number, tailRowId: number | null } {
+  const top = listTopLevelWorkflowSteps(runId)
+  const last = top.at(-1)
+  if (!last) return { fromIndex: 0, tailRowId: null }
+  if (last.status === 'success') return { fromIndex: last.stepIndex + 1, tailRowId: null }
+  return { fromIndex: last.stepIndex, tailRowId: last.id }
+}
+
 export function listWorkflowStepOutputs(runId: number) {
   return db
     .select({ stepId: schema.runSteps.stepId, type: schema.runSteps.type, outputs: schema.runSteps.outputs })

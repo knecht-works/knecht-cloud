@@ -1,9 +1,9 @@
 import { cancelOperation } from '#server/daemon/session-env'
-import { requireSession } from '#server/stores/sessions'
+import { requireSessionAction } from '#server/utils/session-actions'
 import { defineEventHandler } from 'h3'
 import { requireIntParam } from '#server/utils/http'
 
 export default defineEventHandler((event) => {
-  const session = requireSession(requireIntParam(event))
-  return { cancelled: cancelOperation(session.id) }
+  const { sessionId } = requireSessionAction(requireIntParam(event), 'cancel')
+  return { cancelled: cancelOperation(sessionId) }
 })
