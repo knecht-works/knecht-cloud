@@ -7,11 +7,11 @@ import { execa } from 'execa'
 import { resolveContainerUser, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
 import { resolveSessionContainerIp, sessionContainer } from '#server/daemon/session-sandbox'
 import { deriveKey } from '#server/utils/crypto'
+import { IDE_CONTAINER_DIR } from '#server/utils/sandbox-tools'
 import { toolsDir } from '#server/utils/storage'
 import { createError } from 'h3'
 
 const OPENVSCODE_VERSION = '1.109.5'
-export const IDE_CONTAINER_DIR = '/usr/local/lib/openvscode-server'
 export const IDE_PORT = 3939
 
 const IDE_START_TIMEOUT_MS = 15_000
