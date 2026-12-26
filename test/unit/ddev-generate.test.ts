@@ -1,10 +1,14 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { configureSessionEnv, devDaemonCommand, readDdevConfig } from '#server/daemon/ddev'
 import type { SessionEnvProject } from '#server/daemon/ddev'
+
+vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
+
+const SESSION = { id: 42, tier: 'code' as const, urlMode: null }
 
 const project = (overrides: Partial<SessionEnvProject> = {}): SessionEnvProject => ({
   id: 5,
@@ -16,6 +20,8 @@ const project = (overrides: Partial<SessionEnvProject> = {}): SessionEnvProject 
   database: null,
   devServer: null,
   previewPort: null,
+  bootCommands: '',
+  urlMode: 'env',
   ...overrides,
 })
 
@@ -31,7 +37,7 @@ function repo(files: Record<string, string> = {}): string {
 describe('configureSessionEnv', () => {
   it('a generated environment runs the database the project picked', async () => {
     const dir = repo({ 'README.md': '# lib' })
-    const { env } = await configureSessionEnv(dir, project({ database: 'mysql:8.0' }), 42, 'env')
+    const { env } = await configureSessionEnv(dir, project({ database: 'mysql:8.0' }), SESSION)
     expect(env.hasDb.value).toBe(true)
     expect(readDdevConfig(dir)).toMatchObject({ hasDb: true, dbType: 'mysql', dbVersion: '8.0' })
     expect(existsSync(join(dir, '.ddev', 'mysql'))).toBe(true)
@@ -43,7 +49,7 @@ describe('configureSessionEnv', () => {
     const { env } = await configureSessionEnv(dir, project({
       phpVersion: '8.1',
       envVars: [{ key: 'PRIMARY_SITE_URL', value: 'https://demo.ddev.site' }, { key: 'X', value: '"1"' }],
-    }), 7, 'env')
+    }), { ...SESSION, id: 7 })
     expect(env.source).toBe('ddev')
     expect(env.phpVersion.source).toBe('default')
     expect(readFileSync(join(dir, '.ddev', 'config.yaml'), 'utf8')).toBe('name: demo\nadditional_hostnames: [alpha]\n')
@@ -54,13 +60,13 @@ describe('configureSessionEnv', () => {
 
   it('bun without a pinned version installs latest, and the image file goes away when the repo stops using bun', async () => {
     const dir = repo({ 'bun.lock': '{}' })
-    await configureSessionEnv(dir, project(), 42, 'env')
+    await configureSessionEnv(dir, project(), SESSION)
     const dockerfile = join(dir, '.ddev', 'web-build', 'Dockerfile.knecht')
     expect(readFileSync(dockerfile, 'utf8')).toBe('RUN npm install -g bun@latest\n')
-    expect((await configureSessionEnv(dir, project(), 42, 'env')).changed).toBe(false)
+    expect((await configureSessionEnv(dir, project(), SESSION)).changed).toBe(false)
     rmSync(join(dir, 'bun.lock'))
     writeFileSync(join(dir, 'pnpm-lock.yaml'), '')
-    const { env, changed } = await configureSessionEnv(dir, project(), 42, 'env')
+    const { env, changed } = await configureSessionEnv(dir, project(), SESSION)
     expect(env.packageManager).toEqual({ value: { name: 'pnpm', version: null }, source: 'pnpm-lock.yaml' })
     expect(changed).toBe(true)
     expect(existsSync(dockerfile)).toBe(false)
@@ -68,12 +74,12 @@ describe('configureSessionEnv', () => {
 
   it('reports whether the environment definition changed since the last write', async () => {
     const dir = repo({ 'package.json': '{}' })
-    expect((await configureSessionEnv(dir, project(), 42, 'env')).changed).toBe(true)
-    expect((await configureSessionEnv(dir, project(), 42, 'env')).changed).toBe(false)
-    expect((await configureSessionEnv(dir, project({ phpVersion: '8.2' }), 42, 'env')).changed).toBe(true)
-    expect((await configureSessionEnv(dir, project({ phpVersion: '8.2', devServer: 'npm run dev', previewPort: 3000 }), 42, 'env')).changed).toBe(true)
-    expect((await configureSessionEnv(dir, project({ phpVersion: '8.2', devServer: 'npm run dev', previewPort: 3000 }), 42, 'env')).changed).toBe(false)
-    expect((await configureSessionEnv(dir, project({ phpVersion: '8.2' }), 42, 'env')).changed).toBe(true)
+    expect((await configureSessionEnv(dir, project(), SESSION)).changed).toBe(true)
+    expect((await configureSessionEnv(dir, project(), SESSION)).changed).toBe(false)
+    expect((await configureSessionEnv(dir, project({ phpVersion: '8.2' }), SESSION)).changed).toBe(true)
+    expect((await configureSessionEnv(dir, project({ phpVersion: '8.2', devServer: 'npm run dev', previewPort: 3000 }), SESSION)).changed).toBe(true)
+    expect((await configureSessionEnv(dir, project({ phpVersion: '8.2', devServer: 'npm run dev', previewPort: 3000 }), SESSION)).changed).toBe(false)
+    expect((await configureSessionEnv(dir, project({ phpVersion: '8.2' }), SESSION)).changed).toBe(true)
   })
 })
 

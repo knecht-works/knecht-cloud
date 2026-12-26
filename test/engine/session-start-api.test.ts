@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
-import { makeProject, makeSession, sessionObjectOf } from '../helpers/db'
+import { makeProject, makeRun, makeSession, sessionObjectOf } from '../helpers/db'
 import { dispatcher } from '../helpers/fakes/dispatcher'
 
 vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
@@ -43,8 +43,12 @@ describe('POST /api/projects/:id/sessions', () => {
 
 describe('POST /api/sessions/:id/preview', () => {
   it('refuses a session that already has a preview', async () => {
-    const session = makeSession(makeProject(), { envState: 'up', tier: 'preview' })
-    expect((await addPreview(session.id)).status).toBe(409)
+    const project = makeProject()
+    const session = makeSession(project, { envState: 'up', tier: 'preview' })
+    makeRun(project, [], { sessionId: session.id, status: 'success' })
+    const res = await addPreview(session.id)
+    expect(res.status).toBe(409)
+    expect(res.json).toMatchObject({ statusMessage: 'This session already has a preview.' })
   })
 
   it('refuses an unknown session', async () => {

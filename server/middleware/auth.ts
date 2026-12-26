@@ -1,9 +1,8 @@
 import { INTEGRATIONS } from '#server/integrations'
-import { sessionMember } from '#server/utils/member-session'
-import { defineEventHandler, getRequestHeader, createError } from 'h3'
+import { requireMember, sessionMember } from '#server/utils/member-session'
+import { defineEventHandler, getRequestHeader } from 'h3'
 import { isPreviewHost } from '#shared/utils/preview-host'
-import { isForeignOrigin } from '#server/utils/origin'
-import { requireUserSession, clearUserSession } from '#imports'
+import { refuseForeignWrite } from '#server/utils/origin'
 
 export default defineEventHandler(async (event) => {
   // The router matches the percent-decoded path, so the gate must classify that
@@ -15,19 +14,18 @@ export default defineEventHandler(async (event) => {
 
   if (!pathname.startsWith('/api/')) return
 
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(event.method) && isForeignOrigin(getRequestHeader(event, 'origin'), event.node.req.headers.host ?? '')) {
-    throw createError({ statusCode: 403, statusMessage: 'Cross-origin request refused' })
-  }
+  refuseForeignWrite(event)
 
-  if (pathname.startsWith('/api/_auth/')) return
+  if (pathname.startsWith('/api/_auth/')) {
+    // The app takes this answer for who is logged in, so a login that no longer counts must not show up in it.
+    if (event.method === 'GET' && !await sessionMember(getRequestHeader(event, 'cookie'))) return {}
+    return
+  }
 
   if (pathname.startsWith('/api/_setup/')) return
 
   if (INTEGRATIONS.some(i => pathname === `/api/${i.id}/webhook`)) return
 
   // Re-checked per request so removing a member or changing the password revokes access immediately.
-  if (!sessionMember(await requireUserSession(event))) {
-    await clearUserSession(event)
-    throw createError({ statusCode: 401, statusMessage: 'Membership revoked' })
-  }
+  await requireMember(event)
 })

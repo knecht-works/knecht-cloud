@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq, inArray } from 'drizzle-orm'
@@ -16,14 +17,18 @@ import { remoteWithMain } from '../helpers/git-remote'
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/workspace').then(m => m.module(importOriginal)))
 vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
-const dbVolumes = vi.hoisted(() => ({ restored: [] as string[], cloned: [] as string[], base: null as { volume: string, database: string } | null }))
+const dbVolumes = vi.hoisted(() => ({ restored: [] as string[], cloned: [] as string[], removed: [] as number[], base: null as { volume: string, database: string } | null, whileBuilding: null as (() => void) | null }))
 vi.mock('#server/daemon/db-base', async importOriginal => ({
   ...await importOriginal<typeof import('#server/daemon/db-base')>(),
   archiveDbVolume: async () => {},
+  removeDbVolumes: async (sessionId: number) => {
+    dbVolumes.removed.push(sessionId)
+  },
   cloneDbBase: async (_sessionId: number, base: { volume: string }) => {
     dbVolumes.cloned.push(base.volume)
   },
   sessionDbBase: async () => {
+    dbVolumes.whileBuilding?.()
     if (!dbVolumes.base) throw new Error('Dump import failed: boom')
     return dbVolumes.base
   },
@@ -52,7 +57,7 @@ vi.mock('#server/git', async () => {
 })
 
 const { db, schema } = await import('#server/db')
-const { archiveEnv, archiveExpiresAt, archiveStaleEnvs, bootEnv, deleteEnv, envTransition, reapExpiredArchives, rebootEnv, rehydrateEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview, stopEnv } = await import('#server/daemon/envs')
+const { archiveEnv, archiveExpiresAt, archiveStaleEnvs, bootEnv, deleteEnv, envTransition, reapExpiredArchives, dropPreview, rebootEnv, rehydrateEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview, stopEnv } = await import('#server/daemon/envs')
 const { cancelOperation, inMailbox, OperationCancelled, SessionGone } = await import('#server/daemon/session-env')
 const { sessionArchiveDir, sessionCheckoutDir } = await import('#server/utils/storage')
 const { updateSettings } = await import('#server/utils/settings')
@@ -67,7 +72,9 @@ function freshSession(project: Project) {
 beforeEach(() => {
   dbVolumes.restored.length = 0
   dbVolumes.cloned.length = 0
+  dbVolumes.removed.length = 0
   dbVolumes.base = null
+  dbVolumes.whileBuilding = null
   waitForDevServer.mockReset()
   devServerOutput.mockReset()
   webContainerFailure.mockReset()
@@ -236,11 +243,11 @@ describe('a dead web container', () => {
 })
 
 describe('ddev-start action', () => {
-  function bootStep(project: Project, sessionId: number, signal: AbortSignal, log: (text: string) => void = () => {}) {
+  function bootStep(project: Project, sessionId: number, signal: AbortSignal, log: (text: string) => void = () => {}, checkoutDir = mkdtempSync(join(tmpdir(), 'knecht-checkout-'))) {
     const rt = {
       sessionId,
       project,
-      checkoutDir: '/nonexistent',
+      checkoutDir,
       log,
       signal,
       sandbox: { ensureUp: async () => {} },
@@ -291,7 +298,7 @@ describe('ddev-start action', () => {
     const rt = {
       sessionId: session.id,
       project,
-      checkoutDir: '/nonexistent',
+      checkoutDir: mkdtempSync(join(tmpdir(), 'knecht-checkout-')),
       log: () => {},
       signal: new AbortController().signal,
       sandbox: { ensureUp: async () => {} },
@@ -305,7 +312,7 @@ describe('ddev-start action', () => {
 
   it('copies the project\'s base into a session of a project with a dump', async () => {
     dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
-    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz', database: 'mariadb:11.8' })
     const session = freshSession(project)
     await bootStep(project, session.id, new AbortController().signal)
     expect(dbVolumes.cloned).toEqual(['knecht-base-1'])
@@ -313,10 +320,53 @@ describe('ddev-start action', () => {
   })
 
   it('fails the boot with the import\'s error instead of importing the dump itself', async () => {
-    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz', database: 'mariadb:11.8' })
     const session = freshSession(project)
     await expect(bootStep(project, session.id, new AbortController().signal)).rejects.toThrow('Dump import failed: boom')
     expect(sandbox.ops(session.id)).not.toContain('start')
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'code' })
+  })
+
+  it('boots on the knecht.yaml the checkout holds at that moment, over the project\'s settings', async () => {
+    const project = makeProject({ bootCommands: 'npm ci' })
+    const session = makeSession(project, { envState: 'up', urlMode: 'env' })
+    workspace.running.add(session.id)
+    const dir = mkdtempSync(join(tmpdir(), 'knecht-checkout-'))
+    writeFileSync(join(dir, 'knecht.yaml'), 'bootCommands:\n  - composer install\ndevServer:\n  command: npm run dev\n  port: 5173\nbaseUrls: database\n')
+    const log: string[] = []
+
+    await bootStep(project, session.id, new AbortController().signal, text => log.push(text), dir)
+
+    expect(sandbox.commands(session.id)).toContain('bash -lc composer install')
+    expect(sandbox.commands(session.id)).not.toContain('bash -lc npm ci')
+    expect(log.join('')).toContain('Boot commands (knecht.yaml):')
+    expect(waitForDevServer).toHaveBeenCalledWith(session.id, 5173, expect.anything())
+    expect(getSessionRow(session.id)).toMatchObject({ tier: 'preview', previewPort: 5173, urlMode: 'rewrite' })
+  })
+
+  it('leaves a booted session on its URL mode when the knecht.yaml changes it', async () => {
+    const project = makeProject()
+    const session = makeSession(project, { envState: 'up', tier: 'preview', urlMode: 'env' })
+    const dir = mkdtempSync(join(tmpdir(), 'knecht-checkout-'))
+    writeFileSync(join(dir, 'knecht.yaml'), 'baseUrls: database\n')
+
+    await bootStep(project, session.id, new AbortController().signal, () => {}, dir)
+
+    expect(getSessionRow(session.id)?.urlMode).toBe('env')
+  })
+
+  it('refuses to boot on a broken knecht.yaml, names what is wrong and leaves the session as it was', async () => {
+    const project = makeProject({ bootCommands: 'npm ci' })
+    const session = makeSession(project, { envState: 'up' })
+    workspace.running.add(session.id)
+    const dir = mkdtempSync(join(tmpdir(), 'knecht-checkout-'))
+    writeFileSync(join(dir, 'knecht.yaml'), 'bootcommands:\n  - composer install\n')
+
+    await expect(bootStep(project, session.id, new AbortController().signal, () => {}, dir))
+      .rejects.toThrow('knecht.yaml: Unrecognized key: "bootcommands"')
+
+    expect(sandbox.ops(session.id)).not.toContain('start')
+    expect(workspace.running.has(session.id)).toBe(true)
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'code' })
   })
 
@@ -336,6 +386,56 @@ describe('ddev-start action', () => {
     await ddevStartAction.run({ type: 'ddev-start' }, rt)
     expect(revived).toBe(1)
     expect(sandbox.ops(session.id)).not.toContain('start')
+  })
+})
+
+describe('dropPreview', () => {
+  function runningPreview(project: Project) {
+    const session = makeSession(project, { previewPort: 3000 })
+    db.update(schema.sessions).set({ envState: 'up', tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
+    sandbox.stacks.set(session.id, 'running')
+    return session
+  }
+
+  it('drops the preview with its database, so the next start boots it fully from the dump', async () => {
+    dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz', bootCommands: 'composer install' })
+    const session = runningPreview(project)
+    const run = makeRun(project, [], { sessionId: session.id, status: 'success' })
+    db.insert(schema.runSteps).values({ runId: run.id, stepIndex: 0, stepId: 'boot', type: 'ddev-start', origin: 'workflow', params: { commands: 'npm ci' }, status: 'success' }).run()
+    // Left behind by an earlier archive and restore.
+    mkdirSync(sessionArchiveDir(session.id), { recursive: true })
+    writeFileSync(join(sessionArchiveDir(session.id), 'db-mariadb.tar.gz'), '')
+    await dropPreview(session.id, () => {})
+    expect(dbVolumes.removed).toEqual([session.id])
+    expect(sandbox.isRunning(session.id)).toBe(false)
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'stopped', tier: 'code', wakeOnVisit: false })
+
+    await reviveEnv(session.id)
+    expect(dbVolumes.cloned).toEqual(['knecht-base-1'])
+    expect(dbVolumes.restored).toEqual([])
+    expect(sandbox.commands(session.id).filter(c => c === 'bash -lc composer install' || c === 'bash -lc npm ci')).toEqual(['bash -lc composer install', 'bash -lc npm ci'])
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview' })
+  })
+
+  it('leaves the running preview and its database as they were when it is cancelled while the dump imports', async () => {
+    dbVolumes.base = { volume: 'knecht-base-1', database: 'mariadb:11.8' }
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
+    const session = runningPreview(project)
+    dbVolumes.whileBuilding = () => expect(cancelOperation(session.id)).toBe(true)
+    await expect(dropPreview(session.id, () => {})).rejects.toBeInstanceOf(OperationCancelled)
+    expect(dbVolumes.removed).toEqual([])
+    expect(sandbox.isRunning(session.id)).toBe(true)
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview', envOperation: null })
+  })
+
+  it('leaves the running preview and its database as they were when the base is not ready', async () => {
+    const project = makeProject({ dbDumpPath: '/uploads/project.sql.gz' })
+    const session = runningPreview(project)
+    await expect(dropPreview(session.id, () => {})).rejects.toThrow('Dump import failed: boom')
+    expect(dbVolumes.removed).toEqual([])
+    expect(sandbox.isRunning(session.id)).toBe(true)
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview' })
   })
 })
 
@@ -361,6 +461,16 @@ describe('reviveEnv', () => {
     await reviveEnv(session.id)
     expect(sandbox.isRunning(session.id)).toBe(true)
     expect(workspace.running.has(session.id)).toBe(false)
+    expectInOrder(sandbox.commands(session.id), ['bash -lc pnpm install', 'bash -lc pnpm run build'])
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview' })
+  })
+
+  it('boots a lost preview on the settings when its knecht.yaml is broken', async () => {
+    const session = sessionThatBooted('stopped')
+    const dir = sessionCheckoutDir(session.id)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'knecht.yaml'), 'bootcommands:\n  - composer install\n')
+    await reviveEnv(session.id)
     expectInOrder(sandbox.commands(session.id), ['bash -lc pnpm install', 'bash -lc pnpm run build'])
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview' })
   })
@@ -404,6 +514,34 @@ describe('cancelling an environment operation', () => {
     await expect(rebootEnv(session.id)).rejects.toBeInstanceOf(OperationCancelled)
     expect(sandbox.stacks.get(session.id)).toBe('stopped')
     expect(getSessionRow(session.id)).toMatchObject({ envState: 'stopped', envOperation: null })
+  })
+
+  it('leaves a preview stopped, not up without a stack and not woken by the next visit, when its reboot fails', async () => {
+    for (const envState of ['up', 'stopped'] as const) {
+      const session = makeSession(makeProject(), { envState, tier: 'preview', wakeOnVisit: true })
+      if (envState === 'up') sandbox.stacks.set(session.id, 'running')
+      sandbox.around = async (event, apply) => {
+        if (event.op === 'start') throw new Error('ddev start exited with code 1')
+        return apply()
+      }
+      await expect(rebootEnv(session.id)).rejects.toThrow('ddev start exited with code 1')
+      expect(sandbox.isRunning(session.id)).toBe(false)
+      expect(getSessionRow(session.id)).toMatchObject({ envState: 'stopped', tier: 'preview', wakeOnVisit: false })
+    }
+  })
+
+  it('stops a reboot when its caller cancels, like a cancel from the dashboard', async () => {
+    const session = makeSession(makeProject(), { envState: 'up', tier: 'preview' })
+    sandbox.stacks.set(session.id, 'running')
+    const caller = new AbortController()
+    sandbox.around = async (event, apply) => {
+      const result = await apply()
+      if (event.op === 'start') caller.abort()
+      return result
+    }
+    await expect(rebootEnv(session.id, () => {}, caller.signal)).rejects.toThrow()
+    expect(sandbox.stacks.get(session.id)).toBe('stopped')
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'stopped', envOperation: null, wakeOnVisit: true })
   })
 
   it('cancels nothing that cannot be rolled back', async () => {
@@ -518,6 +656,42 @@ describe('archive and restore', () => {
     expect(readFileSync(join(dir, '.knecht', 'state.json'), 'utf8')).toBe('{}')
     expect(existsSync(join(dir, 'vendor'))).toBe(false)
     expect(git(dir, '-c', 'core.fsmonitor=false', 'rev-parse', 'HEAD')).toBe(head)
+  })
+
+  it('serves others while a big checkout is removed, and a restore asked for meanwhile waits for it', async () => {
+    const { session, dir } = stoppedCheckout('/vendor\n/node_modules\n')
+    const packages = 150
+    for (let p = 0; p < packages; p++) {
+      const pkg = join(dir, 'node_modules', `p${p}`)
+      mkdirSync(pkg, { recursive: true })
+      for (let f = 0; f < 30; f++) writeFileSync(join(pkg, `${f}.js`), '')
+    }
+    const archived = archiveEnv(session.id)
+    // Only reachable while the removal runs outside the event loop.
+    await vi.waitFor(() => {
+      const left = readdirSync(join(dir, 'node_modules')).length
+      expect(left).toBeGreaterThan(0)
+      expect(left).toBeLessThan(packages)
+    }, { interval: 1, timeout: 20_000 })
+    const restored = reviveEnv(session.id)
+    await archived
+    await restored
+    expect(getSessionRow(session.id).envState).toBe('up')
+    expect(readFileSync(join(dir, 'tracked.txt'), 'utf8')).toBe('v1\n')
+    expect(existsSync(join(dir, 'node_modules'))).toBe(false)
+  })
+
+  it('restores a preview on the settings when its knecht.yaml is broken', async () => {
+    const project = makeProject({ bootCommands: 'pnpm install' })
+    const { session, dir } = stoppedCheckout('/vendor\n', project)
+    db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, session.id)).run()
+    const run = makeRun(project, [{ type: 'ddev-start' }], { sessionId: session.id })
+    db.insert(schema.runSteps).values({ runId: run.id, stepIndex: 0, stepId: 'boot', type: 'ddev-start', status: 'success', params: {} }).run()
+    writeFileSync(join(dir, 'knecht.yaml'), 'bootcommands:\n  - composer install\n')
+    await archiveEnv(session.id)
+    await rehydrateEnv(session.id)
+    expect(sandbox.commands(session.id)).toContain('bash -lc pnpm install')
+    expect(getSessionRow(session.id)).toMatchObject({ envState: 'up', tier: 'preview' })
   })
 
   it('keeps a vendor folder that git tracks even when .gitignore lists it', async () => {

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { createError, getHeader, readRawBody, type H3Event } from 'h3'
 import type { Integration } from '#server/integrations'
 import { onDefaultBranchPush } from '#server/utils/security'
+import { refreshFramework } from '#server/utils/framework'
 import { integrationRole, isTrackerId } from '#shared/utils/integrations'
 import { handleMention } from '#server/utils/mentions'
 import { stopEnvIfDone, syncObjectStatus } from '#server/utils/sessions'
@@ -14,7 +15,7 @@ import { dataDir } from '#server/utils/storage'
 
 // No session gate: the integration authenticates the delivery with its signature over the raw body.
 export async function handleWebhook(integration: Integration, event: H3Event) {
-  if (!integration.isConfigured()) {
+  if (!integration.receivesEvents()) {
     throw createError({ statusCode: 404, statusMessage: `${integration.id} webhook not configured` })
   }
 
@@ -49,7 +50,10 @@ export async function handleWebhook(integration: Integration, event: H3Event) {
     console.log(`${integration.id} webhook: ${delivery.summary} from ${project.fullName} → ${outcome}`)
   }
 
-  if (delivery.pushed && delivery.pushed === project.defaultBranch) onDefaultBranchPush(project)
+  if (delivery.pushed && delivery.pushed === project.defaultBranch) {
+    onDefaultBranchPush(project)
+    refreshFramework(project).catch(() => {})
+  }
 
   const synced = delivery.statusChange && syncObjectStatus(project.id, delivery.statusChange.object, delivery.statusChange.status)
 

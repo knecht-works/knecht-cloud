@@ -7,12 +7,16 @@ LIB=/usr/local/lib/knecht-bridge-lib
 [ -f "$LIB" ] || { echo "knecht-logs is not available: bridge lib not mounted" >&2; exit 1; }
 . "$LIB"
 
-usage() {
+help() {
   cat <<'EOF2'
 usage: knecht-logs [<source>] [--lines <n>|all]
   <source>  web (default, includes the dev server), db or another service, boot (the last boot)
   --lines   lines from the end, default 200
 EOF2
+}
+
+usage() {
+  help >&2
   exit 2
 }
 
@@ -20,7 +24,7 @@ source_name=""
 lines=200
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h | --help) usage ;;
+    -h | --help) help; exit 0 ;;
     # --tail and -s are what `ddev logs` takes: the ddev shim passes its arguments on.
     -n | --lines | --tail)
       [ $# -ge 2 ] || usage
@@ -50,9 +54,6 @@ case "$lines" in
   *) lines=$((10#$lines)) ;;
 esac
 
-[ -n "${KNECHT_BRIDGE_URL:-}" ] && [ -n "${KNECHT_BRIDGE_TOKEN:-}" ] && [ -n "${KNECHT_RUN_ID:-}" ] || {
-  echo "knecht-logs is not available in this run (bridge not configured)" >&2
-  exit 1
-}
+require_bridge knecht-logs
 
 bridge_post "{\"op\":\"logs\",\"source\":$(json_escape "${source_name:-web}"),\"lines\":$lines}"

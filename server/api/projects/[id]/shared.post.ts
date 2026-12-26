@@ -1,18 +1,19 @@
-import { createWriteStream, mkdirSync, rmSync } from 'node:fs'
+import { createWriteStream, mkdirSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { openPromise as openZip, type Entry, type ZipFile } from 'yauzl'
 import { rebootEnv } from '#server/daemon/envs'
-import { sessionHasActiveWork } from '#server/utils/sessions'
 import { mountPresent, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
 import { sessionContainer } from '#server/daemon/session-sandbox'
 import { workspaceRunning } from '#server/daemon/workspace'
 import { requireProject } from '#server/stores/projects'
-import { listSessionsInEnvState } from '#server/stores/sessions'
+import { listSessionsInEnvState, sessionHasActiveWork } from '#server/stores/sessions'
 import { dataDir, normalizeSharedFolder, projectSharedDir, sanitizeFilename } from '#server/utils/storage'
 import { receiveUpload } from '#server/utils/upload'
 import { defineEventHandler, getQuery, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
+import { projectEnv } from '#shared/utils/env-spec'
 
 function sharedEntryPath(entry: Entry): string | null {
   if (entry.fileName.endsWith('/')) return null
@@ -87,7 +88,7 @@ export default defineEventHandler(async (event) => {
   if (!target) {
     throw createError({ statusCode: 400, statusMessage: 'Zip file and target folder required' })
   }
-  if (!project.sharedFolders.includes(target)) {
+  if (!projectEnv(project).sharedFolders.value.includes(target)) {
     throw createError({ statusCode: 400, statusMessage: 'Folder is not configured as shared' })
   }
 
@@ -99,7 +100,7 @@ export default defineEventHandler(async (event) => {
     written = await unpackSharedZip(zipPath, dir)
   }
   finally {
-    rmSync(zipPath, { force: true })
+    await rm(zipPath, { force: true })
   }
 
   // The bind mount is declared at boot, so envs that were up before the folder existed lack it.

@@ -5,17 +5,16 @@ import { createApp, toNodeListener } from 'h3'
 import { callRoute } from '../helpers/routes'
 import { getSessionRow, makeProject, makeSession } from '../helpers/db'
 import type { Project } from '#server/db/schema'
+import { cookieValue } from '#server/utils/cookies'
+import { signIn } from '../helpers/login'
 import { envs } from '../helpers/fakes/envs'
 import { sandbox } from '../helpers/fakes/sandbox'
 
 vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
-const userSession = vi.hoisted(() => ({ current: {} as { user?: { id: number }, sessionVersion?: number } }))
-vi.mock('#imports', () => ({ getUserSession: async () => userSession.current, clearUserSession: async () => {} }))
-
-const { proxyRunPreview } = await import('#server/utils/preview-proxy')
-const { cookieValue, shareSession, shareToken } = await import('#server/utils/preview-share')
+const preview = (await import('#server/middleware/preview')).default
+const { shareSession, shareToken } = await import('#server/utils/preview-share')
 const { updateSettings } = await import('#server/utils/settings')
 const share = (await import('#server/api/sessions/[id]/share.post')).default
 const { deleteSession } = await import('#server/stores/sessions')
@@ -26,15 +25,15 @@ beforeEach(() => {
 
 afterEach(() => {
   updateSettings({ previewAccess: 'login', shareLinkHours: 24, idleStopMinutes: 1440, previewRetentionDays: 7 })
-  userSession.current = {}
 })
 
 function previewSession(project: Project = makeProject(), envState: 'up' | 'stopped' = 'up') {
   return makeSession(project, { envState, tier: 'preview', previewHosts: ['site.ddev.site'] })
 }
 
-async function visit(sessionId: number, opts: { path?: string, shareCookie?: string, headers?: Record<string, string> } = {}) {
-  const app = createApp().use(event => proxyRunPreview(event, sessionId, undefined, false, opts.shareCookie))
+async function visit(sessionId: number, opts: { path?: string, shareCookie?: string, login?: string, headers?: Record<string, string> } = {}) {
+  const app = createApp().use(preview)
+  const cookie = [opts.shareCookie && `knecht-share-${sessionId}=${opts.shareCookie}`, opts.login].filter(Boolean).join('; ')
   const server = createServer(toNodeListener(app))
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   try {
@@ -44,7 +43,7 @@ async function visit(sessionId: number, opts: { path?: string, shareCookie?: str
         host: '127.0.0.1',
         port,
         path: opts.path ?? '/',
-        headers: { host: `${sessionId}.preview.knecht.test`, accept: 'text/html', ...opts.headers },
+        headers: { host: `${sessionId}.preview.knecht.test`, accept: 'text/html', cookie, ...opts.headers },
       }, (res) => {
         let body = ''
         res.on('data', c => body += c)
@@ -128,22 +127,20 @@ describe('preview access', () => {
       db.update(schema.sessions).set({ wakeOnVisit: false }).where(eq(schema.sessions.id, session.id)).run()
       return session
     }
-    const member = db.insert(schema.members).values({ login: `stopper-${Date.now()}` }).returning().get()
-    userSession.current = { user: { id: member.id }, sessionVersion: member.sessionVersion }
     const opened = { headers: { 'sec-fetch-dest': 'document' } }
+    const asMember = { ...opened, login: (await signIn()).cookie }
 
     const own = stoppedByHand()
-    const res = await visit(own.id, opened)
+    const res = await visit(own.id, asMember)
     expect(res.body).toContain('was stopped')
     expect(envs.sessions('revive')).toEqual([])
 
     const linked = stoppedByHand()
     const { token } = shareSession(linked.id, { shareLinkHours: null })
-    await visit(linked.id, { ...opened, path: `/?knecht-share=${token}` })
+    await visit(linked.id, { ...asMember, path: `/?knecht-share=${token}` })
     expect(getSessionRow(linked.id).wakeOnVisit).toBe(true)
-    expect((await visit(linked.id, opened)).body).toContain('starting now')
+    expect((await visit(linked.id, asMember)).body).toContain('starting now')
 
-    userSession.current = {}
     const guested = stoppedByHand()
     shareSession(guested.id, { shareLinkHours: null })
     expect((await visit(guested.id, { ...opened, shareCookie: shareToken(guested.id) })).body).toContain('starting now')

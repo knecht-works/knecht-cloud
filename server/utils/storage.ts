@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { close, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { execa } from 'execa'
 
 export function dataDir(): string {
   return resolve(process.env.KNECHT_DATA_DIR || '.data')
@@ -40,7 +41,39 @@ export function partialArchive(dir: string, name: string): string {
 export function removePartialArchives(dir: string): void {
   if (!existsSync(dir)) return
   for (const name of readdirSync(dir)) {
-    if (name.endsWith('.partial')) rmSync(join(dir, name), { force: true })
+    if (name.endsWith('.partial')) removeFile(join(dir, name))
+  }
+}
+
+// A child process: node's own removal of tens of thousands of files keeps every other request waiting.
+export async function removeTree(path: string): Promise<void> {
+  const result = await execa('rm', ['-rf', '--', path], { reject: false })
+  // rm names every file it could not remove, which can be thousands of lines.
+  if (result.failed) throw new Error(result.stderr.split('\n')[0] || result.shortMessage)
+}
+
+export function removeFile(path: string): void {
+  freeLater(path, () => rmSync(path, { force: true }))
+}
+
+export function replaceFile(from: string, to: string): void {
+  freeLater(to, () => renameSync(from, to))
+}
+
+// Freeing a file of a gigabyte takes a while: held open, it is only freed by the close, on a worker thread.
+function freeLater(path: string, unlink: () => void): void {
+  let old: number | undefined
+  try {
+    old = openSync(path, 'r')
+  }
+  catch {
+    // Missing or unreadable: the unlink decides.
+  }
+  try {
+    unlink()
+  }
+  finally {
+    if (old !== undefined) close(old, () => {})
   }
 }
 
@@ -60,7 +93,9 @@ export function projectSharedDir(projectId: number): string {
 
 export function normalizeSharedFolder(path: string): string | null {
   const trimmed = path.trim().replace(/\\/g, '/')
-  if (!trimmed || trimmed.startsWith('/') || /^[a-zA-Z]:/.test(trimmed)) return null
+  // It ends up in a compose volume, where `:` separates and `$` reads the host's environment.
+  if (/[:$\p{Cc}]/u.test(trimmed)) return null
+  if (!trimmed || trimmed.startsWith('/')) return null
   const parts = trimmed.split('/').filter(p => p && p !== '.')
   if (!parts.length || parts.includes('..')) return null
   if (['.git', '.ddev', '.knecht'].includes(parts[0]!)) return null

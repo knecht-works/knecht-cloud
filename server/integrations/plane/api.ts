@@ -1,4 +1,4 @@
-import { ofetch } from 'ofetch'
+import { ofetch, type FetchError } from 'ofetch'
 import { createVendorCache, createVendorFetch } from '#server/integrations/vendor-fetch'
 import { planeCredentials } from '#server/integrations/plane/credentials'
 
@@ -25,11 +25,11 @@ function workspacePath(path: string, auth?: PlaneAuth): string {
   return `/workspaces/${encodeURIComponent(slug)}${path}`
 }
 
-async function listAll<T>(path: string): Promise<T[]> {
+async function listAll<T>(path: string, query = 'per_page=100'): Promise<T[]> {
   const items: T[] = []
   let cursor: string | undefined
   do {
-    const res = await planeFetch<{ results?: T[], next_cursor?: string, next_page_results?: boolean }>(`${path}?per_page=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
+    const res = await planeFetch<{ results?: T[], next_cursor?: string, next_page_results?: boolean }>(`${path}?${query}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
     items.push(...(res.results ?? []))
     cursor = res.next_page_results ? res.next_cursor : undefined
   } while (cursor)
@@ -208,8 +208,16 @@ export interface PlaneWorkItemRef {
   parent?: string | null
 }
 
-export function listPlaneWorkItems(projectId: string): Promise<PlaneWorkItemRef[]> {
-  return listAll<PlaneWorkItemRef>(workspacePath(`/projects/${projectId}/work-items/`))
+export async function listPlaneWorkItems(projectId: string): Promise<PlaneWorkItemRef[]> {
+  const list = (perPage: number) => listAll<PlaneWorkItemRef>(workspacePath(`/projects/${projectId}/work-items/`), `per_page=${perPage}&fields=id,sequence_id,name,parent`)
+  try {
+    return await list(1000)
+  }
+  catch (e) {
+    // Plane documents at most 100 per page, but its open-source versions take 1000.
+    if ((e as FetchError).status !== 400) throw e
+    return list(100)
+  }
 }
 
 export interface PlaneAttachment {

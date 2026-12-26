@@ -1,3 +1,5 @@
+import type { TriggerSource } from './integrations'
+
 // An integration describes its trigger as data. The config schema, the event
 // label and the trigger dialog all derive from it; only the matcher is code.
 
@@ -81,6 +83,11 @@ export function defaultTriggerConfig(form: TriggerFormDef, kind = form[0]!.kind)
     event: e.value ? { type: e.type, values: [e.value.default ?? e.value.options?.[0]?.value ?? ''] } : { type: e.type },
     conditions: def.conditions ?? [],
   }
+}
+
+// A pull request run works on the pull request's head branch.
+export function triggerTakesBranch(source: TriggerSource, config: Record<string, unknown>): boolean {
+  return !(source === 'git' && config.kind === 'pull_request')
 }
 
 // Names the field an issue belongs to, so the dialog shows it there.

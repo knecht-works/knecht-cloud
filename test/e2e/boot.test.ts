@@ -3,7 +3,7 @@ import { previewLabel } from '#shared/utils/preview-host'
 import type { DdevDatabase } from '#shared/utils/env-spec'
 import type { UrlMode } from '#server/daemon/ddev'
 import type { E2eClient, PreviewResponse } from './client'
-import { BASE_URL, connectFixture, expectJson, login, previewFetch } from './client'
+import { BASE_URL, connectFixture, expectJson, login, previewFetch, readLog } from './client'
 
 interface BootFixture {
   repo: string
@@ -309,6 +309,103 @@ for (const fixture of selected) {
       const preview = await previewFetch(sessionId!, { cookie: client.cookie })
       expect(preview.status).toBe(404)
       runId = undefined
+    })
+  })
+}
+
+const REPO_CONFIG_FIXTURE = selected.find(f => f.repo === 'knecht-works/test-no-ddev')
+
+function writesKnechtYaml(name: string, lines: string[]): string {
+  const command = `printf '%s\\n' ${lines.map(line => `'${line}'`).join(' ')} > knecht.yaml`
+  return `
+version: 1
+name: ${name}
+description: Boot on a knecht.yaml the run writes into its checkout.
+steps:
+  - bash:
+      command: ${JSON.stringify(command)}
+  - ddev-start
+`
+}
+
+if (REPO_CONFIG_FIXTURE) {
+  const fixture = REPO_CONFIG_FIXTURE
+
+  describe(`boot of ${fixture.repo} on a knecht.yaml`, () => {
+    let client: E2eClient
+    let projectId: number
+    let ownProject = false
+    const workflowIds: number[] = []
+    const sessionIds: number[] = []
+
+    async function runWorkflow(source: string): Promise<RunRow & { log: string }> {
+      const imported = await expectJson<{ id: number }>(await client.fetch('/api/workflows/import', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ source }),
+      }))
+      workflowIds.push(imported.id)
+      const run = await expectJson<RunRow>(await client.fetch('/api/runs', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, workflowId: imported.id }),
+      }))
+      sessionIds.push(run.sessionId)
+      const finished = await pollUntilFinished(client, run.id, DEFAULT_BOOT_DEADLINE_MS)
+      return { ...finished, log: await readLog(client, run.id) }
+    }
+
+    // A project the suite creates gets no boot commands, dev server or database: the file has to bring them.
+    beforeAll(async () => {
+      client = await login()
+      const connected = await connectFixture(client, fixture.repo)
+      projectId = connected.projectId
+      ownProject = connected.own
+      if (!ownProject) return
+      const patched = await client.fetch(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ envVars: fixture.envVars }),
+      })
+      expect(patched.ok).toBe(true)
+    })
+
+    afterAll(async () => {
+      for (const id of sessionIds) await cleanup(client, `/api/sessions/${id}`)
+      if (ownProject) await cleanup(client, `/api/projects/${projectId}`)
+      for (const id of workflowIds) await cleanup(client, `/api/workflows/${id}`)
+    })
+
+    it('refuses to boot on a file with an unknown key and names it', async () => {
+      const finished = await runWorkflow(writesKnechtYaml('e2e-knecht-yaml-broken', ['bootcommands:', '  - pnpm install']))
+      expect(finished.status).toBe('failed')
+      expect(finished.log).toContain('knecht.yaml: Unrecognized key: "bootcommands"')
+    })
+
+    it('boots on the file the run wrote, database and dev server included', { timeout: DEFAULT_BOOT_DEADLINE_MS + 3 * 60_000 }, async () => {
+      const finished = await runWorkflow(writesKnechtYaml('e2e-knecht-yaml', [
+        'stack:',
+        `  database: ${fixture.database}`,
+        'bootCommands:',
+        `  - ${fixture.bootCommands}`,
+        '  - echo booted-from-knecht-yaml',
+        'devServer:',
+        `  command: ${fixture.devServer}`,
+        `  port: ${fixture.previewPort}`,
+      ]))
+      if (finished.status !== 'success') {
+        throw new Error(`Run ${finished.id} finished '${finished.status}'. Log:\n${finished.log.slice(-4000)}`)
+      }
+      expect(finished.log).toContain('Boot commands (knecht.yaml):')
+      expect(finished.log).toContain('booted-from-knecht-yaml')
+
+      const primary = await previewFetch(finished.sessionId, { cookie: client.cookie })
+      expect(primary.status, previewFailure('primary origin', primary)).toBe(200)
+      const { path, json, expect: expected } = fixture.dbProbe!
+      const written = await previewFetch(finished.sessionId, { path, json, cookie: client.cookie, accept: 'application/json' })
+      expect(written.status, previewFailure(`write to ${path}`, written)).toBeLessThan(300)
+      const read = await previewFetch(finished.sessionId, { path, cookie: client.cookie, accept: 'application/json' })
+      for (const text of expected) expect(read.body.replace(/\s+/g, '')).toContain(text.replace(/\s+/g, ''))
     })
   })
 }

@@ -1,9 +1,7 @@
 import { z } from 'zod'
 import { TRACKER_IDS, TRIGGER_SOURCES } from '#shared/utils/integrations'
-import { isValidCron, nextRun } from '#server/utils/cron'
-import { toSummaries, triggerTakesBranch } from '#server/utils/triggers'
-import { getTriggerSource, scheduleTimezone } from '#server/utils/trigger-sources'
-import type { NewTrigger } from '#server/db/schema'
+import { toSummaries } from '#server/utils/triggers'
+import { validTrigger } from '#server/utils/trigger-input'
 import { requireWorkflowRow } from '#server/stores/workflows'
 import { requireTrigger, updateTrigger } from '#server/stores/triggers'
 import { defineEventHandler, readBody, createError } from 'h3'
@@ -31,60 +29,29 @@ export default defineEventHandler(async (event) => {
 
   const row = requireTrigger(id)
 
-  const patch: Partial<NewTrigger> = { updatedAt: new Date() }
-  if (data.workflowId !== undefined) {
-    requireWorkflowRow(data.workflowId)
-    patch.workflowId = data.workflowId
-  }
-  if (data.projectIds !== undefined) patch.projectIds = data.projectIds
-  if (data.active !== undefined) patch.active = data.active
-
-  const nextSource = data.source ?? row.source
-  const nextIntegration = data.integration !== undefined ? data.integration : data.source === undefined ? row.integration : null
-  if ((nextSource === 'tracker') !== !!nextIntegration) {
-    throw createError({ statusCode: 400, statusMessage: nextIntegration ? `${nextSource} triggers take no integration` : 'Pick the issue tracker' })
-  }
-  patch.source = nextSource
-  patch.integration = nextIntegration
-  const def = getTriggerSource(nextSource, nextIntegration)
-  if (!def) {
-    throw createError({ statusCode: 400, statusMessage: `${nextIntegration ?? nextSource} triggers are not available` })
+  // Pausing works for a trigger that is no longer valid too, for example after its project was unlinked.
+  if (data.active === false && Object.keys(data).length === 1) {
+    return toSummaries([updateTrigger(id, { updatedAt: new Date(), active: false, nextFireAt: null })!])[0]
   }
 
-  // A switched source starts from an empty config: the old one belongs to another schema.
-  const unchanged = nextSource === row.source && nextIntegration === row.integration
-  const config = def.configSchema.safeParse(data.config ?? (unchanged ? row.config : {}))
-  if (!config.success) {
-    throw createError({ statusCode: 400, statusMessage: config.error.issues[0]?.message ?? 'Invalid trigger config' })
-  }
-  patch.config = config.data
+  if (data.workflowId !== undefined) requireWorkflowRow(data.workflowId)
 
-  const branch = data.branch !== undefined ? data.branch : row.branch
-  if (branch && !triggerTakesBranch(nextSource, config.data)) {
-    throw createError({ statusCode: 400, statusMessage: 'A pull request trigger works on the pull request branch' })
-  }
-  patch.branch = branch
-
-  const projectError = def.validateProjects?.(patch.projectIds ?? row.projectIds)
-  if (projectError) {
-    throw createError({ statusCode: 400, statusMessage: projectError })
-  }
-
-  if (nextSource === 'schedule') {
-    const cron = data.cron ?? row.cron
-    const tz = scheduleTimezone(config.data)
-    if (!cron || !isValidCron(cron, tz)) {
-      throw createError({ statusCode: 400, statusMessage: 'Invalid cron expression' })
-    }
-    patch.cron = cron
-    const active = patch.active ?? row.active
-    patch.nextFireAt = active ? nextRun(cron, new Date(), tz) : null
-  }
-  else {
-    patch.cron = null
-    patch.nextFireAt = null
-  }
-
-  const updated = updateTrigger(id, patch)!
+  const source = data.source ?? row.source
+  const integration = data.integration !== undefined ? data.integration : data.source === undefined ? row.integration : null
+  const sameSource = source === row.source && integration === row.integration
+  const updated = updateTrigger(id, {
+    updatedAt: new Date(),
+    workflowId: data.workflowId ?? row.workflowId,
+    ...validTrigger({
+      source,
+      integration,
+      projectIds: data.projectIds ?? row.projectIds,
+      // A switched source starts from an empty config: the old one belongs to another schema.
+      config: data.config ?? (sameSource ? row.config : {}),
+      branch: data.branch !== undefined ? data.branch : row.branch,
+      active: data.active ?? row.active,
+      cron: data.cron ?? row.cron,
+    }),
+  })!
   return toSummaries([updated])[0]
 })

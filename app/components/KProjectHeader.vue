@@ -1,31 +1,25 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useProject } from '~/composables/useProjects'
 import { frameworkMeta } from '~/utils/dashboard'
 import KPageHeader from '~/components/KPageHeader.vue'
 import KSectionTitle from '~/components/KSectionTitle.vue'
 import KStartSessionModal from '~/components/KStartSessionModal.vue'
 import { UButton, UIcon, UTooltip } from '#components'
 
-const props = defineProps<{
-  project: {
-    id: number
-    fullName: string
-    defaultBranch: string
-    repoUrl: string
-    framework?: string | null
-    favicon?: string | null
-  }
-}>()
+const props = defineProps<{ projectId: number }>()
 
 const emit = defineEmits<{ runStarted: [runId: number] }>()
 
 const startOpen = ref(false)
 
-const fw = computed(() => frameworkMeta(props.project.framework))
-const repoName = computed(() => props.project.fullName.split('/').pop() ?? 'Project')
+const { data: project } = await useProject(props.projectId)
+
+const fw = computed(() => frameworkMeta(project.value?.framework))
+const repoName = computed(() => project.value?.fullName.split('/').pop() ?? 'Project')
 
 const sections = computed(() => {
-  const base = `/projects/${props.project.id}`
+  const base = `/projects/${props.projectId}`
   return [
     { label: 'Sessions', icon: 'i-lucide-messages-square', to: `${base}/sessions` },
     { label: 'Health', icon: 'i-lucide-heart-pulse', to: `${base}/health` },
@@ -35,7 +29,7 @@ const sections = computed(() => {
 </script>
 
 <template>
-  <div>
+  <div v-if="project">
     <KPageHeader
       icon="i-lucide-box"
       :icon-color="fw.color"

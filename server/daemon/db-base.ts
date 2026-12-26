@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -7,13 +7,13 @@ import { execa } from 'execa'
 import { stringify } from 'yaml'
 import { openPromise as openZip } from 'yauzl'
 import type { DbBase, DbBuild, DbBuildSource, DbBuildStep, Project } from '#server/db/schema'
-import { projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
+import { projectEnv } from '#shared/utils/env-spec'
 import { gitProvider } from '#server/git'
 import { advanceProjectDbBuild, getProject, listRunningDbBuilds, setProjectDbState, setProjectDump } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
 import { ddevErrorLine } from '#server/utils/ddev-error'
 import { dumpFormat, dumpRejection, zipSqlEntry } from '#server/utils/dump'
-import { dataDir, partialArchive, projectDumpDir, sessionArchiveDir, sessionSandboxName } from '#server/utils/storage'
+import { dataDir, partialArchive, projectDumpDir, removeFile, removeTree, replaceFile, sessionArchiveDir, sessionSandboxName } from '#server/utils/storage'
 import { freeHostPorts, readDdevConfig } from '#server/daemon/ddev'
 import { DDEV_ENV, ddevDefaultDatabase, ddevWebImage } from '#server/daemon/sandbox'
 import { inMailbox } from '#server/daemon/session-env'
@@ -86,7 +86,7 @@ async function databaseKey(type: string | null, version: string | null): Promise
 }
 
 async function projectDatabase(project: Project): Promise<string | null> {
-  const env = resolveEnv(projectDetectedEnv(project.ddevEnv), project)
+  const env = projectEnv(project)
   if (!env.hasDb.value) return null
   if (env.source === 'generated') return env.database.value
   return databaseKey(project.ddevEnv?.dbType ?? null, project.ddevEnv?.dbVersion ?? null)
@@ -94,7 +94,7 @@ async function projectDatabase(project: Project): Promise<string | null> {
 
 // Without ddev's default, which is never PostgreSQL: an upload is checked where ddev may not have started yet.
 export function projectUsesPostgres(project: Project): boolean {
-  const env = resolveEnv(projectDetectedEnv(project.ddevEnv), project)
+  const env = projectEnv(project)
   const type = env.source === 'generated' ? env.database.value : project.ddevEnv?.dbType
   return !!type?.startsWith('postgres')
 }
@@ -169,6 +169,10 @@ function unpackVolume(archive: string, volume: string): Promise<string> {
   return runAsRoot('tar', [`${dirname(archive)}:/from:ro`, `${volume}:/to`], ['-xzf', `/from/${basename(archive)}`, '-C', '/to'])
 }
 
+export async function removeDbVolumes(sessionId: number): Promise<void> {
+  for (const kind of DB_VOLUME_KINDS) await execa('docker', ['volume', 'rm', '-f', `${sessionSandboxName(sessionId)}-${kind}`])
+}
+
 export async function cloneDbBase(sessionId: number, base: ReadyDbBase): Promise<void> {
   await copyVolume(base.volume, await freshDbVolume(sessionSandboxName(sessionId), volumeKind(base.database)))
 }
@@ -179,6 +183,10 @@ function dbArchiveName(kind: DbVolumeKind): string {
 
 function archivedKind(archive: string): DbVolumeKind | undefined {
   return DB_VOLUME_KINDS.find(kind => basename(archive) === dbArchiveName(kind))
+}
+
+export function removeArchivedDb(archiveDir: string): void {
+  for (const kind of DB_VOLUME_KINDS) removeFile(join(archiveDir, dbArchiveName(kind)))
 }
 
 export function archivedDbVolume(archiveDir: string): string | null {
@@ -194,7 +202,7 @@ export async function archiveDbVolume(sessionId: number, archiveDir: string): Pr
     const file = dbArchiveName(kind)
     const partial = partialArchive(archiveDir, file)
     await runAsRoot('tar', [`${volume}:/from:ro`, `${archiveDir}:/to`], ['-czf', `/to/${basename(partial)}`, '-C', '/from', '.'])
-    renameSync(partial, join(archiveDir, file))
+    replaceFile(partial, join(archiveDir, file))
     return
   }
 }
@@ -243,7 +251,7 @@ export function cancelDbBaseBuild(projectId: number): void {
   cancels.get(build.builder)?.abort()
   setProjectDbState(projectId, { dbBuild: null })
   if (build.from === 'dump' && build.first && project?.dbDumpPath) {
-    rmSync(join(projectDumpDir(projectId), basename(project.dbDumpPath)), { force: true })
+    removeFile(join(projectDumpDir(projectId), basename(project.dbDumpPath)))
     setProjectDump(projectId, null)
   }
 }
@@ -322,7 +330,7 @@ function runBuild(projectId: number, builder: string, source: DbBuildSource, wor
       throw new Error(error, { cause: e })
     }
     finally {
-      rmSync(dir, { recursive: true, force: true })
+      await removeTree(dir)
       await removeVolumes([`ddev-${builder}-snapshots`])
       running.delete(builder)
       cancels.delete(builder)
@@ -338,9 +346,9 @@ function adopt(projectId: number, builder: string, { base, dump }: Built): void 
   if (!advanceProjectDbBuild(projectId, builder, { dbBuild: null, dbBase: base, ...patch })) throw new Error('Another import replaced this one.')
   // Only now: a build that no longer owns the project must not write over a dump of the same name.
   if (dump) {
-    renameSync(dump.exported, dump.path)
+    replaceFile(dump.exported, dump.path)
     const old = prior?.dbDumpPath && join(projectDumpDir(projectId), basename(prior.dbDumpPath))
-    if (old && old !== dump.path) rmSync(old, { force: true })
+    if (old && old !== dump.path) removeFile(old)
   }
   if (prior?.dbBase && prior.dbBase.volume !== base.volume) void removeVolumes([prior.dbBase.volume])
 }
@@ -375,7 +383,7 @@ async function buildFromSession(projectId: number, sessionId: number, b: Builder
   log(`\n▶ Exporting it as the project's dump (${database})\n`)
   const exported = exportPath(b)
   await b.ddev(['export-db', `--file=${exported}`])
-  await stopBuilder(b)
+  await stopBuilder(database, b)
   const path = join(projectDumpDir(projectId), `session-${sessionId}-${b.name.split('-').pop()}.sql.gz`)
   return { base: { volume, database, builtAt: new Date().toISOString() }, dump: { exported, path, sessionId } }
 }
@@ -496,11 +504,11 @@ async function buildFromDump(projectId: number, b: Builder): Promise<Built> {
     b.report('finishing')
     if (!database.startsWith('postgres:')) await analyzeTables(b.name)
   }
-  await stopBuilder(b)
+  await stopBuilder(database, b)
   if (!dump && getProject(projectId)?.dbEmptyTables) {
     await b.ddev(['start', '-y'])
     dump = await emptyChosenTables(projectId, database, b)
-    await stopBuilder(b)
+    await stopBuilder(database, b)
   }
   return { base: { volume: dbVolume(b.name, database), database, builtAt: new Date().toISOString() }, dump }
 }
@@ -513,7 +521,8 @@ async function startBuilder(project: Project, database: string, b: Builder): Pro
 }
 
 // ddev stop gives the db 10s, too short to flush a large buffer pool: every clone would then start in crash recovery.
-async function stopBuilder(b: Builder): Promise<void> {
+async function stopBuilder(database: string, b: Builder): Promise<void> {
+  if (!database.startsWith('postgres:')) await shrinkRedoLog(b.name)
   await execa('docker', ['stop', '--time', '3600', `ddev-${b.name}-db`])
   await b.ddev(['stop', '--unlist', b.name])
 }
@@ -618,6 +627,17 @@ async function analyzeTables(builder: string): Promise<void> {
   ])
 }
 
+// Every session copies the log the import needed large. Only MariaDB 10.9 and later run what is in the comment;
+// the others cannot shrink it while they run and keep theirs, as does a server that refuses.
+const SHRINK_REDO_LOG = 'SET @shrunk = 1 /*M!100900 , GLOBAL innodb_log_file_size = 16777216 */'
+
+async function shrinkRedoLog(builder: string): Promise<void> {
+  await execa('docker', [
+    'exec', `ddev-${builder}-db`, 'sh', '-c',
+    'exec "$(command -v mariadb || command -v mysql)" -uroot -proot -e "$0"', SHRINK_REDO_LOG,
+  ]).catch(() => {})
+}
+
 async function writeBuilderConfig(dir: string, builder: string, database: string, repoConfig: Record<string, string>): Promise<void> {
   const [type, version] = database.split(':')
   const [dbPort, webserverPort, httpsPort, mailpitPort] = await freeHostPorts(4)
@@ -661,7 +681,7 @@ export async function failInterruptedDbBases(): Promise<void> {
   for (const { id, build } of listRunningDbBuilds()) {
     if (running.has(build.builder)) continue
     await execa('ddev', ['delete', '--omit-snapshot', '-y', build.builder], { env: DDEV_ENV }).catch(() => {})
-    rmSync(join(dataDir(), 'db-bases', build.builder), { recursive: true, force: true })
+    await removeTree(join(dataDir(), 'db-bases', build.builder))
     advanceProjectDbBuild(id, build.builder, { dbBuild: { ...sourceOf(build), state: 'failed', error: 'Interrupted by a restart of Knecht', step: build.step, interrupted: true } })
   }
 }

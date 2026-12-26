@@ -13,8 +13,8 @@ export KNECHT_PROJECTS="${KNECHT_PROJECTS:-/data/knecht/projects}"
 export DOCKER_GID="$(stat -c '%g' /var/run/docker.sock)"
 
 # The container runs as uid 1000 and must own its files, since only the owner
-# may chmod them; an ACL keeps the host user's access for sqlite3,
-# scripts/reset-data.sh and debugging.
+# may chmod them; an ACL keeps the host user's access for sqlite3
+# and debugging.
 if [ ! -f "$KNECHT_DATA_DIR/.dev-owner" ]; then
   command -v setfacl >/dev/null || sudo apt-get install -y -qq acl
   sudo mkdir -p "$KNECHT_DATA_DIR/.ddev" "$KNECHT_PROJECTS"

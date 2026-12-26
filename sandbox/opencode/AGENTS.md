@@ -35,9 +35,14 @@ post, so those carry everything they need and nothing else.
 
 A code session has no database or running site. When a task needs one, or
 the user asks to boot the environment in any wording, run `knecht-preview
-"<next step>"` and end your turn with one sentence, without `knecht-reply`:
-Knecht boots it and continues in a new turn. Never start a server or a
-database yourself.
+start "<next step>"`; it also starts a stopped preview again. Once a preview
+exists, `knecht-preview restart` restarts
+its containers with the current `.ddev` config and keeps the database, and
+`knecht-preview rebuild` boots it from scratch: a fresh database from the
+project's dump and the boot commands again. Each replaces this sandbox, so end
+your turn right after with one sentence, without `knecht-reply`: Knecht runs it
+and continues in a new turn, with the end of its log if it failed. Never start
+a server or a database yourself.
 
 ## Project memory
 

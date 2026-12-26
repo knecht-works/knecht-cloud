@@ -1,9 +1,16 @@
+import { createHash } from 'node:crypto'
+import { globSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import withNuxt from './.nuxt/eslint.config.mjs'
 import { buttonClasses, buttonVariant, controlRowSize, defaultControlSize, iconButton, iconOrLabel, labeledControl, themedOnly, helpBelow } from './eslint/form-rules.mjs'
 import { neutralTokens } from './eslint/color-rules.mjs'
 import { badgeTone, emptyState, hoverFill, inlineLink, inset, noShadow, noDashes, noStatusDotWithText, noUAlert, noUBadge, noUModal, noUppercaseLabel, rareMono, spinner, statusSurface, typeScale } from './eslint/design-rules.mjs'
 
 const knechtDesign = { rules: { 'no-ubadge': noUBadge, 'badge-tone': badgeTone, 'inline-link': inlineLink, 'spinner': spinner, 'inset': inset, 'no-shadow': noShadow, 'no-umodal': noUModal, 'no-ualert': noUAlert, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes, 'hover-fill': hoverFill, 'empty-state': emptyState } }
+
+// ESLint's cache only notices a changed rule through its plugin's version.
+const ruleFiles = globSync(fileURLToPath(new URL('./{eslint.config,eslint/*}.mjs', import.meta.url))).sort()
+const rulesVersion = createHash('sha256').update(ruleFiles.map(file => readFileSync(file, 'utf8')).join('')).digest('hex')
 
 // Every query goes through a store, so live updates cannot be skipped.
 const storeQueries = {
@@ -19,6 +26,19 @@ const storeQueries = {
   },
 }
 
+// A session cookie counts only while its member exists and has not changed the password, which only member-session.ts checks.
+const memberSessions = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    return {
+      ImportSpecifier(node) {
+        if (!['getUserSession', 'requireUserSession', 'getSession', 'useSession', 'unsealSession'].includes(node.imported.name)) return
+        context.report({ node, message: 'Read the login with requireMember or sessionMember from #server/utils/member-session.' })
+      },
+    }
+  },
+}
+
 // The Vue defaults plus KLink: it sits inside sentences, a line break in it would render as a space under the underline.
 const INLINE_TAGS = ['pre', 'textarea', 'router-link', 'RouterLink', 'nuxt-link', 'NuxtLink', 'u-link', 'ULink', 'KLink', 'a', 'abbr', 'audio', 'b', 'bdi', 'bdo', 'canvas', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'i', 'iframe', 'ins', 'kbd', 'label', 'map', 'mark', 'noscript', 'object', 'output', 'picture', 'q', 'ruby', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'svg', 'time', 'u', 'var', 'video']
 
@@ -27,6 +47,9 @@ export default withNuxt(
   // material, not part of the app, so keep it out of linting.
   {
     ignores: ['knecht-dashboard/**'],
+  },
+  {
+    plugins: { 'knecht-rules': { meta: { name: 'knecht-rules', version: rulesVersion } } },
   },
   {
     files: ['app/**/*.{ts,vue}', 'server/**/*.ts'],
@@ -53,6 +76,12 @@ export default withNuxt(
     ignores: ['server/stores/**', 'server/db/**'],
     plugins: { knecht: { rules: { 'store-queries': storeQueries } } },
     rules: { 'knecht/store-queries': 'error' },
+  },
+  {
+    files: ['server/**/*.ts'],
+    ignores: ['server/utils/member-session.ts'],
+    plugins: { 'knecht-auth': { rules: { 'member-sessions': memberSessions } } },
+    rules: { 'knecht-auth/member-sessions': 'error' },
   },
   {
     files: ['server/**/*.ts', 'shared/**/*.ts'],

@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# Shared scaffolding for the bridge CLIs (knecht-reply, knecht-label,
-# knecht-status, knecht-object): the
-# availability checks and the POST to the Knecht host's agent-bridge endpoint
+# Shared scaffolding for the bridge CLIs: the availability checks, the JSON
+# encoding and the POST to the Knecht host's agent-bridge endpoint
 # (server/routes/agent-bridge.post.ts). Sourced by the CLIs, never executed;
 # mounted at /usr/local/lib/knecht-bridge-lib (server/daemon/ddev.ts).
 
-# require_bridge <tool>: the CLI only works in a run with a configured bridge
-# and an object-bound session; exits with the agent-facing explanation.
+# require_bridge <tool>: the CLI only works in a run with a configured bridge;
+# exits with the agent-facing explanation.
 require_bridge() {
   [ -n "${KNECHT_BRIDGE_URL:-}" ] && [ -n "${KNECHT_BRIDGE_TOKEN:-}" ] && [ -n "${KNECHT_RUN_ID:-}" ] || {
     echo "$1 is not available in this run (bridge not configured)" >&2
     exit 1
   }
+}
+
+# require_object <tool>: require_bridge, and the session has to belong to an
+# object.
+require_object() {
+  require_bridge "$1"
   [ -n "${KNECHT_OBJECT:-}" ] || {
     echo "$1 is not available: this session does not belong to a ticket, issue or pull request" >&2
     exit 1
@@ -24,6 +29,11 @@ json_escape() {
   node -e 'console.log(JSON.stringify(process.argv[1] ?? ""))' -- "$1"
 }
 
+# json_list <text>...: the texts as a JSON array.
+json_list() {
+  node -e 'console.log(JSON.stringify(process.argv.slice(1)))' -- "$@"
+}
+
 # on_field <key>: the `on` member of a payload (with its leading comma), empty
 # without a key, so the bridge falls back to the object the work came from.
 on_field() {
@@ -33,7 +43,8 @@ on_field() {
 # bridge_post <json>: POST the payload to the bridge, print the response (a
 # refusal on stderr), exit 0 on 2xx and 1 otherwise.
 bridge_post() {
-  local response code
+  local code
+  # Not local: the EXIT trap still has to see it.
   response="$(mktemp)"
   trap 'rm -f "$response"' EXIT
   code="$(curl -sS -o "$response" -w '%{http_code}' \

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Boot this session's preview, as Knecht. The Knecht host queues the boot and
-# continues the session in a new turn once it is up (server/routes/agent-bridge.post.ts).
+# Boot, restart or rebuild this session's preview, as Knecht. The Knecht host
+# runs it after the turn and continues the session in a new turn
+# (server/routes/agent-bridge.post.ts).
 # See sandbox/opencode/AGENTS.md.
 set -euo pipefail
 
@@ -9,18 +10,22 @@ LIB=/usr/local/lib/knecht-bridge-lib
 . "$LIB"
 
 usage() {
-  cat <<'EOF2'
+  cat >&2 <<'EOF2'
 usage:
-  knecht-preview ["<what to check once it is up>"]   boot this session's preview, then continue in a new turn
+  knecht-preview start ["<what to do once it is up>"]     boot this session's preview, or start it again when it is stopped
+  knecht-preview restart ["<what to do once it is up>"]   restart its containers with the current .ddev config, the database stays
+  knecht-preview rebuild ["<what to do once it is up>"]   boot it from scratch: a fresh database from the project's dump, the boot commands again
+Knecht runs it after your turn and continues this session in a new turn.
 EOF2
   exit 2
 }
 
-[ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] && usage
+action="${1:-}"
+case "$action" in
+  start | restart | rebuild) shift ;;
+  *) usage ;;
+esac
 
-[ -n "${KNECHT_BRIDGE_URL:-}" ] && [ -n "${KNECHT_BRIDGE_TOKEN:-}" ] && [ -n "${KNECHT_RUN_ID:-}" ] || {
-  echo "knecht-preview is not available in this run (bridge not configured)" >&2
-  exit 1
-}
+require_bridge knecht-preview
 
-bridge_post "{\"op\":\"preview\",\"task\":$(json_escape "$*")}"
+bridge_post "{\"op\":\"preview\",\"action\":\"$action\",\"task\":$(json_escape "$*")}"

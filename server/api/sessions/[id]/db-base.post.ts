@@ -1,6 +1,5 @@
 import { replaceDbBaseWithSession } from '#server/daemon/db-base'
-import { requireSession } from '#server/stores/sessions'
-import { sessionHasActiveWork } from '#server/utils/sessions'
+import { requireSessionAction } from '#server/utils/session-actions'
 import { defineEventHandler, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
 
@@ -9,13 +8,10 @@ import { requireIntParam } from '#server/utils/http'
 const EARLY_FAILURE_MS = 2000
 
 export default defineEventHandler(async (event) => {
-  const session = requireSession(requireIntParam(event))
-  // The copy pauses the database, which a running step may be using.
-  if (sessionHasActiveWork(session.id)) {
-    throw createError({ statusCode: 409, statusMessage: 'The session still has work running.' })
-  }
+  // Not while work runs: the copy pauses the database, which a step may be using.
+  const { sessionId } = requireSessionAction(requireIntParam(event), 'replaceDbBase')
   try {
-    await Promise.race([replaceDbBaseWithSession(session.id), new Promise(resolve => setTimeout(resolve, EARLY_FAILURE_MS))])
+    await Promise.race([replaceDbBaseWithSession(sessionId), new Promise(resolve => setTimeout(resolve, EARLY_FAILURE_MS))])
   }
   catch (e) {
     throw createError({ statusCode: 422, statusMessage: (e as Error).message })

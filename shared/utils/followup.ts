@@ -1,6 +1,15 @@
 import { parseSlashCommand, referencedSkills } from './agent-config'
 import { formatBytes } from './bytes'
 
+// What an agent's knecht-preview asks Knecht to do between two of its turns.
+export const PREVIEW_ACTIONS = {
+  start: { verb: 'boot', past: 'booted', running: 'Booting the preview', done: 'Booted the preview' },
+  restart: { verb: 'restart', past: 'restarted', running: 'Restarting the preview', done: 'Restarted the preview' },
+  rebuild: { verb: 'rebuild', past: 'rebuilt', running: 'Rebuilding the preview', done: 'Rebuilt the preview' },
+} as const
+
+export type PreviewAction = keyof typeof PREVIEW_ACTIONS
+
 export const MAX_ATTACHMENTS = 10
 export const MAX_ATTACHMENTS_BYTES = 100 * 1024 * 1024
 
@@ -75,4 +84,10 @@ export function canSteerPrompt(opts: SteerPromptCheck): boolean {
   const effectiveRunning = opts.runningModel ?? opts.defaultModel ?? null
   if (effectiveRequested && effectiveRunning && effectiveRequested !== effectiveRunning) return false
   return true
+}
+
+// Null when the turn itself can start over. Whether the session takes another turn at all is the 'followup' action.
+export function turnRetryRefusal(turn: { status: string, origin: string }): string | null {
+  if (turn.status !== 'failed') return 'Only a failed turn can be retried.'
+  return turn.origin === 'workflow' ? 'A workflow step is retried with its run.' : null
 }

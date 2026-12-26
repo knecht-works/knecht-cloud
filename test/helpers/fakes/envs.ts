@@ -3,7 +3,7 @@ import { envOperation } from '#server/daemon/session-env'
 import { notFaked, registerFake } from './registry'
 
 export type EnvOp
-  = | 'check-out' | 'boot' | 'reboot' | 'rehydrate' | 'revive' | 'revive-without-preview' | 'release'
+  = | 'check-out' | 'boot' | 'reboot' | 'drop' | 'rehydrate' | 'revive' | 'revive-without-preview' | 'release'
     | 'apply-definition' | 'stop' | 'archive' | 'delete' | 'teardown'
 
 export const envs = registerFake({
@@ -29,8 +29,10 @@ export const module = {
   bootSessionEnv: record('boot'),
   bootEnv: record('boot'),
   rebootEnv: record('reboot'),
+  dropPreview: record('drop'),
   rehydrateEnv: record('rehydrate'),
   reviveEnv: record('revive'),
+  wakeEnv: record('revive'),
   reviveWithoutPreview: async (sessionId: number) => {
     envs.events.push({ op: 'revive-without-preview', sessionId })
     return { inWorkspace: true }
@@ -41,6 +43,7 @@ export const module = {
   reconcileEnvStates: () => notFaked('reconcileEnvStates'),
   stopEnv: record('stop'),
   reapIdleEnvs: () => notFaked('reapIdleEnvs'),
+  stopStrayStacks: () => notFaked('stopStrayStacks'),
   archiveStaleEnvs: () => notFaked('archiveStaleEnvs'),
   archiveEnv: record('archive'),
   archiveExpiresAt: () => null,

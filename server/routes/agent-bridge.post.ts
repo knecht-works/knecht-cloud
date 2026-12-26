@@ -8,7 +8,6 @@ import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { getIntegration, type Integration } from '#server/integrations'
 import { addressee, applyLabels, moveToStatus } from '#server/integrations/capabilities'
 import { verifyBridgeToken } from '#server/utils/agent-bridge'
-import { emitFollowup } from '#server/utils/transcript'
 import { gitProvider } from '#server/git'
 import { brokenLinksMessage, brokenPreviewLinks } from '#server/utils/preview-links'
 import { attachPullRequest, describeObject, primaryObject, recordAgentReply, sessionObjects, withSessionFooter, withSessionLinks, workObject, type SessionObject } from '#server/utils/sessions'
@@ -18,9 +17,10 @@ import { sessionCheckoutDir } from '#server/utils/storage'
 import { getProject } from '#server/stores/projects'
 import { getWorkflowRow } from '#server/stores/workflows'
 import { getSessionRow, isBaseBranch, sessionBase, updateSession } from '#server/stores/sessions'
-import { createFollowup, getRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
-import { latestSessionRun, getRunningSessionRun, updateRun, appendRunLog } from '#server/stores/runs'
+import { createFollowup, getExecutingRun, getRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
+import { latestSessionRun, getRunningWorkflowRun, updateRun, appendRunLog } from '#server/stores/runs'
 import { logLinesSchema, readSessionLogs } from '#server/utils/session-logs'
+import { PREVIEW_ACTIONS } from '#shared/utils/followup'
 import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody } from 'h3'
 
 // POST /agent-bridge → what the in-sandbox agent can NOT do on its own.
@@ -44,9 +44,10 @@ import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody }
 //     "comment, label, transition, nothing else".
 //   - `logs` (knecht-logs): the output of the session's containers, which
 //     docker keeps on the host, and the last boot's log.
-//   - `preview` (knecht-preview): queues an agent follow-up that boots the
-//     session's preview and then continues the agent's work. The boot
-//     replaces the workspace the agent runs in, so it cannot happen mid-turn.
+//   - `preview` (knecht-preview): queues an agent follow-up that boots,
+//     restarts or rebuilds the session's preview and then continues the
+//     agent's work. Each replaces the container the agent runs in, so it
+//     cannot happen mid-turn.
 // Outside /api on purpose: the session gate (server/middleware/auth.ts) skips
 // non-API paths, and this route authenticates with its own per-session token
 // (server/utils/agent-bridge.ts) instead. The x-knecht-run-id header carries
@@ -62,7 +63,7 @@ const bodySchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('label'), add: z.array(z.string().min(1)).optional(), remove: z.array(z.string().min(1)).optional(), on: z.string().min(1).optional() }),
   z.object({ op: z.literal('status'), status: z.string().min(1), on: z.string().min(1).optional() }),
   z.object({ op: z.literal('context'), key: z.string().min(1).optional() }),
-  z.object({ op: z.literal('preview'), task: z.string().optional() }),
+  z.object({ op: z.literal('preview'), action: z.enum(['start', 'restart', 'rebuild']).default('start'), task: z.string().optional() }),
   z.object({ op: z.literal('logs'), source: z.string().min(1).default('web'), lines: logLinesSchema }),
 ])
 
@@ -92,7 +93,7 @@ export default defineEventHandler(async (event) => {
 
   // Bridge activity lands in the log of the run doing the work, else the session's newest run:
   // a review the agent's own PR queued must not get the log of the run that opened it.
-  const run = getRunningSessionRun(sessionId) ?? latestSessionRun(sessionId)
+  const run = getExecutingRun(sessionId) ?? latestSessionRun(sessionId)
   const log = (text: string) => {
     if (run) appendRunLog(run.id, text)
   }
@@ -131,7 +132,7 @@ export default defineEventHandler(async (event) => {
         requireRepliesEnabled(sessionId)
         const followup = getRunningFollowup(sessionId)
         // Whoever asked lives on the object the work came from; on another object nobody is addressed.
-        const target = isWork ? followup?.replyTo ?? addressee(getRunningSessionRun(sessionId)?.actor) : null
+        const target = isWork ? followup?.replyTo ?? addressee(getRunningWorkflowRun(sessionId)?.actor) : null
         // Still addressed to whoever asked, only no longer under their comment.
         const replyTo = body.newThread && target ? { ...target, thread: null } : target
         await requireWorkingLinks(session, body.body)
@@ -164,26 +165,26 @@ export default defineEventHandler(async (event) => {
         return reply(event, 200, text || `the '${body.source}' log is empty`)
       }
       case 'preview': {
-        if (session.tier === 'preview') return reply(event, 200, 'this session already has a preview: `ddev describe` shows it')
+        if (body.action === 'start' && session.tier === 'preview' && session.envState === 'up') return reply(event, 200, 'the preview is already running: `ddev describe` shows it. `knecht-preview restart` or `knecht-preview rebuild` boots it again')
+        if (body.action !== 'start' && session.tier !== 'preview') throw new BridgeError('this session has no preview yet: `knecht-preview start` boots it')
         const followup = getRunningFollowup(sessionId)
         if (!followup) throw new BridgeError('knecht-preview works in follow-ups and mentions; a workflow boots its preview with a boot step')
-        // The turn after a boot that failed must not ask again, or it would loop.
-        if (followup.origin === 'agent') throw new BridgeError('the preview boot did not succeed: continue without a preview and say so')
-        if (!queuedAgentFollowup(sessionId)) {
-          const next = createFollowup({
-            sessionId,
-            runId: followup.runId,
-            prompt: body.task?.trim() ?? '',
-            model: followup.model,
-            requestedBy: followup.requestedBy,
-            objectId: followup.objectId,
-            origin: 'agent',
-            replyTo: followup.replyTo,
-          })
-          emitFollowup(next.id)
-        }
-        log(`\nagent-preview: queued a preview boot\n`)
-        return reply(event, 200, 'queued a preview boot. Booting replaces this sandbox, so do not reply on the thread yet: finish your turn now with a short note on what you will check. Knecht boots the preview and then continues this session in a new turn')
+        const noun = PREVIEW_ACTIONS[body.action].verb
+        const queued = queuedAgentFollowup({ sessionId })
+        if (queued) throw new BridgeError(`\`knecht-preview ${queued.previewAction ?? 'start'}\` is already queued: finish your turn now`)
+        createFollowup({
+          sessionId,
+          runId: followup.runId,
+          prompt: body.task?.trim() ?? '',
+          model: followup.model,
+          requestedBy: followup.requestedBy,
+          objectId: followup.objectId,
+          origin: 'agent',
+          replyTo: followup.replyTo,
+          previewAction: body.action,
+        })
+        log(`\nagent-preview: queued a preview ${noun}\n`)
+        return reply(event, 200, `queued a preview ${noun}. It replaces this sandbox, so do not reply on the thread yet: finish your turn now with a short note on what you will check. Knecht runs it and then continues this session in a new turn`)
       }
       case 'open-pr': {
         await requireWorkingLinks(session, body.body ?? '')
@@ -233,7 +234,7 @@ async function requireWorkingLinks(session: Session, text: string): Promise<void
 // Replies go where the running work came from; the ticket (status, context) is the primary object.
 function currentObject(sessionId: number, of: 'work' | 'primary'): SessionObject | null {
   if (of === 'primary') return primaryObject(sessionId)
-  const work = getRunningFollowup(sessionId) ?? getRunningSessionRun(sessionId)
+  const work = getRunningFollowup(sessionId) ?? getRunningWorkflowRun(sessionId)
   return workObject(sessionId, work?.objectId)
 }
 
@@ -285,7 +286,7 @@ async function viaIntegration<T>(fn: () => Promise<T>): Promise<T> {
 // whatever workflow run is executing in the session right now. Follow-ups
 // (no running run) always carry the reply tools.
 function requireRepliesEnabled(sessionId: number): void {
-  const running = getRunningSessionRun(sessionId)
+  const running = getRunningWorkflowRun(sessionId)
   if (!running?.workflowId) return
   const workflow = getWorkflowRow(running.workflowId)
   if (workflow && !workflow.repliesEnabled) {

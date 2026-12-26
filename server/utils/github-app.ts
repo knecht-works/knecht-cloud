@@ -1,7 +1,35 @@
-import type { Octokit } from 'octokit'
-import { App } from 'octokit'
+import { createError } from 'h3'
+import { App, Octokit } from 'octokit'
 import { githubAppCredentials } from '#server/utils/github-credentials'
 import { ofetch } from 'ofetch'
+
+// GitHub ends a request itself after 10 s, so this much silence means that no answer is coming.
+const SILENCE_MS = 15_000
+
+// Octokit has no timeout, and a request without an answer holds one of the 10 places all repositories share.
+async function fetchUnlessSilent(url: string, init: RequestInit): Promise<Response> {
+  const silence = new AbortController()
+  const timer = setTimeout(() => {
+    const error = createError({ statusCode: 504, statusMessage: `GitHub sent nothing for ${SILENCE_MS / 1000} seconds` })
+    // Octokit repeats a request that failed, a comment too, unless the error is an AbortError.
+    silence.abort(Object.assign(error, { name: 'AbortError' }))
+  }, SILENCE_MS)
+  try {
+    const response = await fetch(url, { ...init, signal: AbortSignal.any([silence.signal, ...init.signal ? [init.signal] : []]) })
+    if (!response.body) return response
+    // Read here, because Octokit takes a body that breaks off for a complete one.
+    const chunks: Uint8Array[] = []
+    for await (const chunk of response.body) {
+      chunks.push(chunk)
+      timer.refresh()
+    }
+    // Octokit's paging needs the url, which a new Response leaves empty.
+    return Object.defineProperty(new Response(Buffer.concat(chunks), response), 'url', { value: response.url })
+  }
+  finally {
+    clearTimeout(timer)
+  }
+}
 
 let cachedApp: App | null = null
 let cachedForAppId: string | null = null
@@ -14,7 +42,7 @@ function getApp(): App {
     )
   }
   if (cachedApp && cachedForAppId === creds.appId) return cachedApp
-  cachedApp = new App({ appId: creds.appId, privateKey: creds.privateKey })
+  cachedApp = new App({ appId: creds.appId, privateKey: creds.privateKey, Octokit: Octokit.defaults({ request: { fetch: fetchUnlessSilent } }) })
   cachedForAppId = creds.appId
   return cachedApp
 }
@@ -58,12 +86,51 @@ export async function getInstallationToken(owner: string, repo: string): Promise
   return data.token
 }
 
-export async function listAppRepositories() {
-  const repos = []
-  for await (const { repository } of getApp().eachRepository.iterator()) {
-    repos.push(repository)
+// Octokit gives the whole process 10 request slots; the picker takes at most half, so runs and other pages keep going.
+const PICKER_REQUESTS = 5
+let pickerRequests = 0
+const waitingForSlot: (() => void)[] = []
+
+async function withPickerSlot<T>(request: () => Promise<T>): Promise<T> {
+  if (pickerRequests < PICKER_REQUESTS) pickerRequests++
+  else await new Promise<void>(resolve => waitingForSlot.push(resolve))
+  try {
+    return await request()
   }
-  return repos
+  finally {
+    const next = waitingForSlot.shift()
+    if (next) next()
+    else pickerRequests--
+  }
+}
+
+export async function listAppRepositories() {
+  const app = getApp()
+  const installations = await app.octokit.paginate('GET /app/installations', { per_page: 100 })
+  const active = installations.filter(i => !i.suspended_at)
+
+  let failure: unknown
+  const loadPage = (octokit: Octokit, page: number) => withPickerSlot(async () => {
+    if (failure) throw failure
+    try {
+      return (await octokit.rest.apps.listReposAccessibleToInstallation({ per_page: 100, page })).data
+    }
+    catch (e) {
+      failure ??= e
+      throw e
+    }
+  })
+
+  // With only suspended installations, asking anyway gets GitHub's reason instead of an empty list.
+  const repos = await Promise.all((active.length ? active : installations).map(async ({ id }) => {
+    const octokit = await app.getInstallationOctokit(id)
+    const first = await loadPage(octokit, 1)
+    const restCount = Math.max(0, Math.ceil(first.total_count / 100) - 1)
+    const rest = await Promise.all(Array.from({ length: restCount }, (_, i) => loadPage(octokit, i + 2)))
+    return [first, ...rest].flatMap(page => page.repositories)
+  }))
+  // A repository added or removed while the pages load can appear on two of them.
+  return [...new Map(repos.flat().map(repo => [repo.id, repo])).values()]
 }
 
 export async function listRepoBranches(owner: string, repo: string): Promise<string[]> {

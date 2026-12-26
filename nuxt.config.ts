@@ -1,3 +1,5 @@
+import { SESSION_COOKIE } from './server/utils/cookies'
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   modules: ['@nuxt/ui', '@nuxt/eslint', 'nuxt-auth-utils', '@comark/nuxt'],
@@ -42,9 +44,12 @@ export default defineNuxtConfig({
   // NUXT_SESSION_COOKIE_DOMAIN (docker-compose.yml derives it from .env).
   runtimeConfig: {
     session: {
+      name: SESSION_COOKIE,
       // Overridden at runtime via NUXT_SESSION_PASSWORD; never bake a secret into the image.
       password: '',
       maxAge: 60 * 60 * 24 * 30,
+      // h3 would otherwise prefer a session from a request header over the cookie that is checked.
+      sessionHeader: false,
       cookie: {
         domain: process.env.KNECHT_BASE_DOMAIN || undefined,
         // http://lvh.me is NOT a secure context (unlike http://localhost), so a
@@ -133,6 +138,17 @@ export default defineNuxtConfig({
   eslint: {
     config: {
       stylistic: true,
+    },
+  },
+
+  // Names from logos and simple-icons are all literal, so the scan finds them. CodeIcon builds vscode-icons names at runtime.
+  icon: {
+    serverBundle: { collections: ['lucide', 'vscode-icons'] },
+    clientBundle: {
+      scan: {
+        globInclude: ['app/**/*.{vue,ts}', 'shared/**/*.ts'],
+        globExclude: ['node_modules'],
+      },
     },
   },
 })

@@ -10,8 +10,12 @@
 # See server/routes/agent-bridge.post.ts and sandbox/opencode/AGENTS.md.
 set -euo pipefail
 
+LIB=/usr/local/lib/knecht-bridge-lib
+[ -f "$LIB" ] || { echo "knecht-git is not available: bridge lib not mounted" >&2; exit 1; }
+. "$LIB"
+
 usage() {
-  cat <<'EOF'
+  cat >&2 <<'EOF'
 usage:
   knecht-git open-pr -t <title> [-b <body>]  push the current branch and open a pull request
   knecht-git credential <get|store|erase>    git credential helper (wired into the clone's git config)
@@ -19,30 +23,10 @@ EOF
   exit 2
 }
 
-[ -n "${KNECHT_BRIDGE_URL:-}" ] && [ -n "${KNECHT_BRIDGE_TOKEN:-}" ] && [ -n "${KNECHT_RUN_ID:-}" ] || {
-  echo "knecht-git is not available in this run (bridge not configured)" >&2
-  exit 1
-}
-
-# JSON-encode a string (node is in the image for the js workflow step, so it
-# doubles as the JSON encoder here).
-json_escape() {
-  node -e 'console.log(JSON.stringify(process.argv[1] ?? ""))' "$1"
-}
-
-bridge_post() {
-  curl -sS -o "$response" -w '%{http_code}' \
-    -X POST "$KNECHT_BRIDGE_URL" \
-    -H 'content-type: application/json' \
-    -H "x-knecht-run-id: $KNECHT_RUN_ID" \
-    -H "x-knecht-token: $KNECHT_BRIDGE_TOKEN" \
-    --data "$1"
-}
+require_bridge knecht-git
 
 op="${1:-}"
 shift || true
-response="$(mktemp)"
-trap 'rm -f "$response"' EXIT
 
 case "$op" in
   credential)
@@ -56,17 +40,8 @@ case "$op" in
       *host=github.com*) ;;
       *) exit 0 ;;
     esac
-    code="$(bridge_post '{"op":"credential"}')"
-    case "$code" in
-      2*)
-        printf 'username=x-access-token\npassword=%s\n' "$(cat "$response")"
-        exit 0
-        ;;
-      *)
-        cat "$response" >&2
-        exit 1
-        ;;
-    esac
+    token="$(bridge_post '{"op":"credential"}')"
+    printf 'username=x-access-token\npassword=%s\n' "$token"
     ;;
   open-pr)
     title="" body=""
@@ -78,12 +53,7 @@ case "$op" in
       esac
     done
     [ -n "$title" ] || usage
-    code="$(bridge_post "{\"op\":\"open-pr\",\"title\":$(json_escape "$title"),\"body\":$(json_escape "$body")}")"
-    cat "$response"
-    case "$code" in
-      2*) exit 0 ;;
-      *) exit 1 ;;
-    esac
+    bridge_post "{\"op\":\"open-pr\",\"title\":$(json_escape "$title"),\"body\":$(json_escape "$body")}"
     ;;
   *)
     usage

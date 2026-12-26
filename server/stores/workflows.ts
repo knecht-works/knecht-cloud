@@ -22,6 +22,11 @@ export function getWorkflowRowByName(name: string): WorkflowRow | undefined {
   return db.select().from(schema.workflows).where(eq(schema.workflows.name, name)).get()
 }
 
+/** Only then do triggers start it. */
+export function isWorkflowLive(workflow: WorkflowRow | null | undefined): workflow is WorkflowRow {
+  return !!workflow?.enabled && !!workflow.publishedAt
+}
+
 export function uniqueWorkflowName(base: string): string {
   let name = base
   for (let n = 2; getWorkflowRowByName(name); n++) {

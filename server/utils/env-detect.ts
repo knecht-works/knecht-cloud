@@ -1,8 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, realpathSync } from 'node:fs'
+import { join, sep } from 'node:path'
 import semver from 'semver'
 import { parse } from 'yaml'
-import { DDEV_DEFAULT_NODE, DDEV_DEFAULT_PHP, DDEV_PHP_VERSIONS, NODE_LTS_MAJORS, PACKAGE_MANAGERS, type DetectedEnv, type EnvSource, type PackageManagerName, type ResolvedFields } from '#shared/utils/env-spec'
+import { DDEV_DEFAULT_PHP, DDEV_PHP_VERSIONS, GENERATED_DEFAULT_NODE, NODE_LTS_MAJORS, PACKAGE_MANAGERS, REPO_CONFIG_FILE, STACK_SETTINGS, type DetectedEnv, type EnvSource, type PackageManagerName, type ResolvedFields } from '#shared/utils/env-spec'
+import { readRepoConfig } from '#server/utils/repo-config'
 
 // Null only for a missing file. Anything else throws: a permission problem must
 // not pass as "the repo has no composer.json".
@@ -11,6 +12,7 @@ export type ReadFile = (path: string) => string | null
 export type EnvFile = Exclude<EnvSource, 'default' | 'setting'>
 
 export const ENV_DETECT_FILES: EnvFile[] = [
+  REPO_CONFIG_FILE,
   '.ddev/config.yaml',
   'composer.json',
   'mise.toml',
@@ -31,10 +33,12 @@ export function repoShipsDdevConfig(text: string | null): text is string {
   return text !== null && !text.startsWith(GENERATED_MARKER)
 }
 
+// The sandbox writes the checkout: a symlink in it must not make Knecht read a file outside of it.
 export function checkoutReader(dir: string): ReadFile {
   return (path) => {
     try {
-      return readFileSync(join(dir, path), 'utf8')
+      const file = realpathSync(join(dir, path))
+      return file.startsWith(realpathSync(dir) + sep) ? readFileSync(file, 'utf8') : null
     }
     catch (e) {
       const code = (e as NodeJS.ErrnoException).code
@@ -45,6 +49,17 @@ export function checkoutReader(dir: string): ReadFile {
 }
 
 export function detectEnv(readFile: ReadFile): DetectedEnv {
+  const detected = detectRepoFiles(readFile)
+  const { repoConfig, configError } = readRepoConfig(readFile)
+  const warnings = [...detected.warnings]
+  if (configError) warnings.push(`${REPO_CONFIG_FILE} is ignored: ${configError}`)
+  if (detected.source === 'ddev' && STACK_SETTINGS.some(key => repoConfig?.[key] !== undefined)) {
+    warnings.push(`The stack in ${REPO_CONFIG_FILE} is ignored: .ddev/config.yaml defines it`)
+  }
+  return { ...detected, repoConfig, configError, warnings }
+}
+
+function detectRepoFiles(readFile: ReadFile): DetectedEnv {
   const warnings: string[] = []
   const fields: Partial<ResolvedFields> = {}
 
@@ -165,6 +180,7 @@ export function normalizePhpConstraint(constraint: string): string | null {
     .replace(/,/g, ' ')
     .replace(/~(\d+\.\d+)(?![.\d])/g, '^$1')
   if (!semver.validRange(range)) return null
+  if (semver.satisfies(`${DDEV_DEFAULT_PHP}.0`, range)) return DDEV_DEFAULT_PHP
   const best = semver.maxSatisfying(DDEV_PHP_VERSIONS.map(v => `${v}.0`), range)
   return best ? best.replace(/\.0$/, '') : null
 }
@@ -192,13 +208,13 @@ function detectNode(readFile: ReadFile, warnings: string[]): ResolvedFields['nod
       raw = read(text)
     }
     catch {
-      warnings.push(`${source} could not be parsed, using Node ${DDEV_DEFAULT_NODE}`)
+      warnings.push(`${source} could not be parsed, using Node ${GENERATED_DEFAULT_NODE}`)
       continue
     }
     if (!raw) continue
     const version = source === 'package.json' ? normalizeNodeConstraint(raw) : normalizeNodeVersion(raw)
     if (!version) {
-      warnings.push(`${source} names Node '${raw}', which Knecht cannot pin, using Node ${DDEV_DEFAULT_NODE}`)
+      warnings.push(`${source} names Node '${raw}', which Knecht cannot pin, using Node ${GENERATED_DEFAULT_NODE}`)
       return null
     }
     return { value: version, source }
@@ -247,7 +263,7 @@ export function normalizeNodeVersion(raw: string): string | null {
 
 export function normalizeNodeConstraint(constraint: string): string | null {
   if (!semver.validRange(constraint)) return null
-  if (semver.satisfies(`${DDEV_DEFAULT_NODE}.0.0`, constraint)) return DDEV_DEFAULT_NODE
+  if (semver.satisfies(`${GENERATED_DEFAULT_NODE}.0.0`, constraint)) return GENERATED_DEFAULT_NODE
   const best = semver.maxSatisfying(NODE_LTS_MAJORS.map(v => `${v}.0.0`), constraint)
   return best ? best.split('.')[0]! : null
 }

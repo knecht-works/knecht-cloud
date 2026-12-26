@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { availableUpdate, clearVersionCache, isNewerVersion } from '#server/utils/version'
+import { availableUpdate, clearVersionCache, isNewerVersion, newerReleases } from '#server/utils/version'
 
 describe('isNewerVersion', () => {
   it('never offers updates to non-release builds', () => {
@@ -24,5 +24,11 @@ describe('release list', () => {
     stubReleases([{ tag_name: 'v0.2.1' }, { tag_name: 'v0.3.0-rc.2' }, { tag_name: 'v0.3.0-rc.1' }, { tag_name: 'v0.2.5' }])
     expect(await availableUpdate()).toBe('v0.2.5')
     expect(await availableUpdate(true)).toBe('v0.3.0-rc.2')
+  })
+
+  it('lists what is new since the running release, newest first', async () => {
+    vi.stubEnv('KNECHT_VERSION', 'v0.9.0')
+    stubReleases([{ tag_name: 'v0.9.1' }, { tag_name: 'v0.10.0' }, { tag_name: 'v0.9.0' }, { tag_name: 'v0.8.0' }])
+    expect((await newerReleases()).map(r => r.tag)).toEqual(['v0.10.0', 'v0.9.1'])
   })
 })

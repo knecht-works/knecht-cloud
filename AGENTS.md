@@ -15,6 +15,8 @@ Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to ho
 Use Conventional commits. feat/fix subjects are written for users in the changelog by a script. Commits should contain one full change. If you work not on main or in a release branch and 
 there is user feedback to a committed change squash it into this commit. Internal work should not use `fix` or `feat` because this would lead to bloat in the changelog. Breaking changes should use `feat!:` / `fix!:`.
 
+Never put pull requests into a GitHub stack. Pass `stack: false` when you create one with T3 Code.
+
 ## Comments
 
 Don't use comments by default. A comment must say something the code cannot. Comments are only allowed when there is a non-obvious why, kept to one or two lines, placed where the reader 

@@ -10,7 +10,7 @@ LIB=/usr/local/lib/knecht-bridge-lib
 . "$LIB"
 
 usage() {
-  cat <<'EOF'
+  cat >&2 <<'EOF'
 usage:
   knecht-label add <name> [<name> ...]      add labels to this session's ticket/issue/PR
   knecht-label remove <name> [<name> ...]   remove labels from it
@@ -19,7 +19,7 @@ EOF
   exit 2
 }
 
-require_bridge knecht-label
+require_object knecht-label
 
 on=""
 if [ "${1:-}" = "--on" ]; then
@@ -37,7 +37,4 @@ case "$action" in
   *) usage ;;
 esac
 
-# JSON array of the label names (node is in the image for the js step).
-labels="$(node -e 'console.log(JSON.stringify(process.argv.slice(1)))' "$@")"
-
-bridge_post "{\"op\":\"label\",\"$key\":$labels$(on_field "$on")}"
+bridge_post "{\"op\":\"label\",\"$key\":$(json_list "$@")$(on_field "$on")}"

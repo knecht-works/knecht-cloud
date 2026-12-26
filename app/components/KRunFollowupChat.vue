@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { canSteerPrompt, CHAT_COMMANDS, checkAttachments, CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
 import type { AgentCatalog } from '#shared/utils/agent-config'
-import type { EnvState } from '#shared/utils/run'
+import { isActiveStatus, type EnvState } from '#shared/utils/run'
 import type { RunStatus } from '~/utils/dashboard'
 import type { ChatRun, ChatTurn } from '~/composables/useSessionTranscript'
 import { CHAT_IMAGES, chatImages, copyToClipboard, PROMPT_TOKEN_NAMES, recallPrompt } from '~/utils/chat'
@@ -9,9 +9,9 @@ import { AGENT_IMAGE_FILE } from '#shared/utils/agent-images'
 import { replyItems } from '~/utils/chat-activity'
 import { useToastError } from '~/composables/useToastError'
 import { useFetch, useRoute, useRouter, useToast, useUserSession } from '#imports'
-import { useSessionTranscript, isTurnActive } from '~/composables/useSessionTranscript'
+import { useSessionTranscript } from '~/composables/useSessionTranscript'
 import { watch, computed, ref, nextTick, onMounted, onUnmounted, provide } from 'vue'
-import { isLiveStatus, RUN_STATUS_META, timeAgo } from '~/utils/dashboard'
+import { RUN_STATUS_META, timeAgo } from '~/utils/dashboard'
 import { useProjectAi } from '~/composables/useProjects'
 import { useMembers } from '~/composables/useMembers'
 import { useResizableHeight } from '~/composables/useResizableHeight'
@@ -35,7 +35,7 @@ const props = defineProps<{
   projectId: number
   status: RunStatus
   envState: EnvState
-  blocked: boolean
+  refusal: string | null
 }>()
 
 const emit = defineEmits<{
@@ -56,32 +56,23 @@ const { data: agentCatalog, refresh: refreshCatalog } = catalogRequest
 const activeModel = defineModel<boolean>('active', { default: false })
 watch(active, (v, was) => {
   activeModel.value = v
-  // A finished turn may have moved the branch, opened a PR or changed .opencode/.
-  if (was && !v) {
-    emit('changed')
-    void refreshCatalog()
-  }
+  // A finished turn may have changed .opencode/.
+  if (was && !v) void refreshCatalog()
 }, { immediate: true })
+// What the session offers changes with its work, and a finished turn may have moved the branch or opened a PR.
+watch(() => turns.value.some(t => !t.optimistic && isActiveStatus(t.status)), () => emit('changed'))
 watch(() => props.status, () => refresh())
 
-const runPending = computed(() => isLiveStatus(props.status))
-const cancelledWorkflow = computed(() => props.blocked)
-const canFollowup = computed(() =>
-  !cancelledWorkflow.value && (runPending.value || props.envState !== 'down'))
 const followupHint = computed(() => {
   if (props.envState === 'stopped') return 'The environment is stopped. Sending a message boots it again, so the first reply takes a few seconds longer.'
   if (props.envState === 'archived') return 'The environment is archived. Sending a message restores it, so the first reply takes a few minutes longer.'
   return null
 })
-const blockedHint = computed(() => {
-  if (cancelledWorkflow.value) return 'This run was cancelled. Retry it to continue the conversation.'
-  return 'The environment is gone. Run the workflow again to continue the conversation.'
-})
 
 const projectAiRequest = useProjectAi(props.projectId)
 const { data: projectAi } = projectAiRequest
 const aiConfigured = computed(() => !!projectAi.value?.effective.aiKeyConfigured)
-const promptDisabled = computed(() => !aiConfigured.value || !canFollowup.value)
+const promptDisabled = computed(() => !aiConfigured.value || !!props.refusal)
 
 const { data: members } = useMembers()
 const { user: currentUser } = useUserSession()
@@ -311,7 +302,7 @@ async function editTurn(turn: ChatTurn, queued: boolean) {
 function isWaiting(turn: ChatTurn): boolean {
   if (turn.status !== 'queued') return false
   return turns.value.some((t) => {
-    if (t.id === turn.id || !isTurnActive(t)) return false
+    if (t.id === turn.id || !isActiveStatus(t.status)) return false
     if (turn.optimistic) return !t.optimistic || t.id > turn.id
     return !t.optimistic && t.id < turn.id
   })
@@ -519,6 +510,7 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
                 :turn="entry.turn"
                 :continued="entry.continued"
                 :waiting="isWaiting(entry.turn)"
+                :accepts-turns="!refusal"
                 :avatar="authorAvatar(entry.turn)"
                 :avatar-for="avatarFor"
                 @copy="copyText"
@@ -541,13 +533,13 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
       </div>
       <div class="mx-auto w-full max-w-6xl px-5 pb-3.5">
         <KAlertBanner
-          v-if="!canFollowup || !aiConfigured || followupHint"
+          v-if="refusal || !aiConfigured || followupHint"
           icon="i-lucide-triangle-alert"
           tone="warning"
           class="mb-3"
         >
-          <template v-if="!canFollowup">
-            {{ blockedHint }}
+          <template v-if="refusal">
+            {{ refusal }}
           </template>
           <template v-else-if="!aiConfigured">
             Add your AI provider key under

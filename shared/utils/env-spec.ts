@@ -1,8 +1,12 @@
 export type EnvKind = 'ddev' | 'generated'
+export type UrlMode = 'env' | 'rewrite'
+
+export const REPO_CONFIG_FILE = 'knecht.yaml'
 
 export type EnvSource
   = | 'default'
     | 'setting'
+    | typeof REPO_CONFIG_FILE
     | '.ddev/config.yaml'
     | 'composer.json'
     | 'mise.toml'
@@ -32,6 +36,9 @@ export interface EnvSpec {
   hosts: string[]
   devServer: string | null
   previewPort: number | null
+  sharedFolders: string[]
+  bootCommands: string
+  urlMode: UrlMode
 }
 
 export interface ResolvedField<T> {
@@ -48,6 +55,8 @@ export interface ResolvedEnv extends ResolvedFields {
 export interface DetectedEnv {
   source: EnvKind
   fields: Partial<ResolvedFields>
+  repoConfig?: RepoConfig
+  configError?: string
   warnings: string[]
 }
 
@@ -58,14 +67,20 @@ export interface EnvOverrides {
   database: DdevDatabase | null
   devServer: string | null
   previewPort: number | null
+  sharedFolders: string[]
+  bootCommands: string
+  urlMode: UrlMode
 }
 
-// Must match the Dockerfile's DDEV_VERSION; check on a ddev bump.
-export const DDEV_PHP_VERSIONS = ['5.6', '7.0', '7.1', '7.2', '7.3', '7.4', '8.0', '8.1', '8.2', '8.3', '8.4'] as const
-export const DDEV_DEFAULT_PHP = '8.4'
-export const DDEV_DEFAULT_NODE = '22'
+export type RepoConfig = { [K in keyof EnvOverrides]?: NonNullable<EnvOverrides[K]> }
 
-// Must match the Dockerfile's DDEV_VERSION, like the PHP versions.
+// A repo's own ddev config defines these, so neither knecht.yaml nor a setting applies to them there.
+export const STACK_SETTINGS: readonly (keyof EnvOverrides)[] = ['phpVersion', 'nodeVersion', 'packageManager', 'database']
+
+// The PHP, Node and database versions of the ddev release in the Dockerfile; test/unit/ddev-version.test.ts fails on a bump.
+export const DDEV_PHP_VERSIONS = ['5.6', '7.0', '7.1', '7.2', '7.3', '7.4', '8.0', '8.1', '8.2', '8.3', '8.4', '8.5', '8.6'] as const
+export const DDEV_DEFAULT_PHP = '8.4'
+export const DDEV_DEFAULT_NODE = '24'
 const DDEV_DATABASE_VERSIONS = {
   mariadb: ['12.3', '11.8', '11.4', '10.11', '10.8', '10.7', '10.6', '10.5', '10.4', '10.3', '10.2', '10.1', '10.0'],
   mysql: ['9.7', '8.4', '8.0'],
@@ -83,19 +98,25 @@ export function formatDatabase(database: DdevDatabase): string {
   const [type, version] = database.split(':') as [DatabaseType, string]
   return `${DATABASE_NAMES[type]} ${version}`
 }
+
+// Written into every environment Knecht generates, so ddev's own default never applies there.
+export const GENERATED_DEFAULT_NODE = '22'
 export const NODE_LTS_MAJORS = ['24', '22', '20', '18'] as const
 
 export const NODE_VERSION_PATTERN = /^\d+(\.\d+)?$/
 
-export const ENV_DEFAULTS: EnvSpec = {
+export const GENERATED_ENV_DEFAULTS: EnvSpec = {
   phpVersion: DDEV_DEFAULT_PHP,
-  nodeVersion: DDEV_DEFAULT_NODE,
+  nodeVersion: GENERATED_DEFAULT_NODE,
   packageManager: { name: 'npm', version: null },
   hasDb: false,
   database: null,
   hosts: [],
   devServer: null,
   previewPort: null,
+  sharedFolders: [],
+  bootCommands: '',
+  urlMode: 'env',
 }
 
 export function projectDetectedEnv(env: { detected?: DetectedEnv } | null | undefined): DetectedEnv {
@@ -106,31 +127,45 @@ export function projectDetectedEnv(env: { detected?: DetectedEnv } | null | unde
   }
 }
 
-export function resolveEnv(detected: DetectedEnv, overrides: EnvOverrides): ResolvedEnv {
+// knecht.yaml wins, then the project's setting, then what the repo's other files show.
+export function resolveEnv(detected: DetectedEnv, settings: Partial<EnvOverrides>): ResolvedEnv {
+  const defaults: EnvSpec = detected.source === 'generated' ? GENERATED_ENV_DEFAULTS : { ...GENERATED_ENV_DEFAULTS, nodeVersion: DDEV_DEFAULT_NODE }
   const detect = <K extends keyof EnvSpec>(key: K): ResolvedField<EnvSpec[K]> =>
-    detected.fields[key] ?? { value: ENV_DEFAULTS[key], source: 'default' }
-  const override = <K extends keyof EnvOverrides>(key: K, applies = true): ResolvedField<EnvSpec[K]> => {
-    const value = overrides[key] as EnvSpec[K] | null
-    return applies && value != null ? { value, source: 'setting' } : detect(key)
+    detected.fields[key] ?? { value: defaults[key], source: 'default' }
+  const chosen = <K extends keyof EnvOverrides>(key: K): ResolvedField<NonNullable<EnvOverrides[K]>> | null => {
+    if (detected.source === 'ddev' && STACK_SETTINGS.includes(key)) return null
+    const fromFile = detected.repoConfig?.[key]
+    if (fromFile !== undefined) return { value: fromFile, source: REPO_CONFIG_FILE }
+    const setting = settings[key]
+    return setting == null ? null : { value: setting, source: 'setting' }
   }
-  const generated = detected.source === 'generated'
-  const packageManager = (): ResolvedField<PackageManager> => {
-    const detectedPm = detect('packageManager')
-    const name = overrides.packageManager
-    if (!generated || name == null) return detectedPm
-    return { value: { name, version: detectedPm.value.name === name ? detectedPm.value.version : null }, source: 'setting' }
-  }
+  const database = chosen('database') ?? detect('database')
+  const packageManager = chosen('packageManager')
+  const detectedPm = detect('packageManager')
   return {
     source: detected.source,
-    phpVersion: override('phpVersion', generated),
-    nodeVersion: override('nodeVersion', generated),
-    packageManager: packageManager(),
-    hasDb: generated && overrides.database ? { value: true, source: 'setting' } : detect('hasDb'),
-    database: override('database', generated),
+    phpVersion: chosen('phpVersion') ?? detect('phpVersion'),
+    nodeVersion: chosen('nodeVersion') ?? detect('nodeVersion'),
+    packageManager: packageManager
+      ? { value: { name: packageManager.value, version: detectedPm.value.name === packageManager.value ? detectedPm.value.version : null }, source: packageManager.source }
+      : detectedPm,
+    hasDb: database.value ? { value: true, source: database.source } : detect('hasDb'),
+    database,
     hosts: detect('hosts'),
-    devServer: override('devServer'),
-    previewPort: override('previewPort'),
+    devServer: chosen('devServer') ?? detect('devServer'),
+    previewPort: chosen('previewPort') ?? detect('previewPort'),
+    sharedFolders: chosen('sharedFolders') ?? detect('sharedFolders'),
+    bootCommands: chosen('bootCommands') ?? detect('bootCommands'),
+    urlMode: chosen('urlMode') ?? detect('urlMode'),
   }
+}
+
+export function projectEnv(project: Partial<EnvOverrides> & { ddevEnv: { detected?: DetectedEnv } | null }): ResolvedEnv {
+  return resolveEnv(projectDetectedEnv(project.ddevEnv), project)
+}
+
+export function fromRepoConfig(field: ResolvedField<unknown>): boolean {
+  return field.source === REPO_CONFIG_FILE
 }
 
 export function sourceLabel(source: EnvSource): string {

@@ -1,15 +1,13 @@
+import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
 import { makeProject, makeRun } from '../helpers/db'
+import { asMember } from '../helpers/login'
+import { dispatcher } from '../helpers/fakes/dispatcher'
 import type { LiveEvent } from '#server/utils/live'
 
-const started: number[] = []
-vi.mock('#server/daemon/followups', () => ({
-  startFollowup: async (id: number) => {
-    started.push(id)
-  },
-}))
 vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher').then(m => m.module))
 const titled: { runId: number, prompt: string }[] = []
 vi.mock('#server/daemon/run-title', () => ({
@@ -17,11 +15,23 @@ vi.mock('#server/daemon/run-title', () => ({
     titled.push({ runId, prompt })
   },
 }))
-vi.mock('#imports', () => ({ requireUserSession: async () => ({ user: { login: 'samuelreichor' } }) }))
+let duringUserLookup: (() => void) | null = null
+vi.mock('#server/utils/member-session', async (original) => {
+  const real = await original<typeof import('#server/utils/member-session')>()
+  return {
+    ...real,
+    requireMember: async (event: Parameters<typeof real.requireMember>[0]) => {
+      const member = await real.requireMember(event)
+      duringUserLookup?.()
+      duringUserLookup = null
+      return member
+    },
+  }
+})
 
 const { db, schema } = await import('#server/db')
 const { onLive } = await import('#server/utils/live')
-const handler = (await import('#server/api/runs/[id]/followups.post')).default
+const handler = await asMember('samuelreichor', (await import('#server/api/runs/[id]/followups.post')).default)
 const deleteHandler = (await import('#server/api/followups/[id].delete')).default
 const attachmentHandler = (await import('#server/api/followups/[id]/attachments/[name].get')).default
 const retryHandler = (await import('#server/api/followups/[id]/retry.post')).default
@@ -57,6 +67,46 @@ describe('POST /api/runs/:id/followups', () => {
   })
 })
 
+describe('a session that changes while a message is on its way', () => {
+  const turnsOf = (sessionId: number) => db.select().from(schema.followups).where(eq(schema.followups.sessionId, sessionId)).all()
+  const cancelWorkflow = (runId: number) => {
+    db.update(schema.runs).set({ status: 'cancelled', steps: [{ type: 'bash', id: 'work', command: 'true' }] }).where(eq(schema.runs.id, runId)).run()
+  }
+
+  it('refuses the message when the run is cancelled while its sender is looked up', async () => {
+    const run = liveRun('running')
+    duringUserLookup = () => cancelWorkflow(run.id)
+    expect((await post(run.id)).status).toBe(409)
+    expect(turnsOf(run.sessionId)).toEqual([])
+  })
+
+  it('refuses the message when the run is cancelled while its files are written', async () => {
+    const run = liveRun('running')
+    const form = new FormData()
+    form.append('prompt', 'look at these')
+    for (let i = 0; i < 10; i++) form.append('files', new File([new Uint8Array(5 * 1024 * 1024)], `shot-${i}.png`, { type: 'image/png' }))
+    const files = join(process.env.KNECHT_DATA_DIR!, 'attachments')
+    mkdirSync(files, { recursive: true })
+    const uploading = () => readdirSync(files).some(name => name.startsWith('upload-'))
+    const sending = callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${run.id}/followups`, form })
+    while (!uploading()) await new Promise(resolve => setImmediate(resolve))
+    cancelWorkflow(run.id)
+    expect((await sending).status).toBe(409)
+    expect(turnsOf(run.sessionId)).toEqual([])
+    expect(uploading()).toBe(false)
+  })
+
+  it('does not clear the conversation under a turn that starts while the sender is looked up', async () => {
+    const run = liveRun('success')
+    db.update(schema.sessions).set({ agentSessionId: 'ses_old' }).where(eq(schema.sessions.id, run.sessionId)).run()
+    duringUserLookup = () => {
+      db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'x', status: 'running' }).run()
+    }
+    expect((await post(run.id, { prompt: '/clear' })).status).toBe(409)
+    expect(db.select().from(schema.sessions).where(eq(schema.sessions.id, run.sessionId)).get()!.agentSessionId).toBe('ses_old')
+  })
+})
+
 describe('session title', () => {
   it('keeps a title the run already has and never names a run from /pr', async () => {
     const named = liveRun('success')
@@ -76,7 +126,7 @@ describe('chat commands and options', () => {
     const res = await post(run.id, { prompt: '/clear' })
     expect(res.status).toBe(200)
     expect(res.json).toMatchObject({ prompt: '/clear', status: 'success' })
-    expect(started).not.toContain((res.json as { id: number }).id)
+    expect(dispatcher.startedNow).not.toContain((res.json as { id: number }).id)
     const items = db.select().from(schema.agentItems).where(eq(schema.agentItems.followupId, (res.json as { id: number }).id)).all()
     expect(items.map(i => i.type)).toEqual(['divider'])
     expect(db.select().from(schema.sessions).where(eq(schema.sessions.id, run.sessionId)).get()).toMatchObject({ agentSessionId: null, agentHandover: null })
@@ -119,6 +169,34 @@ describe('chat commands and options', () => {
     expect(served.status).toBe(200)
     expect(served.text).toBe('again')
     expect((await callRoute(attachmentHandler, { method: 'GET', route: '/followups/:id/attachments/:name', path: `/followups/${created.id}/attachments/other.txt` })).status).toBe(404)
+  })
+
+  it('shows a message to the queue only with its files on disk, and starts it behind one sent meanwhile', async () => {
+    const run = liveRun('success')
+    const form = new FormData()
+    form.append('prompt', 'look at these')
+    for (let i = 0; i < 10; i++) form.append('files', new File([new Uint8Array(5 * 1024 * 1024)], `shot-${i}.png`, { type: 'image/png' }))
+    const files = join(process.env.KNECHT_DATA_DIR!, 'attachments')
+    mkdirSync(files, { recursive: true })
+    const existing = readdirSync(files).length
+    let sent = false
+    const sending = callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${run.id}/followups`, form }).finally(() => {
+      sent = true
+    })
+    const incomplete: unknown[] = []
+    let meanwhile: ReturnType<typeof post> | undefined
+    while (!sent) {
+      const queued = db.select().from(schema.followups).where(eq(schema.followups.sessionId, run.sessionId)).all()
+      incomplete.push(...queued.filter(f => f.prompt === 'look at these' && (f.attachments.length < 10 || !f.attachments.every(a => existsSync(join(files, String(f.id), a.name))))))
+      if (!meanwhile && readdirSync(files).length > existing) meanwhile = post(run.id, { prompt: 'and this' })
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    const { id } = (await sending).json as { id: number }
+    const other = (await meanwhile!).json as { id: number }
+
+    expect(incomplete).toEqual([])
+    expect(dispatcher.startedNow.filter(f => f === id || f === other.id)).toHaveLength(1)
+    expect(readdirSync(files).filter(name => name.startsWith('upload-'))).toEqual([])
   })
 
   it('refuses more than 10 files and requests over 100 MB in total', async () => {
@@ -186,17 +264,37 @@ describe('chat commands and options', () => {
     expect(res.json).toMatchObject({ id: failed.id, status: 'queued', error: null, model: 'claude-opus-4-6' })
     expect(db.select().from(schema.agentItems).where(eq(schema.agentItems.followupId, failed.id)).all()).toHaveLength(0)
     expect(events).toEqual([{ type: 'followup-reset', sessionId: run.sessionId, followup: expect.objectContaining({ id: failed.id, status: 'queued' }) }])
-    expect(started).toContain(failed.id)
+    expect(dispatcher.startedNow).toContain(failed.id)
 
     const running = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'x', status: 'running' }).returning().get()
     expect((await callRoute(retryHandler, { route: '/followups/:id/retry', path: `/followups/${running.id}/retry` })).status).toBe(409)
+  })
+
+  it.each([
+    ['a stopped mention turn', { kind: 'mention' as const }],
+    ['a turn on a cancelled run that only booted the preview', { steps: [{ type: 'ddev-start' as const, id: 'boot-preview' }] }],
+  ])('retries %s, like a new message would be accepted', async (_case, cancelled) => {
+    const run = liveRun('cancelled')
+    db.update(schema.runs).set(cancelled).where(eq(schema.runs.id, run.id)).run()
+    const stopped = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'x', status: 'failed', error: 'Cancelled' }).returning().get()
+    expect((await callRoute(retryHandler, { route: '/followups/:id/retry', path: `/followups/${stopped.id}/retry` })).status).toBe(200)
+  })
+
+  it('retries a turn of an earlier cancelled run once a later run took the session on', async () => {
+    const earlier = liveRun('cancelled')
+    db.update(schema.runs).set({ steps: [{ type: 'bash', id: 'work', command: 'true' }] }).where(eq(schema.runs.id, earlier.id)).run()
+    const failed = db.insert(schema.followups).values({ sessionId: earlier.sessionId, runId: earlier.id, prompt: 'x', status: 'failed' }).returning().get()
+    const retry = () => callRoute(retryHandler, { route: '/followups/:id/retry', path: `/followups/${failed.id}/retry` })
+    expect((await retry()).status).toBe(409)
+    makeRun(makeProject(), [], { sessionId: earlier.sessionId, status: 'success' })
+    expect((await retry()).status).toBe(200)
   })
 
   it('leaves a failed workflow step to the run\'s own retry', async () => {
     const run = liveRun('failed')
     const step = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'x', origin: 'workflow', status: 'failed', error: 'boom' }).returning().get()
     expect((await callRoute(retryHandler, { route: '/followups/:id/retry', path: `/followups/${step.id}/retry` })).status).toBe(409)
-    expect(started).not.toContain(step.id)
+    expect(dispatcher.startedNow).not.toContain(step.id)
   })
 
   it('queues a steered custom /command instead of sending it as plain text, while plain messages steer live', async () => {

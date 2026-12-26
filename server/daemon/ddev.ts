@@ -1,19 +1,21 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parse, stringify } from 'yaml'
+import type { Session } from '#server/db/schema'
 import type { EnvVar } from '#shared/utils/env'
-import { resolveEnv, type DdevDatabase, type EnvOverrides, type ResolvedEnv } from '#shared/utils/env-spec'
+import { resolveEnv, type DdevDatabase, type EnvOverrides, type ResolvedEnv, type UrlMode } from '#shared/utils/env-spec'
 import { PREVIEW_FORWARD_PORT, previewHostname, previewLabel } from '#shared/utils/preview-host'
-import { checkoutReader, detectEnv, GENERATED_MARKER, parseDdevConfig, type DdevConfigFile } from '#server/utils/env-detect'
+import { checkoutReader, detectEnv, GENERATED_MARKER, parseDdevConfig, repoShipsDdevConfig, type DdevConfigFile } from '#server/utils/env-detect'
 import { sessionEnv } from '#server/utils/knecht-env'
 import { dashboardOrigin } from '#server/utils/origin'
-import { normalizeSharedFolder, PACKAGE_CACHE_VOLUME, projectSharedDir, sessionSandboxName, toolsDir } from '#server/utils/storage'
-import { WEB_PROJECT_DIR } from '#server/daemon/sandbox'
+import { sandboxToolMounts } from '#server/utils/sandbox-tools'
+import { normalizeSharedFolder, PACKAGE_CACHE_VOLUME, projectSharedDir, sessionSandboxName } from '#server/utils/storage'
+import { KNECHT_CONFIG_FILE, sharedWebImage, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
 import { AGENT_BROWSER_DOCKERFILE, AGENT_BROWSER_IMAGE_FILE } from '#server/utils/agent-browser'
 
-export type UrlMode = 'env' | 'rewrite'
+export type { UrlMode }
 
 export const WEB_MEM_LIMIT = '4g'
 const DB_MEM_LIMIT = '1g'
@@ -60,29 +62,60 @@ const PNPM_LEGACY_STORE_ENV = `npm_config_store_dir=${PACKAGE_CACHE}/pnpm-store`
 export interface SessionEnvProject extends EnvOverrides {
   id: number
   envVars: EnvVar[]
-  sharedFolders: string[]
 }
 
 export interface SessionEnvResult {
   env: ResolvedEnv
+  urlMode: UrlMode
   warnings: string[]
+  configError?: string
   injected: number
   devServerPort: number | null
   changed: boolean
 }
 
-// The caller must pin devServerPort on the session right away: the preview proxy reads that pin live.
-export async function configureSessionEnv(checkoutDir: string, project: SessionEnvProject, sessionId: number, urlMode: UrlMode): Promise<SessionEnvResult> {
+// The caller must pin urlMode and devServerPort on the session right away: the preview proxy reads both live.
+export async function configureSessionEnv(checkoutDir: string, project: SessionEnvProject, session: Pick<Session, 'id' | 'tier' | 'urlMode'>): Promise<SessionEnvResult> {
   const detected = detectEnv(checkoutReader(checkoutDir))
   const env = resolveEnv(detected, project)
+  // Baked into the environment on the first boot. A preview without one is from before the setting existed.
+  const urlMode = session.tier === 'preview' ? session.urlMode ?? 'rewrite' : env.urlMode.value
   const written = await writeDdevConfig(checkoutDir, {
-    sessionId,
+    sessionId: session.id,
     env,
     envVars: project.envVars,
     urlMode,
-    shared: { projectId: project.id, folders: project.sharedFolders },
+    shared: { projectId: project.id, folders: env.sharedFolders.value },
   })
-  return { env, warnings: detected.warnings, ...written }
+  shieldGeneratedFiles(checkoutDir, env.sharedFolders.value)
+  return { env, urlMode, warnings: detected.warnings, configError: detected.configError, ...written }
+}
+
+export function checkoutEnv(checkoutDir: string, project: SessionEnvProject): ResolvedEnv {
+  return resolveEnv(detectEnv(checkoutReader(checkoutDir)), project)
+}
+
+// The generated ddev config carries secrets and the git actions run `git add -A`,
+// so these go into info/exclude. ddev drops more files into a generated .ddev/ on start.
+function shieldGeneratedFiles(dir: string, sharedFolders: string[]): void {
+  const exclude = join(dir, '.git', 'info', 'exclude')
+  const patterns = [
+    ...(repoShipsDdevConfig(checkoutReader(dir)('.ddev/config.yaml'))
+      ? [`/.ddev/${KNECHT_CONFIG_FILE}`, `/.ddev/${KNECHT_COMPOSE_FILE}`, '/.ddev/mysql/00-knecht-lowmem.cnf', `/.ddev/web-build/${AGENT_BROWSER_IMAGE_FILE}`]
+      : ['/.ddev/']),
+    '/.knecht/',
+    ...sharedFolders.map(normalizeSharedFolder).filter(p => p !== null).map(p => `/${p}/`),
+  ]
+  try {
+    const current = existsSync(exclude) ? readFileSync(exclude, 'utf8') : ''
+    const lines = current.split('\n')
+    const missing = patterns.filter(p => !lines.includes(p))
+    if (!missing.length) return
+    appendFileSync(exclude, `${current && !current.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`)
+  }
+  catch {
+    // Best-effort.
+  }
 }
 
 export interface SharedFolderConfig {
@@ -98,9 +131,6 @@ export interface DdevConfigInput {
   shared?: SharedFolderConfig
 }
 
-// ddev merges override files in name order, last wins: `zzz-` puts Knecht's
-// overrides after anything the repo commits itself.
-export const KNECHT_CONFIG_FILE = 'config.zzz-knecht.yaml'
 export const KNECHT_COMPOSE_FILE = 'docker-compose.zzz-knecht.yaml'
 // ddev would merge leftover old override files in (list fields get appended), so every write removes them.
 const LEGACY_OVERRIDE_FILES = ['config.knecht.yaml', 'docker-compose.knecht.yaml']
@@ -131,6 +161,7 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   }
   const doc: {
     name: string
+    webimage?: string
     host_db_port: string
     host_webserver_port: string
     host_https_port: string
@@ -142,6 +173,9 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
     ? envUrlTranslator(env.hosts.value, sessionId)
     : (v: string) => v
   const hasPreview = env.source === 'ddev' || devServer !== null
+  for (const legacy of LEGACY_OVERRIDE_FILES) changed = removeFile(join(ddevDir, legacy)) || changed
+  const ownWebImage = setsWebImage(ddevDir)
+  if (hasPreview && !ownWebImage) doc.webimage = await sharedWebImage()
   const session = hasPreview ? sessionEnv(sessionId, env.hosts.value, devServer?.port ?? null) : {}
   Object.assign(session, ddevUrlEnv(env.hosts.value, session.KNECHT_PREVIEW_URL, translate), { XDEBUG_MODE: 'off' })
   const known = new Map(Object.entries(session))
@@ -183,9 +217,8 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
     volumes: webVolumes(shared),
     extraHosts: loopback?.hosts.map(host => `${host}:127.0.0.1`) ?? [],
   }))) || changed
-  for (const legacy of LEGACY_OVERRIDE_FILES) changed = removeFile(join(ddevDir, legacy)) || changed
   if (env.hasDb.value && !env.database.value?.startsWith('postgres:')) changed = writeLowmemDbConfig(checkoutDir, marker) || changed
-  changed = writeBrowserImageFile(ddevDir, hasPreview) || changed
+  changed = writeBrowserImageFile(ddevDir, hasPreview && ownWebImage) || changed
   return { injected: envVars.length, devServerPort: devServer?.port ?? null, changed }
 }
 
@@ -330,9 +363,24 @@ function writeBunImageFile(ddevDir: string, env: ResolvedEnv): boolean {
   return syncFile(dockerfile, `RUN npm install -g bun@${version ?? 'latest'}\n`)
 }
 
-function writeBrowserImageFile(ddevDir: string, hasPreview: boolean): boolean {
+function setsWebImage(ddevDir: string): boolean {
+  if (!existsSync(ddevDir)) return false
+  return readdirSync(ddevDir)
+    .filter(name => /^config\.(.+\.)?ya?ml$/.test(name) && name !== KNECHT_CONFIG_FILE)
+    .some((name) => {
+      try {
+        return !!(parse(readFileSync(join(ddevDir, name), 'utf8')) as { webimage?: string } | null)?.webimage
+      }
+      catch {
+        return false
+      }
+    })
+}
+
+// A repo with its own web image cannot build on the shared one, so it gets the browser as a layer of its own.
+function writeBrowserImageFile(ddevDir: string, needed: boolean): boolean {
   const dockerfile = join(ddevDir, 'web-build', AGENT_BROWSER_IMAGE_FILE)
-  if (!hasPreview) return removeFile(dockerfile)
+  if (!needed) return removeFile(dockerfile)
   mkdirSync(join(ddevDir, 'web-build'), { recursive: true })
   return syncFile(dockerfile, AGENT_BROWSER_DOCKERFILE)
 }
@@ -374,25 +422,8 @@ function sharedFolderMounts(shared: SharedFolderConfig): { host: string, dest: s
 // the Knecht container. Built from Knecht's own inputs only: the compose file that
 // carries them sits in the sandbox-writable checkout, so nothing may read them back from there.
 export function webVolumes(shared?: SharedFolderConfig): string[] {
-  const tools = toolsDir()
-  const toolMounts = [
-    { host: join(tools, 'opencode'), dest: '/usr/local/bin/opencode' },
-    { host: join(tools, 'knecht-git'), dest: '/usr/local/bin/knecht-git' },
-    { host: join(tools, 'knecht-reply'), dest: '/usr/local/bin/knecht-reply' },
-    { host: join(tools, 'knecht-label'), dest: '/usr/local/bin/knecht-label' },
-    { host: join(tools, 'knecht-status'), dest: '/usr/local/bin/knecht-status' },
-    { host: join(tools, 'knecht-object'), dest: '/usr/local/bin/knecht-object' },
-    { host: join(tools, 'knecht-preview'), dest: '/usr/local/bin/knecht-preview' },
-    { host: join(tools, 'knecht-logs'), dest: '/usr/local/bin/knecht-logs' },
-    { host: join(tools, 'knecht-forward'), dest: '/usr/local/bin/knecht-forward' },
-    { host: join(tools, 'knecht-run'), dest: '/usr/local/bin/knecht-run' },
-    { host: join(tools, 'knecht-bridge-lib'), dest: '/usr/local/lib/knecht-bridge-lib' },
-    // Shadows the stock in-container ddev shim, which silently no-ops.
-    { host: join(tools, 'ddev-shim'), dest: '/usr/local/bin/ddev' },
-    { host: join(tools, 'openvscode-server'), dest: '/usr/local/lib/openvscode-server' },
-  ].filter(m => existsSync(m.host))
   return [
-    ...toolMounts.map(m => `${m.host}:${m.dest}:ro`),
+    ...sandboxToolMounts(),
     ...(shared ? sharedFolderMounts(shared) : []).map(m => `${m.host}:${m.dest}`),
   ]
 }

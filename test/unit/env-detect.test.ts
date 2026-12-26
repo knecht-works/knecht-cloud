@@ -86,6 +86,16 @@ describe('parseDdevConfig', () => {
 })
 
 describe('normalizePhpConstraint', () => {
+  it('stays on the default version when that satisfies the constraint', () => {
+    expect(normalizePhpConstraint('^8.2')).toBe('8.4')
+    expect(normalizePhpConstraint('>=7.4')).toBe('8.4')
+  })
+
+  it('otherwise picks the highest version ddev supports', () => {
+    expect(normalizePhpConstraint('>=8.5')).toBe('8.6')
+    expect(normalizePhpConstraint('^8.1 <8.4')).toBe('8.3')
+  })
+
   it('returns null for constraints nothing satisfies or that do not parse', () => {
     expect(normalizePhpConstraint('>=9')).toBeNull()
     expect(normalizePhpConstraint('php-8')).toBeNull()

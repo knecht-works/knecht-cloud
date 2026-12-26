@@ -2,12 +2,13 @@ import { ref } from 'vue'
 import { liveTopics } from '#shared/utils/live-topics'
 import { invalidate, useLiveTopics } from '~/composables/useLiveTopics'
 import { useToastError } from '~/composables/useToastError'
-import { $fetch, navigateTo, useFetch } from '#imports'
+import { useKeptFetch } from '~/composables/useKeptFetch'
+import { $fetch, navigateTo } from '#imports'
 
 export function useProjectSecurity(id: number) {
   const key = `project-security:${id}`
-  useLiveTopics(key, [liveTopics.project(id), liveTopics.triggers])
-  return useFetch(`/api/projects/${id}/security`, { key })
+  useLiveTopics(key, [liveTopics.project(id), liveTopics.triggers, liveTopics.workflows])
+  return useKeptFetch(`/api/projects/${id}/security`, { key })
 }
 
 export function useSecurityFix(id: number) {

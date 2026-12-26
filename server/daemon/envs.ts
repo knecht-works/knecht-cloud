@@ -1,40 +1,43 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execa } from 'execa'
 import ignore from 'ignore'
-import type { NewSession, Project } from '#server/db/schema'
+import type { NewSession, Project, Session } from '#server/db/schema'
 import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
+import { projectEnv, REPO_CONFIG_FILE, type EnvSource, type ResolvedEnv } from '#shared/utils/env-spec'
 import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
-import { partialArchive, removePartialArchives, sessionArchiveDir, sessionCheckoutDir } from '#server/utils/storage'
+import { partialArchive, removePartialArchives, removeTree, replaceFile, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
 import { configureSessionEnv } from '#server/daemon/ddev'
-import { archiveDbVolume, archivedDbVolume, cloneDbBase, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
+import { archiveDbVolume, archivedDbVolume, cloneDbBase, removeArchivedDb, removeDbVolumes, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
 import { devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
 import { prepareSessionCheckout } from '#server/daemon/git'
 import { ensureWorkspaceUp, removeWorkspace, runOnCheckout } from '#server/daemon/workspace'
 import { envStackRunning, forgetPreview, removeEnvStack, runTag, startEnvStack, stopEnvStack, streamInSandbox } from '#server/daemon/sandbox'
 import { warmPreviewCertificates } from '#server/utils/preview-certs'
 import { getProject } from '#server/stores/projects'
-import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, updateSession, touchSessionPreview } from '#server/stores/sessions'
-import { getRunningSessionRun, listRunSessionIds, listSessionRunIds, sessionHasActiveRun } from '#server/stores/runs'
+import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, sessionHasActiveWork, sessionHasRunningWork, updateSession, touchSessionPreview } from '#server/stores/sessions'
+import { listSessionRunIds } from '#server/stores/runs'
 import { archiveRunLogs } from '#server/utils/run-logs'
-import { lastSuccessfulSessionStep, listRunIdsWithRunningSteps } from '#server/stores/run-steps'
-import { getRunningFollowup, listRunningFollowupSessionIds, sessionHasActiveFollowup } from '#server/stores/followups'
+import { lastSuccessfulSessionStep } from '#server/stores/run-steps'
 import { bootSlot, withBootSlot } from '#server/daemon/boot-gate'
 import { webContainerFailure } from '#server/daemon/web-container'
-import { abortOperation, asOperation, envOperation, inMailbox, mailboxDrained, operationSignal, relabelOperation, showWaiting } from '#server/daemon/session-env'
+import { abortOperation, asOperation, cancelOperation, envOperation, inMailbox, mailboxDrained, operationSignal, relabelOperation, showWaiting } from '#server/daemon/session-env'
 import { closeSessionOpencodeServer } from '#server/daemon/opencode-server'
 import { untimed } from '#server/daemon/step-timeout'
 
 export { envOperation as envTransition } from '#server/daemon/session-env'
 
-type EnvEvent = 'checkOut' | 'boot' | 'failBoot' | 'start' | 'stop' | 'archive' | 'restore' | 'expire'
+type EnvEvent = 'checkOut' | 'boot' | 'failBoot' | 'dropPreview' | 'start' | 'stop' | 'archive' | 'restore' | 'expire'
 
 const EVENTS: Record<EnvEvent, { from: EnvState[], to: Partial<NewSession> & { envState: EnvState } }> = {
   checkOut: { from: ['down'], to: { envState: 'up' } },
   // From stopped too: a failed boot leaves the session stopped, and a step retry boots it again.
   boot: { from: ['up', 'stopped', 'archived'], to: { envState: 'up', tier: 'preview' } },
-  failBoot: { from: ['up'], to: { envState: 'stopped', wakeOnVisit: false } },
+  // A failed boot or reboot: a visit would only run into the same failure again.
+  failBoot: { from: ['up', 'stopped'], to: { envState: 'stopped', wakeOnVisit: false } },
+  // Its database is gone, so the next start boots it fully, like after an expired archive.
+  dropPreview: { from: ['up', 'stopped'], to: { envState: 'stopped', tier: 'code', wakeOnVisit: false } },
   start: { from: ['stopped'], to: { envState: 'up' } },
   stop: { from: ['up'], to: { envState: 'stopped' } },
   archive: { from: ['stopped'], to: { envState: 'archived' } },
@@ -85,7 +88,7 @@ export function runningPreviewCount(): number {
 
 // Not queued work: it waits for a run slot, which the boot asking for this place may hold.
 function inUse(sessionId: number): boolean {
-  return startingPreviews.has(sessionId) || !!envOperation(sessionId) || !!getRunningSessionRun(sessionId) || !!getRunningFollowup(sessionId)
+  return startingPreviews.has(sessionId) || !!envOperation(sessionId) || sessionHasRunningWork(sessionId)
 }
 
 // A session that already counts as a running preview keeps its place.
@@ -149,6 +152,7 @@ export interface BootPlan {
   dbBase?: ReadyDbBase | null
   dbArchive?: string | null
   projectCommands: string
+  projectCommandsSource?: EnvSource
   stepCommands?: string
   log?: (text: string) => void
   signal?: AbortSignal
@@ -195,7 +199,7 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     started = true
     const port = getSessionRow(sessionId)?.previewPort
     if (port != null) await stopDevServer(silentExec)
-    if (plan.projectCommands.trim()) log(`\nBoot commands (project settings):\n`)
+    if (plan.projectCommands.trim()) log(`\nBoot commands (${plan.projectCommandsSource === REPO_CONFIG_FILE ? REPO_CONFIG_FILE : 'project settings'}):\n`)
     await runSetupCommands(plan.projectCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
     if (plan.stepCommands?.trim()) log(`\nAdditional setup commands (this workflow's boot step):\n`)
     await runSetupCommands(plan.stepCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
@@ -219,16 +223,15 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     envEvent(sessionId, 'boot')
   }
   catch (e) {
-    // A step timeout aborts the same signal, but it is a failure.
-    const cancelled = plan.signal?.aborted && plan.signal.reason?.name !== 'TimeoutError' && !!getSessionRow(sessionId)
-    if (!cancelled) log(await webContainerFailure(sessionId, since, { startFailed: !started }).catch(() => ''))
+    const byCancel = cancelled(plan.signal) && !!getSessionRow(sessionId)
+    if (!byCancel) log(await webContainerFailure(sessionId, since, { startFailed: !started }).catch(() => ''))
     await stopEnvStack(sessionId).catch(() => {})
     // A failed boot leaves nothing running.
-    if (!cancelled || before?.tier !== 'code') {
+    if (!byCancel || before?.tier !== 'code') {
       await removeWorkspace(sessionId).catch(() => {})
       tryEnvEvent(sessionId, 'failBoot')
     }
-    if (cancelled && getSessionRow(sessionId)?.envState === before?.envState) log(`\n▶ Boot cancelled, the environment is back to how it was\n`)
+    if (byCancel && getSessionRow(sessionId)?.envState === before?.envState) log(`\n▶ Boot cancelled, the environment is back to how it was\n`)
     throw e
   }
   finally {
@@ -236,6 +239,11 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     releaseBootSlot()
     releasePreviewSlot()
   }
+}
+
+// A step timeout aborts the same signal, but it is a failure.
+function cancelled(signal: AbortSignal | undefined): boolean {
+  return !!signal?.aborted && signal.reason?.name !== 'TimeoutError'
 }
 
 async function runSetupCommands(
@@ -254,41 +262,60 @@ async function runSetupCommands(
 }
 
 // Also applies a changed environment definition or new mounts.
-export function rebootEnv(sessionId: number): Promise<void> {
-  return inMailbox(sessionId, 'rebooting', () => reboot(sessionId))
+export function rebootEnv(sessionId: number, log?: (text: string) => void, signal?: AbortSignal): Promise<void> {
+  return inMailbox(sessionId, 'rebooting', () => reboot(sessionId, log, signal))
 }
 
-async function reboot(sessionId: number): Promise<void> {
+async function reboot(sessionId: number, log?: (text: string) => void, callerSignal?: AbortSignal): Promise<void> {
   // Regenerate first, or the reboot runs on the original boot's compose override.
   const session = getSessionRow(sessionId)
   const project = session && getProject(session.projectId)
-  const dir = sessionCheckoutDir(sessionId)
   if (!session) throw new Error('Session not found')
   // Callers check the state before queueing: an archive may have come in between.
   if (session.envState === 'archived' || session.envState === 'down') throw new Error(`Session ${sessionId} is ${session.envState}, so it cannot reboot`)
-  const signal = operationSignal(sessionId)
+  const signal = AbortSignal.any([callerSignal, operationSignal(sessionId)].filter(s => !!s))
   await closeSessionOpencodeServer(sessionId).catch(() => {})
   const releasePreviewSlot = session.tier === 'preview' ? await previewSlot(sessionId, () => {}, signal) : () => {}
   try {
-    if (project && existsSync(dir)) {
-      pinDevServerPort(sessionId, await configureEnv(dir, project, sessionId, session.urlMode ?? 'rewrite'))
-    }
-    signal?.throwIfAborted()
-    await startSandbox(sessionId, session.tier, true, undefined, signal)
-    signal?.throwIfAborted()
+    if (project) await configureEnv(session, project)
+    signal.throwIfAborted()
+    await startSandbox(sessionId, session.tier, true, log, signal)
+    signal.throwIfAborted()
     if (!tryEnvEvent(sessionId, 'start')) touchSessionPreview(sessionId)
   }
   catch (e) {
-    // Cancelled: whatever started goes again, and the session ends stopped.
-    if (signal?.aborted) {
-      await (session.tier === 'preview' ? stopEnvStack(sessionId) : removeWorkspace(sessionId)).catch(() => {})
-      tryEnvEvent(sessionId, 'stop')
-    }
+    // Whatever started goes again, and the session ends stopped.
+    await (session.tier === 'preview' ? stopEnvStack(sessionId) : removeWorkspace(sessionId)).catch(() => {})
+    tryEnvEvent(sessionId, cancelled(signal) ? 'stop' : 'failBoot')
     throw e
   }
   finally {
     releasePreviewSlot()
   }
+}
+
+// A rebuild starts with this, then boots like the first time. The dump comes first: while
+// it is not ready or the drop is cancelled, the running preview stays as it was.
+export function dropPreview(sessionId: number, log: (text: string) => void, signal?: AbortSignal): Promise<void> {
+  return inMailbox(sessionId, 'booting', async () => {
+    const session = getSessionRow(sessionId)
+    const project = session && getProject(session.projectId)
+    if (!session || !project) throw new Error('Session or project not found')
+    const cancel = AbortSignal.any([signal, operationSignal(sessionId)].filter(s => !!s))
+    await configureEnv(session, project)
+    if (project.dbDumpPath) await sessionDbBase(project.id, sessionCheckoutDir(sessionId), log, cancel)
+    cancel.throwIfAborted()
+    await closeSessionOpencodeServer(sessionId).catch(() => {})
+    try {
+      await stopEnvStack(sessionId)
+      await removeDbVolumes(sessionId)
+      // A restore leaves the archive behind, and the next boot would take that old snapshot.
+      removeArchivedDb(sessionArchiveDir(sessionId))
+    }
+    finally {
+      tryEnvEvent(sessionId, 'dropPreview')
+    }
+  })
 }
 
 async function startSandbox(sessionId: number, tier: SessionTier, fresh: boolean, log?: (text: string) => void, signal?: AbortSignal): Promise<void> {
@@ -300,14 +327,14 @@ async function startSandbox(sessionId: number, tier: SessionTier, fresh: boolean
   await ensureWorkspaceUp(sessionId)
 }
 
-async function configureEnv(dir: string, project: Project, sessionId: number, urlMode: 'env' | 'rewrite'): Promise<number | null> {
-  const { warnings, devServerPort } = await configureSessionEnv(dir, project, sessionId, urlMode)
-  for (const warning of warnings) console.warn(`[envs] session ${sessionId}: ${warning}`)
-  return devServerPort
-}
-
-function pinDevServerPort(sessionId: number, port: number | null): void {
-  updateSession(sessionId, { previewPort: port })
+// Before every boot: the definition, or the .ddev config the agent edits, may have changed since.
+async function configureEnv(session: Session, project: Project): Promise<ResolvedEnv> {
+  const dir = sessionCheckoutDir(session.id)
+  if (!existsSync(dir)) return projectEnv(project)
+  const { env, urlMode, warnings, devServerPort } = await configureSessionEnv(dir, project, session)
+  for (const warning of warnings) console.warn(`[envs] session ${session.id}: ${warning}`)
+  updateSession(session.id, { previewHosts: env.hosts.value, urlMode, previewPort: devServerPort })
+  return env
 }
 
 export async function rehydrateEnv(sessionId: number, log: (text: string) => void = () => {}): Promise<void> {
@@ -359,14 +386,15 @@ async function restore(sessionId: number, log: (text: string) => void, signal: A
   if (existsSync(stateArchive) && !existsSync(join(dir, '.knecht'))) {
     await execa('tar', ['-xzf', stateArchive, '-C', dir])
   }
-  pinDevServerPort(sessionId, await configureEnv(dir, project, sessionId, session.urlMode ?? 'rewrite'))
+  const env = await configureEnv(session, project)
   signal?.throwIfAborted()
 
   const bootStep = lastBootStep(sessionId)
   if (session.tier === 'preview' || bootStep) {
     await bootEnv(sessionId, {
       ...await dbSource(sessionId, project, log, signal),
-      projectCommands: bootStep ? project.bootCommands : '',
+      projectCommands: bootStep ? env.bootCommands.value : '',
+      projectCommandsSource: env.bootCommands.source,
       stepCommands: bootStep?.commands,
     })
   }
@@ -391,8 +419,26 @@ async function restoreLegacyCheckout(sessionId: number, dir: string, gitArchive:
   }
 }
 
-export function reviveEnv(sessionId: number, log?: (text: string) => void, { bootLostPreview = true } = {}): Promise<void> {
-  return inMailbox(sessionId, null, () => revive(sessionId, log, bootLostPreview))
+// Aborting `signal` cancels only what this call does: an operation it still waits behind belongs to other work.
+export function reviveEnv(sessionId: number, log?: (text: string) => void, { bootLostPreview = true, signal }: { bootLostPreview?: boolean, signal?: AbortSignal } = {}): Promise<void> {
+  return inMailbox(sessionId, null, async () => {
+    signal?.throwIfAborted()
+    const cancel = () => cancelOperation(sessionId)
+    signal?.addEventListener('abort', cancel, { once: true })
+    try {
+      await revive(sessionId, log, bootLostPreview)
+    }
+    finally {
+      signal?.removeEventListener('abort', cancel)
+    }
+  })
+}
+
+// Checked once it is its turn: a stop or archive by hand that ran ahead of the visit wins.
+export function wakeEnv(sessionId: number, guest: boolean): Promise<void> {
+  return inMailbox(sessionId, null, async () => {
+    if (guest || getSessionRow(sessionId)?.wakeOnVisit) await revive(sessionId, undefined, true)
+  })
 }
 
 async function revive(sessionId: number, log: ((text: string) => void) | undefined, bootLostPreview: boolean): Promise<void> {
@@ -442,7 +488,7 @@ export function applyEnvDefinition(sessionId: number, log: (text: string) => voi
   })
 }
 
-// An expired archive resets the tier, so a later checkout comes back as a bare workspace.
+// An expired archive or a dropped preview resets the tier, so the next start boots it fully.
 export function previewLost(sessionId: number): boolean {
   return getSessionRow(sessionId)?.tier === 'code' && !!lastBootStep(sessionId)
 }
@@ -452,11 +498,11 @@ function rebootLostPreview(sessionId: number, log?: (text: string) => void): Pro
     const session = getSessionRow(sessionId)
     const project = session && getProject(session.projectId)
     if (!session || !project) throw new Error('Session or project not found')
-    const dir = sessionCheckoutDir(sessionId)
-    if (existsSync(dir)) pinDevServerPort(sessionId, await configureEnv(dir, project, sessionId, session.urlMode ?? 'rewrite'))
+    const { bootCommands } = await configureEnv(session, project)
     await bootEnv(sessionId, {
       ...await dbSource(sessionId, project, log ?? (() => {}), operationSignal(sessionId)),
-      projectCommands: project.bootCommands,
+      projectCommands: bootCommands.value,
+      projectCommandsSource: bootCommands.source,
       stepCommands: lastBootStep(sessionId)?.commands,
       log,
     })
@@ -508,6 +554,8 @@ async function reconcileSession(sessionId: number, overCap: boolean): Promise<vo
   }
   catch (err) {
     forgetPreview(sessionId)
+    // Whatever started goes again: the idle stop only looks at sessions that are up.
+    await stopEnvStack(sessionId).catch(() => {})
     tryEnvEvent(sessionId, 'stop')
     console.error(`[envs] boot restore of session ${sessionId} failed, marked stopped:`, err)
   }
@@ -518,7 +566,7 @@ async function finishInterrupted(sessionId: number, operation: EnvTransition): P
   try {
     if (operation === 'expiring') {
       await teardownSession(sessionId)
-      rmSync(sessionArchiveDir(sessionId), { recursive: true, force: true })
+      await removeTree(sessionArchiveDir(sessionId))
       tryEnvEvent(sessionId, 'expire')
     }
     else if (operation === 'archiving') {
@@ -548,6 +596,7 @@ export function stopEnv(sessionId: number, { byHand = false, idleBefore }: { byH
     if (!session) return
     // Whatever ran ahead of it in the mailbox may have put the session back to use.
     if (idleBefore && !(session.envState === 'up' && session.previewLastSeen && session.previewLastSeen < idleBefore)) return
+    if (idleBefore ? sessionHasRunningWork(sessionId) : sessionHasActiveWork(sessionId)) return
     // Any state: containers a state no longer accounts for must stay stoppable.
     await closeSessionOpencodeServer(sessionId).catch(() => {})
     if (session.tier === 'preview') {
@@ -565,16 +614,9 @@ export function stopEnv(sessionId: number, { byHand = false, idleBefore }: { byH
 export async function reapIdleEnvs(): Promise<void> {
   const { idleStopMinutes } = getSettings()
   const cutoff = new Date(Date.now() - idleStopMinutes * 60_000)
-  const idle = listSessionsInEnvState('up', { seenBefore: cutoff })
-  if (!idle.length) return
-  const runningRuns = listRunIdsWithRunningSteps()
-  const busy = new Set([
-    ...listRunSessionIds(runningRuns),
-    ...listRunningFollowupSessionIds(),
-  ])
-  for (const { id } of idle) {
+  for (const { id } of listSessionsInEnvState('up', { seenBefore: cutoff })) {
     try {
-      if (busy.has(id)) {
+      if (sessionHasRunningWork(id)) {
         touchSessionPreview(id)
         continue
       }
@@ -585,6 +627,25 @@ export async function reapIdleEnvs(): Promise<void> {
       // Retried on the next tick.
     }
   }
+}
+
+// A stop cut short leaves containers that neither the idle stop nor the preview limit counts.
+export async function stopStrayStacks(): Promise<string[]> {
+  const stopped: string[] = []
+  for (const { id } of listSessionsInEnvState('stopped')) {
+    if (envOperation(id) || !await envStackRunning(id)) continue
+    try {
+      await inMailbox(id, null, async () => {
+        if (!stillIn(id, 'stopped')) return
+        await stopEnvStack(id)
+        stopped.push(sessionSandboxName(id))
+      })
+    }
+    catch {
+      // Retried on the next run.
+    }
+  }
+  return stopped
 }
 
 export async function archiveStaleEnvs(): Promise<void> {
@@ -604,7 +665,7 @@ export async function archiveStaleEnvs(): Promise<void> {
 
 export async function archiveEnv(sessionId: number, { byHand = false } = {}): Promise<void> {
   await inMailbox(sessionId, 'archiving', async () => {
-    if (!stillIn(sessionId, 'stopped') || sessionHasActiveRun(sessionId) || sessionHasActiveFollowup(sessionId)) return
+    if (!stillIn(sessionId, 'stopped') || sessionHasActiveWork(sessionId)) return
     await snapshotSession(sessionId)
     await teardownSession(sessionId)
     envEvent(sessionId, 'archive', byHand ? { wakeOnVisit: false } : {})
@@ -687,11 +748,11 @@ async function snapshotCheckout(sessionId: number): Promise<void> {
   const excludes = ['.knecht', ...regenerableIgnoredDirs(dir)].map(name => `--exclude=${anchor}${name}`)
   const partial = partialArchive(archiveDir, 'checkout.tar.gz')
   await execa('tar', ['-czf', partial, ...excludes, '-C', dir, '.'])
-  renameSync(partial, join(archiveDir, 'checkout.tar.gz'))
+  replaceFile(partial, join(archiveDir, 'checkout.tar.gz'))
   if (existsSync(join(dir, '.knecht'))) {
     const statePartial = partialArchive(archiveDir, 'knecht-state.tar.gz')
     await execa('tar', ['-czf', statePartial, '-C', dir, '.knecht'])
-    renameSync(statePartial, join(archiveDir, 'knecht-state.tar.gz'))
+    replaceFile(statePartial, join(archiveDir, 'knecht-state.tar.gz'))
   }
 }
 
@@ -721,10 +782,10 @@ export async function reapExpiredArchives(): Promise<void> {
   for (const { id } of expired) {
     try {
       await inMailbox(id, 'expiring', async () => {
-        if (!stillIn(id, 'archived')) return
+        if (!stillIn(id, 'archived') || sessionHasActiveWork(id)) return
         // A failed restore can leave an unpacked checkout behind.
         await teardownSession(id)
-        rmSync(sessionArchiveDir(id), { recursive: true, force: true })
+        await removeTree(sessionArchiveDir(id))
         envEvent(id, 'expire')
       })
     }
@@ -750,12 +811,12 @@ export async function deleteEnv(sessionId: number): Promise<void> {
   abortOperation(sessionId)
   await mailboxDrained(sessionId)
   await teardownSession(sessionId)
-  rmSync(sessionArchiveDir(sessionId), { recursive: true, force: true })
+  await removeTree(sessionArchiveDir(sessionId))
 }
 
 export async function teardownSession(sessionId: number): Promise<void> {
   await closeSessionOpencodeServer(sessionId).catch(() => {})
   await removeEnvStack(sessionId)
   await removeWorkspace(sessionId)
-  rmSync(sessionCheckoutDir(sessionId), { recursive: true, force: true })
+  await removeTree(sessionCheckoutDir(sessionId))
 }

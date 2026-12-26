@@ -7,8 +7,7 @@ export default defineEventHandler((event) => {
   const id = requireIntParam(event)
   const run = requireRun(id)
 
-  const cancelled = cancelFollowupWork(run.sessionId)
-  if (!cancelled) {
+  if (!cancelFollowupWork({ sessionId: run.sessionId })) {
     throw createError({ statusCode: 409, statusMessage: 'No follow-up is running' })
   }
   return { cancelled: true }

@@ -51,7 +51,8 @@ export const github: Integration = {
   id: 'github',
   name: 'GitHub',
 
-  isConfigured: () => !!githubAppCredentials()?.webhookSecret,
+  isConnected: () => !!githubAppCredentials(),
+  receivesEvents: () => !!githubAppCredentials()?.webhookSecret,
 
   webhook: {
     verify(raw, header) {

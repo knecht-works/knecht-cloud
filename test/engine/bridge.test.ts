@@ -1,10 +1,12 @@
-import { mkdirSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
 import { execa } from 'execa'
-import { attachTestObject, makeProject, makeRun, makeSession } from '../helpers/db'
+import { attachTestObject, getRun, makeProject, makeRun, makeSession } from '../helpers/db'
+import { remoteWithMain } from '../helpers/git-remote'
 import { github } from '../helpers/fakes/github'
 import type { GithubIssueSnapshot } from '#server/utils/github-app'
 
@@ -108,6 +110,7 @@ vi.mock('#server/daemon/session-sandbox', async () => {
 const { db, schema } = await import('#server/db')
 const { bridgeToken } = await import('#server/utils/agent-bridge')
 const { sessionCheckoutDir } = await import('#server/utils/storage')
+const { readRunLog } = await import('#server/stores/runs')
 const { setProjectLink } = await import('#server/stores/project-links')
 const handler = (await import('#server/routes/agent-bridge.post')).default
 // The dev container sets them, CI does not: replies here carry no session footer either way.
@@ -254,6 +257,42 @@ describe('agent bridge', () => {
     expect(res.text).toContain('disabled for this workflow')
   })
 
+  it('works for the workflow run while a mention of the session waits for its queued turn', async () => {
+    const { project, run: mention, sessionId } = objectSession({ status: 'running', kind: 'mention' })
+    const ticket = attachTestObject(sessionId, { integration: 'jira', kind: 'issue', key: 'PROJ-8' })
+    db.insert(schema.followups).values({ sessionId, runId: mention.id, prompt: 'go on', origin: 'agent', status: 'queued', replyTo: { thread: null, person: { id: 'gh-1', name: 'octo' } } }).run()
+    const workflow = db.insert(schema.workflows).values({ name: 'loud', steps: [] }).returning().get()
+    const run = makeRun(project, [], { sessionId, status: 'running', workflowId: workflow.id, objectId: ticket.id, actor: { id: 'user-2', name: 'Ann' } })
+    const origin = remoteWithMain().replace('file://', '')
+    rmSync(sessionCheckoutDir(sessionId), { recursive: true })
+    execFileSync('git', ['clone', '-q', '-b', 'pushed', origin, sessionCheckoutDir(sessionId)])
+    github.openPullRequest = { url: 'https://github.com/acme/app/pull/9', number: 9 }
+
+    expect((await call(sessionId, { op: 'open-pr', title: 'Fix' })).text).toContain('opened PR #9')
+    expect([getRun(run.id), getRun(mention.id)]).toMatchObject([
+      { branch: 'pushed', prUrl: 'https://github.com/acme/app/pull/9' },
+      { branch: null, prUrl: null },
+    ])
+    expect(readRunLog(run.id, 0).text).toContain('opened PR #9')
+    expect(readRunLog(mention.id, 0).text).toBe('')
+
+    expect((await call(sessionId, { op: 'comment', body: 'Done' })).status).toBe(200)
+    expect(jiraApi.comments.at(-1)!.key).toBe('PROJ-8')
+    expect(JSON.stringify(jiraApi.comments.at(-1)!.body)).toContain('"id":"user-2"')
+
+    db.update(schema.workflows).set({ repliesEnabled: false }).where(eq(schema.workflows.id, workflow.id)).run()
+    expect((await call(sessionId, { op: 'comment', body: 'Again' })).text).toContain('disabled for this workflow')
+  })
+
+  it('logs what a chat turn does in the run the turn belongs to', async () => {
+    const { project, run, sessionId } = objectSession()
+    const newer = makeRun(project, [], { sessionId, status: 'success' })
+    db.insert(schema.followups).values({ sessionId, runId: run.id, prompt: 'x', status: 'running' }).run()
+    await call(sessionId, { op: 'credential' })
+    expect(readRunLog(run.id, 0).text).toContain('issued a repo credential')
+    expect(readRunLog(newer.id, 0).text).toBe('')
+  })
+
   it('hands the agent the current state of the object', async () => {
     const { sessionId } = objectSession()
     github.issues.set(5, {
@@ -311,27 +350,63 @@ describe('agent bridge preview', () => {
     const res = await call(sessionId, { op: 'preview', task: ' check the footer ' })
     expect(res.status).toBe(200)
     expect(res.text).toContain('queued a preview boot')
-    expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', runId: run.id, prompt: 'check the footer', objectId: object.id, replyTo, requestedBy: 'ann', model: 'anthropic/claude-opus-5-5' }])
+    expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', previewAction: 'start', runId: run.id, prompt: 'check the footer', objectId: object.id, replyTo, requestedBy: 'ann', model: 'anthropic/claude-opus-5-5' }])
     expect(db.select().from(schema.runs).where(eq(schema.runs.sessionId, sessionId)).all()).toHaveLength(1)
   })
 
-  it('refuses in the turn after a boot, outside a follow-up and once there is a preview', async () => {
-    const failed = codeSession()
-    runningTurn(failed.sessionId, failed.run.id, { origin: 'agent' })
-    const again = await call(failed.sessionId, { op: 'preview' })
-    expect(again.status).toBe(400)
-    expect(again.text).toContain('did not succeed')
+  it('queues again from the turn after a boot, so the agent can retry', async () => {
+    const { run, sessionId } = codeSession()
+    runningTurn(sessionId, run.id, { origin: 'agent', previewAction: 'start' })
+    const res = await call(sessionId, { op: 'preview', action: 'start', task: 'try again' })
+    expect(res.status).toBe(200)
+    expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', previewAction: 'start', prompt: 'try again' }])
+  })
 
+  it('starts a stopped preview again', async () => {
+    const { run, sessionId } = codeSession()
+    db.update(schema.sessions).set({ tier: 'preview', envState: 'stopped' }).where(eq(schema.sessions.id, sessionId)).run()
+    runningTurn(sessionId, run.id, { origin: 'agent', previewAction: 'restart' })
+    expect((await call(sessionId, { op: 'preview', action: 'start' })).status).toBe(200)
+    expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', previewAction: 'start' }])
+  })
+
+  it('restarts or rebuilds a session that has a preview', async () => {
+    for (const action of ['restart', 'rebuild'] as const) {
+      const { run, sessionId } = codeSession()
+      db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, sessionId)).run()
+      runningTurn(sessionId, run.id, { origin: 'agent', previewAction: 'start' })
+      const res = await call(sessionId, { op: 'preview', action })
+      expect(res.status).toBe(200)
+      expect(res.text).toContain(`queued a preview ${action}`)
+      expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', previewAction: action }])
+    }
+  })
+
+  it('refuses outside a follow-up, a second request in one turn and an action the tier does not allow', async () => {
     const workflow = codeSession()
     const inRun = await call(workflow.sessionId, { op: 'preview' })
     expect(inRun.status).toBe(400)
     expect(inRun.text).toContain('works in follow-ups and mentions')
 
-    const booted = codeSession()
-    db.update(schema.sessions).set({ tier: 'preview' }).where(eq(schema.sessions.id, booted.sessionId)).run()
-    runningTurn(booted.sessionId, booted.run.id)
-    expect((await call(booted.sessionId, { op: 'preview' })).text).toContain('already has a preview')
-    expect([failed, workflow, booted].flatMap(s => queuedTurns(s.sessionId))).toHaveLength(0)
+    const twice = codeSession()
+    runningTurn(twice.sessionId, twice.run.id)
+    expect((await call(twice.sessionId, { op: 'preview' })).status).toBe(200)
+    const second = await call(twice.sessionId, { op: 'preview', action: 'start' })
+    expect(second.status).toBe(400)
+    expect(second.text).toContain('is already queued')
+
+    const code = codeSession()
+    runningTurn(code.sessionId, code.run.id)
+    const restart = await call(code.sessionId, { op: 'preview', action: 'restart' })
+    expect(restart.status).toBe(400)
+    expect(restart.text).toContain('no preview yet')
+
+    const running = codeSession()
+    db.update(schema.sessions).set({ tier: 'preview', envState: 'up' }).where(eq(schema.sessions.id, running.sessionId)).run()
+    runningTurn(running.sessionId, running.run.id)
+    expect((await call(running.sessionId, { op: 'preview', action: 'start' })).text).toContain('already running')
+    expect([workflow, code, running].flatMap(s => queuedTurns(s.sessionId))).toHaveLength(0)
+    expect(queuedTurns(twice.sessionId)).toHaveLength(1)
   })
 })
 

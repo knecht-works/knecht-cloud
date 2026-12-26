@@ -3,7 +3,8 @@ import type { SandboxProcess } from '#server/daemon/sandbox-process'
 import { ModelListResponseSchema } from '#server/daemon/opencode-protocol'
 
 const STDERR_TAIL = 4 * 1024
-const DEFAULT_IDLE_TTL_MS = process.env.VITEST ? 2_000 : 30_000
+// Long enough to read an answer and type the next message. A run closes its server itself when it ends.
+const IDLE_TTL_MS = process.env.VITEST ? 2_000 : 5 * 60_000
 const RECONNECT_DELAYS_MS = [200, 500, 1_000]
 
 export interface ServerEvent {
@@ -41,16 +42,15 @@ export interface OpencodeServerHandle {
 }
 
 export interface AcquireOpencodeServerOptions {
-  /** Pool key (Knecht session ID). Omit for a one-shot unpooled server. */
-  poolKey?: number
-  /** Any change in container, host, config files, or env produces a new fingerprint and rotates the server. */
+  /** Knecht session ID */
+  poolKey: number
+  /** What a running process cannot change (container, host, env): a new fingerprint rotates the server. */
   fingerprint: string
+  /** Config files on disk: a warm server reloads them when this changes. */
+  configHash: string
   spawn: (password: string) => SandboxProcess
   host: string
   cwd: string
-  /** Optional pre-generated password when adopting an already-spawned process. */
-  password?: string
-  idleTtlMs?: number
 }
 
 export interface ActiveSteerTarget {
@@ -117,38 +117,36 @@ export async function closeAllOpencodeServers(): Promise<void> {
 }
 
 export async function acquireOpencodeServer(opts: AcquireOpencodeServerOptions): Promise<OpencodeServerHandle> {
-  const idleTtlMs = opts.idleTtlMs ?? DEFAULT_IDLE_TTL_MS
-
-  if (opts.poolKey !== undefined) {
-    const existing = pool.get(opts.poolKey)
-    if (existing) {
-      if (existing.handle.alive && existing.handle.fingerprint === opts.fingerprint) {
-        if (existing.idleTimer) {
-          clearTimeout(existing.idleTimer)
-          existing.idleTimer = undefined
-        }
-        existing.borrowers++
-        try {
-          await existing.handle.ensureEvents()
-          return existing.handle.borrow(true, () => releaseEntry(opts.poolKey!, existing, idleTtlMs))
-        }
-        catch {
-          existing.borrowers--
-          if (pool.get(opts.poolKey) === existing) pool.delete(opts.poolKey)
-          if (existing.borrowers === 0) await existing.handle.destroy()
-        }
+  const existing = pool.get(opts.poolKey)
+  if (existing) {
+    const reloadable = existing.borrowers === 0 || existing.handle.configHash === opts.configHash
+    if (existing.handle.alive && existing.handle.fingerprint === opts.fingerprint && reloadable) {
+      if (existing.idleTimer) {
+        clearTimeout(existing.idleTimer)
+        existing.idleTimer = undefined
       }
-      else {
-        pool.delete(opts.poolKey)
-        if (existing.idleTimer) clearTimeout(existing.idleTimer)
+      existing.borrowers++
+      try {
+        await existing.handle.ensureEvents()
+        await existing.handle.useConfig(opts.configHash)
+        return existing.handle.borrow(true, () => releaseEntry(opts.poolKey, existing))
+      }
+      catch {
+        existing.borrowers--
+        if (pool.get(opts.poolKey) === existing) pool.delete(opts.poolKey)
         if (existing.borrowers === 0) await existing.handle.destroy()
       }
     }
+    else {
+      pool.delete(opts.poolKey)
+      if (existing.idleTimer) clearTimeout(existing.idleTimer)
+      if (existing.borrowers === 0) await existing.handle.destroy()
+    }
   }
 
-  const password = opts.password ?? randomBytes(24).toString('hex')
+  const password = randomBytes(24).toString('hex')
   const proc = opts.spawn(password)
-  const server = new ManagedServer(proc, password, opts.host, opts.cwd, opts.fingerprint)
+  const server = new ManagedServer(proc, password, opts.host, opts.cwd, opts.fingerprint, opts.configHash)
 
   try {
     await server.start()
@@ -158,43 +156,32 @@ export async function acquireOpencodeServer(opts: AcquireOpencodeServerOptions):
     throw e
   }
 
-  if (opts.poolKey === undefined) {
-    return server.borrow(false, () => {
-      void server.destroy()
-    })
-  }
-
   const entry: PooledEntry = { handle: server, borrowers: 1 }
   pool.set(opts.poolKey, entry)
   void server.exited.then(() => {
-    if (pool.get(opts.poolKey!) === entry) {
-      pool.delete(opts.poolKey!)
+    if (pool.get(opts.poolKey) === entry) {
+      pool.delete(opts.poolKey)
       if (entry.idleTimer) clearTimeout(entry.idleTimer)
     }
   })
 
-  return server.borrow(false, () => releaseEntry(opts.poolKey!, entry, idleTtlMs))
+  return server.borrow(false, () => releaseEntry(opts.poolKey, entry))
 }
 
-function releaseEntry(poolKey: number, entry: PooledEntry, idleTtlMs: number): void {
+function releaseEntry(poolKey: number, entry: PooledEntry): void {
   entry.borrowers = Math.max(0, entry.borrowers - 1)
   if (!entry.handle.alive || pool.get(poolKey) !== entry) {
     if (entry.borrowers === 0) void entry.handle.destroy()
     return
   }
   if (entry.borrowers > 0) return
-  if (idleTtlMs <= 0) {
-    pool.delete(poolKey)
-    void entry.handle.destroy()
-    return
-  }
   entry.idleTimer = setTimeout(() => {
     entry.idleTimer = undefined
     if (entry.borrowers === 0 && pool.get(poolKey) === entry) {
       pool.delete(poolKey)
       void entry.handle.destroy()
     }
-  }, idleTtlMs)
+  }, IDLE_TTL_MS)
   entry.idleTimer.unref()
 }
 
@@ -219,6 +206,7 @@ class ManagedServer {
     private readonly host: string,
     private readonly cwd: string,
     readonly fingerprint: string,
+    public configHash: string,
   ) {
     this.authHeader = `Basic ${Buffer.from(`opencode:${password}`, 'utf8').toString('base64')}`
     proc.stderr.on('data', (chunk: Buffer) => {
@@ -257,6 +245,15 @@ class ManagedServer {
   async start(): Promise<void> {
     this.baseUrl = await this.untilExit(readServerUrl(this.proc.stdout, this.host))
     await this.untilExit(this.ensureEvents())
+    void this.loadModelLimits()
+  }
+
+  // opencode answers once everything is rebuilt; its own file watcher picks changes up too late for a prompt sent right away.
+  async useConfig(configHash: string): Promise<void> {
+    if (configHash === this.configHash) return
+    await this.request('POST', '/api/location/reload')
+    this.configHash = configHash
+    this.modelLimits.clear()
     void this.loadModelLimits()
   }
 

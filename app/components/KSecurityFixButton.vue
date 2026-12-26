@@ -12,7 +12,9 @@ const items = computed(() => {
   const own = props.security.automation
   if (own) {
     return [
-      { label: `Run workflow "${own.workflowName}"`, icon: 'i-lucide-play', onSelect: () => runWorkflow(own.workflowId) },
+      own.paused
+        ? { label: `Open paused workflow "${own.workflowName}"`, icon: 'i-lucide-pause', to: `/workflows/${own.workflowId}` }
+        : { label: `Run workflow "${own.workflowName}"`, icon: 'i-lucide-play', onSelect: () => runWorkflow(own.workflowId) },
       { label: 'Fix in a new session', icon: 'i-lucide-messages-square', onSelect: fixInSession },
     ]
   }

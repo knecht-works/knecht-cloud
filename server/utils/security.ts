@@ -1,16 +1,17 @@
-import { ACTION_KINDS, affects, createPlanner, loadNotices, PRESENCE_FILES, PROJECT_FILES, watchNotices, type Ecosystem, type Notice, type ProjectAction, type ProjectFiles, type ProjectPlan } from '@knecht-works/bote'
+import { setImmediate } from 'node:timers/promises'
+import { ACTION_KINDS, affects, createPlanner, loadNotices, match, PRESENCE_FILES, PROJECT_FILES, watchNotices, type Ecosystem, type Notice, type ProjectAction, type ProjectFiles, type ProjectPlan } from '@knecht-works/bote'
 import { gitProvider } from '#server/git'
 import type { Project, Trigger } from '#server/db/schema'
 import { liveTopics } from '#shared/utils/live-topics'
 import { ACTION_LABELS, securityChecks, type ProjectSecurity, type SecurityChecks, type SecurityPlanView } from '#shared/utils/security'
 import { getSettings } from '#server/utils/settings'
-import { refreshFramework } from '#server/utils/framework'
+import { refreshFramework, withKnownStack } from '#server/utils/framework'
 import { emitTopics } from '#server/utils/live'
 import { emptyInputs, type TriggerInputs } from '#server/utils/inputs'
 import { getProject, listProjects } from '#server/stores/projects'
 import { getSecurityPlan, listSecurityPlans, saveSecurityPlan } from '#server/stores/security-plans'
 import { listActiveTriggers } from '#server/stores/triggers'
-import { getWorkflowRow, getWorkflowRowByName } from '#server/stores/workflows'
+import { getWorkflowRow, getWorkflowRowByName, isWorkflowLive } from '#server/stores/workflows'
 
 // New releases can free a held back fix, so a plan is made again once a day even without a push or a notice.
 export const PLAN_STALE_MS = 24 * 60 * 60 * 1000
@@ -61,7 +62,8 @@ export function projectChecks(project: Project): SecurityChecks {
   return securityChecks(project, getSettings())
 }
 
-async function makePlan(project: Project, force: boolean): Promise<ProjectPlan> {
+async function makePlan(requested: Project, force: boolean): Promise<ProjectPlan> {
+  const project = await withKnownStack(requested)
   const git = gitProvider(project)
   const checks = projectChecks(project)
   const ecosystems: Ecosystem[] = [...(checks.composer ? ['Packagist' as const] : []), ...(checks.npm ? ['npm' as const] : [])]
@@ -194,13 +196,14 @@ export function projectSecurity(project: Project): ProjectSecurity {
 }
 
 export function securityTriggerOf(project: Project, workflowId?: number): Trigger | null {
-  return listActiveTriggers('security').find(t => t.projectIds.includes(project.id) && (workflowId === undefined || t.workflowId === workflowId)) ?? null
+  const triggers = listActiveTriggers('security').filter(t => t.projectIds.includes(project.id) && (workflowId === undefined || t.workflowId === workflowId))
+  return triggers.find(t => isWorkflowLive(getWorkflowRow(t.workflowId))) ?? triggers[0] ?? null
 }
 
 function securityAutomation(project: Project): ProjectSecurity['automation'] {
   const trigger = securityTriggerOf(project)
   const workflow = trigger && getWorkflowRow(trigger.workflowId)
-  return workflow ? { workflowId: workflow.id, workflowName: workflow.name } : null
+  return workflow ? { workflowId: workflow.id, workflowName: workflow.name, paused: !isWorkflowLive(workflow) } : null
 }
 
 export const SECURITY_WORKFLOW_NAME = 'Security updates'
@@ -231,13 +234,34 @@ export function replanStale(): void {
   }
 }
 
+// A backlog brings thousands of notices at once. A batch lost in a restart comes again: the stream starts at the
+// oldest seq of the stored plans.
+const NOTICE_BATCH_MS = 100
+let noticeBatch: Notice[] = []
+
 // A notice only asks for a new plan; the plan reports what is new (see newIssueIds).
 export function onSecurityNotice(notice: Notice): void {
-  for (const row of listSecurityPlans()) {
+  if (noticeBatch.push(notice) > 1) return
+  setTimeout(() => {
+    const batch = noticeBatch
+    noticeBatch = []
+    replanAffected(batch).catch((error: Error) => console.warn(`[security] checking ${batch.length} notices failed: ${error.message}`))
+  }, NOTICE_BATCH_MS)
+}
+
+async function replanAffected(notices: Notice[]): Promise<void> {
+  const ids = new Set(notices.map(n => n.id))
+  // Matched apart: an advisory hides the release signal it covers, even when the project ignores that advisory.
+  const kinds = [notices.filter(n => n.kind === 'advisory'), notices.filter(n => n.kind === 'release_signal')]
+  for (const { id } of listProjects()) {
+    await setImmediate()
+    const plan = getSecurityPlan(id)?.plan
+    if (!plan) continue
+    const packages = plan.installed.map(p => ({ ...p, dev: false }))
     // A known notice that changed can bring a fixed release, so it plans again too.
-    const known = row.plan.issues.some(i => i.id === notice.id)
-    if (!known && (notice.withdrawn || !affects(row.plan, notice))) continue
-    const project = getProject(row.projectId)
+    const affected = plan.issues.some(i => ids.has(i.id))
+      || kinds.some(kind => match(packages, kind, { ignoreIds: plan.ignoreIds }).findings.some(f => f.status !== 'ignored'))
+    const project = affected && getProject(id)
     if (project) void planInBackground(project, true)
   }
 }

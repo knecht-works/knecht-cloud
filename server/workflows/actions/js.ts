@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { defineAction, ActionError } from '#server/workflows/actions/types'
+import { defineAction, ActionError, requiredText } from '#server/workflows/actions/types'
 
 // User JavaScript runs in the run's web container, never in the control-plane process.
 const RESULT_MARKER = '__KNECHT_JS_RESULT__'
@@ -10,7 +10,7 @@ const RESULT_MARKER = '__KNECHT_JS_RESULT__'
 export const jsAction = defineAction({
   type: 'js',
   params: {
-    code: z.string().min(1),
+    code: requiredText('Code is required'),
     input: z.string().optional(),
   },
   rawParams: ['input'],

@@ -6,10 +6,6 @@ import { deriveKey } from '#server/utils/crypto'
 
 export const PREVIEW_AUTH_HEADER = 'x-knecht-preview-auth'
 
-export function agentCookieName(sessionId: number): string {
-  return `knecht-agent-${sessionId}`
-}
-
 // Long enough for one agent turn, which writes a fresh token into the sandbox when it starts.
 export const PREVIEW_AUTH_TTL_S = 12 * 60 * 60
 

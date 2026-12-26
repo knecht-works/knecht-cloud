@@ -5,7 +5,7 @@ import { runLogsDir } from '#server/utils/run-logs'
 
 const { reapOrphanRunLogs, staleBuilders, staleDumpFiles, staleImages, staleReleaseImages, staleSessionVolumes } = await import('#server/daemon/gc')
 
-const keep = { ddevTag: 'v1.25.5', sessions: new Set([216]), building: (tag: string) => tag.includes('knecht-base-31-live') }
+const keep = { ddevTag: 'v1.25.5', sharedWebTag: 'v1.25.5-new', sessions: new Set([216]), building: (tag: string) => tag.includes('knecht-base-31-live') }
 
 describe('staleImages', () => {
   it('drops the image set of another ddev version, the workspace image included', () => {
@@ -23,6 +23,40 @@ describe('staleImages', () => {
       'knecht-workspace:v1.25.2-1000-1000',
       'ddev/ddev-webserver:v1.25.50',
     ])
+  })
+
+  it('keeps the shared web image without any session on it, and drops its old versions and the images of deleted sessions', () => {
+    expect(staleImages([
+      'knecht-web:v1.25.5-new',
+      'knecht-web:v1.25.5-new-knecht-run-216-built',
+      'knecht-web:v1.25.5-new-knecht-run-9-built',
+      'knecht-web:v1.25.5-old',
+      'knecht-web:v1.25.5-old-knecht-run-216-built',
+      'knecht-web:v1.25.2-new',
+    ], keep)).toEqual([
+      'knecht-web:v1.25.5-new-knecht-run-9-built',
+      'knecht-web:v1.25.5-old',
+      'knecht-web:v1.25.5-old-knecht-run-216-built',
+      'knecht-web:v1.25.2-new',
+    ])
+  })
+
+  it('drops the postgres images built for deleted sessions and finished database builds, never postgres itself', () => {
+    expect(staleImages([
+      'postgres:17',
+      'postgres:17-knecht-run-216-built',
+      'postgres:17-knecht-run-9-built',
+      'postgres:17-knecht-base-3-old-built',
+      'postgres:17-knecht-base-31-live-built',
+      'postgres:17-other-project-built',
+    ], keep)).toEqual([
+      'postgres:17-knecht-run-9-built',
+      'postgres:17-knecht-base-3-old-built',
+    ])
+  })
+
+  it('leaves the shared web images alone while the current one is unknown', () => {
+    expect(staleImages(['knecht-web:v1.25.2-old'], { ...keep, sharedWebTag: null })).toEqual([])
   })
 })
 

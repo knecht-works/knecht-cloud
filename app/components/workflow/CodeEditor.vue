@@ -51,6 +51,7 @@ defineExpose({ editor })
 <template>
   <div
     class="k-code-editor relative"
+    :data-disabled="disabled || undefined"
     :class="disabled ? 'cursor-not-allowed opacity-75 [&_textarea]:cursor-not-allowed [&_textarea]:caret-transparent!' : ''"
     :style="{ '--code-min-lines': rows ?? 3, '--code-max-height': maxHeight ? `${maxHeight}px` : 'none' }"
   >

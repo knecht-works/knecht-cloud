@@ -6,6 +6,8 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 export interface TestMcpServer {
   url: string
   authorizations: string[]
+  state: 'up' | 'down' | 'hanging'
+  delayMs: number
 }
 
 async function serveMcp(req: IncomingMessage, res: ServerResponse) {
@@ -35,18 +37,27 @@ async function listen(handler: (req: IncomingMessage, res: ServerResponse, origi
 }
 
 export async function withMcpServer(authorization: string | null, fn: (server: TestMcpServer) => Promise<void>): Promise<void> {
-  const authorizations: string[] = []
+  const server: TestMcpServer = { url: '', authorizations: [], state: 'up', delayMs: 0 }
   await listen(async (req, res) => {
-    authorizations.push(req.headers.authorization ?? '')
+    server.authorizations.push(req.headers.authorization ?? '')
+    if (server.state === 'hanging') return
+    await new Promise(resolve => setTimeout(resolve, server.delayMs))
+    if (server.state === 'down') {
+      res.statusCode = 503
+      return res.end()
+    }
     if (authorization !== null && req.headers.authorization !== authorization) {
       res.statusCode = 401
       return res.end()
     }
     await serveMcp(req, res)
-  }, origin => fn({ url: `${origin}/mcp`, authorizations }))
+  }, (origin) => {
+    server.url = `${origin}/mcp`
+    return fn(server)
+  })
 }
 
-export interface TestOAuthMcpServer extends TestMcpServer {
+export interface TestOAuthMcpServer extends Omit<TestMcpServer, 'state' | 'delayMs'> {
   // Seconds until an access token expires, as the token endpoint reports it.
   expiresIn: number
   refreshWorks: boolean

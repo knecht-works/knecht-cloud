@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { defaultStepTimeout, deriveStepId, isComposite, isDerivedStepId, renameStepReferences, STEP_ID_RE, stepIds } from '#shared/utils/workflow'
+import { defaultStepTimeout, deriveStepId, isComposite, isDerivedStepId, MAX_STEP_TIMEOUT_SECONDS, renameStepReferences, STEP_ID_RE, stepIds } from '#shared/utils/workflow'
 import type { WorkflowStep } from '~/utils/dashboard'
-import type { VarGroup, StepField } from '~/utils/workflow-steps'
-import { computed, inject, ref, watch } from 'vue'
-import { stepDef, workflowStepMeta, FORCE_STEP_ISSUES, stepPristine } from '~/utils/workflow-steps'
+import type { VarGroup, StepIssue } from '~/utils/workflow-steps'
+import { computed, ref, watch } from 'vue'
+import { stepDef, workflowStepMeta } from '~/utils/workflow-steps'
 import WorkflowVarField from '~/components/workflow/VarField.vue'
 import WorkflowConditionEditor from '~/components/workflow/ConditionEditor.vue'
 import KCodeInput from '~/components/KCodeInput.vue'
@@ -11,6 +11,7 @@ import { UInput, UFormField, USwitch, UIcon, UTooltip } from '#components'
 
 const props = defineProps<{
   step: WorkflowStep
+  issues: StepIssue[]
   groups: VarGroup[]
   editable: boolean
   root: WorkflowStep[]
@@ -30,12 +31,7 @@ const record = computed(() => props.step as unknown as Record<string, string | b
 
 const policy = computed(() => props.step as { continueOnError?: boolean, timeoutSeconds?: number, freshContext?: boolean, startPreview?: boolean })
 
-const forced = inject(FORCE_STEP_ISSUES, () => ref(false), true)
-const pristine = computed(() => stepPristine(props.step))
-function fieldInvalid(f: StepField): boolean {
-  if (pristine.value && !forced.value) return false
-  return !!f.required && !String((props.step as unknown as Record<string, unknown>)[f.key] ?? '').trim()
-}
+const invalid = (key: string) => props.issues.some(({ field }) => field[0] === key)
 
 // The key is removed so the stored step does not pin the current default.
 function onTimeoutInput(value: string) {
@@ -104,7 +100,7 @@ const varsOpen = ref(false)
 </script>
 
 <template>
-  <div class="border-t border-muted">
+  <div class="border-t border-muted [--ui-warning:var(--status-orange)]">
     <div
       role="tablist"
       class="flex gap-6 border-b border-muted px-4 pt-3"
@@ -139,7 +135,7 @@ const varsOpen = ref(false)
           :field="f"
           :groups="groups"
           :disabled="!editable"
-          :invalid="fieldInvalid(f)"
+          :invalid="invalid(f.key)"
           :class="f.width && WIDTH[f.width]"
           @focus="focused = i"
         />
@@ -155,6 +151,7 @@ const varsOpen = ref(false)
         v-if="step.type === 'if'"
         ref="conditionEditor"
         :step="step"
+        :issues="issues"
         :groups="groups"
         :editable="editable"
       />
@@ -308,9 +305,11 @@ const varsOpen = ref(false)
             :model-value="step.timeoutSeconds != null ? String(step.timeoutSeconds) : ''"
             type="number"
             :min="1"
-            :max="21600"
+            :max="MAX_STEP_TIMEOUT_SECONDS"
             :disabled="!editable"
             :placeholder="String(defaultStepTimeout(step.type))"
+            :color="invalid('timeoutSeconds') ? 'warning' : undefined"
+            :highlight="invalid('timeoutSeconds')"
             class="w-full"
             @update:model-value="onTimeoutInput(String($event))"
           />

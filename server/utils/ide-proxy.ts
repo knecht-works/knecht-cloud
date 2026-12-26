@@ -6,14 +6,12 @@ import { devServerCorsOrigin, looksLikeDevServerLabel, verifyDevServerLabel } fr
 import { IDE_DEFAULT_SETTINGS, IDE_PORT, withIdeTokenCookie } from '#server/daemon/ide'
 import { forgetPreview } from '#server/daemon/sandbox'
 import { resolveSessionContainerIp, sessionContainer } from '#server/daemon/session-sandbox'
-import { sessionMember } from '#server/utils/member-session'
-import { isForeignOrigin } from '#server/utils/origin'
+import { clientGone } from '#server/utils/http'
+import { isForeignOrigin, refuseForeignWrite } from '#server/utils/origin'
 import { knownSessionService, type SessionService } from '#server/utils/session-services'
 import { getSessionRow, touchSessionPreview } from '#server/stores/sessions'
-import { cookieValue, guestAllowed, shareCookieName } from '#server/utils/preview-share'
-import { agentCookieName, isPreviewAuthToken } from '#server/utils/preview-fetch'
-import { getUserSession, clearUserSession } from '#imports'
-import { removeResponseHeader, getRequestURL, getRequestHeader, createError, setCookie, sendRedirect } from 'h3'
+import { askForLogin, mayOpenApp, previewVisitor, type PreviewVisitor } from '#server/utils/preview-gate'
+import { getRequestURL, getRequestHeader, createError } from 'h3'
 
 // Route-based ws handlers cannot serve the workbench's arbitrary paths, so
 // wrapWebsocketResolve intercepts h3's ws route resolution instead.
@@ -24,8 +22,8 @@ function bumpPreviewSeen(sessionId: number): void {
   touchSessionPreview(sessionId)
 }
 
-export function proxyRunIde(event: H3Event, sessionId: number): Promise<void> {
-  return proxyToContainer(event, sessionId, {
+export function proxyRunIde(event: H3Event, sessionId: number, visitor: PreviewVisitor): Promise<void> {
+  return proxyToContainer(event, sessionId, visitor, {
     container: sessionContainer(sessionId),
     port: IDE_PORT,
     cookie: header => withIdeTokenCookie(header, sessionId),
@@ -34,8 +32,8 @@ export function proxyRunIde(event: H3Event, sessionId: number): Promise<void> {
   })
 }
 
-export function proxyRunService(event: H3Event, sessionId: number, service: SessionService): Promise<void> {
-  return proxyToContainer(event, sessionId, {
+export function proxyRunService(event: H3Event, sessionId: number, visitor: PreviewVisitor, service: SessionService): Promise<void> {
+  return proxyToContainer(event, sessionId, visitor, {
     container: service.container,
     port: service.port,
     notRunning: `${service.label} is not reachable in this environment.`,
@@ -50,28 +48,9 @@ interface ContainerTarget {
   notRunning: string
 }
 
-async function proxyToContainer(event: H3Event, sessionId: number, target: ContainerTarget): Promise<void> {
-  const session = await getUserSession(event)
-  // The session read must never write a session cookie (see preview-proxy.ts).
-  removeResponseHeader(event, 'set-cookie')
-  if (!session?.user) {
-    const reqUrl = getRequestURL(event)
-    if (!String(getRequestHeader(event, 'accept') ?? '').includes('text/html')) {
-      throw createError({ statusCode: 401, statusMessage: 'Login required' })
-    }
-    const baseHost = stripPreviewPrefix(reqUrl.host)
-    setCookie(event, 'knecht-redirect', `${reqUrl.protocol}//${reqUrl.host}${reqUrl.pathname}${reqUrl.search}`, {
-      domain: process.env.KNECHT_BASE_DOMAIN || undefined,
-      path: '/',
-      maxAge: 600,
-      sameSite: 'lax',
-    })
-    return sendRedirect(event, `${reqUrl.protocol}//${baseHost}/login`, 302)
-  }
-  if (!sessionMember(session)) {
-    await clearUserSession(event)
-    throw createError({ statusCode: 403, statusMessage: 'Membership revoked' })
-  }
+async function proxyToContainer(event: H3Event, sessionId: number, visitor: PreviewVisitor, target: ContainerTarget): Promise<void> {
+  if (!visitor.member) return askForLogin(event)
+  refuseForeignWrite(event)
 
   const env = getSessionRow(sessionId)
   if (!env) throw createError({ statusCode: 404, statusMessage: 'Session not found' })
@@ -90,9 +69,10 @@ async function proxyToContainer(event: H3Event, sessionId: number, target: Conta
   const headers = { ...req.headers }
   if (target.cookie) headers.cookie = target.cookie(req.headers.cookie)
   if (wantsHtml) headers['accept-encoding'] = 'identity'
+  const gone = clientGone(event)
   await new Promise<void>((resolve, reject) => {
     const upstream = httpRequest(
-      { host: ip, port: target.port, method: req.method, path: `${url.pathname}${url.search}`, headers },
+      { host: ip, port: target.port, method: req.method, path: `${url.pathname}${url.search}`, headers, signal: gone },
       (up) => {
         const isHtml = /text\/html/i.test(String(up.headers['content-type'] ?? ''))
         const buffer = wantsHtml && isHtml && !up.headers['content-encoding']
@@ -120,16 +100,19 @@ async function proxyToContainer(event: H3Event, sessionId: number, target: Conta
       },
     )
     upstream.on('error', (e) => {
-      forgetPreview(sessionId)
+      if (!gone.aborted) forgetPreview(sessionId)
       reject(e)
     })
     req.pipe(upstream)
   }).catch((e: NodeJS.ErrnoException) => {
+    if (gone.aborted) return
     if (e?.code === 'ECONNREFUSED' || e?.code === 'EHOSTUNREACH' || e?.code === 'ETIMEDOUT') {
       throw createError({ statusCode: 503, statusMessage: target.notRunning })
     }
     throw e
   })
+  // Unanswered, h3 would pass the request on to the dashboard's own routes.
+  if (gone.aborted) res.end()
 }
 
 // The web workbench reads default overrides only from the top-level
@@ -213,34 +196,23 @@ const pipes = new Map<string, Pipe>()
 const pipeWsHooks = {
   async upgrade(request: { headers?: unknown, url?: string }) {
     const target = wsTarget(request)
+    // Only a Response is sent as the answer: crossws leaves the socket hanging on any other error.
+    if (!target) throw new Response('Environment is not running', { status: 409 })
     const origin = upgradeHeader(request, 'origin')
     const host = upgradeHost(request)
     // The dev origin's HMR socket is opened by a page on another preview host of the same session.
-    const fromSessionPage = target?.devOrigin === true
+    const fromSessionPage = target.devOrigin
       && devServerCorsOrigin(origin, target.sessionId, stripPreviewPrefix(host)) !== null
     if (isForeignOrigin(origin, host) && !fromSessionPage) {
-      throw createError({ statusCode: 403, statusMessage: 'Cross-origin request refused' })
+      throw new Response('Cross-origin request refused', { status: 403 })
     }
-    const env = target === null
-      ? null
-      : getSessionRow(target.sessionId)
-    const cookies = upgradeHeader(request, 'cookie')
-    const appGuest = target?.app && env
-      && (guestAllowed(env, cookieValue(cookies, shareCookieName(env.id))) || isPreviewAuthToken(cookieValue(cookies, agentCookieName(env.id)), env.id))
-    if (!appGuest) {
-      // Without a session cookie getUserSession tries to create one, which an upgrade cannot.
-      const session = cookieValue(cookies, 'nuxt-session') === undefined
-        ? null
-        : await getUserSession(request as Parameters<typeof getUserSession>[0])
-      if (!session?.user) {
-        throw createError({ statusCode: 401, statusMessage: 'Login required' })
-      }
-      if (!sessionMember(session)) {
-        throw createError({ statusCode: 403, statusMessage: 'Membership revoked' })
-      }
+    const env = getSessionRow(target.sessionId)
+    const visitor = await previewVisitor(target.sessionId, upgradeHeader(request, 'cookie'))
+    if (!(target.app && env ? mayOpenApp(env, visitor) : visitor.member)) {
+      throw new Response('Login required', { status: 401 })
     }
     if (!env || env.envState !== 'up') {
-      throw createError({ statusCode: 409, statusMessage: 'Environment is not running' })
+      throw new Response('Environment is not running', { status: 409 })
     }
   },
 

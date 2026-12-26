@@ -48,10 +48,15 @@ export interface ActionDef<T extends Step['type']> {
   run(step: Extract<Step, { type: T }>, rt: ActionRuntime): Promise<Record<string, unknown> | undefined>
 }
 
-export type RegisteredAction = Omit<ActionDef<Step['type']>, 'yaml'> & { yaml: z.ZodType<Step> }
+export type RegisteredAction<T extends Step['type'] = Step['type']> = Omit<ActionDef<Step['type']>, 'type' | 'yaml'> & { type: T, yaml: z.ZodType<Step> }
 
-export function defineAction<T extends Step['type']>(def: ActionDef<T>): RegisteredAction {
-  return { yaml: defaultYaml(def.type, def.params), ...def } as unknown as RegisteredAction
+/** Refuses a value that is only whitespace too. */
+export function requiredText(message: string) {
+  return z.string({ error: message }).regex(/\S/, message)
+}
+
+export function defineAction<T extends Step['type']>(def: ActionDef<T>): RegisteredAction<T> {
+  return { yaml: defaultYaml(def.type, def.params), ...def } as unknown as RegisteredAction<T>
 }
 
 function defaultYaml(type: Step['type'], params: z.ZodRawShape): z.ZodType<Step> {

@@ -1,5 +1,4 @@
-import type { InjectionKey, Ref } from 'vue'
-import { COMPOSITE_CHILD_KEYS, deriveStepId, isComposite, STEP_META_KEYS, stepChildren, stepIds } from '#shared/utils/workflow'
+import { COMPOSITE_CHILD_KEYS, deriveStepId, flattenSteps, isComposite, STEP_META_KEYS, stepIds, type WorkflowIssue } from '#shared/utils/workflow'
 import type { RegisteredStepDef, StepMeta, StepVar } from '~/utils/steps/define'
 import { ddevStartStep } from '~/utils/steps/ddev-start'
 import { bashStep } from '~/utils/steps/bash'
@@ -20,30 +19,30 @@ import { STEP_KIND_COLOR } from '~/utils/dashboard'
 export type { RegisteredStepDef, StepField, StepMeta, StepVar } from '~/utils/steps/define'
 
 // Registry order is the library order in the UI.
-export const STEP_DEFS: RegisteredStepDef[] = [
-  ddevStartStep,
-  bashStep,
-  aiStep,
-  jsStep,
-  httpStep,
-  linkCheckStep,
-  ifStep,
-  loopStep,
-  createBranchStep,
-  createCommitStep,
-  createPrStep,
-  commentPrStep,
-  replaceDbBaseStep,
-]
+const DEF_BY_TYPE: { [T in WorkflowStep['type']]: RegisteredStepDef<T> } = {
+  'ddev-start': ddevStartStep,
+  'bash': bashStep,
+  'ai': aiStep,
+  'js': jsStep,
+  'http': httpStep,
+  'link-check': linkCheckStep,
+  'if': ifStep,
+  'loop': loopStep,
+  'create-branch': createBranchStep,
+  'create-commit': createCommitStep,
+  'create-pr': createPrStep,
+  'comment-pr': commentPrStep,
+  'replace-db-base': replaceDbBaseStep,
+}
 
-const BY_TYPE = new Map(STEP_DEFS.map(d => [d.type, d]))
+export const STEP_DEFS: RegisteredStepDef[] = Object.values(DEF_BY_TYPE)
 
 export function stepDefFor(type: string): RegisteredStepDef | undefined {
-  return BY_TYPE.get(type as WorkflowStep['type'])
+  return STEP_DEFS.find(d => d.type === type)
 }
 
 export function stepDef(type: WorkflowStep['type']): RegisteredStepDef {
-  return BY_TYPE.get(type)!
+  return DEF_BY_TYPE[type]
 }
 
 export function makeStep(type: WorkflowStep['type'], steps: WorkflowStep[]): WorkflowStep {
@@ -136,45 +135,42 @@ export function baseVarGroups(): VarGroup[] {
 }
 
 export interface StepIssue {
-  step: WorkflowStep
+  step: WorkflowStep | null
+  field: WorkflowIssue['path']
   message: string
 }
 
-export function stepIssues(step: WorkflowStep): StepIssue[] {
-  const issues: StepIssue[] = []
-  if (step.type === 'if') {
-    if (!step.conditions.length || step.conditions.some(g => !g.length)) {
-      issues.push({ step, message: 'Add at least one condition' })
-    }
-    else if (step.conditions.some(g => g.some(c => !c.left.trim()))) {
-      issues.push({ step, message: 'Fill in the left side of every condition' })
-    }
-  }
-  const s = step as unknown as Record<string, unknown>
-  for (const f of stepDef(step.type).fields) {
-    if (f.required && !String(s[f.key] ?? '').trim()) {
-      issues.push({ step, message: `${f.label} is required` })
-    }
-  }
-  for (const child of stepChildren(step).flat()) issues.push(...stepIssues(child))
-  return issues
+function locateIssue(steps: WorkflowStep[], path: WorkflowIssue['path']): Pick<StepIssue, 'step' | 'field'> {
+  const [index, ...field] = path
+  const step = typeof index === 'number' ? steps[index] : undefined
+  if (!step) return { step: null, field: path }
+  const [branch, ...inner] = field
+  const children = (COMPOSITE_CHILD_KEYS as Record<string, readonly unknown[]>)[step.type]?.includes(branch)
+    ? (step as unknown as Record<string, WorkflowStep[]>)[branch!]
+    : undefined
+  return children ? locateIssue(children, inner) : { step, field }
 }
 
-export function stepValid(step: WorkflowStep): boolean {
-  return stepIssues(step).length === 0
+function valueJson(root: unknown, path: WorkflowIssue['path']): string | undefined {
+  return JSON.stringify(path.reduce<unknown>((value, key) => (value as Record<string | number, unknown> | undefined)?.[key], root))
 }
 
-export function workflowRunnable(w: { steps: WorkflowStep[], draftSteps: WorkflowStep[] | null }): boolean {
-  const steps = w.draftSteps ?? w.steps
-  return steps.length > 0 && steps.every(stepValid)
+// The server's issues belong to the steps as they were saved, and the editor may be ahead of that.
+// So they follow their step by id, and one whose value changed since waits for the next save.
+export function openIssues(steps: WorkflowStep[], checked: { steps: WorkflowStep[], issues: WorkflowIssue[] }): StepIssue[] {
+  const byId = new Map(flattenSteps(steps).map(s => [s.id, s]))
+  return checked.issues.flatMap(({ path, message }) => {
+    const { step: saved, field } = locateIssue(checked.steps, path)
+    const step = saved ? byId.get(saved.id) : null
+    if (step === undefined || valueJson(step ?? steps, field) !== valueJson(saved ?? checked.steps, field)) return []
+    return [{ step, field, message }]
+  })
 }
-
-export const FORCE_STEP_ISSUES: InjectionKey<Ref<boolean>> = Symbol('force-step-issues')
 
 export function stepPristine(step: WorkflowStep): boolean {
   const defaults = stepDef(step.type).make() as unknown as Record<string, unknown>
   const s = step as unknown as Record<string, unknown>
-  const skip = new Set<string>([...STEP_META_KEYS, ...(isComposite(step) ? COMPOSITE_CHILD_KEYS[step.type] : [])])
+  const skip = new Set<string>([...STEP_META_KEYS.filter(key => key !== 'timeoutSeconds' && key !== 'retry'), ...(isComposite(step) ? COMPOSITE_CHILD_KEYS[step.type] : [])])
   for (const key of new Set([...Object.keys(defaults), ...Object.keys(s)])) {
     if (skip.has(key)) continue
     if (JSON.stringify(s[key] ?? null) !== JSON.stringify(defaults[key] ?? null)) return false

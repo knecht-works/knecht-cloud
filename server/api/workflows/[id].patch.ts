@@ -1,6 +1,6 @@
 import type { NewWorkflowRow } from '#server/db/schema'
 import { updateWorkflow, requireWorkflowRow, getWorkflowRowByName } from '#server/stores/workflows'
-import { publishStepsSchema, workflowPatchSchema } from '#server/workflows/schema'
+import { publishStepsSchema, workflowIssues, workflowPatchSchema } from '#server/workflows/schema'
 import { defineEventHandler, readBody, createError } from 'h3'
 import { requireIntParam, zodBadRequest } from '#server/utils/http'
 
@@ -36,5 +36,6 @@ export default defineEventHandler(async (event) => {
   if (data.repliesEnabled !== undefined) patch.repliesEnabled = data.repliesEnabled
   if (data.enabled !== undefined) patch.enabled = data.enabled
 
-  return updateWorkflow(id, patch)
+  const workflow = updateWorkflow(id, patch)!
+  return { ...workflow, issues: workflowIssues(workflow) }
 })

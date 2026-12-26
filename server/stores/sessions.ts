@@ -3,9 +3,8 @@ import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
 import type { NewSession, Project, Run, Session } from '#server/db/schema'
 import type { SessionObject } from '#server/utils/sessions'
-import { liveTopics } from '#shared/utils/live-topics'
-import { emitTopics } from '#server/utils/live'
-import { listSessionRunIds } from '#server/stores/runs'
+import { sessionChanged, sessionHasActiveRun } from '#server/stores/runs'
+import { getExecutingRun, sessionHasActiveFollowup } from '#server/stores/followups'
 import { findObjectRow } from '#server/stores/session-objects'
 
 export function getSessionRow(id: number): Session | undefined {
@@ -47,6 +46,16 @@ export function findBranchSession(project: Pick<Project, 'id' | 'defaultBranch'>
     ))
     .orderBy(desc(schema.sessions.id))
     .get()
+}
+
+// Queued or running: work that still counts on what the session has.
+export function sessionHasActiveWork(sessionId: number): boolean {
+  return sessionHasActiveRun(sessionId) || sessionHasActiveFollowup(sessionId)
+}
+
+// Executing right now. Queued work may wait long for a slot, so on its own it keeps no environment up.
+export function sessionHasRunningWork(sessionId: number): boolean {
+  return !!getExecutingRun(sessionId)
 }
 
 export function listSessionIds(projectId?: number): number[] {
@@ -95,11 +104,6 @@ export function createSession(values: NewSession): Session {
 
 export function listSessionsWithEnvOperation(): Session[] {
   return db.select().from(schema.sessions).where(isNotNull(schema.sessions.envOperation)).all()
-}
-
-// Run views join their session, so a session change is a change of its runs.
-export function sessionChanged(id: number): void {
-  emitTopics(liveTopics.runs, ...listSessionRunIds(id).map(liveTopics.run))
 }
 
 export function updateSession(id: number, patch: Partial<NewSession>): void {

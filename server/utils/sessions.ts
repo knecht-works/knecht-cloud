@@ -4,10 +4,9 @@ import { getIntegration } from '#server/integrations'
 import { dashboardOrigin } from '#server/utils/origin'
 import { linkAgentImages } from '#shared/utils/agent-images'
 import { sessionWorkspacePath } from '#shared/utils/routes'
-import { getSessionRow, findBranchSession, createSession, requireSession, sessionChanged, updateSession } from '#server/stores/sessions'
+import { getSessionRow, findBranchSession, createSession, requireSession, sessionHasActiveWork, updateSession } from '#server/stores/sessions'
 import { findObjectRow, getObjectRow, insertObjectRow, listSessionObjectRows, updateObjectRow } from '#server/stores/session-objects'
-import { latestSessionPrUrl, sessionHasActiveRun } from '#server/stores/runs'
-import { sessionHasActiveFollowup } from '#server/stores/followups'
+import { latestSessionPrUrl, sessionChanged } from '#server/stores/runs'
 import { stopEnv } from '#server/daemon/envs'
 
 export interface SessionObject {
@@ -170,10 +169,6 @@ function stopUnusedEnv(sessionId: number): void {
   if (requireSession(sessionId).envState === 'up' && !sessionHasActiveWork(sessionId)) {
     void stopEnv(sessionId).catch(e => console.error(`[envs] stopping the env of session ${sessionId} failed:`, e))
   }
-}
-
-export function sessionHasActiveWork(sessionId: number): boolean {
-  return sessionHasActiveRun(sessionId) || sessionHasActiveFollowup(sessionId)
 }
 
 export function withSessionLinks(text: string, sessionId: number, target: SessionObject): string {

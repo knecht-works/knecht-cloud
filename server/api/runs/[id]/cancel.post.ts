@@ -1,35 +1,25 @@
 import { cancelFollowupWork } from '#server/daemon/followups'
-import { cancelRun } from '#server/daemon/runner'
+import { cancelRun, endRun, isRunExecuting } from '#server/daemon/runner'
 import { cancelOperation } from '#server/daemon/session-env'
-import { handBackObject } from '#server/integrations/assignee'
+import { requireAction } from '#server/utils/session-actions'
 import { withRunSessionEnv } from '#server/utils/run-view'
-import { getProject } from '#server/stores/projects'
-import { getSessionRow } from '#server/stores/sessions'
-import { requireRun, appendRunLog, finishActiveRun } from '#server/stores/runs'
-import { defineEventHandler, createError } from 'h3'
+import { cancelActiveRun, requireRun } from '#server/stores/runs'
+import { defineEventHandler } from 'h3'
 import { requireIntParam } from '#server/utils/http'
 
 export default defineEventHandler((event) => {
-  const id = requireIntParam(event)
-  const run = requireRun(id)
+  const run = requireAction(requireIntParam(event), 'cancelRun')
+  const { id } = run
 
-  if (!finishActiveRun(id, 'cancelled')) {
-    throw createError({ statusCode: 409, statusMessage: 'Run already finished' })
-  }
+  if (run.kind === 'mention') cancelFollowupWork({ runId: id })
+  else cancelActiveRun(id)
 
-  if (run.kind === 'mention') {
-    cancelFollowupWork(run.sessionId, id)
-  }
-  else {
+  if (run.kind === 'workflow' && run.status === 'running') {
     cancelRun(id)
     // The restore or reboot the run waits for. A queued run waits for none: the operation belongs to whatever runs.
-    if (run.status === 'running') cancelOperation(run.sessionId)
+    cancelOperation(run.sessionId)
   }
-  // A run that never started hands nothing back on its own, but it may have kept the session busy.
-  if (run.status === 'queued') {
-    const session = getSessionRow(run.sessionId)
-    const project = session && getProject(session.projectId)
-    if (session && project) void handBackObject(session, id, project, text => appendRunLog(id, text))
-  }
+  // A queued run has no executor to end it, unless the attempt before a retry still winds down.
+  if (run.kind === 'workflow' && run.status === 'queued' && !isRunExecuting(id)) void endRun(id)
   return withRunSessionEnv(requireRun(id))
 })
