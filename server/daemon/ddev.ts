@@ -10,7 +10,8 @@ import { PREVIEW_FORWARD_PORT, previewHostname, previewLabel } from '#shared/uti
 import { checkoutReader, detectEnv, GENERATED_MARKER, parseDdevConfig, repoShipsDdevConfig, type DdevConfigFile } from '#server/utils/env-detect'
 import { sessionEnv } from '#server/utils/knecht-env'
 import { dashboardOrigin } from '#server/utils/origin'
-import { normalizeSharedFolder, PACKAGE_CACHE_VOLUME, projectSharedDir, sessionSandboxName, toolsDir } from '#server/utils/storage'
+import { sandboxToolMounts } from '#server/utils/sandbox-tools'
+import { normalizeSharedFolder, PACKAGE_CACHE_VOLUME, projectSharedDir, sessionSandboxName } from '#server/utils/storage'
 import { KNECHT_CONFIG_FILE, sharedWebImage, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
 import { AGENT_BROWSER_DOCKERFILE, AGENT_BROWSER_IMAGE_FILE } from '#server/utils/agent-browser'
 
@@ -421,25 +422,8 @@ function sharedFolderMounts(shared: SharedFolderConfig): { host: string, dest: s
 // the Knecht container. Built from Knecht's own inputs only: the compose file that
 // carries them sits in the sandbox-writable checkout, so nothing may read them back from there.
 export function webVolumes(shared?: SharedFolderConfig): string[] {
-  const tools = toolsDir()
-  const toolMounts = [
-    { host: join(tools, 'opencode'), dest: '/usr/local/bin/opencode' },
-    { host: join(tools, 'knecht-git'), dest: '/usr/local/bin/knecht-git' },
-    { host: join(tools, 'knecht-reply'), dest: '/usr/local/bin/knecht-reply' },
-    { host: join(tools, 'knecht-label'), dest: '/usr/local/bin/knecht-label' },
-    { host: join(tools, 'knecht-status'), dest: '/usr/local/bin/knecht-status' },
-    { host: join(tools, 'knecht-object'), dest: '/usr/local/bin/knecht-object' },
-    { host: join(tools, 'knecht-preview'), dest: '/usr/local/bin/knecht-preview' },
-    { host: join(tools, 'knecht-logs'), dest: '/usr/local/bin/knecht-logs' },
-    { host: join(tools, 'knecht-forward'), dest: '/usr/local/bin/knecht-forward' },
-    { host: join(tools, 'knecht-run'), dest: '/usr/local/bin/knecht-run' },
-    { host: join(tools, 'knecht-bridge-lib'), dest: '/usr/local/lib/knecht-bridge-lib' },
-    // Shadows the stock in-container ddev shim, which silently no-ops.
-    { host: join(tools, 'ddev-shim'), dest: '/usr/local/bin/ddev' },
-    { host: join(tools, 'openvscode-server'), dest: '/usr/local/lib/openvscode-server' },
-  ].filter(m => existsSync(m.host))
   return [
-    ...toolMounts.map(m => `${m.host}:${m.dest}:ro`),
+    ...sandboxToolMounts(),
     ...(shared ? sharedFolderMounts(shared) : []).map(m => `${m.host}:${m.dest}`),
   ]
 }
