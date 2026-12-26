@@ -165,17 +165,19 @@ const tools = computed(() => can('terminal')
   : [])
 
 // A running environment can only be missing its preview.
-const startLabel = computed(() => props.envState === 'up' ? 'Start preview' : 'Start environment')
+const startEnv = computed(() => ({
+  ...(props.envState === 'up' ? { label: 'Start preview', icon: 'i-lucide-monitor-play' } : { label: 'Start environment', icon: 'i-lucide-power' }),
+  onSelect: () => emit('envAction', 'start'),
+}))
+const addPreview = computed(() => ({ label: 'Start preview', icon: 'i-lucide-monitor-play', disabled: startingPreview.value, onSelect: startPreview }))
 
 const menuItems = computed(() => {
   const lifecycle = [
-    ...(can('start') && props.primaryAction !== 'start' ? [{ label: startLabel.value, icon: 'i-lucide-power', onSelect: () => emit('envAction', 'start') }] : []),
+    ...(can('start') && props.primaryAction !== 'start' ? [startEnv.value] : []),
     ...(can('stop') ? [{ label: 'Stop environment', icon: 'i-lucide-power-off', onSelect: () => emit('envAction', 'stop') }] : []),
     ...(can('archive') ? [{ label: 'Archive environment', icon: 'i-lucide-archive', onSelect: () => emit('envAction', 'archive') }] : []),
   ]
-  const preview = can('startPreview')
-    ? [{ label: 'Start preview', icon: 'i-lucide-monitor-play', disabled: startingPreview.value, onSelect: startPreview }]
-    : []
+  const preview = can('startPreview') && props.primaryAction !== 'startPreview' ? [addPreview.value] : []
   const dbBase = can('replaceDbBase')
     ? [{ label: 'Use database for new sessions', icon: 'i-lucide-database', onSelect: askDbBase }]
     : []
@@ -213,7 +215,10 @@ const pinned = computed<PinnedAction[]>(() => [
     ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', disabled: retrying.value, onSelect: retry, color: 'primary' as const }]
     : []),
   ...(props.primaryAction === 'start'
-    ? [{ label: startLabel.value, icon: 'i-lucide-power', onSelect: () => emit('envAction', 'start'), color: 'primary' as const }]
+    ? [{ ...startEnv.value, color: 'primary' as const }]
+    : []),
+  ...(props.primaryAction === 'startPreview'
+    ? [{ ...addPreview.value, color: 'primary' as const }]
     : []),
   ...props.prs.map(pr => ({ label: `Open ${pr.label}`, icon: 'i-lucide-git-pull-request', to: pr.url, color: 'primary' as const })),
   ...(can('ide')
