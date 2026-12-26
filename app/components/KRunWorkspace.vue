@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { cancellable, cancelledRunBlocksFollowups, isActiveStatus, type EnvTransition, type SessionAction } from '#shared/utils/run'
+import { cancellable, isActiveStatus, type EnvTransition, type SessionAction } from '#shared/utils/run'
 import { liveTopics } from '#shared/utils/live-topics'
 import type { SessionRun } from '~/composables/useSessionLogs'
 import type { SessionGroup, SessionHeaderRun } from '~/utils/dashboard'
@@ -82,7 +82,6 @@ const header = computed(() => {
     sessionId: r.sessionId,
     actions: actions.value,
     primaryAction: primaryAction.value,
-    busy: busy.value,
     prs: prs.value,
   }
 })
@@ -150,7 +149,7 @@ await runRequest
       :project-id="run.projectId"
       :status="run.status"
       :env-state="run.envState"
-      :blocked="cancelledRunBlocksFollowups(run)"
+      :refusal="run.followupRefusal"
       @changed="() => { refreshWorkspace(); emit('changed') }"
     />
 

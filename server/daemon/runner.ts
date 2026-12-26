@@ -24,7 +24,7 @@ import { getSessionRow, updateSession, sessionBase, touchSessionPreview } from '
 import { appendRunLog, claimQueuedRun, finishRun, getRun, runLogBytes, updateRun } from '#server/stores/runs'
 import { diagnoseRunFailure } from '#server/daemon/failure-diagnosis'
 import { stepTimeout } from '#server/daemon/step-timeout'
-import { listTopLevelWorkflowSteps, listWorkflowStepOutputs, createRunStep, updateRunStep, replaceWorkflowStepsFrom, type NewRunStep } from '#server/stores/run-steps'
+import { listWorkflowStepOutputs, createRunStep, resumePoint, updateRunStep, replaceWorkflowStepsFrom, type NewRunStep } from '#server/stores/run-steps'
 
 const MAX_OUTPUT_BYTES = 64 * 1024
 
@@ -39,14 +39,6 @@ export function cancelRun(runId: number): boolean {
   if (!controller) return false
   controller.abort()
   return true
-}
-
-export function resumePoint(runId: number): { fromIndex: number, tailRowId: number | null } {
-  const top = listTopLevelWorkflowSteps(runId)
-  const last = top.at(-1)
-  if (!last) return { fromIndex: 0, tailRowId: null }
-  if (last.status === 'success') return { fromIndex: last.stepIndex + 1, tailRowId: null }
-  return { fromIndex: last.stepIndex, tailRowId: last.id }
 }
 
 export function startRun(runId: number, project: Project): Promise<void> {
