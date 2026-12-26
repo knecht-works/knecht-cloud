@@ -20,8 +20,9 @@ export interface SessionRun {
 
 // Finished runs load once per status change; only one run streams, as follow-ups keep appending to it.
 export function useSessionLogs(sessionId: number, runs: () => SessionRun[], followupActive: () => boolean) {
-  const { data, refresh } = useFetch(`/api/sessions/${sessionId}/logs`, { key: `session-logs:${sessionId}`, server: false, default: () => [] })
-  watch(() => runs().map(r => `${r.id}:${r.status}`).join(), () => refresh())
+  const { data, refresh } = useFetch(`/api/sessions/${sessionId}/logs`, { key: `session-logs:${sessionId}`, immediate: false, default: () => [] })
+  // Immediate instead of the fetch's own: that skips data the view of the session's previous run still holds, however old.
+  if (import.meta.client) watch(() => runs().map(r => `${r.id}:${r.status}`).join(), () => refresh(), { immediate: true })
 
   const workflowRuns = computed(() => runs().filter(r => r.kind === 'workflow').sort((a, b) => a.id - b.id))
   const streamedId = computed(() =>
@@ -50,7 +51,7 @@ export function useSessionLogs(sessionId: number, runs: () => SessionRun[], foll
         id: r.id,
         label: r.workflow,
         log: (streamed && streamedLog.value) || (loaded.get(r.id)?.log ?? ''),
-        rows: runLogTimeline(steps, r.status),
+        rows: runLogTimeline(steps, r),
         retryStarts: r.retryLogStarts,
         live: streamed && (isActiveStatus(r.status) || followupActive()),
         status: r.status,

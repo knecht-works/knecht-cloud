@@ -398,7 +398,7 @@ const mode = computed<Mode>(() => {
 
 const statusMap = computed(() => buildStatusMap(steps.value, activeRun.value, activeRunSteps.value))
 
-const testTimeline = computed(() => runLogTimeline(activeRunSteps.value, activeRun.value?.status))
+const testTimeline = computed(() => runLogTimeline(activeRunSteps.value, activeRun.value))
 const testLogRuns = computed(() => activeRun.value
   ? [{
       id: activeRun.value.id,
