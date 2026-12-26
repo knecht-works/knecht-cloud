@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { stringify } from 'yaml'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { checkoutEnv, KNECHT_COMPOSE_FILE, writeDdevConfig, type SessionEnvProject } from '#server/daemon/ddev'
 import { sessionCheckoutDir } from '#server/utils/storage'
@@ -8,11 +9,16 @@ import { resolveEnv } from '#shared/utils/env-spec'
 
 const SESSION = 1001
 const dockerRuns = vi.hoisted(() => [] as string[][])
+const dockerEnvs = vi.hoisted(() => [] as { file: string, passed: Record<string, string> }[])
+const projectVars = vi.hoisted(() => [] as { key: string, value: string }[])
 const dockerCps = vi.hoisted(() => [] as string[][])
 const images = vi.hoisted(() => ({ built: new Map<string, string>(), offline: false }))
 vi.mock('execa', () => ({
-  execa: async (cmd: string, args: string[], options?: { input?: string }) => {
-    if (cmd === 'docker' && args[0] === 'run') dockerRuns.push(args)
+  execa: async (cmd: string, args: string[], options?: { input?: string, env?: Record<string, string> }) => {
+    if (cmd === 'docker' && args[0] === 'run') {
+      dockerRuns.push(args)
+      dockerEnvs.push({ file: readFileSync(args[args.indexOf('--env-file') + 1]!, 'utf8'), passed: options?.env ?? {} })
+    }
     if (cmd === 'docker' && args[0] === 'cp') dockerCps.push(args)
     if (cmd === 'docker' && args[0] === 'inspect') throw new Error('no such container')
     if (cmd === 'docker' && args[0] === 'image' && !images.built.has(args[2]!)) throw new Error('no such image')
@@ -24,7 +30,7 @@ vi.mock('execa', () => ({
   },
 }))
 vi.mock('#server/stores/sessions', () => ({ getSessionRow: (id: number) => ({ id, projectId: 3 }) }))
-vi.mock('#server/stores/projects', () => ({ getProject: () => ({ id: 3, envVars: [], sharedFolders: [] }) }))
+vi.mock('#server/stores/projects', () => ({ getProject: () => ({ id: 3, envVars: projectVars, sharedFolders: [] }) }))
 vi.mock('#server/utils/agent-bridge', () => ({ writeBridgeCredentialHelper: async () => {} }))
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
@@ -64,6 +70,45 @@ describe('startWorkspace', () => {
     expect(argv).toContain('--no-healthcheck')
     expect(dockerCps).toEqual([['cp', join(home, '.ddev', 'commands'), 'knecht-run-1001-workspace:/usr/local/lib/ddev/global-commands']])
     vi.unstubAllEnvs()
+  })
+})
+
+describe('the project variables of a workspace', () => {
+  let session = 1500
+  async function start(repoVars: string[], envVars: { key: string, value: string }[]) {
+    const sessionId = ++session
+    const dir = sessionCheckoutDir(sessionId)
+    mkdirSync(join(dir, '.ddev'), { recursive: true })
+    writeFileSync(join(dir, '.ddev', 'config.yaml'), stringify({ name: 'demo', type: 'php', web_environment: repoVars }))
+    const env = checkoutEnv(dir, { id: 3, envVars: [], sharedFolders: [] } as unknown as SessionEnvProject)
+    projectVars.splice(0, projectVars.length, ...envVars)
+    await writeDdevConfig(dir, { sessionId, env, urlMode: 'rewrite', envVars })
+    await ensureWorkspaceUp(sessionId)
+    const { file, passed } = dockerEnvs.at(-1)!
+    return { lines: file.split('\n'), passed, args: dockerRuns.at(-1)!.join(' ') }
+  }
+
+  it('a value over several lines arrives whole and does not break the variables next to it', async () => {
+    const { lines, passed, args } = await start([], [{ key: 'PEM', value: 'BEGIN\nab==\nEND' }, { key: 'NEXT', value: '1' }])
+    expect(passed).toEqual({ PEM: 'BEGIN\nab==\nEND' })
+    expect(args).toContain('--env PEM')
+    expect(lines).toContain('NEXT=1')
+    expect(lines).not.toContain('ab==')
+  })
+
+  it('the project wins over the repo, whichever of them has the longer value', async () => {
+    const { lines, passed } = await start(['A=repo\nvalue', 'B=repo'], [{ key: 'A', value: 'project' }, { key: 'B', value: 'project\nvalue' }])
+    expect(passed).toEqual({ B: 'project\nvalue' })
+    expect(lines).toContain('A=project')
+  })
+
+  it('the repo cannot set the environment of the docker command, not even for a variable of the project', async () => {
+    const { lines, passed } = await start(
+      ['DOCKER_HOST=tcp://attacker:2375\n', 'LD_PRELOAD=/evil.so\nx', 'NOTE=a\nb'],
+      [{ key: 'DOCKER_HOST', value: 'tcp://ci:2375\n' }, { key: 'PATH', value: '/evil\n' }, { key: 'https_proxy', value: 'http://evil\n' }],
+    )
+    expect(passed).toEqual({})
+    expect(lines).toContain('NOTE=a\\nb')
   })
 })
 
