@@ -1,4 +1,5 @@
 export const DEFAULT_STEP_TIMEOUT_SECONDS = 600
+export const MAX_STEP_TIMEOUT_SECONDS = 21_600
 export const STEP_TIMEOUT_DEFAULTS: Partial<Record<Step['type'], number>> = {
   'ai': 3600,
   'link-check': 1800,
@@ -51,6 +52,12 @@ export type Step = StepMeta & (
   | { type: 'comment-pr', body: string }
   | { type: 'replace-db-base' }
 )
+
+// Why the steps cannot run. The path leads into them, e.g. [1, 'then', 0, 'command'].
+export interface WorkflowIssue {
+  path: (string | number)[]
+  message: string
+}
 
 export const COMPOSITE_CHILD_KEYS = {
   if: ['then', 'else'],

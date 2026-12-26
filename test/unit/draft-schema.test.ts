@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { draftStepsSchema, publishStepsSchema, workflowPatchSchema } from '#server/workflows/schema'
+import { draftStepsSchema, publishStepsSchema, workflowIssues, workflowPatchSchema } from '#server/workflows/schema'
+import { MAX_STEP_TIMEOUT_SECONDS, type Step } from '#shared/utils/workflow'
+import { STEP_DEFS } from '~/utils/workflow-steps'
+
+const issuesOf = (steps: object[]) => workflowIssues({ steps: steps as Step[], draftSteps: null })
 
 describe('draftStepsSchema (loose editor drafts)', () => {
   it('rejects an unknown step type', () => {
@@ -24,6 +28,41 @@ describe('publishStepsSchema (the strict publish gate)', () => {
 
   it('rejects a step missing its required params', () => {
     expect(publishStepsSchema.safeParse([{ type: 'bash' }]).success).toBe(false)
+  })
+
+  it('refuses a condition without a left side and an if without conditions', () => {
+    const gate = (conditions: object[][]) => [{ type: 'if', conditions, then: [], else: [] }]
+    expect(issuesOf(gate([[{ left: ' ', op: 'eq', right: '' }]]))).toEqual([{ path: [0, 'conditions', 0, 0, 'left'], message: 'Fill in the left side of the condition' }])
+    expect(issuesOf(gate([]))).toEqual([{ path: [0, 'conditions'], message: 'Add at least one condition' }])
+    expect(issuesOf(gate([[{ left: 'a', op: 'eq' }], []]))).toEqual([{ path: [0, 'conditions', 1], message: 'Add at least one condition' }])
+    expect(issuesOf(gate([[{ left: '{{ inputs.status }}', op: 'eq', right: '' }]]))).toEqual([])
+  })
+
+  it('names a step inside a branch by its path', () => {
+    expect(issuesOf([
+      { type: 'bash', command: 'true' },
+      { type: 'if', conditions: [[{ left: 'a', op: 'eq' }]], then: [], else: [{ type: 'loop', items: '3', steps: [{ type: 'bash', command: '\n' }] }] },
+    ])).toEqual([{ path: [1, 'else', 0, 'steps', 0, 'command'], message: 'Command is required' }])
+  })
+
+  it('says what is wrong with a method, a timeout and an output format', () => {
+    expect(issuesOf([{ type: 'http', method: 'OPTIONS', url: 'https://a.test' }])).toEqual([{ path: [0, 'method'], message: expect.stringContaining('GET, POST') }])
+    expect(issuesOf([{ type: 'bash', command: 'true', timeoutSeconds: MAX_STEP_TIMEOUT_SECONDS + 1 }])).toEqual([{ path: [0, 'timeoutSeconds'], message: expect.stringContaining(String(MAX_STEP_TIMEOUT_SECONDS)) }])
+    expect(issuesOf([{ type: 'ai', prompt: 'x', output: 'summary' }])).toEqual([{ path: [0, 'output'], message: expect.stringContaining('\'summary\'') }])
+  })
+
+  it('takes an emptied output format as none', () => {
+    expect(issuesOf([{ type: 'ai', prompt: 'x', output: '\n' }])).toEqual([])
+  })
+
+  it('refuses a blank value exactly in the fields the editor marks as required', () => {
+    for (const def of STEP_DEFS) {
+      const refused = def.fields.filter(({ key }) => {
+        const step = { ...def.make(), [key]: ' ' } as Step
+        return issuesOf([step]).some(i => i.path[1] === key)
+      })
+      expect(refused.map(f => f.key), def.type).toEqual(def.fields.filter(f => f.required).map(f => f.key))
+    }
   })
 
   it('accepts a complete draft and backfills step ids', () => {

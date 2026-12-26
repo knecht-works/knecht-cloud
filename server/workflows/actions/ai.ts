@@ -17,7 +17,7 @@ import { prepareMcp } from '#server/utils/mcp'
 import { AGENT_BROWSER_CONFIG_FILE, agentBrowserConfig, agentBrowserMcp } from '#server/utils/agent-browser'
 import { AGENT_BROWSER_MCP } from '#shared/utils/mcp'
 import { sessionPreviewUrl } from '#server/utils/preview-target'
-import { defineAction, ActionError } from '#server/workflows/actions/types'
+import { defineAction, ActionError, requiredText } from '#server/workflows/actions/types'
 import type { ActionRuntime } from '#server/workflows/actions/types'
 import { getSessionRow, updateSession } from '#server/stores/sessions'
 import { getRun } from '#server/stores/runs'
@@ -34,12 +34,17 @@ const MAX_OUTPUT_ATTEMPTS = 3
 export const aiAction = defineAction({
   type: 'ai',
   params: {
-    prompt: z.string().min(1),
+    prompt: requiredText('Prompt is required'),
     model: z.string().optional(),
-    output: z.string().optional().refine(
-      v => v === undefined || isValidOutputSpec(v),
-      { message: 'output must be lines of `name: type` (types: string, number, boolean, or their [] arrays)' },
-    ),
+    output: z.string().optional().superRefine((spec, ctx) => {
+      if (!spec?.trim()) return
+      try {
+        parseAiOutputSpec(spec)
+      }
+      catch (e) {
+        ctx.addIssue({ code: 'custom', message: (e as Error).message })
+      }
+    }),
     freshContext: z.boolean().optional(),
   },
   async run(step, rt) {
@@ -91,7 +96,7 @@ async function runAiStep(
     ? () => {}
     : registerSteerTarget(rt.sessionId, { model: bareModel, defaultModel, steer: (text, by) => agent.steer(text, by) })
   try {
-    const result = step.output ? await runWithOutput(rt, agent, prompt, step.output, sink) : await promptText(agent, prompt)
+    const result = step.output?.trim() ? await runWithOutput(rt, agent, prompt, step.output, sink) : await promptText(agent, prompt)
     if (fresh) addAgentNote(rt.sessionId, `The workflow "${run?.workflow}" (run #${rt.runId}) worked in this session in a conversation of its own. Its final message:\n\n${result.text}`)
     return result
   }
@@ -410,16 +415,6 @@ async function writeAgentConfig(rt: ActionRuntime, bareModel: string, connection
   }
   hash.update('project:').update(hashProjectOpencodeFiles(rt.checkoutDir)).update('\0')
   return { env: mcp.env, configHash: hash.digest('hex') }
-}
-
-function isValidOutputSpec(text: string): boolean {
-  try {
-    parseAiOutputSpec(text)
-    return true
-  }
-  catch {
-    return false
-  }
 }
 
 function outputSchema(fields: AiOutputField[]): z.ZodTypeAny {

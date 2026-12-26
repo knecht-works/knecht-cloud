@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { tryParseJson } from '#server/utils/json'
 import { render, textAt, valueAt, type RunContext } from '#server/workflows/context'
-import { defineAction, ActionError } from '#server/workflows/actions/types'
+import { defineAction, ActionError, requiredText } from '#server/workflows/actions/types'
 
 // No egress filtering: members already run arbitrary bash in sandboxes.
 const MAX_BODY_CHARS = 48_000
@@ -9,8 +9,8 @@ const MAX_BODY_CHARS = 48_000
 export const httpAction = defineAction({
   type: 'http',
   params: {
-    method: z.string().regex(/^(GET|POST|PUT|PATCH|DELETE|HEAD)$/i, 'GET, POST, PUT, PATCH, DELETE or HEAD').default('GET'),
-    url: z.string().min(1),
+    method: z.string().regex(/^(GET|POST|PUT|PATCH|DELETE|HEAD)$/i, 'Method must be GET, POST, PUT, PATCH, DELETE or HEAD').default('GET'),
+    url: requiredText('URL is required'),
     headers: z.string().optional(),
     body: z.string().optional(),
   },
