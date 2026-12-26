@@ -19,30 +19,30 @@ import { STEP_KIND_COLOR } from '~/utils/dashboard'
 export type { RegisteredStepDef, StepField, StepMeta, StepVar } from '~/utils/steps/define'
 
 // Registry order is the library order in the UI.
-export const STEP_DEFS: RegisteredStepDef[] = [
-  ddevStartStep,
-  bashStep,
-  aiStep,
-  jsStep,
-  httpStep,
-  linkCheckStep,
-  ifStep,
-  loopStep,
-  createBranchStep,
-  createCommitStep,
-  createPrStep,
-  commentPrStep,
-  replaceDbBaseStep,
-]
+const DEF_BY_TYPE: { [T in WorkflowStep['type']]: RegisteredStepDef<T> } = {
+  'ddev-start': ddevStartStep,
+  'bash': bashStep,
+  'ai': aiStep,
+  'js': jsStep,
+  'http': httpStep,
+  'link-check': linkCheckStep,
+  'if': ifStep,
+  'loop': loopStep,
+  'create-branch': createBranchStep,
+  'create-commit': createCommitStep,
+  'create-pr': createPrStep,
+  'comment-pr': commentPrStep,
+  'replace-db-base': replaceDbBaseStep,
+}
 
-const BY_TYPE = new Map(STEP_DEFS.map(d => [d.type, d]))
+export const STEP_DEFS: RegisteredStepDef[] = Object.values(DEF_BY_TYPE)
 
 export function stepDefFor(type: string): RegisteredStepDef | undefined {
-  return BY_TYPE.get(type as WorkflowStep['type'])
+  return STEP_DEFS.find(d => d.type === type)
 }
 
 export function stepDef(type: WorkflowStep['type']): RegisteredStepDef {
-  return BY_TYPE.get(type)!
+  return DEF_BY_TYPE[type]
 }
 
 export function makeStep(type: WorkflowStep['type'], steps: WorkflowStep[]): WorkflowStep {
