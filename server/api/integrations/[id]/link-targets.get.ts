@@ -8,7 +8,7 @@ export default defineEventHandler(async (event) => {
   if (!integration?.link) {
     throw createError({ statusCode: 404, statusMessage: 'This integration has no project links' })
   }
-  if (!integration.isConfigured()) {
+  if (!integration.isConnected()) {
     throw createError({ statusCode: 400, statusMessage: `${integration.name} is not connected` })
   }
   let targets: LinkTarget[]

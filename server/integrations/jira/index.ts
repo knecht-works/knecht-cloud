@@ -123,7 +123,8 @@ export const jira: Integration = {
   id: 'jira',
   name: 'Jira',
 
-  isConfigured: () => !!jiraCredentials()?.webhookSecret,
+  isConnected: () => !!jiraCredentials(),
+  receivesEvents: () => !!jiraCredentials()?.webhookSecret,
 
   trigger: {
     form: jiraTriggerForm,

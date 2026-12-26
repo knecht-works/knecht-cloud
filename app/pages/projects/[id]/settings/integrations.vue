@@ -12,7 +12,7 @@ const { data: project } = await useProject(id)
 
 const { data: integrations, status } = await useIntegrations()
 const linkableIntegrations = computed(() =>
-  integrations.value.filter(i => i.configured).flatMap(i => i.link ? [{ ...i, link: i.link }] : []))
+  integrations.value.filter(i => i.connected).flatMap(i => i.link ? [{ ...i, link: i.link }] : []))
 </script>
 
 <template>
