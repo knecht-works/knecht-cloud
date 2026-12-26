@@ -31,6 +31,11 @@ async function configured(envVars: EnvVar[]): Promise<string> {
 }
 
 describe('readWebEnvironment', () => {
+  it('hands on values with quotes, backslashes, dollars and newlines as the project has them', async () => {
+    const vars = ['{"a": "b"}', 'C:\\new', 'pa$$word', '-----BEGIN KEY-----\nab==\n-----END KEY-----'].map((value, i) => ({ key: `V${i}`, value }))
+    expect(readWebEnvironment(await configured(vars))).toEqual(expect.arrayContaining(vars.map(v => `${v.key}=${v.value}`)))
+  })
+
   it('refuses a checkout Knecht has not configured yet', () => {
     expect(() => readWebEnvironment(mkdtempSync(join(tmpdir(), 'knecht-workspace-')))).toThrow(/no Knecht environment config/)
   })

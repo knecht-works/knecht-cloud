@@ -225,11 +225,11 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
 
 // ddev pastes each entry between double quotes into its compose YAML without escaping it.
 function escapeForDdevCompose(entry: string): string {
-  return entry.replace(/["\\]/g, '\\$&')
+  return entry.replace(/["\\]/g, '\\$&').replaceAll('\n', '\\n')
 }
 
 export function unescapeDdevCompose(entry: string): string {
-  return entry.replace(/\\(["\\])/g, '$1')
+  return entry.replace(/\\(["\\n])/g, (_, c: string) => c === 'n' ? '\n' : c)
 }
 
 interface PreviewLoopback {
