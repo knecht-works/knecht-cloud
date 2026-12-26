@@ -2,10 +2,10 @@ import { z } from 'zod'
 import { consumeInvite, findOpenInvite } from '#server/stores/invites'
 import { addMember, getMember } from '#server/stores/members'
 import { rememberLoginMethod } from '#server/utils/last-login'
-import { isForeignOrigin } from '#server/utils/origin'
+import { refuseForeignWrite } from '#server/utils/origin'
 import { passwordProblem, usernameProblem } from '#shared/utils/account'
 import { startMemberSession } from '#server/utils/member-session'
-import { defineEventHandler, getRequestHeader, createError, getRouterParam, readBody } from 'h3'
+import { defineEventHandler, createError, getRouterParam, readBody } from 'h3'
 import { hashPassword } from '#imports'
 
 const bodySchema = z.object({
@@ -20,9 +20,7 @@ const bodySchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
-  if (isForeignOrigin(getRequestHeader(event, 'origin'), event.node.req.headers.host ?? '')) {
-    throw createError({ statusCode: 403, statusMessage: 'Cross-origin request refused' })
-  }
+  refuseForeignWrite(event)
   const token = getRouterParam(event, 'token') ?? ''
   const result = bodySchema.safeParse(await readBody(event))
   if (!result.success) {

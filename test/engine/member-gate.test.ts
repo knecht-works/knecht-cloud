@@ -25,6 +25,11 @@ vi.mock('#server/daemon/ddev', async importOriginal => ({
 const auth = (await import('#server/middleware/auth')).default
 const preview = (await import('#server/middleware/preview')).default
 const terminal = (await import('#server/api/runs/[id]/terminal')).default
+const signInRoutes = {
+  '/auth/password': (await import('#server/routes/auth/password.post')).default,
+  '/auth/invite/:token': (await import('#server/routes/auth/invite/[token].post')).default,
+  '/auth/reset/:token': (await import('#server/routes/auth/reset/[token].post')).default,
+}
 const mcpSignIn = (await import('#server/routes/auth/mcp/[id].get')).default
 const { wrapWebsocketResolve } = await import('#server/utils/ide-proxy')
 const { shareSession } = await import('#server/utils/preview-share')
@@ -51,6 +56,7 @@ beforeAll(async () => {
     .get('/api/members', defineEventHandler(() => 'members'))
     .get('/auth/mcp/:id', mcpSignIn)
     .use('/api/runs/:id/terminal', terminal)
+  for (const [path, handler] of Object.entries(signInRoutes)) router.post(path, handler)
   // Registered by nuxt-auth-utils in the real server: it opens a session on every request, before any middleware.
   let onRequest: (event: H3Event) => Promise<void>
   sessionPlugin({ hooks: { hook: (_name: string, fn: typeof onRequest) => void (onRequest = fn) } } as never)
@@ -141,6 +147,34 @@ describe('a login from before a password change', () => {
 it.each(['', 'mailpit'])('a cookie set by what runs on the preview host "%s" reaches the browser', async (label) => {
   const res = await send({ host: host(label), headers: { cookie: (await signIn()).cookie } })
   expect(res.headers['set-cookie']).toEqual(['CraftSessionId=a; Path=/'])
+})
+
+describe('a write to a tool', () => {
+  const write = async (label: string, headers: Record<string, string>) =>
+    send({ host: host(label), method: 'POST', headers: { cookie: (await signIn()).cookie, ...headers } })
+
+  // The member's cookie goes along: the previews are the same site as the tools.
+  it('is refused from a page of another host, like a preview', async () => {
+    for (const origin of [`http://${host()}`, 'http://knecht.test', 'http://evil.example', 'null']) {
+      expect((await write('mailpit', { origin })).status).toBe(403)
+      expect((await write('ide', { origin })).status).toBe(403)
+    }
+    expect(seen).toEqual([])
+  })
+
+  it('works from the tool itself and from a client that is no browser', async () => {
+    expect((await write('mailpit', { origin: `http://${host('mailpit')}` })).body).toBe('the tool')
+    expect((await write('mailpit', {})).body).toBe('the tool')
+    // A form of a tool that hides its referrer.
+    expect((await write('mailpit', { 'origin': 'null', 'sec-fetch-site': 'same-origin' })).body).toBe('the tool')
+    expect((await write('mailpit', { 'origin': 'null', 'sec-fetch-site': 'same-site' })).status).toBe(403)
+    expect(seen.map(r => r.method)).toEqual(['POST', 'POST', 'POST'])
+  })
+})
+
+it.each(Object.keys(signInRoutes))('a preview cannot sign a visitor in through %s', async (path) => {
+  expect((await send({ path, method: 'POST', headers: { origin: `http://${host()}` } })).status).toBe(403)
+  expect((await send({ path, method: 'POST', headers: { origin: 'http://knecht.test' } })).status).toBe(400)
 })
 
 describe('a request without a login', () => {

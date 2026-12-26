@@ -7,7 +7,7 @@ import { IDE_DEFAULT_SETTINGS, IDE_PORT, withIdeTokenCookie } from '#server/daem
 import { forgetPreview } from '#server/daemon/sandbox'
 import { resolveSessionContainerIp, sessionContainer } from '#server/daemon/session-sandbox'
 import { clientGone } from '#server/utils/http'
-import { isForeignOrigin } from '#server/utils/origin'
+import { isForeignOrigin, refuseForeignWrite } from '#server/utils/origin'
 import { knownSessionService, type SessionService } from '#server/utils/session-services'
 import { getSessionRow, touchSessionPreview } from '#server/stores/sessions'
 import { askForLogin, mayOpenApp, previewVisitor, type PreviewVisitor } from '#server/utils/preview-gate'
@@ -50,6 +50,7 @@ interface ContainerTarget {
 
 async function proxyToContainer(event: H3Event, sessionId: number, visitor: PreviewVisitor, target: ContainerTarget): Promise<void> {
   if (!visitor.member) return askForLogin(event)
+  refuseForeignWrite(event)
 
   const env = getSessionRow(sessionId)
   if (!env) throw createError({ statusCode: 404, statusMessage: 'Session not found' })
