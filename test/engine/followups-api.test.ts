@@ -101,6 +101,20 @@ describe('a session that changes while a message is on its way', () => {
 })
 
 describe('session title', () => {
+  it('comes from the first message only when no workflow started the session, also after a preview start', async () => {
+    const boot = (run: { projectId: number, sessionId: number }) => db.insert(schema.runs)
+      .values({ projectId: run.projectId, sessionId: run.sessionId, workflow: 'Boot preview', workflowId: null, status: 'success', steps: [{ type: 'ddev-start', id: 'boot' }] }).run()
+    const byHand = liveRun('success')
+    const byWorkflow = liveRun('success')
+    const { id: workflowId } = db.insert(schema.workflows).values({ name: 'Implement', steps: [] }).returning().get()
+    db.update(schema.runs).set({ workflowId }).where(eq(schema.runs.id, byWorkflow.id)).run()
+    for (const run of [byHand, byWorkflow]) {
+      boot(run)
+      await post(run.sessionId, { prompt: 'Fix the footer' })
+    }
+    expect(titled.filter(t => t.prompt === 'Fix the footer').map(t => t.runId)).toEqual([byHand.id])
+  })
+
   it('keeps a title the run already has and never names a run from /pr', async () => {
     const named = liveRun('success')
     db.update(schema.runs).set({ title: 'Fix the footer' }).where(eq(schema.runs.id, named.id)).run()
