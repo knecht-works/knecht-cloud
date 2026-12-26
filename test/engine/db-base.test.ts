@@ -421,7 +421,7 @@ describe('replaceDbBaseWithSession', () => {
     const builder = after.dbBase!.volume.replace(/-mariadb$/, '')
     expect(after).toMatchObject({ dbBase: { database: 'mysql:8.0' }, dbBuild: null, dbDumpSessionId: session.id })
     expect(after.dbDumpPath).toMatch(new RegExp(`/dumps/${project.id}/session-${session.id}-\\w+\\.sql\\.gz$`))
-    await vi.waitFor(() => expect(readdirSync(projectDumpDir(project.id))).toEqual([basename(after.dbDumpPath!)]))
+    expect(readdirSync(projectDumpDir(project.id))).toEqual([basename(after.dbDumpPath!)])
     expect(readFileSync(after.dbDumpPath!, 'utf8')).toBe('dump')
     expect(commands).toContain(`docker run --rm --user 0:0 --entrypoint cp -v knecht-run-${session.id}-mariadb:/from:ro -v ${builder}-mariadb:/to ddev/ddev-webserver:test -a --reflink=auto /from/. /to/`)
     expect(commands.filter(c => c.startsWith('docker stop'))).toEqual([`docker stop --time 3600 ddev-${builder}-db`])

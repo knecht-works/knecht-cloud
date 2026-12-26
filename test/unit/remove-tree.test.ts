@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { removeFile, removeTree, replaceFile } from '#server/utils/storage'
 
 let root: string
@@ -61,34 +61,41 @@ describe('removing and replacing one file', () => {
     writeFileSync(join(root, name), text)
     return join(root, name)
   }
-  const left = (names: string[]) => vi.waitFor(() => expect(readdirSync(root).sort()).toEqual(names))
+  const left = () => readdirSync(root)
 
-  it('frees the name at once, so a new file can take it', async () => {
+  it('frees the name at once, so a new file can take it', () => {
     const dump = file('dump.sql', 'old')
     removeFile(dump)
     expect(existsSync(dump)).toBe(false)
     file('dump.sql', 'new')
-    await left(['dump.sql'])
+    expect(left()).toEqual(['dump.sql'])
     expect(readFileSync(dump, 'utf8')).toBe('new')
   })
 
-  it('puts the new file in place at once and leaves nothing of the old one', async () => {
+  it('puts the new file in place at once and leaves nothing of the old one', () => {
     const dump = file('dump.sql', 'old')
     replaceFile(file('upload', 'new'), dump)
     expect(readFileSync(dump, 'utf8')).toBe('new')
-    await left(['dump.sql'])
+    expect(left()).toEqual(['dump.sql'])
   })
 
-  it('works when there is nothing to remove or replace', async () => {
+  it('works when there is nothing to remove or replace', () => {
     removeFile(join(root, 'missing'))
     replaceFile(file('upload', 'new'), join(root, 'dump.sql'))
-    await left(['dump.sql'])
+    expect(left()).toEqual(['dump.sql'])
   })
 
-  it('keeps the old file when the new one is missing', async () => {
+  it('removes a file it may not read', () => {
+    const dump = file('dump.sql', 'old')
+    chmodSync(dump, 0o000)
+    removeFile(dump)
+    expect(left()).toEqual([])
+  })
+
+  it('keeps the old file when the new one is missing', () => {
     const dump = file('dump.sql', 'old')
     expect(() => replaceFile(join(root, 'missing'), dump)).toThrow(/ENOENT/)
-    await left(['dump.sql'])
+    expect(left()).toEqual(['dump.sql'])
     expect(readFileSync(dump, 'utf8')).toBe('old')
   })
 })

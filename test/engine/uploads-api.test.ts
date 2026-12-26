@@ -173,7 +173,7 @@ describe('a dump uploaded again under the same name', () => {
     expect((await chunk(dumpHandler, path, 'TABLE t;', 7, 15)).status).toBe(200)
     const { dbDumpPath, dbBuild } = requireProject(project.id)
     expect(readFileSync(dbDumpPath!, 'utf8')).toBe('CREATE TABLE t;')
-    await vi.waitFor(() => expect(readdirSync(projectDumpDir(project.id))).toEqual(['site.sql']))
+    expect(readdirSync(projectDumpDir(project.id))).toEqual(['site.sql'])
     expect(dbBuild).toMatchObject({ from: 'dump' })
     expect(dbBuild).not.toEqual(importing)
   })
