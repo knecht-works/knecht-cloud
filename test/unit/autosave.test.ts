@@ -41,4 +41,30 @@ describe('useAutosave', () => {
     await answer(0, 'ok')
     expect([state.value, error.value]).toEqual(['error', 'Give the workflow a name'])
   })
+
+  it('tells a flush whether the edit was saved, and tries a failed one again', async () => {
+    const { schedule, flush, error, answers, answer } = setup()
+    expect(await flush()).toBe(true)
+    schedule()
+    const failed = flush()
+    await vi.advanceTimersByTimeAsync(0)
+    await answer(0, 'fail')
+    expect(await failed).toBe(false)
+    expect(error.value).toBe('Not saved')
+
+    const again = flush()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(answers).toHaveLength(2)
+    await answer(1, 'ok')
+    expect(await again).toBe(true)
+    expect(await flush()).toBe(true)
+    expect(answers).toHaveLength(2)
+  })
+
+  it('does not send a refused value on flush', async () => {
+    const { invalid, flush, answers } = setup()
+    invalid('Give the workflow a name')
+    expect(await flush()).toBe(false)
+    expect(answers).toHaveLength(0)
+  })
 })
