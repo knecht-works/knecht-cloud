@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { INTEGRATION_IDS, integrationRole, isTrackerId, type IntegrationId, type TriggerSource } from '#shared/utils/integrations'
-import type { TriggerFormDef } from '#shared/utils/trigger-form'
+import { triggerTakesBranch, type TriggerFormDef } from '#shared/utils/trigger-form'
 import { computed, ref, watch } from 'vue'
 import { useToast, useFetch, $fetch } from '#imports'
 import { useToastError } from '~/composables/useToastError'
@@ -95,7 +95,7 @@ const optionTargets = computed(() => selectedProjects.value.flatMap((p) => {
   return key ? [{ key, name: key }] : []
 }))
 
-const takesBranch = computed(() => !(source.value === 'git' && config.value.kind === 'pull_request'))
+const takesBranch = computed(() => triggerTakesBranch(source.value, config.value))
 
 // Only branches every selected project has: a run fails on a project without it.
 const { items: commonBranches } = useBranchPicker(
