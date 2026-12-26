@@ -5,10 +5,10 @@ import type { Run } from '#server/db/schema'
 import { envTransition, previewLost } from '#server/daemon/envs'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import { requireSession, sessionHasActiveWork } from '#server/stores/sessions'
-import { latestSessionRun, requireRun, sessionFinishedARun } from '#server/stores/runs'
-import { listFollowupIds } from '#server/stores/followups'
+import { latestSessionRun, requireRun } from '#server/stores/runs'
 import { resumePoint } from '#server/stores/run-steps'
-import { actionRefusal, runHasEnv, runRolledBack, type ActionFacts, type SessionAction } from '#shared/utils/run'
+import { actionRefusal, isSessionStart, runRolledBack, type ActionFacts, type SessionAction } from '#shared/utils/run'
+import { stepsInclude } from '#shared/utils/workflow'
 
 // What a run can do is asked of that run, what its session can do of the session's latest run, so every run answers alike.
 export function actionFacts(run: Pick<Run, 'id' | 'sessionId' | 'status' | 'kind' | 'workflowId' | 'steps'>): ActionFacts {
@@ -18,18 +18,18 @@ export function actionFacts(run: Pick<Run, 'id' | 'sessionId' | 'status' | 'kind
     status: run.status,
     kind: run.kind,
     workflowId: run.workflowId,
-    rolledBack: runRolledBack(run),
     hasSteps: !!run.steps,
+    sessionStart: isSessionStart(run),
     resumes: resumePoint(run.id).fromIndex > 0,
     hasCheckout: existsSync(join(sessionCheckoutDir(sessionId), '.git')),
     envState,
     operation: envTransition(sessionId),
     working: sessionHasActiveWork(sessionId),
     unfinished: latest.status === 'cancelled' && latest.kind !== 'mention' && !runRolledBack(latest),
-    hasEnv: runHasEnv(tier, latest.steps, latest.status === 'cancelled'),
+    latestBoots: stepsInclude(latest.steps ?? [], 'ddev-start'),
+    startUnfinished: (latest.status === 'failed' || latest.status === 'cancelled') && isSessionStart(latest) && tier !== 'preview',
     previewReady: tier === 'preview',
     previewLost: previewLost(sessionId),
-    neverBooted: tier === 'code' && !sessionFinishedARun(sessionId) && !listFollowupIds({ sessionId }).length,
   }
 }
 

@@ -418,7 +418,7 @@ async function startDbContainer(container: string): Promise<void> {
     if (stdout.trim() === 'healthy') return
     await new Promise(resolve => setTimeout(resolve, 1000))
   }
-  throw new Error('The database of the session did not start again after the copy. Stop and reboot the session.')
+  throw new Error('The database of the session did not start again after the copy. Stop the environment and start it again.')
 }
 
 // ddev's own record in the volume: the session's branch may pin another database than the project.

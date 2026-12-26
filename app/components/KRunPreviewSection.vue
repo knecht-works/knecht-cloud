@@ -16,7 +16,6 @@ const props = defineProps<{
   actions: SessionAction[]
   envState: EnvState
   hasEnv: boolean
-  previewLost: boolean
   bootUnfinished: boolean
   archiveExpiresAt: string | null
   previewOnline: boolean
@@ -25,27 +24,11 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  changed: []
-  pending: [transition: EnvTransition | null]
   started: [runId: number]
+  startEnv: []
 }>()
 
 const toastError = useToastError()
-
-async function reboot() {
-  const restoring = props.envState === 'archived'
-  emit('pending', restoring ? 'restoring' : 'rebooting')
-  try {
-    await $fetch(`/api/runs/${props.runId}/reboot`, { method: 'POST' })
-    emit('changed')
-  }
-  catch (e) {
-    toastError(restoring ? 'Restore failed' : 'Reboot failed', e)
-  }
-  finally {
-    emit('pending', null)
-  }
-}
 
 // Deliberately not the run's own branch: a create-branch step overwrote it with the work branch.
 const restarting = ref(false)
@@ -81,11 +64,10 @@ async function runAgain() {
       :actions="actions"
       :env-state="envState"
       :workflow-id="workflowId"
-      :preview-lost="previewLost"
       :boot-unfinished="bootUnfinished"
       :archive-expires-at="archiveExpiresAt"
       :restarting="restarting"
-      @revive="reboot"
+      @start="$emit('startEnv')"
       @run-again="runAgain"
     />
   </KPreviewBrowser>

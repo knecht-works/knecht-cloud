@@ -1,6 +1,6 @@
 import type { DdevEnv, Run, Session, SessionObjectRow } from '#server/db/schema'
 import type { Step } from '#shared/utils/workflow'
-import { runHasEnv, runRolledBack } from '#shared/utils/run'
+import { runHasEnv } from '#shared/utils/run'
 import { hasPreviewTarget } from '#server/utils/preview-target'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
@@ -13,13 +13,12 @@ interface SessionEnvRow {
   previewPort: number | null
   steps: Step[] | null
   status: Run['status']
-  workflowId: number | null
   projectEnv: DdevEnv | null
   projectDevServer: string | null
   projectPreviewPort: number | null
 }
 
-export function withSessionEnv<R extends SessionEnvRow>(row: R): Omit<R, 'projectEnv' | 'projectDevServer' | 'projectPreviewPort'> & { hasPreviewTarget: boolean, hasEnv: boolean, previewReady: boolean, rolledBack: boolean } {
+export function withSessionEnv<R extends SessionEnvRow>(row: R): Omit<R, 'projectEnv' | 'projectDevServer' | 'projectPreviewPort'> & { hasPreviewTarget: boolean, hasEnv: boolean, previewReady: boolean } {
   const { projectEnv, projectDevServer, projectPreviewPort, ...rest } = row
   const target = hasPreviewTarget(row, { ddevEnv: projectEnv, devServer: projectDevServer, previewPort: projectPreviewPort })
   return {
@@ -27,7 +26,6 @@ export function withSessionEnv<R extends SessionEnvRow>(row: R): Omit<R, 'projec
     hasPreviewTarget: target,
     hasEnv: runHasEnv(row.tier, row.steps, row.status === 'cancelled'),
     previewReady: row.tier === 'preview' && target,
-    rolledBack: runRolledBack(row),
   }
 }
 

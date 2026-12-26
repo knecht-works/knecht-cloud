@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { eq } from 'drizzle-orm'
 import fc from 'fast-check'
 import type { EventHandler } from 'h3'
 import { describe, expect, it, vi } from 'vitest'
@@ -40,7 +41,7 @@ const ENDPOINTS = {
   cancel: await endpoint(import('#server/api/runs/[id]/cancel.post')),
   stop: await endpoint(import('#server/api/runs/[id]/stop.post')),
   archive: await endpoint(import('#server/api/runs/[id]/archive.post')),
-  reboot: await endpoint(import('#server/api/runs/[id]/reboot.post')),
+  start: await endpoint(import('#server/api/runs/[id]/start.post')),
   ide: await endpoint(import('#server/api/runs/[id]/ide.post')),
   followups: await endpoint(import('#server/api/runs/[id]/followups.post')),
   retryTurn: await endpoint(import('#server/api/followups/[id]/retry.post')),
@@ -81,7 +82,7 @@ const CALLS: { actions: SessionAction[], call: (run: Run) => Promise<Answer> }[]
   { actions: ['ide'], call: run => post(ENDPOINTS.ide, run.id) },
   { actions: ['stop'], call: run => post(ENDPOINTS.stop, run.id) },
   { actions: ['archive'], call: run => post(ENDPOINTS.archive, run.id) },
-  { actions: ['reboot', 'restore', 'bootPreview'], call: run => post(ENDPOINTS.reboot, run.id) },
+  { actions: ['start'], call: run => post(ENDPOINTS.start, run.id) },
   { actions: ['startPreview'], call: run => post(ENDPOINTS.preview, run.sessionId) },
   { actions: ['replaceDbBase'], call: run => post(ENDPOINTS.dbBase, run.sessionId) },
   { actions: ['cancel'], call: run => post(ENDPOINTS.cancelEnv, run.sessionId) },
@@ -97,6 +98,7 @@ const RUNS = {
   'workflow with a boot step': { workflowId: workflow.id, steps: [BOOT, WORK] },
   'deleted workflow': { workflowId: null, steps: [WORK] },
   'workflow without a step snapshot': { workflowId: workflow.id, steps: null },
+  'deleted workflow without a step snapshot': { workflowId: null, steps: null },
   'new preview session': { workflowId: null, steps: [BOOT] },
   'new code session': { workflowId: null, steps: [] },
   'mention': { workflowId: null, steps: null, kind: 'mention' },
@@ -170,6 +172,37 @@ describe('session actions', () => {
       }
     }), { numRuns: 100 })
   }, 60_000)
+
+  it.each(['up', 'stopped', 'archived', 'down'] as const)('finishes a cancelled preview start in the same run when the environment is %s', async (envState) => {
+    const project = makeProject()
+    const session = makeSession(project, { envState, tier: 'code' })
+    const boot = makeRun(project, [], { sessionId: session.id, status: 'cancelled', ...RUNS['new preview session'] })
+    expect(await viewOf(boot)).toMatchObject({
+      primaryAction: 'start',
+      actions: expect.not.arrayContaining(['retry']),
+      followupRefusal: envState === 'down' ? expect.any(String) : null,
+    })
+    expect((await post(ENDPOINTS.preview, session.id)).status).toBe(409)
+    expect((await post(ENDPOINTS.start, boot.id)).status).toBe(200)
+    expect(db.select().from(schema.runs).where(eq(schema.runs.sessionId, session.id)).all()).toMatchObject([{ id: boot.id, status: 'queued' }])
+  })
+
+  it('brings the environment back without queueing a run that has no steps left to run', async () => {
+    const project = makeProject()
+    const session = makeSession(project, { envState: 'stopped' })
+    const run = makeRun(project, [], { sessionId: session.id, status: 'cancelled', ...RUNS['deleted workflow without a step snapshot'] })
+    expect((await post(ENDPOINTS.start, run.id)).status).toBe(200)
+    expect(db.select().from(schema.runs).where(eq(schema.runs.id, run.id)).get()!.status).toBe('cancelled')
+  })
+
+  it.each(['up', 'stopped', 'archived', 'down'] as const)('leads out of a failed boot with an action it offers when the environment is %s', async (envState) => {
+    const failed = (kind: keyof typeof RUNS) => {
+      const project = makeProject()
+      return viewOf(makeRun(project, [], { sessionId: makeSession(project, { envState, tier: 'code' }).id, status: 'failed', ...RUNS[kind] }))
+    }
+    expect(await failed('new preview session')).toMatchObject({ bootUnfinished: false, primaryAction: 'start' })
+    expect(await failed('workflow with a boot step')).toMatchObject({ bootUnfinished: true, primaryAction: 'runAgain', actions: expect.arrayContaining(['retry']) })
+  })
 
   it('offers what belongs to the session alike, whichever of its runs is opened', async () => {
     await fc.assert(fc.asyncProperty(situations, async (situation) => {

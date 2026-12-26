@@ -64,8 +64,8 @@ watch(() => turns.value.some(t => !t.optimistic && isActiveStatus(t.status)), ()
 watch(() => props.status, () => refresh())
 
 const followupHint = computed(() => {
-  if (props.envState === 'stopped') return 'The environment is stopped. Sending a message boots it again, so the first reply takes a few seconds longer.'
-  if (props.envState === 'archived') return 'The environment is archived. Sending a message restores it, so the first reply takes a few minutes longer.'
+  if (props.envState === 'stopped') return 'The environment is stopped. Sending a message starts it, so the first reply takes a few seconds longer.'
+  if (props.envState === 'archived') return 'The environment is archived. Sending a message starts it, so the first reply takes a few minutes longer.'
   return null
 })
 

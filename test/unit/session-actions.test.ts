@@ -1,30 +1,30 @@
+import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { actionRefusal, sessionActions, type ActionFacts, type SessionAction } from '#shared/utils/run'
 
 const idle: ActionFacts = {
-  status: 'success', kind: 'workflow', workflowId: 1, rolledBack: false, hasSteps: true, resumes: false, hasCheckout: true,
-  envState: 'up', operation: null, working: false, unfinished: false, hasEnv: true, previewReady: true, previewLost: false, neverBooted: false,
+  status: 'success', kind: 'workflow', workflowId: 1, hasSteps: true, sessionStart: false, resumes: false, hasCheckout: true,
+  envState: 'up', operation: null, working: false, unfinished: false, latestBoots: true, startUnfinished: false, previewReady: true, previewLost: false,
 }
-const code: Partial<ActionFacts> = { hasEnv: false, previewReady: false }
+const code: Partial<ActionFacts> = { latestBoots: false, previewReady: false }
 const actionsOf = (facts: Partial<ActionFacts>) => sessionActions({ ...idle, ...facts }).actions
 
 describe('sessionActions for the environment', () => {
   it.each<[Partial<ActionFacts>, SessionAction[]]>([
     [{ envState: 'up' }, ['terminal', 'ide', 'stop', 'replaceDbBase', 'followup']],
     [{ envState: 'up', working: true }, ['terminal', 'ide', 'followup']],
-    [{ envState: 'stopped' }, ['archive', 'reboot', 'replaceDbBase', 'followup']],
+    [{ envState: 'stopped' }, ['archive', 'start', 'replaceDbBase', 'followup']],
     [{ envState: 'stopped', working: true }, ['followup']],
-    // The boot of a stopped code session did not finish: the run retries it.
-    [{ envState: 'stopped', previewReady: false }, ['archive', 'followup']],
-    [{ envState: 'stopped', previewReady: false, previewLost: true }, ['archive', 'reboot', 'followup']],
-    [{ ...code, envState: 'stopped', neverBooted: true }, ['archive', 'startPreview', 'followup']],
-    [{ envState: 'archived' }, ['restore', 'replaceDbBase', 'followup']],
+    [{ envState: 'stopped', previewReady: false }, ['archive', 'start', 'followup']],
+    [{ envState: 'stopped', previewReady: false, previewLost: true }, ['archive', 'start', 'followup']],
+    [{ ...code, envState: 'stopped' }, ['archive', 'start', 'startPreview', 'followup']],
+    [{ envState: 'archived' }, ['start', 'replaceDbBase', 'followup']],
     [{ envState: 'archived', working: true }, ['followup']],
     [{ envState: 'down' }, []],
     [{ envState: 'down', working: true }, ['followup']],
     [{ ...code, envState: 'up' }, ['terminal', 'ide', 'stop', 'startPreview', 'followup']],
     [{ ...code, envState: 'up', working: true }, ['terminal', 'ide', 'followup']],
-    [{ ...code, envState: 'up', previewLost: true }, ['terminal', 'ide', 'stop', 'bootPreview', 'followup']],
+    [{ ...code, envState: 'up', previewLost: true }, ['terminal', 'ide', 'stop', 'start', 'followup']],
     [{ ...code, envState: 'up', previewLost: true, working: true }, ['terminal', 'ide', 'followup']],
   ])('%o offers %o', (facts, expected) => {
     expect(actionsOf(facts)).toEqual(expected)
@@ -42,46 +42,73 @@ describe('sessionActions for the environment', () => {
   })
 })
 
-const stoppedBoot: Partial<ActionFacts> = { ...code, envState: 'stopped', status: 'cancelled', workflowId: null, rolledBack: true }
+const stoppedBoot: Partial<ActionFacts> = { ...code, envState: 'stopped', status: 'cancelled', workflowId: null, latestBoots: true, sessionStart: true, startUnfinished: true }
 
 describe('sessionActions for the run', () => {
   it.each<[string, Partial<ActionFacts>, SessionAction[], SessionAction | null]>([
     ['a running run', { status: 'running', working: true }, ['cancelRun', 'terminal', 'ide', 'followup'], null],
     ['a failed workflow run', { status: 'failed' }, ['runAgain', 'retry', 'terminal', 'ide', 'stop', 'replaceDbBase', 'followup'], 'runAgain'],
     ['a failed workflow run while a message runs', { status: 'failed', working: true }, ['terminal', 'ide', 'followup'], null],
-    ['a failed run with finished steps in an archived session', { status: 'failed', resumes: true, envState: 'archived' }, ['runAgain', 'restore', 'replaceDbBase', 'followup'], 'runAgain'],
+    ['a failed run with finished steps in an archived session', { status: 'failed', resumes: true, hasCheckout: false, envState: 'archived' }, ['runAgain', 'retry', 'start', 'replaceDbBase', 'followup'], 'runAgain'],
     ['a failed run with finished steps whose checkout is gone', { status: 'failed', resumes: true, hasCheckout: false }, ['runAgain', 'terminal', 'ide', 'stop', 'replaceDbBase', 'followup'], 'runAgain'],
-    ['a cancelled workflow that only boots', { ...code, status: 'cancelled', unfinished: true, envState: 'stopped', neverBooted: true }, ['runAgain', 'retry', 'archive', 'startPreview'], 'runAgain'],
-    ['a failed boot of the session itself', { status: 'failed', workflowId: null }, ['retry', 'terminal', 'ide', 'stop', 'replaceDbBase', 'followup'], 'retry'],
-    ['a cancelled boot of a new session, however often', { ...stoppedBoot, neverBooted: true }, ['archive', 'startPreview', 'followup'], 'startPreview'],
-    ['a cancelled boot of a session that had work', stoppedBoot, ['archive', 'reboot', 'startPreview', 'followup'], 'startPreview'],
-    ['a cancelled boot of an archived session', { ...stoppedBoot, envState: 'archived' }, ['restore', 'startPreview', 'followup'], null],
+    ['a cancelled workflow that only boots', { ...code, latestBoots: true, status: 'cancelled', unfinished: true, envState: 'stopped' }, ['runAgain', 'retry', 'archive', 'start'], 'runAgain'],
+    ['a failed run of a deleted workflow', { status: 'failed', workflowId: null }, ['retry', 'terminal', 'ide', 'stop', 'replaceDbBase', 'followup'], 'retry'],
+    ['a failed preview start', { ...stoppedBoot, status: 'failed' }, ['archive', 'start', 'followup'], 'start'],
+    ['a cancelled preview start', stoppedBoot, ['archive', 'start', 'followup'], 'start'],
+    ['a cancelled preview start in an archived session', { ...stoppedBoot, envState: 'archived' }, ['start', 'followup'], 'start'],
+    ['a cancelled preview start in a running code session', { ...stoppedBoot, envState: 'up' }, ['terminal', 'ide', 'stop', 'start', 'followup'], 'start'],
+    ['a cancelled preview start without an environment', { ...stoppedBoot, envState: 'down' }, ['start'], 'start'],
+    ['a cancelled start of a code session', { ...stoppedBoot, latestBoots: false }, ['archive', 'start', 'startPreview', 'followup'], 'start'],
+    ['a cancelled start of a code session a message has started since', { ...stoppedBoot, latestBoots: false, envState: 'up' }, ['terminal', 'ide', 'stop', 'startPreview', 'followup'], null],
+    ['a finished run whose environment is stopped', { envState: 'stopped' }, ['archive', 'start', 'replaceDbBase', 'followup'], 'start'],
     ['a cancelled mention', { status: 'cancelled', kind: 'mention' }, ['terminal', 'ide', 'stop', 'replaceDbBase', 'followup'], null],
     ['a failed run while the env reboots', { status: 'failed', operation: 'rebooting' }, ['cancel', 'followup'], null],
   ])('offers %s what it can do next', (_case, facts, actions, primaryAction) => {
     expect(sessionActions({ ...idle, ...facts })).toEqual({ actions, primaryAction })
   })
 
+  it('changes nothing but the archive action when a stopped environment is archived', () => {
+    const facts = fc.record({
+      status: fc.constantFrom('success', 'failed', 'cancelled'),
+      kind: fc.constantFrom('workflow' as const, 'mention' as const),
+      workflowId: fc.constantFrom(null, 1),
+      hasSteps: fc.boolean(),
+      sessionStart: fc.boolean(),
+      startUnfinished: fc.boolean(),
+      resumes: fc.boolean(),
+      unfinished: fc.boolean(),
+      latestBoots: fc.boolean(),
+      previewReady: fc.boolean(),
+      previewLost: fc.boolean(),
+    })
+    fc.assert(fc.property(facts, (f) => {
+      const stopped = sessionActions({ ...idle, ...f, envState: 'stopped' })
+      expect(sessionActions({ ...idle, ...f, envState: 'archived', hasCheckout: false })).toEqual({
+        ...stopped,
+        actions: stopped.actions.filter(a => a !== 'archive'),
+      })
+    }))
+  })
+
   it.each([
-    ['up', 'Boot it again', 'bootPreview'],
-    ['stopped', 'Reboot the environment', 'reboot'],
-    ['archived', 'Restore the environment', 'restore'],
-    ['down', 'Start a new session', null],
-  ] as const)('names a step that brings a lost preview back in a session that is %s', (envState, step, action) => {
-    const lost = { ...idle, ...code, previewLost: true, neverBooted: true, envState }
+    ['up', 'Start the environment'],
+    ['stopped', 'Start the environment'],
+    ['archived', 'Start the environment'],
+    ['down', 'Start a new session'],
+  ] as const)('names a step that brings a lost preview back in a session that is %s', (envState, step) => {
+    const lost = { ...idle, ...code, previewLost: true, envState }
     expect(actionRefusal('startPreview', lost)).toContain(step)
-    if (action) expect(sessionActions(lost).actions).toContain(action)
+    expect(sessionActions(lost).primaryAction).toBe(envState === 'down' ? null : 'start')
   })
 
   it('never calls an environment running that is not', () => {
     for (const envState of ['stopped', 'archived', 'down'] as const) {
-      expect(actionRefusal('bootPreview', { ...idle, envState })).toContain('not running')
+      expect(actionRefusal('terminal', { ...idle, envState })).toContain('not running')
     }
   })
 
   it('names what has to happen first', () => {
     const failed = { ...idle, status: 'failed', resumes: true }
-    expect(actionRefusal('retry', { ...failed, envState: 'archived' })).toContain('Restore it first')
     expect(actionRefusal('retry', { ...failed, hasCheckout: false })).toContain('Run the workflow again')
     expect(actionRefusal('archive', idle)).toContain('Stop the environment first')
   })
