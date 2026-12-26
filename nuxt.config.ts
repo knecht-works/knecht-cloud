@@ -45,6 +45,8 @@ export default defineNuxtConfig({
       // Overridden at runtime via NUXT_SESSION_PASSWORD; never bake a secret into the image.
       password: '',
       maxAge: 60 * 60 * 24 * 30,
+      // h3 would otherwise prefer a session from a request header over the cookie that is checked.
+      sessionHeader: false,
       cookie: {
         domain: process.env.KNECHT_BASE_DOMAIN || undefined,
         // http://lvh.me is NOT a secure context (unlike http://localhost), so a

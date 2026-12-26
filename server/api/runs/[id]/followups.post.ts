@@ -15,7 +15,7 @@ import { createFollowup } from '#server/stores/followups'
 import { createAgentItem } from '#server/stores/agent-items'
 import { defineEventHandler, createError, readBody, getHeader } from 'h3'
 import { readBoundedFormData, requireIntParam, zodBadRequest } from '#server/utils/http'
-import { requireUserSession } from '#imports'
+import { requireMember } from '#server/utils/member-session'
 
 const MAX_FOLLOWUP_BYTES = MAX_ATTACHMENTS_BYTES + 1024 * 1024
 
@@ -49,7 +49,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 409, statusMessage: 'The session\'s environment is gone. Run the workflow again.' })
   }
   const busy = pending || sessionHasActiveWork(session.id)
-  const { user } = await requireUserSession(event)
+  const user = await requireMember(event)
 
   if (result.data.prompt === CLEAR_COMMAND) {
     if (busy) throw createError({ statusCode: 409, statusMessage: 'Wait for the running turn to finish before clearing.' })

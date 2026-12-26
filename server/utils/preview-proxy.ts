@@ -6,16 +6,15 @@ import { DEV_SERVER_TIMEOUT_MS } from '#server/daemon/dev-server'
 import { resolvePreview, forgetPreview } from '#server/daemon/sandbox'
 import { credentialDevServerTags, devServerCorsOrigin, devServerLabel, looksLikeDevServerLabel, pointTagsAtDevServer, verifyDevServerLabel } from '#server/utils/dev-origin'
 import { clientGone } from '#server/utils/http'
-import { sessionMember } from '#server/utils/member-session'
+import { askForLogin, mayOpenApp, type PreviewVisitor } from '#server/utils/preview-gate'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import { getSessionRow, touchSessionPreview, updateSession } from '#server/stores/sessions'
 import { envTransition, wakeEnv } from '#server/daemon/envs'
-import { guestAllowed, shareCookieName, shareTokenValid } from '#server/utils/preview-share'
+import { shareCookieName, shareTokenValid } from '#server/utils/preview-share'
 import { SHARE_PARAM } from '#shared/utils/preview-access'
 import { cancellable } from '#shared/utils/run'
 import type { Session } from '#server/db/schema'
-import { createError, removeResponseHeader, getRequestHeader, getQuery, getRequestURL, setCookie, sendRedirect, setResponseStatus, setResponseHeaders, send } from 'h3'
-import { getUserSession, clearUserSession } from '#imports'
+import { createError, getRequestHeader, getQuery, getRequestURL, setCookie, sendRedirect, setResponseStatus, setResponseHeaders, send } from 'h3'
 import { stripPreviewPrefix, previewLabel, previewHostname } from '#shared/utils/preview-host'
 
 // Two URL modes per session (sessions.urlMode), see internals/docs/preview-contract.md.
@@ -51,16 +50,11 @@ export function withoutKnechtCookies(header: string | undefined): string | undef
   return header?.split(';').map(c => c.trim()).filter(c => c && !KNECHT_COOKIE.test(c)).join('; ') || undefined
 }
 
-export async function proxyRunPreview(event: H3Event, sessionId: number, label: string | undefined, internal: boolean, shareCookie?: string): Promise<void> {
+export async function proxyRunPreview(event: H3Event, sessionId: number, visitor: PreviewVisitor, label?: string): Promise<void> {
   const devOrigin = looksLikeDevServerLabel(label)
   if (devOrigin && !verifyDevServerLabel(sessionId, label)) {
     throw createError({ statusCode: 404, statusMessage: 'Unknown preview host' })
   }
-  const session = await getUserSession(event)
-  // getUserSession seeds an empty session cookie for cookie-less requests
-  // (crossorigin=anonymous fonts, preflights); domain-wide, that would log the
-  // operator out of the dashboard.
-  removeResponseHeader(event, 'set-cookie')
   // Browsers never send cookies with a preflight, so it is answered here and never reaches the dev server.
   if (devOrigin && event.method === 'OPTIONS' && getRequestHeader(event, 'access-control-request-method')) {
     return answerDevServerPreflight(event, sessionId)
@@ -69,31 +63,10 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, label: 
   // Nothing is left to protect, and a login would only lead to the same dead end.
   if (!env) return previewGone(event)
   const shared = getQuery(event)[SHARE_PARAM]
-  if (typeof shared === 'string') return acceptShareLink(event, env, shared, !!session?.user)
-  if (!internal && !guestAllowed(env, shareCookie)) {
-    if (!session?.user) {
-      const reqUrl = getRequestURL(event)
-      if (!String(getRequestHeader(event, 'accept') ?? '').includes('text/html')) {
-        throw createError({ statusCode: 401, statusMessage: 'Login required' })
-      }
-      const baseHost = stripPreviewPrefix(reqUrl.host)
-      setCookie(event, 'knecht-redirect', `${reqUrl.protocol}//${reqUrl.host}${reqUrl.pathname}${reqUrl.search}`, {
-        domain: process.env.KNECHT_BASE_DOMAIN || undefined,
-        path: '/',
-        maxAge: 600,
-        sameSite: 'lax',
-      })
-      return sendRedirect(event, `${reqUrl.protocol}//${baseHost}/login`, 302)
-    }
+  if (typeof shared === 'string') return acceptShareLink(event, env, shared, !!visitor.member)
+  if (!mayOpenApp(env, visitor)) return askForLogin(event)
 
-    // Same re-check as server/middleware/auth.ts: a removed member's cookie is still valid.
-    if (!sessionMember(session)) {
-      await clearUserSession(event)
-      throw createError({ statusCode: 403, statusMessage: 'Membership revoked' })
-    }
-  }
-
-  const guest = !internal && !session?.user
+  const guest = !visitor.internal && !visitor.member
   if (isWakePoll(event)) return answerWakePoll(event, env, guest, devOrigin)
   if (env.envState === 'stopped' || env.envState === 'archived') return wakePreview(event, env, guest)
   if (env.envState !== 'up') {

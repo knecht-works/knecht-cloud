@@ -12,7 +12,6 @@ vi.mock('#server/daemon/ddev', async importOriginal => ({
   previewTargetPort: () => upstream.port,
   readDdevHosts: () => ({ primary: 'rotax.ddev.site', all: ['rotax.ddev.site'] }),
 }))
-vi.mock('#imports', () => ({ getUserSession: async () => ({}), clearUserSession: async () => {} }))
 
 const { proxyRunPreview } = await import('#server/utils/preview-proxy')
 
@@ -48,7 +47,7 @@ function get(port: number, sessionId: number, path: string, method = 'GET'): Pro
 describe('preview proxy on a dropped kept-alive connection', () => {
   it('retries a GET on a fresh connection', async () => {
     const session = makeSession(makeProject({ previewAccess: 'public' }), { envState: 'up', tier: 'preview', previewHosts: ['rotax.ddev.site'] })
-    const app = createApp().use(event => proxyRunPreview(event, session.id, undefined, false))
+    const app = createApp().use(event => proxyRunPreview(event, session.id, { internal: false }))
     const server = createServer(toNodeListener(app))
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     try {
