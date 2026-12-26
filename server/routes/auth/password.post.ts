@@ -2,9 +2,9 @@ import { z } from 'zod'
 import { getMember } from '#server/stores/members'
 import { rememberLoginMethod } from '#server/utils/last-login'
 import { clearLoginFailures, isLoginBlocked, recordLoginFailure } from '#server/utils/login-attempts'
-import { isForeignOrigin } from '#server/utils/origin'
+import { refuseForeignWrite } from '#server/utils/origin'
 import { startMemberSession } from '#server/utils/member-session'
-import { defineEventHandler, getRequestHeader, createError, readBody, getRequestIP } from 'h3'
+import { defineEventHandler, createError, readBody, getRequestIP } from 'h3'
 import { hashPassword, verifyPassword } from '#imports'
 
 const bodySchema = z.object({
@@ -16,9 +16,7 @@ const bodySchema = z.object({
 let dummyHash: Promise<string> | undefined
 
 export default defineEventHandler(async (event) => {
-  if (isForeignOrigin(getRequestHeader(event, 'origin'), event.node.req.headers.host ?? '')) {
-    throw createError({ statusCode: 403, statusMessage: 'Cross-origin request refused' })
-  }
+  refuseForeignWrite(event)
   const result = bodySchema.safeParse(await readBody(event))
   if (!result.success) {
     throw createError({ statusCode: 400, statusMessage: 'Enter username and password.' })
