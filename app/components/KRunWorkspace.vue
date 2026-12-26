@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { cancellable, isActiveStatus, type EnvTransition, type SessionAction } from '#shared/utils/run'
+import { isActiveStatus, type EnvTransition, type SessionAction } from '#shared/utils/run'
 import { liveTopics } from '#shared/utils/live-topics'
 import type { SessionRun } from '~/composables/useSessionLogs'
 import type { SessionGroup, SessionHeaderRun } from '~/utils/dashboard'
 import { useRun } from '~/composables/useRuns'
 import { $fetch } from '#imports'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { runStatusMeta, sessionObjectMeta, sessionStatusMeta } from '~/utils/dashboard'
 import { useSessionLogs } from '~/composables/useSessionLogs'
 import { invalidate } from '~/composables/useLiveTopics'
@@ -60,9 +60,11 @@ const logRuns = useSessionLogs(props.sessionId, () => props.sessionRuns, () => f
 const terminalOpen = ref(false)
 
 const toastError = useToastError()
-const clicked = ref<EnvTransition | null>(null)
-// Once the click has a run going, the run says what is happening.
-const pending = computed(() => isLive.value ? null : clicked.value)
+// What a click just asked for, until the server says what is happening.
+const pending = ref<EnvTransition | null>(null)
+watch(() => isLive.value || run.value?.envTransition, (answered) => {
+  if (answered) pending.value = null
+})
 const busy = computed(() => run.value?.envTransition ?? pending.value)
 
 // All from this view, which also knows a Stop just clicked: the list arrives at another moment, and the badge would mix two states.
@@ -76,8 +78,7 @@ function refreshWorkspace() {
   return invalidate(liveTopics.run(id))
 }
 
-// A click awaiting its answer offers nothing more, like the operation it started.
-const actions = computed<SessionAction[]>(() => pending.value ? (cancellable(pending.value) ? ['cancel'] : []) : run.value?.actions ?? [])
+const actions = computed<SessionAction[]>(() => pending.value ? [] : run.value?.actions ?? [])
 const primaryAction = computed(() => pending.value ? null : run.value?.primaryAction ?? null)
 
 const ENV_ACTIONS = {
@@ -87,7 +88,7 @@ const ENV_ACTIONS = {
 } as const satisfies Partial<Record<SessionAction, { transition: EnvTransition, error: string }>>
 
 async function envAction(action: keyof typeof ENV_ACTIONS) {
-  clicked.value = ENV_ACTIONS[action].transition
+  pending.value = ENV_ACTIONS[action].transition
   try {
     await $fetch(`/api/runs/${id}/${action}`, { method: 'POST' })
     emit('changed')
@@ -98,7 +99,7 @@ async function envAction(action: keyof typeof ENV_ACTIONS) {
   finally {
     // Cleared before the new state is here, the view would fall back to the old one for a moment.
     await refreshWorkspace()
-    clicked.value = null
+    pending.value = null
   }
 }
 
