@@ -12,6 +12,7 @@ export const createCommitStep = defineStep({
   ],
   outputs: [
     { path: 'sha', hint: 'The commit\'s SHA (empty when nothing changed)' },
+    { path: 'created', hint: 'Whether there was anything to commit' },
   ],
   make: () => ({ type: 'create-commit', message: '' }),
   meta: step => ({ detail: step.message }),
