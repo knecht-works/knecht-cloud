@@ -81,7 +81,7 @@ const selectedProjects = computed(() => (projects.value ?? []).filter(p => proje
 // Only what every selected project supports: its repository's provider, a tracker it is linked to.
 // A trigger being edited keeps its own tile, so a disconnected integration says so instead of vanishing.
 const tiles = computed(() => TILES.filter(t => !isIntegrationTile(t.key) || t.key === props.trigger?.via
-  || integrations.value.some(i => i.id === t.key && i.configured)))
+  || integrations.value.some(i => i.id === t.key && i.connected)))
 const supported = (key: Tile) => selectedProjects.value.length > 0 && (!isIntegrationTile(key)
   || selectedProjects.value.every(p => (isTrackerId(key) ? !!p.links[key] : p.repoProvider === key)))
 watch(selectedProjects, () => {
@@ -280,10 +280,12 @@ watch(open, (isOpen) => {
               Runs only when you start it: the Run button in the workflow's trigger list starts one run in every selected project.
             </p>
             <KInset
-              v-else-if="integration && !integration.configured"
+              v-else-if="integration && !integration.receivesEvents"
               class="text-sm text-muted"
             >
-              {{ integration.name }} is not connected yet. Connect it in
+              {{ integration.connected
+                ? `${integration.name} is connected, but its webhook secret is missing, so no event arrives. Add it in`
+                : `${integration.name} is not connected yet. Connect it in` }}
               <KLink
                 to="/settings/integrations"
               >Settings → Integrations</KLink>

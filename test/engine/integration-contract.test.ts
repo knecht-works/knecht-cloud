@@ -129,8 +129,9 @@ describe.each(INTEGRATIONS.map(i => [i.id, i] as const))('integration contract: 
     fixture.configure()
   })
 
-  it('is configured once its connection exists', () => {
-    expect(integration.isConfigured()).toBe(true)
+  it('receives events once its connection has a webhook secret', () => {
+    expect(integration.isConnected()).toBe(true)
+    expect(integration.receivesEvents()).toBe(true)
   })
 
   it('verifies the signature over the raw body and rejects tampering', () => {

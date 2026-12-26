@@ -71,7 +71,10 @@ export interface LinkTarget {
 export interface Integration {
   id: IntegrationId
   name: string
-  isConfigured(): boolean
+  // Credentials are stored, so Knecht can call the tool.
+  isConnected(): boolean
+  // The webhook secret is stored too, so the tool's events are accepted.
+  receivesEvents(): boolean
 
   // Tracker triggers only; git triggers share one form (server/integrations/git-trigger-form.ts).
   trigger?: {

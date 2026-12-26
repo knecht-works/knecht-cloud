@@ -181,7 +181,8 @@ export const plane: Integration = {
   id: 'plane',
   name: 'Plane',
 
-  isConfigured: () => !!planeCredentials()?.webhookSecret,
+  isConnected: () => !!planeCredentials(),
+  receivesEvents: () => !!planeCredentials()?.webhookSecret,
 
   trigger: {
     form: planeTriggerForm,

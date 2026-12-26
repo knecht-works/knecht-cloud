@@ -68,7 +68,7 @@ export function createConnectionStore<F extends string>(id: IntegrationId, form:
       const row = creds ? getConnectionRow(id) : undefined
       const fields = form.fields.filter(f => creds?.[f.key as F])
       return {
-        configured: !!creds,
+        connected: !!creds,
         accountName: creds?.accountName ?? null,
         accountId: creds?.accountId ?? null,
         values: Object.fromEntries(fields.filter(f => !secretKeys.has(f.key)).map(f => [f.key, creds![f.key as F]])),
