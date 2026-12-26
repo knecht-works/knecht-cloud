@@ -179,9 +179,9 @@ describe('env value references', () => {
     ])
   })
 
-  it('escapes quotes and backslashes so the value survives ddev pasting it between double quotes', async () => {
+  it('escapes quotes, backslashes and newlines so the value survives ddev pasting it between double quotes', async () => {
     const dir = checkout()
-    const values = ['{"a": "b", "n": [1, 2]}', 'it\'s "x"', 'C:\\path\\n', 'foo #bar: baz']
+    const values = ['{"a": "b", "n": [1, 2]}', 'it\'s "x"', 'C:\\path\\n', 'foo #bar: baz', '-----BEGIN KEY-----\nab"c==\n-----END KEY-----']
     await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: values.map((value, i) => ({ key: `V${i}`, value })), urlMode: 'env' })
     const entries = parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8')).web_environment.slice(0, values.length) as string[]
     const compose = parse(entries.map(e => `- "${e}"`).join('\n'))
