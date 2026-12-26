@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { projectBadgeMeta, sessionStatusMeta, type SessionView } from '~/utils/session'
+import { projectBadgeMeta, sessionStatusMeta, sessionTitle, type SessionView } from '~/utils/session'
 
 function session(status: SessionView['runs'][number]['status'], overrides: Partial<SessionView> = {}): SessionView {
   return {
@@ -31,4 +31,10 @@ describe('the project badge', () => {
     expect(projectBadgeMeta([session('failed', { envState: 'down', status: 'closed' })])).toBeNull()
     expect(projectBadgeMeta([session('success', { envState: 'stopped' }), session('success', { envState: 'archived' })])).toBeNull()
   })
+})
+
+it('names a session after what started it, not after a later run', () => {
+  const [first] = session('success').runs
+  const boot = { ...first!, id: 2, workflow: 'Boot preview' }
+  expect(sessionTitle(session('success', { currentRunId: 2, runs: [boot, first!] }))).toBe('Update')
 })

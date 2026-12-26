@@ -9,7 +9,7 @@ import { canSteerPrompt, checkAttachments, CLEAR_COMMAND, MAX_ATTACHMENTS, MAX_A
 import { MODEL_NAME_RE } from '#shared/utils/ai'
 import { createWithAttachments } from '#server/utils/attachments'
 import { requireSession, sessionHasActiveWork, updateSession } from '#server/stores/sessions'
-import { latestSessionRun, sessionHasRunTitle } from '#server/stores/runs'
+import { latestSessionRun, unnamedSessionStart } from '#server/stores/runs'
 import { createFollowup } from '#server/stores/followups'
 import { createAgentItem } from '#server/stores/agent-items'
 import { defineEventHandler, createError, readBody, getHeader } from 'h3'
@@ -104,9 +104,8 @@ export default defineEventHandler(async (event) => {
       attachments,
     })
   })
-  // A session started without a workflow only says "New Code Session" or "New Preview Session" until its first prompt names it.
-  if (run.workflowId === null && run.kind === 'workflow' && result.data.prompt !== PR_COMMAND && !sessionHasRunTitle(session.id))
-    void titleRun(run.id, result.data.prompt)
+  const unnamed = result.data.prompt === PR_COMMAND ? null : unnamedSessionStart(session.id)
+  if (unnamed) void titleRun(unnamed, result.data.prompt)
 
   if (startNow) startFollowupNow(followup)
   else dispatchRuns()

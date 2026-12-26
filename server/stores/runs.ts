@@ -166,10 +166,15 @@ export function getRunningWorkflowRun(sessionId: number): Run | undefined {
     .get()
 }
 
-export function sessionHasRunTitle(sessionId: number): boolean {
-  return !!db.select({ id: schema.runs.id }).from(schema.runs)
-    .where(and(eq(schema.runs.sessionId, sessionId), isNotNull(schema.runs.title)))
-    .get()
+// A session started without a workflow only says "New Code Session" or "New Preview Session" until its first prompt names it.
+export function unnamedSessionStart(sessionId: number): number | null {
+  const runs = db.select({ id: schema.runs.id, workflowId: schema.runs.workflowId, kind: schema.runs.kind, title: schema.runs.title })
+    .from(schema.runs)
+    .where(eq(schema.runs.sessionId, sessionId))
+    .orderBy(asc(schema.runs.id))
+    .all()
+  const first = runs[0]
+  return first?.workflowId === null && first.kind === 'workflow' && !runs.some(r => r.title) ? first.id : null
 }
 
 export function sessionHasRuns(sessionId: number): boolean {
