@@ -17,7 +17,7 @@ EOF2
   exit 2
 }
 
-require_bridge knecht-status
+require_object knecht-status
 
 on=""
 if [ "${1:-}" = "--on" ]; then
