@@ -1,4 +1,4 @@
-import { parse } from 'yaml'
+import { parse, stringify } from 'yaml'
 import { z } from 'zod'
 import { REPO_CONFIG_FILE, type EnvOverrides, type RepoConfig } from '#shared/utils/env-spec'
 import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
@@ -55,4 +55,20 @@ export function readRepoConfig(readFile: ReadFile): { repoConfig?: RepoConfig, c
   const { data, error } = fileSchema.safeParse(doc)
   if (error) return { configError: error.issues.map(issue => [issue.path.join('.'), issue.message].filter(Boolean).join(': ')).join('; ') }
   return { repoConfig: toSettings(data) }
+}
+
+export function repoConfigText(config: RepoConfig): string {
+  const stack = {
+    php: config.phpVersion,
+    node: config.nodeVersion,
+    packageManager: config.packageManager,
+    database: config.database,
+  }
+  return stringify({
+    stack: Object.values(stack).some(Boolean) ? stack : undefined,
+    bootCommands: config.bootCommands?.split('\n').map(line => line.trim()).filter(Boolean),
+    devServer: config.devServer && config.previewPort ? { command: config.devServer, port: config.previewPort } : undefined,
+    persistentFolders: config.sharedFolders,
+    baseUrls: config.urlMode === 'rewrite' ? 'database' : config.urlMode,
+  }, { lineWidth: 0 })
 }

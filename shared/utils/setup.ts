@@ -1,0 +1,40 @@
+import type { EnvRequest } from './env'
+import type { EnvOverrides } from './env-spec'
+import type { EnvTransition } from './run'
+
+export const SETUP_TARGETS = ['knecht', 'repo'] as const
+export type SetupTarget = (typeof SETUP_TARGETS)[number]
+
+type StepStatus = 'running' | 'success' | 'failed' | 'cancelled'
+
+// One attempt: Knecht boots the project, and after a failure the agent works on the cause.
+export interface SetupAttempt {
+  id: number
+  status: 'queued' | 'running' | 'success' | 'failed'
+  // Null while it waits for its turn.
+  boot: { status: StepStatus, error: string | null, logStart: number | null, startedAt: Date | null, finishedAt: Date | null } | null
+  // What the agent says it found and did.
+  message: string | null
+  error: string | null
+}
+
+export type SettingChange = { [K in keyof EnvOverrides]: { key: K, from: EnvOverrides[K], to: EnvOverrides[K] } }[keyof EnvOverrides]
+
+export interface ProjectSetup {
+  sessionId: number
+  // The run whose log shows the boots.
+  runId: number
+  // working: a boot or the agent runs. up: the last boot reached the start page. failed: it needs the user,
+  // who can answer envRequests or change the settings and boot again.
+  status: 'working' | 'up' | 'failed'
+  // Why there is no checkout to boot.
+  error: string | null
+  attempts: SetupAttempt[]
+  envRequests: EnvRequest[]
+  preview: { hosts: string[], online: boolean, busy: EnvTransition | null }
+  // What the agent changed in the settings of this session, saved nowhere yet.
+  changes: SettingChange[]
+  pullRequest: { url: string, title: string | null } | null
+  // The repo has its own knecht.yaml, so its values can only change there.
+  configInRepo: boolean
+}

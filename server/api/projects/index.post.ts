@@ -37,7 +37,7 @@ export default defineEventHandler(async (event) => {
     // Connect anyway, the backfill retries.
   }
 
-  const project = createProject({ ...result.data, ...meta, urlMode: frameworkUrlMode(meta?.framework) })
+  const project = createProject({ ...result.data, ...meta, urlMode: frameworkUrlMode(meta?.framework), setup: { sessionId: null } })
   ensureSecurityPlans([project])
   return project
 })

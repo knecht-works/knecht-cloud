@@ -3,22 +3,24 @@ import { join } from 'node:path'
 import type { H3Event } from 'h3'
 import { z } from 'zod'
 import type { Session } from '#server/db/schema'
-import { currentBranch, pushBranch } from '#server/daemon/git'
+import { currentBranch } from '#server/daemon/git'
+import { isSetupSession } from '#server/daemon/setup-boot'
 import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { getIntegration, type Integration } from '#server/integrations'
 import { addressee, applyLabels, moveToStatus } from '#server/integrations/capabilities'
 import { verifyBridgeToken } from '#server/utils/agent-bridge'
 import { gitProvider } from '#server/git'
 import { brokenLinksMessage, brokenPreviewLinks } from '#server/utils/preview-links'
-import { attachPullRequest, describeObject, primaryObject, recordAgentReply, sessionObjects, withSessionFooter, withSessionLinks, workObject, type SessionObject } from '#server/utils/sessions'
+import { describeObject, primaryObject, recordAgentReply, sessionObjects, withSessionLinks, workObject, type SessionObject } from '#server/utils/sessions'
+import { openPullRequest } from '#server/utils/open-pull-request'
 import { ticketFetched } from '#server/utils/object-freshness'
 import { writeObjectSnapshot } from '#server/utils/object-snapshot'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import { getProject } from '#server/stores/projects'
 import { getWorkflowRow } from '#server/stores/workflows'
-import { getSessionRow, isBaseBranch, sessionBase, updateSession } from '#server/stores/sessions'
+import { getSessionRow, isBaseBranch } from '#server/stores/sessions'
 import { createFollowup, getExecutingRun, getRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
-import { latestSessionRun, getRunningWorkflowRun, updateRun, appendRunLog } from '#server/stores/runs'
+import { latestSessionRun, getRunningWorkflowRun, appendRunLog } from '#server/stores/runs'
 import { logLinesSchema, readSessionLogs } from '#server/utils/session-logs'
 import { requestEnvValue } from '#server/stores/env-requests'
 import { ENV_KEY_PATTERN } from '#shared/utils/env'
@@ -174,8 +176,9 @@ export default defineEventHandler(async (event) => {
         return reply(event, 200, text || `the '${body.source}' log is empty`)
       }
       case 'preview': {
-        if (body.action === 'start' && session.tier === 'preview' && session.envState === 'up') return reply(event, 200, 'the preview is already running: `ddev describe` shows it. `knecht-preview restart` or `knecht-preview rebuild` boots it again')
-        if (body.action !== 'start' && session.tier !== 'preview') throw new BridgeError('this session has no preview yet: `knecht-preview start` boots it')
+        const setup = isSetupSession(project, sessionId)
+        if (!setup && body.action === 'start' && session.tier === 'preview' && session.envState === 'up') return reply(event, 200, 'the preview is already running: `ddev describe` shows it. `knecht-preview restart` or `knecht-preview rebuild` boots it again')
+        if (!setup && body.action !== 'start' && session.tier !== 'preview') throw new BridgeError('this session has no preview yet: `knecht-preview start` boots it')
         const followup = getRunningFollowup(sessionId)
         if (!followup) throw new BridgeError('knecht-preview works in follow-ups and mentions; a workflow boots its preview with a boot step')
         const noun = PREVIEW_ACTIONS[body.action].verb
@@ -209,24 +212,11 @@ export default defineEventHandler(async (event) => {
         if (branch === 'HEAD') {
           throw new BridgeError('refusing to open a PR from a detached HEAD: check out a work branch first (git checkout -b <name>)')
         }
-        const base = sessionBase(session, project)
         if (isBaseBranch(branch, session, project)) {
           throw new BridgeError(`refusing to open a PR from the base branch '${branch}': create a work branch first (git checkout -b <name>)`)
         }
-        const git = gitProvider(project)
-        await pushBranch(sandbox, branch, await git.credentials(project))
-        const pr = await git.createPullRequest(project, {
-          title: body.title,
-          body: withSessionFooter(body.body ?? '', sessionId),
-          head: branch,
-          base,
-        })
+        const pr = await openPullRequest(project, session, { sandbox, branch, title: body.title, body: body.body ?? '', runId: run?.id })
         if (!pr) return reply(event, 200, 'no commits on the branch, nothing to open a PR for')
-        updateSession(sessionId, { branch })
-        attachPullRequest(session, project, pr, body.title)
-        if (run) {
-          updateRun(run.id, { branch, prUrl: pr.url })
-        }
         const did = pr.existing ? 'pushed to existing' : 'opened'
         log(`\nagent-git: ${did} PR #${pr.number}: ${pr.url}\n`)
         return reply(event, 200, `${did} PR #${pr.number}: ${pr.url}`)

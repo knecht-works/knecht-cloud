@@ -148,6 +148,13 @@ export function latestSessionRun(sessionId: number): Run | undefined {
     .get()
 }
 
+export function firstSessionRun(sessionId: number): Run | undefined {
+  return db.select().from(schema.runs)
+    .where(eq(schema.runs.sessionId, sessionId))
+    .orderBy(asc(schema.runs.id))
+    .get()
+}
+
 export function latestWorkflowRun(sessionId: number): Run | undefined {
   return db.select().from(schema.runs)
     .where(and(eq(schema.runs.sessionId, sessionId), eq(schema.runs.kind, 'workflow')))
