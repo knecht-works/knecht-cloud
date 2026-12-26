@@ -17,6 +17,7 @@ import { checkoutHead, discardAttempt, prepareSessionCheckout } from '#server/da
 import { refreshFramework } from '#server/utils/framework'
 import { configureSessionEnv } from '#server/daemon/ddev'
 import { applyEnvDefinition, markCheckedOut, reviveEnv } from '#server/daemon/envs'
+import { closeSessionOpencodeServer } from '#server/daemon/opencode-server'
 import { sessionSandbox, stopRunProcesses } from '#server/daemon/session-sandbox'
 import { getWorkflowRow } from '#server/stores/workflows'
 import { getSessionRow, updateSession, sessionBase, touchSessionPreview } from '#server/stores/sessions'
@@ -172,6 +173,7 @@ async function execRun(runId: number, project: Project): Promise<void> {
       updateRun(runId, { startSha })
     }
     await execSteps(runId, steps, ctx, rt, {}, resume.fromIndex)
+      .finally(() => closeSessionOpencodeServer(sessionId).catch(() => {}))
     log(`\n✓ Done\n`)
     finishRun(runId, 'success')
     // Nobody asked for an unattended run's session, so nobody would mark it done. A failure stays open to be seen.
