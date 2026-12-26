@@ -34,7 +34,7 @@ describe('git on a session checkout', () => {
     expect(hostSpawns).toEqual([])
     expect(calls.every(c => c.command[0] === 'git')).toBe(true)
     expect(calls.map(c => c.command.slice(1).find(a => !a.startsWith('-') && !a.includes('=')))).toEqual(
-      ['checkout', 'rev-parse', 'add', 'diff', 'commit', 'rev-parse', 'push'],
+      ['checkout', 'rev-parse', 'add', 'diff', 'commit', 'rev-parse', 'push', 'update-ref'],
     )
   })
 

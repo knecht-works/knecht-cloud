@@ -13,6 +13,9 @@ import { dropEnvRequests } from '#server/stores/env-requests'
 import { transcriptSink } from '#server/utils/agent-items'
 import { notice } from '#server/daemon/agent'
 import { currentBranch } from '#server/daemon/git'
+import { hasUnpublishedFixes, isSetupSession, publishFixesMessage, resetCheckout, setupFailedMessage } from '#server/daemon/setup-boot'
+import { requireStartPage } from '#server/daemon/start-page'
+import { aiConnection } from '#server/utils/ai-connection'
 import { dropPreview, rebootEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview } from '#server/daemon/envs'
 import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { COMPACT_COMMAND, PREVIEW_ACTIONS, type PreviewAction } from '#shared/utils/followup'
@@ -120,15 +123,24 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
 
   if (followup.prompt === COMPACT_COMMAND) return compactAgentSession(rt, sink, followup.model)
   if (followup.attachments.length) await stageAttachments(rt, followup)
-  const result = action ? await runPreviewAction(rt, sink, followup, action) : null
+  const setup = !!action && isSetupSession(project, session.id)
+  if (setup && session.envState === 'down') throw new Error('The session has no checkout')
+  const fixed = setup && await hasUnpublishedFixes(session.id)
+  const result = action ? await runPreviewAction(rt, sink, followup, action, setup) : null
+  if (setup && ((result?.ok && !fixed) || !aiConnection(project.id).aiKeyEnc)) return ''
   inWorkspace = result?.ok === false && getSessionRow(session.id)?.envState === 'stopped'
+  const message = (hint: string): string | Promise<string> => {
+    if (!action || !result) return followupMessage(followup, session, hint)
+    if (!setup) return continueMessage(followup, session, action, result, inWorkspace)
+    return result.ok ? publishFixesMessage() : setupFailedMessage(project, session, result.failure, inWorkspace)
+  }
   try {
     const catalog = sessionAgentCatalog(session.id)
     const hint = skillHint(referencedSkills(followup.prompt, catalog.skills.map(s => s.name)))
     const command = action ? null : matchCommand(catalog, followup.prompt)
     const reply = command
       ? await runFollowupPrompt(rt, followup.prompt, sink, followup.model, { command, syntheticContext: followupContext(followup, session, hint) })
-      : await runFollowupPrompt(rt, action && result ? continueMessage(followup, session, action, result, inWorkspace) : followupMessage(followup, session, hint), sink, followup.model)
+      : await runFollowupPrompt(rt, await message(hint), sink, followup.model)
     if (session.agentHandover || session.agentNotes) {
       updateSession(session.id, { agentHandover: null, agentNotes: null })
     }
@@ -165,7 +177,7 @@ type PreviewResult = { ok: true } | { ok: false, failure: string }
 const FAILURE_LOG_LINES = 60
 
 // The session log shows it like any boot: as a step of the run the log streams.
-async function runPreviewAction(rt: ActionRuntime, sink: ReturnType<typeof transcriptSink>, followup: Followup, action: PreviewAction): Promise<PreviewResult> {
+async function runPreviewAction(rt: ActionRuntime, sink: ReturnType<typeof transcriptSink>, followup: Followup, action: PreviewAction, setup: boolean): Promise<PreviewResult> {
   const { verb, running, done } = PREVIEW_ACTIONS[action]
   const logRun = latestWorkflowRun(followup.sessionId) ?? getRun(followup.runId)!
   const logStart = runLogBytes(logRun.id)
@@ -189,8 +201,15 @@ async function runPreviewAction(rt: ActionRuntime, sink: ReturnType<typeof trans
   const session = getSessionRow(rt.sessionId)
   status(running, 'in_progress')
   try {
+    // A setup saves what it tested, so it only ever tests what a new session goes through.
+    if (setup) {
+      await dropPreview(rt.sessionId, log, rt.signal)
+      await resetCheckout(rt.sessionId, log)
+      await boot()
+      await requireStartPage(rt.sessionId, rt.signal)
+    }
     // A stopped preview starts again with its database, like a restart. A running one may be from before the new values.
-    if (action === 'restart' || (action === 'env' && session?.tier === 'preview') || (action === 'start' && session?.tier === 'preview' && session.envState === 'stopped')) {
+    else if (action === 'restart' || (action === 'env' && session?.tier === 'preview') || (action === 'start' && session?.tier === 'preview' && session.envState === 'stopped')) {
       await rebootEnv(rt.sessionId, log, rt.signal)
     }
     else if (action === 'rebuild') {

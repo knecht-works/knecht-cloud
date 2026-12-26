@@ -111,6 +111,9 @@ export const projects = sqliteTable('projects', {
   starterWorkflowId: integer('starter_workflow_id')
     .references(() => workflows.id, { onDelete: 'set null' }),
 
+  // Set until the setup is saved; its session once the first test boot started.
+  setup: text('setup', { mode: 'json' }).$type<{ sessionId: number | null }>(),
+
   createdAt: integer('created_at', { mode: 'timestamp' })
     .notNull()
     .default(sql`(unixepoch())`),
