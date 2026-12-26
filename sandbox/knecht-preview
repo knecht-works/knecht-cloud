@@ -18,9 +18,6 @@ EOF2
 
 [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] && usage
 
-[ -n "${KNECHT_BRIDGE_URL:-}" ] && [ -n "${KNECHT_BRIDGE_TOKEN:-}" ] && [ -n "${KNECHT_RUN_ID:-}" ] || {
-  echo "knecht-preview is not available in this run (bridge not configured)" >&2
-  exit 1
-}
+require_bridge knecht-preview
 
 bridge_post "{\"op\":\"preview\",\"task\":$(json_escape "$*")}"
