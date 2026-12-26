@@ -22,7 +22,7 @@ import { archiveRunLogs } from '#server/utils/run-logs'
 import { lastSuccessfulSessionStep } from '#server/stores/run-steps'
 import { bootSlot, withBootSlot } from '#server/daemon/boot-gate'
 import { webContainerFailure } from '#server/daemon/web-container'
-import { abortOperation, asOperation, envOperation, inMailbox, mailboxDrained, operationSignal, relabelOperation, showWaiting } from '#server/daemon/session-env'
+import { abortOperation, asOperation, cancelOperation, envOperation, inMailbox, mailboxDrained, operationSignal, relabelOperation, showWaiting } from '#server/daemon/session-env'
 import { closeSessionOpencodeServer } from '#server/daemon/opencode-server'
 import { untimed } from '#server/daemon/step-timeout'
 
@@ -419,8 +419,19 @@ async function restoreLegacyCheckout(sessionId: number, dir: string, gitArchive:
   }
 }
 
-export function reviveEnv(sessionId: number, log?: (text: string) => void, { bootLostPreview = true } = {}): Promise<void> {
-  return inMailbox(sessionId, null, () => revive(sessionId, log, bootLostPreview))
+// Aborting `signal` cancels only what this call does: an operation it still waits behind belongs to other work.
+export function reviveEnv(sessionId: number, log?: (text: string) => void, { bootLostPreview = true, signal }: { bootLostPreview?: boolean, signal?: AbortSignal } = {}): Promise<void> {
+  return inMailbox(sessionId, null, async () => {
+    signal?.throwIfAborted()
+    const cancel = () => cancelOperation(sessionId)
+    signal?.addEventListener('abort', cancel, { once: true })
+    try {
+      await revive(sessionId, log, bootLostPreview)
+    }
+    finally {
+      signal?.removeEventListener('abort', cancel)
+    }
+  })
 }
 
 // Checked once it is its turn: a stop or archive by hand that ran ahead of the visit wins.
