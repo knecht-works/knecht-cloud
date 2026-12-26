@@ -1,4 +1,4 @@
-import type { Step } from '#shared/utils/workflow'
+import type { CompositeStep, Step } from '#shared/utils/workflow'
 import type { RegisteredAction } from '#server/workflows/actions/types'
 import { ddevStartAction } from '#server/workflows/actions/ddev-start'
 import { bashAction } from '#server/workflows/actions/bash'
@@ -15,24 +15,26 @@ import { replaceDbBaseAction } from '#server/workflows/actions/replace-db-base'
 export type { ActionDef, ActionRuntime, RegisteredAction } from '#server/workflows/actions/types'
 export { ActionError } from '#server/workflows/actions/types'
 
-export const ACTIONS: RegisteredAction[] = [
-  ddevStartAction,
-  bashAction,
-  aiAction,
-  jsAction,
-  httpAction,
-  linkCheckAction,
-  createBranchAction,
-  createCommitAction,
-  createPrAction,
-  commentPrAction,
-  replaceDbBaseAction,
-]
+type ActionType = Exclude<Step['type'], CompositeStep['type']>
 
-const BY_TYPE = new Map(ACTIONS.map(a => [a.type, a]))
+const ACTION_BY_TYPE: { [T in ActionType]: RegisteredAction<T> } = {
+  'ddev-start': ddevStartAction,
+  'bash': bashAction,
+  'ai': aiAction,
+  'js': jsAction,
+  'http': httpAction,
+  'link-check': linkCheckAction,
+  'create-branch': createBranchAction,
+  'create-commit': createCommitAction,
+  'create-pr': createPrAction,
+  'comment-pr': commentPrAction,
+  'replace-db-base': replaceDbBaseAction,
+}
 
-export function actionFor(type: Step['type']): RegisteredAction {
-  const action = BY_TYPE.get(type)
+export const ACTIONS: RegisteredAction[] = Object.values(ACTION_BY_TYPE)
+
+export function actionFor(type: ActionType): RegisteredAction {
+  const action: RegisteredAction | undefined = ACTION_BY_TYPE[type]
   if (!action) throw new Error(`Unknown step type: ${type}`)
   return action
 }
