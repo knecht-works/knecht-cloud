@@ -1,11 +1,14 @@
 import type { EnvRequest, EnvVar } from './env'
-import type { EnvOverrides } from './env-spec'
+import type { DdevDatabase, EnvOverrides } from './env-spec'
 import type { EnvTransition } from './run'
 
 // What the repo's files say about its boot.
 export interface SetupGuess {
   bootCommands: { value: string, sources: string[] }
   devServer: { command: string, port: number, commandSource: string, portSource: string } | null
+  // Only for an environment Knecht generates: a repo's own ddev config already defines its database.
+  database: { value: DdevDatabase, source: string } | null
+  // For a repo with its own ddev config, the connection variables already point at its database container.
   envExample: { file: string, vars: EnvVar[] } | null
 }
 

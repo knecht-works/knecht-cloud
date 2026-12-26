@@ -1,0 +1,8 @@
+{
+  "name": "test-bun",
+  "private": true,
+  "scripts": {
+    "dev": "bun --hot index.ts",
+    "start": "bun index.ts"
+  }
+}

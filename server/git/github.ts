@@ -1,6 +1,7 @@
 import { resolveProjectMeta } from '#server/utils/framework'
-import { readRepoDir } from '#server/utils/github'
+import { readRepoDir, repoReader } from '#server/utils/github'
 import { createIssueComment, createPullRequest, updatePullRequest, getInstallationClient, getInstallationToken, listAppRepositories, listRepoAssignees, listRepoBranches, listRepoLabels } from '#server/utils/github-app'
+import { guessSetup, SETUP_FILES } from '#server/utils/setup-guess'
 import type { GitProvider } from '#server/git/types'
 
 export const githubProvider: GitProvider = {
@@ -39,6 +40,12 @@ export const githubProvider: GitProvider = {
 
   async projectMeta(repo, ref) {
     return resolveProjectMeta(await getInstallationClient(repo.owner, repo.name), repo.owner, repo.name, ref)
+  },
+
+  async projectSetup(repo, ref) {
+    const octokit = await getInstallationClient(repo.owner, repo.name)
+    const read = await repoReader(octokit, repo.owner, repo.name, ref, SETUP_FILES)
+    return { ...await resolveProjectMeta(octokit, repo.owner, repo.name, ref, read), setup: guessSetup(read) }
   },
 
   async readDir(repo, dir, ref) {
