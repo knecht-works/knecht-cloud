@@ -7,7 +7,6 @@ import { sessionWorkspacePath } from '#shared/utils/routes'
 import { getSessionRow, findBranchSession, createSession, requireSession, sessionHasActiveWork, updateSession } from '#server/stores/sessions'
 import { findObjectRow, getObjectRow, insertObjectRow, listSessionObjectRows, updateObjectRow } from '#server/stores/session-objects'
 import { latestSessionPrUrl } from '#server/stores/runs'
-import { sessionChanged } from '#server/utils/live'
 import { stopEnv } from '#server/daemon/envs'
 
 export interface SessionObject {
@@ -79,7 +78,6 @@ export function resolveObjectSession(project: Project, object: SessionObject | n
     if (row) {
       if ((object.title && object.title !== row.title) || (object.url && object.url !== row.url)) {
         updateObjectRow(row.id, { title: object.title ?? row.title, url: object.url ?? row.url })
-        sessionChanged(row.sessionId)
       }
       return { session: requireSession(row.sessionId), objectId: row.id }
     }
@@ -108,8 +106,7 @@ export function attachObject(session: Session, object: SessionObject): SessionOb
   const existing = findObjectRow(session.projectId, object)
   if (existing) return existing
   const row = insertObjectRow(session.id, session.projectId, object)
-  if (session.status === 'closed') reopenSession(session)
-  else sessionChanged(session.id)
+  reopenSession(session)
   return row
 }
 
