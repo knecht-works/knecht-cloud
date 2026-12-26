@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -70,6 +71,32 @@ describe('configureSessionEnv', () => {
     expect(env.packageManager).toEqual({ value: { name: 'pnpm', version: null }, source: 'pnpm-lock.yaml' })
     expect(changed).toBe(true)
     expect(existsSync(dockerfile)).toBe(false)
+  })
+
+  it('brings the package manager of a repo whose own ddev config does not, and leaves npm and yarn 1 to ddev', async () => {
+    const ddev = { '.ddev/config.yaml': 'name: demo\ncorepack_enable: false\n' }
+    const built = async (files: Record<string, string>) => {
+      const dir = repo({ ...ddev, ...files })
+      await configureSessionEnv(dir, project(), SESSION)
+      const bun = join(dir, '.ddev', 'web-build', 'Dockerfile.knecht')
+      return {
+        corepack: !!parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8')).corepack_enable,
+        bun: existsSync(bun) && readFileSync(bun, 'utf8'),
+      }
+    }
+    expect(await built({ 'pnpm-lock.yaml': '' })).toEqual({ corepack: true, bun: false })
+    expect(await built({ 'package.json': '{ "packageManager": "yarn@4.9.1" }' })).toEqual({ corepack: true, bun: false })
+    expect(await built({ 'package.json': '{ "packageManager": "yarn@1.22.22" }' })).toEqual({ corepack: false, bun: false })
+    expect(await built({ 'package-lock.json': '' })).toEqual({ corepack: false, bun: false })
+    expect(await built({ 'package.json': '{ "packageManager": "bun@1.4.5" }' })).toEqual({ corepack: false, bun: 'RUN npm install -g bun@1.4.5\n' })
+  })
+
+  it('keeps every file it adds to a repo\'s own .ddev out of the agent\'s commits', async () => {
+    const dir = repo({ '.ddev/config.yaml': 'name: demo\n', 'bun.lock': '' })
+    execFileSync('git', ['init', '-q', dir])
+    execFileSync('git', ['-C', dir, 'add', '-A'])
+    await configureSessionEnv(dir, project({ devServer: 'bun run dev', previewPort: 5173 }), SESSION)
+    expect(execFileSync('git', ['-C', dir, 'ls-files', '--others', '--exclude-standard'], { encoding: 'utf8' })).toBe('')
   })
 
   it('reports whether the environment definition changed since the last write', async () => {
