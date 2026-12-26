@@ -7,12 +7,14 @@ export function useAutosave(save: () => Promise<void>, delayMs = 800) {
   let timer: ReturnType<typeof setTimeout> | undefined
   // Counts what the state is about: a save that ends after a newer edit has nothing to say.
   let revision = 0
+  let failed = false
   // Saves are chained: a schedule() firing while a request is in flight waits
   // for it instead of racing it, so PATCHes can't persist out of order.
   let chain: Promise<void> = Promise.resolve()
 
   function run(): Promise<void> {
     timer = undefined
+    failed = false
     chain = chain.then(async () => {
       const saving = revision
       state.value = 'saving'
@@ -23,6 +25,7 @@ export function useAutosave(save: () => Promise<void>, delayMs = 800) {
       }
       catch (e) {
         if (saving !== revision) return
+        failed = true
         state.value = 'error'
         error.value = errMsg(e, 'Not saved')
       }
@@ -32,6 +35,7 @@ export function useAutosave(save: () => Promise<void>, delayMs = 800) {
 
   function settle() {
     revision++
+    failed = false
     clearTimeout(timer)
     timer = undefined
   }
@@ -55,12 +59,16 @@ export function useAutosave(save: () => Promise<void>, delayMs = 800) {
     state.value = 'idle'
   }
 
-  function flush(): Promise<void> {
-    if (timer !== undefined) {
+  // Resolves to whether everything is saved. A failed save gets another try.
+  async function flush(): Promise<boolean> {
+    if (timer !== undefined || failed) {
       clearTimeout(timer)
-      return run()
+      await run()
     }
-    return chain
+    else {
+      await chain
+    }
+    return state.value !== 'error'
   }
 
   // A pending save goes out as soon as focus leaves a field or the page is
