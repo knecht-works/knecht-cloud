@@ -109,16 +109,18 @@ watch(id, () => {
 
 const nameValid = computed(() => WORKFLOW_NAME_RE.test(meta.name.trim()))
 
+// Both originals are what was last sent, not what was last saved: going back to the old value while
+// a save is in flight is an edit too.
 const metaSave = useAutosave(async () => {
+  metaOriginal.value = JSON.stringify({ ...meta })
   await $fetch(`/api/workflows/${id.value}`, {
     method: 'PATCH',
     body: { name: meta.name.trim(), description: meta.description },
   })
-  metaOriginal.value = JSON.stringify({ ...meta })
   await invalidate(liveTopics.workflows)
 })
 watch(meta, () => {
-  if (!saved.value || JSON.stringify({ ...meta }) === metaOriginal.value) return
+  if (!saved.value || (JSON.stringify({ ...meta }) === metaOriginal.value && metaSave.state.value !== 'error')) return
   if (!nameValid.value) {
     return metaSave.invalid(meta.name.trim() ? 'Name: only letters, numbers, spaces, hyphens and underscores' : 'Give the workflow a name')
   }
@@ -127,13 +129,12 @@ watch(meta, () => {
 
 const stepsJson = computed(() => JSON.stringify(steps.value))
 const draftSave = useAutosave(async () => {
-  const json = stepsJson.value
-  const draftSteps = JSON.parse(json)
+  stepsOriginal.value = stepsJson.value
+  const draftSteps = JSON.parse(stepsOriginal.value)
   const { issues } = await $fetch<{ issues: WorkflowIssue[] }>(`/api/workflows/${id.value}`, {
     method: 'PATCH',
     body: { draftSteps },
   })
-  stepsOriginal.value = json
   checked.value = { steps: draftSteps, issues }
 })
 watch(stepsJson, (json) => {
