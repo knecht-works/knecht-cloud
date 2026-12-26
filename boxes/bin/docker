@@ -23,6 +23,10 @@ if [ "$1" = run ]; then
   [[ "$*" =~ \ ([^ ]+):/to\  ]] && to=${BASH_REMATCH[1]}
   case "$from>$to" in
     knecht-base-*">knecht-run-"*)
+      src=db-imported-$from; [ -e "$STATE/$n.match" ] && src=db-booted-$from
+      if box volume inspect "$src" >/dev/null 2>&1; then
+        box run --rm -u 0 -v "$src:/from:ro" -v "$to:/to" --entrypoint cp "$image" -a --reflink=auto /from/. /to/; exit
+      fi
       $real run --rm -u 0 -v "$from:/from:ro" --entrypoint tar "$image" -C /from -cf - . | box run --rm -i -u 0 -v "$to:/to" --entrypoint tar "$image" -C /to -xf -; exit ;;
     knecht-run-*">knecht-base-"*)
       box run --rm -u 0 -v "$from:/from:ro" --entrypoint tar "$image" -C /from -cf - . | $real run --rm -i -u 0 -v "$to:/to" --entrypoint tar "$image" -C /to -xf -; exit ;;

@@ -8,6 +8,8 @@ box_slot() { cat "$STATE/$1.slot"; }
 box_ip() { echo "10.77.0.$((100 + $(box_slot "$1")))"; }
 box_up() { [ -e "$STATE/$1.ready" ]; }
 
+box_sh() { incus exec "kn-$1" -T --user 1000 --group 1000 --cwd "$PROJECTS/run-$1" --env HOME=/home/dev --env USER=dev -- bash -c "$2" </dev/null; }
+
 box_delete() {
   # The first attempt fails in a full box, but it stops the box, and then the second one works.
   if incus info "kn-$1" >/dev/null 2>&1 </dev/null; then
@@ -24,14 +26,18 @@ take_slot() {
 }
 
 box_create() {
-  local n=$1 box=kn-$1 slot checkout=$PROJECTS/run-$1 shared
+  local n=$1 box=kn-$1 slot from=knecht-template checkout=$PROJECTS/run-$1 key shared
   box_up "$n" && return 0
   exec 9>"$STATE/$n.lock"; flock 9; box_up "$n" && return 0
   take_slot "$n" || return 1
   slot=$(box_slot "$n"); mkdir -p "$checkout"
+  key=$(cat "$STATE/$n.key" 2>/dev/null)
+  [ -n "$key" ] && [ -e "$STATE/base-$key" ] && from=kb-$key
+  # What this box is a copy of, also when the project gets a newer base later.
+  cp "$STATE/base-$key.fingerprint" "$STATE/$n.base" 2>/dev/null
   # Left by an attempt that did not get as far as being ready.
   incus delete -f "$box" >/dev/null 2>&1 </dev/null
-  { incus copy knecht-template "$box" --instance-only &&
+  { incus copy "$from" "$box" --instance-only &&
     incus config device override "$box" eth0 ipv4.address="$(box_ip "$n")" ipv4.routes="10.101.$slot.0/24" \
       security.port_isolation=true security.mac_filtering=true security.ipv4_filtering=true security.ipv6_filtering=true &&
     incus config device override "$box" root size="${KNECHT_BOX_DISK:-20GiB}" &&
@@ -44,9 +50,11 @@ box_create() {
   local until=$((SECONDS + 90))
   while [ $SECONDS -lt $until ]; do
     if DOCKER_HOST=tcp://$(box_ip "$n"):2375 timeout 2 /usr/bin/docker info >/dev/null 2>&1; then
+      # Installed packages save time even when the boot commands run.
+      [ "$from" = knecht-template ] || box_sh "$n" 'for d in vendor node_modules; do [ ! -d ~/base/tree/$d ] || [ -e $d ] || cp -a --reflink=auto ~/base/tree/$d .; done'
       # A copy, not a mount: no box can write what another one reads.
       shared=$(cat "$STATE/$n.shared" 2>/dev/null)
-      if [ -d "$shared" ]; then
+      if [ -d "$shared" ] && { [ "$from" = knecht-template ] || [ -n "$(find "$shared" -newer "$STATE/base-$key" -print -quit)" ]; }; then
         tar -C / -cf - "${shared#/}" | incus exec "$box" -T -- tar -C / -xf - || return 1
       fi
       touch "$STATE/$n.ready"; return 0

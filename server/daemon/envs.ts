@@ -5,7 +5,7 @@ import ignore from 'ignore'
 import type { NewSession, Project, Session } from '#server/db/schema'
 import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
 import { projectEnv, REPO_CONFIG_FILE, type EnvSource, type ResolvedEnv } from '#shared/utils/env-spec'
-import { ensureBox } from '#server/daemon/boxes'
+import { applyBase, baseMatches, bootFingerprint, ensureBox, recordBoot } from '#server/daemon/boxes'
 import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
 import { partialArchive, removePartialArchives, removeTree, replaceFile, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
@@ -188,6 +188,8 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
   let started = false
   try {
     await ensureBox(sessionId)
+    const fingerprint = await bootFingerprint(sessionId, [plan.projectCommands, plan.stepCommands], plan.dbBase?.volume)
+    const fromBase = !plan.dbArchive && baseMatches(sessionId, fingerprint)
     if (plan.dbArchive) {
       log(`\n▶ Restoring the archived database\n`)
       await restoreDbVolume(sessionId, plan.dbArchive)
@@ -201,10 +203,19 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     started = true
     const port = getSessionRow(sessionId)?.previewPort
     if (port != null) await stopDevServer(silentExec)
-    if (plan.projectCommands.trim()) log(`\nBoot commands (${plan.projectCommandsSource === REPO_CONFIG_FILE ? REPO_CONFIG_FILE : 'project settings'}):\n`)
-    await runSetupCommands(plan.projectCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
-    if (plan.stepCommands?.trim()) log(`\nAdditional setup commands (this workflow's boot step):\n`)
-    await runSetupCommands(plan.stepCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
+    // Asked in the container: git on the host would run what the sandbox put into .git.
+    const clean = fingerprint && await silentExec(['bash', '-c', '[ -z "$(git status --porcelain)" ]']) === 0
+    if (fromBase && clean) {
+      await applyBase(sessionId)
+      log(`\n▶ Boot commands skipped: commit, settings and database match the project's base\n`)
+    }
+    else {
+      if (plan.projectCommands.trim()) log(`\nBoot commands (${plan.projectCommandsSource === REPO_CONFIG_FILE ? REPO_CONFIG_FILE : 'project settings'}):\n`)
+      await runSetupCommands(plan.projectCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
+      if (plan.stepCommands?.trim()) log(`\nAdditional setup commands (this workflow's boot step):\n`)
+      await runSetupCommands(plan.stepCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
+      if (clean) recordBoot(sessionId, fingerprint, plan.dbBase?.volume)
+    }
     if (port != null) {
       log(`\n▶ Starting the dev server on port ${port}\n`)
       const devServerSince = new Date()

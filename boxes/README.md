@@ -16,6 +16,23 @@ It installs Incus and ZFS, creates the pool, the network, the firewall rules and
 
 `KNECHT_BOX_MEMORY` (3GiB), `KNECHT_BOX_CPUS` (3) and `KNECHT_BOX_DISK` (20GiB) limit one box.
 
+## Project bases
+
+`sudo boxes/host/make-base.sh <session>` turns a session that only ran its boot commands into the project's base. New boxes are clones of it and start with packages and database in place. A session whose commit, boot commands, project settings and database equal those of the base skips the boot commands. Any difference runs all of them.
+
 ## What a box may reach
 
 The internet, the host's DNS and Knecht's bridge through its own port. Not the host, not private networks, not other boxes (`host/firewall.nft`).
+
+## Known gaps
+
+- Sessions that exist when boxes are turned on have no box and are refused. Archive them first.
+- A box gets a copy of the project's persistent folders. What a session writes there stays in its box.
+- The checkout is still a host folder mounted into the box, and Knecht reads files from it.
+- Whoever runs code in a session can read that session's AI key and MCP credentials.
+- A box shares the host's kernel. A kernel exploit is not stopped by it, a virtual machine would be.
+- At most 150 boxes per host, stopped ones included.
+
+## Tests
+
+`test/boxes`: `session.mjs` drives one session through every feature, `probe.sh` tries the ways out of a box. Both need a host set up as above and Knecht with `test-server.patch`, which replaces GitHub and the model with local ones. Never apply it to a server people use.

@@ -1,7 +1,11 @@
 #!/bin/bash
-# box create <session>: called by server/daemon/boxes.ts.
+# box create <session>, box apply-base <session>: called by server/daemon/boxes.ts.
 . "$(dirname "$0")/box.sh"
 case "$1" in
   create) box_create "$2" ;;
+  # The files the boot commands left in the project's base, copied inside the box.
+  apply-base) box_sh "$2" 'set -e
+    for f in ~/base/tree/* ~/base/tree/.[!.]*; do case "${f##*/}" in vendor|node_modules) ;; *) [ ! -e "$f" ] || cp -a --reflink=auto "$f" . ;; esac; done
+    while IFS= read -r f; do [ -z "$f" ] || rm -f -- "$f"; done < ~/base/deleted' ;;
   *) echo "unknown: $1" >&2; exit 2 ;;
 esac

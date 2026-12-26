@@ -1,6 +1,6 @@
 #!/bin/bash
 # Prepares an Ubuntu host that already runs Knecht. Run as root, again after every Knecht update:
-# it refreshes the images in the template.
+# it refreshes the images in the template and drops the project bases built from the old ones.
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")"); state=/data/knecht/boxes
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
@@ -63,5 +63,5 @@ incus exec knecht-template -- sh -c "docker volume create knecht-package-cache >
 incus stop knecht-template
 
 install -d -o "${KNECHT_UID:-1000}" -g "${KNECHT_UID:-1000}" -m 700 "$state"
-echo "$web" > "$state/webimage"; chmod 644 "$state/webimage"
+rm -f "$state"/base-*; echo "$web" > "$state/webimage"; chmod 644 "$state/webimage"
 echo "ready. In Knecht's .env: INCUS_GID=$(getent group incus-admin | cut -d: -f3) and COMPOSE_FILE=docker-compose.yml:docker-compose.boxes.yml"
