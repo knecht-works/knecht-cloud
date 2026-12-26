@@ -34,33 +34,56 @@ export function envVarsToText(vars: EnvVar[]): string {
 
 // Quoted only where parsing the plain text back would change the value.
 function quoteEnvValue(value: string): string {
-  if (parseEnvValue(value) === value) return value
-  if (!value.includes('"')) return `"${value}"`
-  if (!value.includes('\'')) return `'${value}'`
-  return value
+  const candidates = [value, `"${value}"`, `'${value}'`, `"${value.replaceAll('"', '\\"')}"`]
+  return candidates.find((text) => {
+    const [first, ...rest] = parseEnvText(`KEY=${text}`)
+    return first?.value === value && !rest.length
+  }) ?? value
 }
 
 export function parseEnvText(text: string): EnvVar[] {
-  return text.split('\n')
-    .map(line => line.trim())
-    .filter(line => line && !line.startsWith('#') && line.includes('='))
-    .map((line) => {
-      const eq = line.indexOf('=')
-      return { key: line.slice(0, eq).trim(), value: parseEnvValue(line.slice(eq + 1)) }
-    })
-    .filter(v => v.key)
+  const lines = text.split(/\r?\n/)
+  const vars: EnvVar[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!.trim()
+    const eq = line.indexOf('=')
+    const key = line.slice(0, eq).replace(/^export\s+/, '').trim()
+    if (line.startsWith('#') || eq < 1 || !key) continue
+    const afterEquals = line.slice(eq + 1)
+    const end = lastLineOfValue(lines, i, afterEquals)
+    vars.push({ key, value: parseEnvValue([afterEquals, ...lines.slice(i + 1, end + 1)].join('\n')) })
+    i = end
+  }
+  return vars
+}
+
+const ASSIGNMENT = /^\s*(?:export\s+)?[A-Za-z_]\w*=(?!=?\s*$)/
+
+// A quote that never closes is a typo and must not swallow the variables below it. The last
+// line of a PEM block may end in `=`, so only a name with a value counts as the next variable.
+function lastLineOfValue(lines: string[], start: number, afterEquals: string): number {
+  const quote = /^\s*(["'])/.exec(afterEquals)?.[1]
+  if (!quote || quotedValue(afterEquals) !== null) return start
+  const closing = quote === '"' ? /(?<!\\)"/ : /'/
+  if (closing.test(afterEquals.trimStart().slice(1))) return start
+  for (let i = start + 1; i < lines.length && !ASSIGNMENT.test(lines[i]!); i++) {
+    if (quotedValue(quote + lines[i]) !== null) return i
+    if (closing.test(lines[i]!)) return start
+  }
+  return start
 }
 
 // docker compose's env_file rule: a comment needs a space before its #, so `abc#123` stays whole,
 // and a quoted value keeps everything inside its quotes.
 function parseEnvValue(afterEquals: string): string {
-  const raw = afterEquals.trim()
-  const q = raw[0]
-  if (q === '"' || q === '\'') {
-    const close = raw.indexOf(q, 1)
-    const rest = close > 0 ? raw.slice(close + 1) : null
-    if (rest !== null && (rest.trim() === '' || /^\s+#/.test(rest))) return raw.slice(1, close)
-  }
+  const quoted = quotedValue(afterEquals)
+  if (quoted !== null) return quoted
   const comment = afterEquals.search(/\s#/)
-  return comment === -1 ? raw : afterEquals.slice(0, comment).trim()
+  return (comment === -1 ? afterEquals : afterEquals.slice(0, comment)).trim()
+}
+
+function quotedValue(afterEquals: string): string | null {
+  const match = /^\s*(?:"((?:\\"|[^"])*)"|'([^']*)')(?:\s+#.*|\s*)$/.exec(afterEquals)
+  if (!match) return null
+  return match[1]?.replaceAll('\\"', '"') ?? match[2]!
 }
