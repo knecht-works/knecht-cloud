@@ -4,7 +4,7 @@ import { actionRefusal, sessionActions, type ActionFacts, type SessionAction } f
 
 const idle: ActionFacts = {
   status: 'success', kind: 'workflow', workflowId: 1, hasSteps: true, sessionStart: false, resumes: false, hasCheckout: true,
-  envState: 'up', operation: null, working: false, unfinished: false, latestBoots: true, startUnfinished: false, previewReady: true, previewLost: false,
+  envState: 'up', operation: null, working: false, latestBoots: true, startUnfinished: false, previewReady: true, previewLost: false,
 }
 const code: Partial<ActionFacts> = { latestBoots: false, previewReady: false }
 const actionsOf = (facts: Partial<ActionFacts>) => sessionActions({ ...idle, ...facts }).actions
@@ -51,7 +51,7 @@ describe('sessionActions for the run', () => {
     ['a failed workflow run while a message runs', { status: 'failed', working: true }, ['terminal', 'ide', 'followup'], null],
     ['a failed run with finished steps in an archived session', { status: 'failed', resumes: true, hasCheckout: false, envState: 'archived' }, ['runAgain', 'retry', 'start', 'replaceDbBase', 'followup'], 'runAgain'],
     ['a failed run with finished steps whose checkout is gone', { status: 'failed', resumes: true, hasCheckout: false }, ['runAgain', 'terminal', 'ide', 'stop', 'replaceDbBase', 'followup'], 'runAgain'],
-    ['a cancelled workflow that only boots', { ...code, latestBoots: true, status: 'cancelled', unfinished: true, envState: 'stopped' }, ['runAgain', 'retry', 'archive', 'start'], 'runAgain'],
+    ['a cancelled workflow that only boots', { ...code, latestBoots: true, status: 'cancelled', envState: 'stopped' }, ['runAgain', 'retry', 'archive', 'start', 'followup'], 'runAgain'],
     ['a failed run of a deleted workflow', { status: 'failed', workflowId: null }, ['retry', 'terminal', 'ide', 'stop', 'replaceDbBase', 'followup'], 'retry'],
     ['a failed preview start', { ...stoppedBoot, status: 'failed' }, ['archive', 'start', 'followup'], 'start'],
     ['a cancelled preview start', stoppedBoot, ['archive', 'start', 'followup'], 'start'],
@@ -76,7 +76,6 @@ describe('sessionActions for the run', () => {
       sessionStart: fc.boolean(),
       startUnfinished: fc.boolean(),
       resumes: fc.boolean(),
-      unfinished: fc.boolean(),
       latestBoots: fc.boolean(),
       previewReady: fc.boolean(),
       previewLost: fc.boolean(),

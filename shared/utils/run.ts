@@ -45,8 +45,6 @@ export interface ActionFacts {
   operation: EnvTransition | null
   // The session has queued or running work.
   working: boolean
-  // The session's latest run was cancelled with steps left. A cancelled mention is just a turn that ended.
-  unfinished: boolean
   // The session's latest run has a boot step: a retry boots the preview, a second run would only repeat it.
   latestBoots: boolean
   // The session's latest run is its own start and never got through.
@@ -86,7 +84,6 @@ function stateRefusal(action: SessionAction, facts: ActionFacts): string | null 
       if (!facts.resumes || envState === 'archived') return null
       return facts.hasCheckout ? null : 'The session\'s checkout is gone, so it cannot resume. Run the workflow again.'
     case 'followup':
-      if (facts.unfinished) return 'The last run was cancelled. Retry it to continue the conversation.'
       // Active work boots the environment itself, and the message waits behind it.
       return envState === 'down' && !facts.working ? 'The environment is gone. Run the workflow again to continue the conversation.' : null
     case 'cancel':
@@ -128,12 +125,6 @@ export function sessionActions(facts: ActionFacts): { actions: SessionAction[], 
 
 export function isSessionStart(run: { workflowId: number | null, kind?: string, steps: Step[] | null }): boolean {
   return run.workflowId === null && run.kind !== 'mention' && !!run.steps?.every(s => s.type === 'ddev-start')
-}
-
-// The cancel put the session back as it was, so its chat goes on without a retry. A workflow's run has to finish first,
-// even when it only boots: its boot step carries the workflow's own commands.
-export function runRolledBack(run: { status: string, workflowId: number | null, steps: Step[] | null }): boolean {
-  return run.status === 'cancelled' && isSessionStart(run)
 }
 
 // The env belongs to the session, so every run in it shows the env once one
