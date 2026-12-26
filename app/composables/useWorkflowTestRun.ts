@@ -6,7 +6,7 @@ import { useRunLog } from '~/composables/useRunLog'
 import { useBranchPicker } from '~/composables/useBranchPicker'
 import { $fetch } from '#imports'
 import { onLiveTopics } from '~/composables/useLiveTopics'
-import { isLiveStatus } from '~/utils/dashboard'
+import { isActiveStatus } from '#shared/utils/run'
 
 export interface TestRunRow {
   id: number
@@ -128,7 +128,7 @@ export function useWorkflowTestRun<P extends TestProject>(
     if (!id) return
     try {
       const runs = await $fetch('/api/runs')
-      const live = runs.find(r => r.workflowId === id && isLiveStatus(r.status))
+      const live = runs.find(r => r.workflowId === id && isActiveStatus(r.status))
       if (!live || activeRun.value) return
       ;[activeRun.value, activeRunSteps.value] = await Promise.all([
         $fetch<TestRunRow>(`/api/runs/${live.id}`),

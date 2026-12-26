@@ -4,7 +4,7 @@ import type { RunStatus } from '~/utils/dashboard'
 import { runLogTimeline } from '~/utils/run-log'
 import { useFetch, $fetch } from '#imports'
 import { watch, computed, shallowRef } from 'vue'
-import { isLiveStatus } from '~/utils/dashboard'
+import { isActiveStatus } from '#shared/utils/run'
 import { useRunLog } from '~/composables/useRunLog'
 import { onLiveTopics } from '~/composables/useLiveTopics'
 
@@ -25,7 +25,7 @@ export function useSessionLogs(sessionId: number, runs: () => SessionRun[], foll
 
   const workflowRuns = computed(() => runs().filter(r => r.kind === 'workflow').sort((a, b) => a.id - b.id))
   const streamedId = computed(() =>
-    workflowRuns.value.find(r => isLiveStatus(r.status))?.id ?? workflowRuns.value.at(-1)?.id ?? null)
+    workflowRuns.value.find(r => isActiveStatus(r.status))?.id ?? workflowRuns.value.at(-1)?.id ?? null)
 
   const streamedLog = useRunLog(streamedId)
   const streamedSteps = shallowRef<{ runId: number, steps: (typeof data.value)[number]['steps'] } | null>(null)
@@ -52,7 +52,7 @@ export function useSessionLogs(sessionId: number, runs: () => SessionRun[], foll
         log: (streamed && streamedLog.value) || (loaded.get(r.id)?.log ?? ''),
         rows: runLogTimeline(steps, r.status),
         retryStarts: r.retryLogStarts,
-        live: streamed && (isLiveStatus(r.status) || followupActive()),
+        live: streamed && (isActiveStatus(r.status) || followupActive()),
         status: r.status,
         startedAt: r.startedAt,
         finishedAt: r.finishedAt,

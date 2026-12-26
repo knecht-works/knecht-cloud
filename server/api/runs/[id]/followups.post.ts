@@ -6,7 +6,7 @@ import { titleRun } from '#server/daemon/run-title'
 import { emitFollowup, emitItem } from '#server/utils/transcript'
 import { canSteerPrompt, checkAttachments, CLEAR_COMMAND, MAX_ATTACHMENTS, MAX_ATTACHMENTS_BYTES, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
 import { MODEL_NAME_RE } from '#shared/utils/ai'
-import { cancelledRunBlocksFollowups } from '#shared/utils/run'
+import { cancelledRunBlocksFollowups, isActiveStatus } from '#shared/utils/run'
 import { createWithAttachments } from '#server/utils/attachments'
 import { requireSession, sessionHasActiveWork, updateSession } from '#server/stores/sessions'
 import { requireRun, sessionHasRunTitle } from '#server/stores/runs'
@@ -43,7 +43,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 409, statusMessage: 'A cancelled run accepts no follow-ups. Retry it first.' })
   }
   // A queued or running run boots the environment itself; the follow-up waits behind it.
-  const pending = run.status === 'queued' || run.status === 'running'
+  const pending = isActiveStatus(run.status)
   if (!pending && session.envState === 'down') {
     throw createError({ statusCode: 409, statusMessage: 'The session\'s environment is gone. Run the workflow again.' })
   }

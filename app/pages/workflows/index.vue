@@ -7,7 +7,8 @@ import { useToastError } from '~/composables/useToastError'
 import { $fetch, navigateTo } from '#imports'
 import { invalidate } from '~/composables/useLiveTopics'
 import { ref, computed } from 'vue'
-import { formatDuration, workflowStatusMeta, workflowTriggerMetas, isLiveStatus } from '~/utils/dashboard'
+import { isActiveStatus } from '#shared/utils/run'
+import { formatDuration, workflowStatusMeta, workflowTriggerMetas } from '~/utils/dashboard'
 import { useFilterPreference, useQueryPreference, oneOf } from '~/composables/useQueryPreference'
 import KTopBar from '~/components/KTopBar.vue'
 import KEmptyState from '~/components/KEmptyState.vue'
@@ -142,7 +143,7 @@ function time(value: string | number | Date | null | undefined) {
 
 function attentionRank(w: (typeof enriched.value)[number]) {
   if (w.latest?.status === 'failed') return 0
-  if (w.latest && (isLiveStatus(w.latest.status) || w.latest.envTransition)) return 1
+  if (w.latest && (isActiveStatus(w.latest.status) || w.latest.envTransition)) return 1
   return 2
 }
 

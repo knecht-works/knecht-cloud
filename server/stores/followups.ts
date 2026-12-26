@@ -2,10 +2,10 @@ import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm'
 import { db, schema, type Executor } from '#server/db'
 import type { Followup, NewFollowup } from '#server/db/schema'
 import type { IntegrationId } from '#shared/utils/integrations'
+import { ACTIVE_STATUSES } from '#shared/utils/run'
 
 type Scope = { runId: number } | { sessionId: number } | { sessionIds: number[] }
 
-const ACTIVE: Followup['status'][] = ['queued', 'running']
 // Workflow turns mirror a run's ai step: follow-up status and cancellation leave them to the run.
 const USER_FOLLOWUP = ne(schema.followups.origin, 'workflow')
 
@@ -55,7 +55,7 @@ export function listFollowupIds(scope: Scope): number[] {
 export function sessionHasActiveFollowup(sessionId: number): boolean {
   return !!db.select({ id: schema.followups.id })
     .from(schema.followups)
-    .where(and(eq(schema.followups.sessionId, sessionId), inArray(schema.followups.status, ACTIVE), USER_FOLLOWUP))
+    .where(and(eq(schema.followups.sessionId, sessionId), inArray(schema.followups.status, ACTIVE_STATUSES), USER_FOLLOWUP))
     .get()
 }
 
@@ -111,7 +111,7 @@ export function requeueFollowup(id: number): void {
 export function cancelActiveFollowups(scope: { runId: number } | { sessionId: number }): number[] {
   return db.update(schema.followups)
     .set({ status: 'failed', error: 'Cancelled', finishedAt: new Date() })
-    .where(and(scoped(scope), inArray(schema.followups.status, ACTIVE), USER_FOLLOWUP))
+    .where(and(scoped(scope), inArray(schema.followups.status, ACTIVE_STATUSES), USER_FOLLOWUP))
     .returning({ id: schema.followups.id })
     .all()
     .map(f => f.id)
