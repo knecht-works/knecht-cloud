@@ -11,7 +11,6 @@ import type { RouteLocationRaw } from 'vue-router'
 import { groupRunsBySession, sessionObjectMeta, sessionStatusMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, sessionStatusLine, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
 import { integrationUi } from '~/utils/integrations'
 import { useWorkflows, useTriggers } from '~/composables/useWorkflows'
-import { workflowRunnable } from '~/utils/workflow-steps'
 import { useStartRun } from '~/composables/useStartRun'
 import { invalidate } from '~/composables/useLiveTopics'
 import KEmptyState from '~/components/KEmptyState.vue'
@@ -121,7 +120,7 @@ const environmentFacts = computed(() => {
 // A schedule or manual trigger needs no object, so its workflow can be started right here.
 const startsDirectly = (t: { source: string }) => t.source === 'schedule' || t.source === 'manual'
 const securityFixable = computed(() => !!security.value?.plan?.closable.length)
-const workflowRows = computed(() => (workflowList.value ?? []).filter(workflowRunnable).flatMap((w) => {
+const workflowRows = computed(() => (workflowList.value ?? []).filter(w => !w.issues.length).flatMap((w) => {
   const own = (triggers.value ?? []).filter(t => t.projectIds.includes(id) && t.workflowId === w.id)
   const active = own.filter(t => t.active)
   const shown = active.length ? active : own

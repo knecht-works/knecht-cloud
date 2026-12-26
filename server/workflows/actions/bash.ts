@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { Step } from '#shared/utils/workflow'
-import { defineAction, ActionError } from '#server/workflows/actions/types'
+import { defineAction, ActionError, requiredText } from '#server/workflows/actions/types'
 import { renderShell } from '#server/workflows/shell-template'
 
 const STDOUT_TAIL_CHARS = 8_192
@@ -8,12 +8,12 @@ const STDOUT_TAIL_CHARS = 8_192
 export const bashAction = defineAction({
   type: 'bash',
   params: {
-    command: z.string().min(1),
+    command: requiredText('Command is required'),
     startPreview: z.boolean().optional(),
   },
   yaml: z.object({
     bash: z.object({
-      'command': z.string().min(1),
+      'command': requiredText('Command is required'),
       'continue-on-error': z.boolean().optional(),
       'start-preview': z.boolean().optional(),
     }),

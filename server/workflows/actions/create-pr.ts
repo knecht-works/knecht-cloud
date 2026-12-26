@@ -4,7 +4,7 @@ import { pushBranch } from '#server/daemon/git'
 import { gitProvider } from '#server/git'
 import type { PullRequest } from '#server/git/types'
 import { brokenPreviewLinks, withoutLinks } from '#server/utils/preview-links'
-import { defineAction } from '#server/workflows/actions/types'
+import { defineAction, requiredText } from '#server/workflows/actions/types'
 import { updateRun } from '#server/stores/runs'
 import { requireSession, sessionBase } from '#server/stores/sessions'
 import { attachPullRequest, withSessionFooter } from '#server/utils/sessions'
@@ -12,10 +12,10 @@ import { attachPullRequest, withSessionFooter } from '#server/utils/sessions'
 export const createPrAction = defineAction({
   type: 'create-pr',
   params: {
-    title: z.string().min(1),
+    title: requiredText('Title is required'),
     body: z.string().default(''),
   },
-  yaml: z.object({ 'create-pr': z.object({ title: z.string().min(1), description: z.string().default('') }) })
+  yaml: z.object({ 'create-pr': z.object({ title: requiredText('Title is required'), description: z.string().default('') }) })
     .transform(({ 'create-pr': p }): Step => ({ type: 'create-pr', title: p.title, body: p.description })),
   legacyKey: 'pr',
   async run(step, rt) {

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useWorkflows } from '~/composables/useWorkflows'
 import { computed, ref, watch } from 'vue'
-import { workflowRunnable } from '~/utils/workflow-steps'
 import { useBranchPicker } from '~/composables/useBranchPicker'
 import { useStartRun } from '~/composables/useStartRun'
 import KEmptyState from '~/components/KEmptyState.vue'
@@ -20,7 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{ runStarted: [runId: number] }>()
 
 const { data: workflowList } = useWorkflows()
-const startableWorkflows = computed(() => (workflowList.value ?? []).filter(workflowRunnable))
+const startableWorkflows = computed(() => (workflowList.value ?? []).filter(w => !w.issues.length))
 
 const selectedBranch = ref(props.project.defaultBranch)
 watch(() => props.project.defaultBranch, (branch) => {

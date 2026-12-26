@@ -4,7 +4,7 @@ import { RAIL_CTX } from '~/composables/useWorkflowRail'
 import type { WorkflowStep } from '~/utils/dashboard'
 import type { VarGroup } from '~/utils/workflow-steps'
 import { inject, computed, ref } from 'vue'
-import { workflowStepMeta, stepIssues, stepPristine } from '~/utils/workflow-steps'
+import { workflowStepMeta } from '~/utils/workflow-steps'
 import { flattenSteps } from '#shared/utils/workflow'
 import type { NodeStatus } from '~/utils/step-status'
 import { TREAT, issueSummary, STEP_STATUS_META } from '~/utils/step-status'
@@ -38,8 +38,10 @@ const node = computed<NodeStatus>(() =>
   rail.statuses.value.get(props.step.id ?? '') ?? { status: open.value ? 'selected' : 'idle' })
 const status = computed(() => node.value.status)
 
-const issues = computed(() =>
-  stepIssues(props.step).filter(issue => rail.submitted.value || !stepPristine(issue.step)))
+const issues = computed(() => {
+  const own = flattenSteps([props.step])
+  return rail.issues.value.filter(issue => issue.step && own.includes(issue.step))
+})
 
 const dragged = computed(() => dnd.drag.value?.kind === 'step' && dnd.drag.value.step === props.step)
 const armed = ref(false)
@@ -202,6 +204,7 @@ function remove() {
           <WorkflowStepSettings
             v-if="open"
             :step="step"
+            :issues="issues.filter(issue => issue.step === step)"
             :groups="groups"
             :editable="editable"
             :root="rail.root.value"

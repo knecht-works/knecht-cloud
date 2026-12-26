@@ -1,4 +1,5 @@
 import { listWorkflowRows } from '#server/stores/workflows'
+import { workflowIssues } from '#server/workflows/schema'
 import { ensureStepIds } from '#shared/utils/workflow'
 import { defineEventHandler } from 'h3'
 
@@ -12,6 +13,7 @@ export default defineEventHandler(() => {
       description: row.description,
       steps: ensureStepIds(row.steps),
       draftSteps: row.draftSteps,
+      issues: workflowIssues(row),
       enabled: row.enabled,
       repliesEnabled: row.repliesEnabled,
       publishedAt: row.publishedAt,

@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { liveTopics } from '#shared/utils/live-topics'
-import { flattenSteps, WORKFLOW_NAME_RE } from '#shared/utils/workflow'
+import { ensureStepIds, flattenSteps, WORKFLOW_NAME_RE, type WorkflowIssue } from '#shared/utils/workflow'
 import { useRoute, navigateTo, useToast, $fetch } from '#imports'
 import { useToastError } from '~/composables/useToastError'
 import { useNow } from '~/composables/useNow'
-import { computed, reactive, ref, nextTick, onMounted, toRaw, watch, provide, onUnmounted } from 'vue'
+import { computed, reactive, ref, shallowRef, nextTick, onMounted, toRaw, watch, provide, onUnmounted } from 'vue'
 import { useWorkflows, useTriggers } from '~/composables/useWorkflows'
 import { useProjects } from '~/composables/useProjects'
 import { confirmKept } from '~/composables/useKeptFetch'
 import type { WorkflowStep } from '~/utils/dashboard'
+import type { StepIssue } from '~/utils/workflow-steps'
 import { useAutosave } from '~/composables/useAutosave'
 import { invalidate } from '~/composables/useLiveTopics'
 import { useWorkflowTestRun } from '~/composables/useWorkflowTestRun'
-import { makeStep, stepIssues, workflowStepMeta, stepPristine, FORCE_STEP_ISSUES, TRIGGER_VARS, varPathParts, baseVarGroups } from '~/utils/workflow-steps'
+import { makeStep, openIssues, workflowStepMeta, stepPristine, TRIGGER_VARS, varPathParts, baseVarGroups } from '~/utils/workflow-steps'
 import { useWorkflowDnd } from '~/composables/useStepDnd'
 import { buildStatusMap } from '~/utils/step-status'
 import { runLogTimeline } from '~/utils/run-log'
@@ -60,6 +61,7 @@ const meta = reactive({ name: '', description: '' })
 const metaOriginal = ref('')
 const steps = ref<WorkflowStep[]>([])
 const stepsOriginal = ref('')
+const checked = shallowRef<{ steps: WorkflowStep[], issues: WorkflowIssue[] }>({ steps: [], issues: [] })
 const submitted = ref(false)
 const openSteps = ref(new Set<WorkflowStep>())
 
@@ -91,10 +93,12 @@ function loadMeta() {
 }
 function loadSteps() {
   const src = saved.value ? (saved.value.draftSteps ?? saved.value.steps) : []
-  steps.value = structuredClone(toRaw(src)) as WorkflowStep[]
+  steps.value = structuredClone(ensureStepIds(toRaw(src)))
   stepsOriginal.value = JSON.stringify(steps.value)
+  checked.value = { steps: JSON.parse(stepsOriginal.value), issues: saved.value?.issues ?? [] }
   openSteps.value.clear()
-  submitted.value = false
+  // Triggers may run a version stored before its steps were refused: its issues show at once.
+  submitted.value = !!saved.value?.publishedAt && !saved.value.draftSteps && !!saved.value.issues.length
 }
 loadMeta()
 loadSteps()
@@ -124,11 +128,13 @@ watch(meta, () => {
 const stepsJson = computed(() => JSON.stringify(steps.value))
 const draftSave = useAutosave(async () => {
   const json = stepsJson.value
-  await $fetch(`/api/workflows/${id.value}`, {
+  const draftSteps = JSON.parse(json)
+  const { issues } = await $fetch<{ issues: WorkflowIssue[] }>(`/api/workflows/${id.value}`, {
     method: 'PATCH',
-    body: { draftSteps: JSON.parse(json) },
+    body: { draftSteps },
   })
   stepsOriginal.value = json
+  checked.value = { steps: draftSteps, issues }
 })
 watch(stepsJson, (json) => {
   if (!saved.value || json === stepsOriginal.value) return
@@ -156,7 +162,8 @@ const mockOpen = ref(false)
 
 const runPickerOpen = computed({
   get: () => open.value,
-  set: (isOpen: boolean) => {
+  set: async (isOpen: boolean) => {
+    if (isOpen) await draftSave.flush()
     if (isOpen && !valid.value) {
       submitted.value = true
       issuesOpen.value = true
@@ -269,8 +276,9 @@ const menuItems = computed(() => [
       label: `Export ${format.toUpperCase()}`,
       icon: 'i-lucide-file-down',
       disabled: !valid.value,
-      onSelect: () => {
-        if (saved.value) window.location.assign(`/api/workflows/${saved.value.id}/export?format=${format}`)
+      onSelect: async () => {
+        await draftSave.flush()
+        if (saved.value && valid.value) window.location.assign(`/api/workflows/${saved.value.id}/export?format=${format}`)
       },
     })),
     ...(hasIncompleteEdits.value
@@ -298,27 +306,17 @@ function addStep(type: WorkflowStep['type'], list: WorkflowStep[] = steps.value)
 const { startLibDrag, overList, overAt, performDrop, endDrag }
   = useWorkflowDnd(steps, openSteps, editable)
 
-interface DraftIssue { target?: WorkflowStep, pristine: boolean, text: string }
-const draftIssues = computed<DraftIssue[]>(() => {
-  const list: DraftIssue[] = []
-  if (!steps.value.length) {
-    list.push({ pristine: true, text: 'Add at least one step' })
-  }
-  steps.value.forEach((step, i) => {
-    for (const issue of stepIssues(step)) {
-      const where = issue.step === step ? '' : ` › ${workflowStepMeta(issue.step).label}`
-      list.push({
-        target: step,
-        pristine: stepPristine(issue.step),
-        text: `Step ${i + 1} · ${workflowStepMeta(step).label}${where}: ${issue.message}`,
-      })
-    }
-  })
-  return list
-})
+interface DraftIssue extends StepIssue { target?: WorkflowStep, pristine: boolean, text: string }
+const draftIssues = computed<DraftIssue[]>(() => openIssues(steps.value, checked.value).map((issue) => {
+  const { step, message } = issue
+  if (!step) return { ...issue, pristine: !steps.value.length, text: message }
+  const i = steps.value.findIndex(s => flattenSteps([s]).includes(step))
+  const target = steps.value[i]!
+  const where = step === target ? '' : ` › ${workflowStepMeta(step).label}`
+  return { ...issue, target, pristine: stepPristine(step), text: `Step ${i + 1} · ${workflowStepMeta(target).label}${where}: ${message}` }
+}))
 const valid = computed(() => !draftIssues.value.length)
 const flaggedIssues = computed(() => draftIssues.value.filter(i => submitted.value || !i.pristine))
-provide(FORCE_STEP_ISSUES, submitted)
 
 watch(valid, (ok) => {
   if (ok) submitted.value = false
@@ -445,7 +443,7 @@ provide(RAIL_CTX, {
   addStep,
   root: steps,
   statuses: statusMap,
-  submitted,
+  issues: flaggedIssues,
 })
 
 const pr = computed(() => {
