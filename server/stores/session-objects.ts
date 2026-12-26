@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { db, schema } from '#server/db'
 import type { SessionObjectRow } from '#server/db/schema'
 import type { SessionObject } from '#server/utils/sessions'
+import { sessionChanged } from '#server/utils/live'
 
 type ObjectRef = Pick<SessionObject, 'integration' | 'kind' | 'key'>
 
@@ -37,7 +38,7 @@ export const primaryObjectId = (sessionId: unknown) =>
   sql<number | null>`(select ${o.id} from ${o} where ${o.sessionId} = ${sessionId} order by ${sql.join(primaryOrder, sql`, `)} limit 1)`
 
 export function insertObjectRow(sessionId: number, projectId: number, object: SessionObject, status: SessionObjectRow['status'] = 'open'): SessionObjectRow {
-  return db.insert(o).values({
+  const row = db.insert(o).values({
     sessionId,
     projectId,
     integration: object.integration,
@@ -47,10 +48,13 @@ export function insertObjectRow(sessionId: number, projectId: number, object: Se
     title: object.title ?? null,
     status,
   }).returning().get()
+  sessionChanged(sessionId)
+  return row
 }
 
 export function updateObjectRow(id: number, patch: Partial<Pick<SessionObjectRow, 'url' | 'title' | 'status'>>): void {
-  db.update(o).set(patch).where(eq(o.id, id)).run()
+  const changed = db.update(o).set(patch).where(eq(o.id, id)).returning({ sessionId: o.sessionId }).all()
+  sessionChanged(...changed.map(c => c.sessionId))
 }
 
 export function sessionHasObjects(sessionId: number): boolean {

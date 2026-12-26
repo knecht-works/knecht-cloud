@@ -6,6 +6,8 @@ import { cancelActiveRun, claimQueuedRun, createRun, finishRunningRun, retryEnde
 import { cancelActiveFollowups, claimQueuedFollowup, createFollowup, deleteQueuedFollowup, finishRunningFollowup, retryFailedFollowup } from '#server/stores/followups'
 import { transcriptSink } from '#server/utils/agent-items'
 import { createRunStep, updateRunStep } from '#server/stores/run-steps'
+import { insertObjectRow } from '#server/stores/session-objects'
+import { syncObjectStatus } from '#server/utils/sessions'
 import type { Run } from '#server/db/schema'
 import { makeProject, makeRun, makeSession } from '../helpers/db'
 import { consumeInvite, createInvite, revokeInvite } from '#server/stores/invites'
@@ -55,6 +57,18 @@ describe('live topics', () => {
     await announced(() => cancelActiveFollowups({ sessionId }))
     await announced(send)
     await announced(() => deleteQueuedFollowup(turn))
+  })
+
+  it('announces a pull request that closes while its session stays open', async () => {
+    const project = makeProject()
+    const { id: sessionId } = makeSession(project)
+    const pr = { integration: 'github', kind: 'pull_request', key: '7' } as const
+    insertObjectRow(sessionId, project.id, { integration: 'github', kind: 'issue', key: '3' })
+    insertObjectRow(sessionId, project.id, pr)
+    await nextBatch()
+    const batch = nextBatch()
+    expect(syncObjectStatus(project.id, pr, 'closed')).toMatchObject({ status: 'open' })
+    expect(await batch).toEqual(['runs', `session:${sessionId}`])
   })
 
   it('announces the sessions that go with a deleted project', async () => {
