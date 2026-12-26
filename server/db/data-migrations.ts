@@ -25,6 +25,7 @@ const MIGRATIONS: { name: string, run: () => void }[] = [
   { name: '0012_run_log_files', run: runLogFiles },
   { name: '0013_security_workflow', run: securityWorkflow },
   { name: '0014_instructions_to_agents_md', run: instructionsToAgentsMd },
+  { name: '0015_encrypt_env_vars', run: encryptEnvVars },
 ]
 
 export function runDataMigrations(): void {
@@ -35,6 +36,22 @@ export function runDataMigrations(): void {
     if (applied.has(migration.name)) continue
     migration.run()
     db.insert(schema.dataMigrations).values({ name: migration.name }).run()
+  }
+}
+
+// Only rows still in plain text, so an interrupted migration goes on where it stopped.
+function encryptEnvVars(): void {
+  const { id, envVars } = schema.projects
+  for (const project of db.select({ id, envVars }).from(schema.projects).where(sql`${envVars} like '[_%' and ${envVars} <> '[]'`).all()) {
+    if (project.envVars) db.update(schema.projects).set({ envVars: project.envVars }).where(eq(id, project.id)).run()
+  }
+  // Free pages and the write-ahead log still hold the old text.
+  try {
+    db.run(sql`VACUUM`)
+    db.get(sql`PRAGMA wal_checkpoint(TRUNCATE)`)
+  }
+  catch (e) {
+    console.warn('[data-migrations] the env variables are encrypted, but the database file could not be rewritten and may still hold old copies:', e)
   }
 }
 

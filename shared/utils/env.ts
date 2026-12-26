@@ -3,6 +3,8 @@ export interface EnvVar {
   value: string
 }
 
+export const ENV_VARS_UNREADABLE = 'The env variables of this project cannot be read because NUXT_SESSION_PASSWORD changed. Set the old password again, or enter the variables again in the project settings.'
+
 export function envVarsToText(vars: EnvVar[]): string {
   return vars.map(v => `${v.key}=${quoteEnvValue(v.value)}`).join('\n')
 }

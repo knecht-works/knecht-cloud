@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { blob, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { blob, customType, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { ENV_STATES, ENV_TRANSITIONS, SESSION_TIERS } from '../../shared/utils/session'
 import type { RunDiagnosis } from '../../shared/utils/run'
 import type { EnvVar } from '../../shared/utils/env'
@@ -11,6 +11,22 @@ import { MCP_AUTH_MODES } from '../../shared/utils/mcp'
 import type { ProjectPlan } from '@knecht-works/bote'
 import { ALERT_SEVERITIES } from '../../shared/utils/security'
 import { AGENT_CONFIG_SOURCES } from '../../shared/utils/agent-config'
+import { decrypt, encrypt } from '../utils/crypto'
+
+// null: stored under another NUXT_SESSION_PASSWORD. An empty list is the column's SQL default and
+// stays plain, so a project without variables survives a changed password.
+const encryptedEnvVars = customType<{ data: EnvVar[] | null, driverData: string }>({
+  dataType: () => 'text',
+  toDriver: vars => vars?.length ? encrypt(JSON.stringify(vars)) : '[]',
+  fromDriver: (stored) => {
+    try {
+      return JSON.parse(stored.startsWith('[') ? stored : decrypt(stored)) as EnvVar[]
+    }
+    catch {
+      return null
+    }
+  },
+})
 
 export interface DdevEnv {
   webserver: string | null
@@ -55,8 +71,7 @@ export const projects = sqliteTable('projects', {
   // '' = the repo scan found nothing (stops the backfill from re-hitting GitHub); null = unresolved.
   favicon: text('favicon'),
 
-  envVars: text('env_vars', { mode: 'json' })
-    .$type<EnvVar[]>()
+  envVars: encryptedEnvVars('env_vars')
     .notNull()
     .default(sql`'[]'`),
   urlMode: text('url_mode', { enum: ['env', 'rewrite'] })
