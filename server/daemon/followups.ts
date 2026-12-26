@@ -87,7 +87,7 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
     if (text.trim()) sink.item(notice(text.trim()))
   }
   // Only the restore notices: a reboot's ddev output would flood the transcript.
-  await reviveEnv(session.id, session.envState === 'archived' ? log : undefined)
+  await reviveEnv(session.id, session.envState === 'archived' ? log : undefined, { signal })
 
   const rt: ActionRuntime = {
     runId: run.id,
