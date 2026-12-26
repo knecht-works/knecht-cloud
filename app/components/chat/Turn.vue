@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
+import { CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType, turnRetryRefusal } from '#shared/utils/followup'
 import { isActiveStatus } from '#shared/utils/run'
 import type { ChatItem, ChatTurn } from '~/composables/useSessionTranscript'
 import { chatTimestamp, displayPrompt, PROMPT_TOKEN_NAMES } from '~/utils/chat'
@@ -16,6 +16,7 @@ const props = defineProps<{
   turn: ChatTurn
   continued: ChatTurn[]
   waiting: boolean
+  acceptsTurns: boolean
   avatar: { src?: string, alt: string }
   avatarFor?: (login: string | null | undefined) => { src?: string, alt: string }
 }>()
@@ -102,7 +103,7 @@ const segments = computed(() => {
     const turn = activeReply.value
     const actions = [
       ...(text ? [{ icon: 'i-lucide-copy', label: 'Copy reply', onClick: () => emit('copy', text) }] : []),
-      ...(last && turn.status === 'failed' && !turn.optimistic && turn.origin !== 'workflow'
+      ...(last && props.acceptsTurns && !turn.optimistic && !turnRetryRefusal(turn)
         ? [{ icon: 'i-lucide-rotate-ccw', label: 'Retry', onClick: () => emit('retry', turn) }]
         : []),
     ]
@@ -145,8 +146,12 @@ const userActions = computed(() => {
   }
   return [
     { icon: 'i-lucide-copy', label: 'Copy', onClick: () => emit('copy', displayPrompt(turn.prompt)) },
-    { icon: 'i-lucide-pencil', label: 'Edit and resend', onClick: () => emit('edit', turn, false) },
-    { icon: 'i-lucide-rotate-ccw', label: 'Resend', onClick: () => emit('resend', turn) },
+    ...(props.acceptsTurns
+      ? [
+          { icon: 'i-lucide-pencil', label: 'Edit and resend', onClick: () => emit('edit', turn, false) },
+          { icon: 'i-lucide-rotate-ccw', label: 'Resend', onClick: () => emit('resend', turn) },
+        ]
+      : []),
   ]
 })
 </script>
@@ -210,6 +215,7 @@ const userActions = computed(() => {
             <template v-if="failedSend">
               <span style="color: var(--status-error)">{{ turn.error || 'Not sent' }}</span>
               <KIconButton
+                v-if="acceptsTurns"
                 size="xs"
                 icon="i-lucide-rotate-ccw"
                 label="Send again"
