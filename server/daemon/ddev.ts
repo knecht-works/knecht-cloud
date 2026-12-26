@@ -185,10 +185,9 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   const known = new Map(Object.entries(session))
   const environment: string[] = []
   for (const e of envVars) {
-    // An unescaped `$` is interpolated by compose against the HOST environment.
     const value = translate(expandEnvRefs(e.value, known))
     known.set(e.key, value)
-    environment.push(`${e.key}=${value.replace(/\$/g, () => '$$')}`)
+    environment.push(`${e.key}=${escapeForCompose(value)}`)
   }
   // A project's own line for a session variable wins on purpose.
   environment.push(...Object.entries(session)
@@ -202,8 +201,9 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   if (viteUrl) environment.push(`__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=${new URL(viteUrl).hostname}`)
   const daemons: { name: string, command: string, directory: string }[] = []
   if (devServer !== null) {
+    environment.push(`KNECHT_DEV_COMMAND=${escapeForCompose(devServer.command)}`)
     daemons.push(
-      { name: DEV_DAEMON_NAME, command: devDaemonCommand(devServer.command), directory: WEB_PROJECT_DIR },
+      { name: DEV_DAEMON_NAME, command: DEV_DAEMON_COMMAND, directory: WEB_PROJECT_DIR },
       { name: 'knecht-forward', command: `exec knecht-forward ${PREVIEW_FORWARD_PORT} ${devServer.port}`, directory: WEB_PROJECT_DIR },
     )
   }
@@ -225,6 +225,9 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
   changed = writeBrowserImageFile(ddevDir, hasPreview && ownWebImage) || changed
   return { injected: envVars.length, devServerPort: devServer?.port ?? null, changed }
 }
+
+// Compose interpolates an unescaped `$` against the HOST environment.
+const escapeForCompose = (value: string) => value.replace(/\$/g, () => '$$')
 
 // ddev pastes each entry between double quotes into its compose YAML without escaping it.
 function escapeForDdevCompose(entry: string): string {
@@ -352,12 +355,9 @@ function devServerFor(env: ResolvedEnv): { command: string, port: number } | nul
   return { command: env.devServer.value, port: env.previewPort.value }
 }
 
-// ddev wraps the value in `bash -c "..."`: both quoting layers are escaped.
-// `exec knecht-run` replaces that outer bash so supervisord waits for the whole process tree to exit.
-export function devDaemonCommand(devServer: string): string {
-  const inner = `exec knecht-run bash -lc '${devServer.replace(/'/g, `'\\''`)}'`
-  return inner.replace(/[\\"$`]/g, m => `\\${m}`)
-}
+// The command travels as a variable, because ddev, supervisord and bash each unquote a daemon's line differently.
+// `exec knecht-run` replaces ddev's outer bash so supervisord waits for the whole process tree to exit.
+const DEV_DAEMON_COMMAND = String.raw`exec knecht-run bash -lc \"$KNECHT_DEV_COMMAND\"`
 
 // ddev's image has npm and yarn 1. Developers often run the others on their own machine, so a repo's config may not mention them.
 function needsCorepack({ name, version }: PackageManager): boolean {
