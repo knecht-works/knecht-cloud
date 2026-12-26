@@ -6,6 +6,7 @@ import { useRuns } from '~/composables/useRuns'
 import { useBranchPicker } from '~/composables/useBranchPicker'
 import { useAutosave } from '~/composables/useAutosave'
 import { computed, ref, watch } from 'vue'
+import { isActiveStatus } from '#shared/utils/run'
 import KSaveStatus from '~/components/KSaveStatus.vue'
 import KSettingsPreviews from '~/components/KSettingsPreviews.vue'
 import KSettingsSecurity from '~/components/KSettingsSecurity.vue'
@@ -21,7 +22,7 @@ const id = Number(useRoute().params.id)
 const { data: project } = await useProject(id)
 const { data: runs } = useRuns(id)
 const activeRunCount = computed(() =>
-  (runs.value ?? []).filter(r => r.status === 'running' || r.status === 'queued').length)
+  (runs.value ?? []).filter(r => isActiveStatus(r.status)).length)
 
 const defaultBranch = ref(project.value?.defaultBranch ?? '')
 const { items: branchItems } = useBranchPicker(

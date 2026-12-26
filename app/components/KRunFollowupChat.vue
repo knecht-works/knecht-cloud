@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { canSteerPrompt, CHAT_COMMANDS, checkAttachments, CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
 import type { AgentCatalog } from '#shared/utils/agent-config'
-import type { EnvState } from '#shared/utils/run'
+import { isActiveStatus, type EnvState } from '#shared/utils/run'
 import type { RunStatus } from '~/utils/dashboard'
 import type { ChatRun, ChatTurn } from '~/composables/useSessionTranscript'
 import { CHAT_IMAGES, chatImages, copyToClipboard, PROMPT_TOKEN_NAMES, recallPrompt } from '~/utils/chat'
@@ -9,9 +9,9 @@ import { AGENT_IMAGE_FILE } from '#shared/utils/agent-images'
 import { replyItems } from '~/utils/chat-activity'
 import { useToastError } from '~/composables/useToastError'
 import { useFetch, useRoute, useRouter, useToast, useUserSession } from '#imports'
-import { useSessionTranscript, isTurnActive } from '~/composables/useSessionTranscript'
+import { useSessionTranscript } from '~/composables/useSessionTranscript'
 import { watch, computed, ref, nextTick, onMounted, onUnmounted, provide } from 'vue'
-import { isLiveStatus, RUN_STATUS_META, timeAgo } from '~/utils/dashboard'
+import { RUN_STATUS_META, timeAgo } from '~/utils/dashboard'
 import { useProjectAi } from '~/composables/useProjects'
 import { useMembers } from '~/composables/useMembers'
 import { useResizableHeight } from '~/composables/useResizableHeight'
@@ -64,7 +64,7 @@ watch(active, (v, was) => {
 }, { immediate: true })
 watch(() => props.status, () => refresh())
 
-const runPending = computed(() => isLiveStatus(props.status))
+const runPending = computed(() => isActiveStatus(props.status))
 const cancelledWorkflow = computed(() => props.blocked)
 const canFollowup = computed(() =>
   !cancelledWorkflow.value && (runPending.value || props.envState !== 'down'))
@@ -311,7 +311,7 @@ async function editTurn(turn: ChatTurn, queued: boolean) {
 function isWaiting(turn: ChatTurn): boolean {
   if (turn.status !== 'queued') return false
   return turns.value.some((t) => {
-    if (t.id === turn.id || !isTurnActive(t)) return false
+    if (t.id === turn.id || !isActiveStatus(t.status)) return false
     if (turn.optimistic) return !t.optimistic || t.id > turn.id
     return !t.optimistic && t.id < turn.id
   })

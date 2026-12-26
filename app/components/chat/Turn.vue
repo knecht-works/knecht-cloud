@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
-import { isTurnActive, type ChatItem, type ChatTurn } from '~/composables/useSessionTranscript'
+import { isActiveStatus } from '#shared/utils/run'
+import type { ChatItem, ChatTurn } from '~/composables/useSessionTranscript'
 import { chatTimestamp, displayPrompt, PROMPT_TOKEN_NAMES } from '~/utils/chat'
 import { integrationUi } from '~/utils/integrations'
 import { splitPromptTokens } from '#shared/utils/prompt-tokens'
@@ -336,7 +337,7 @@ const userActions = computed(() => {
               name="i-lucide-forward"
               class="size-3"
             />
-            <span>Steer<template v-if="segment.empty && isTurnActive(activeReply)"> · waiting to be read</template></span>
+            <span>Steer<template v-if="segment.empty && isActiveStatus(activeReply.status)"> · waiting to be read</template></span>
           </span>
         </template>
         <template #content>

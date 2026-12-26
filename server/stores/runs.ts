@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzl
 import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
 import type { NewRun, Project, Run } from '#server/db/schema'
-import type { RunDiagnosis } from '#shared/utils/run'
+import { ACTIVE_STATUSES, type RunDiagnosis } from '#shared/utils/run'
 import { flattenSteps } from '#shared/utils/workflow'
 import { liveTopics } from '#shared/utils/live-topics'
 import { emitRunLog, emitTopics, type RunLogChunk } from '#server/utils/live'
@@ -11,8 +11,6 @@ import { primaryObjectId } from '#server/stores/session-objects'
 
 type RunStatus = Run['status']
 type FinalStatus = 'success' | 'failed' | 'cancelled'
-
-const ACTIVE: RunStatus[] = ['queued', 'running']
 
 const runSessionColumns = {
   envState: schema.sessions.envState,
@@ -199,7 +197,7 @@ export function sessionFinishedARun(sessionId: number): boolean {
 export function sessionHasActiveRun(sessionId: number): boolean {
   return !!db.select({ id: schema.runs.id })
     .from(schema.runs)
-    .where(and(eq(schema.runs.sessionId, sessionId), inArray(schema.runs.status, ACTIVE)))
+    .where(and(eq(schema.runs.sessionId, sessionId), inArray(schema.runs.status, ACTIVE_STATUSES)))
     .get()
 }
 
@@ -349,7 +347,7 @@ export function finishRun(id: number, status: FinalStatus): void {
 export function finishActiveRun(id: number, status: FinalStatus): boolean {
   const finished = db.update(schema.runs)
     .set({ status, finishedAt: new Date() })
-    .where(and(eq(schema.runs.id, id), inArray(schema.runs.status, ACTIVE)))
+    .where(and(eq(schema.runs.id, id), inArray(schema.runs.status, ACTIVE_STATUSES)))
     .run()
     .changes > 0
   if (finished) runsChanged([id])
@@ -362,7 +360,7 @@ export function cancelActiveMentionRuns(scope: { sessionId: number } | { runId: 
     .where(and(
       'runId' in scope ? eq(schema.runs.id, scope.runId) : eq(schema.runs.sessionId, scope.sessionId),
       eq(schema.runs.kind, 'mention'),
-      inArray(schema.runs.status, ACTIVE),
+      inArray(schema.runs.status, ACTIVE_STATUSES),
     ))
     .returning({ id: schema.runs.id })
     .all()

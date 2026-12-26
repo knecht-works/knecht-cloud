@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { cancellable, cancelledRunBlocksFollowups, type EnvTransition, type SessionAction } from '#shared/utils/run'
+import { cancellable, cancelledRunBlocksFollowups, isActiveStatus, type EnvTransition, type SessionAction } from '#shared/utils/run'
 import { liveTopics } from '#shared/utils/live-topics'
 import type { SessionRun } from '~/composables/useSessionLogs'
 import type { SessionGroup, SessionHeaderRun } from '~/utils/dashboard'
 import { useRun } from '~/composables/useRuns'
 import { computed, ref } from 'vue'
-import { isLiveStatus, runStatusMeta, sessionObjectMeta, sessionStatusMeta } from '~/utils/dashboard'
+import { runStatusMeta, sessionObjectMeta, sessionStatusMeta } from '~/utils/dashboard'
 import { useSessionLogs } from '~/composables/useSessionLogs'
 import { invalidate } from '~/composables/useLiveTopics'
 import KRunHeader from '~/components/KRunHeader.vue'
@@ -36,7 +36,7 @@ const id = props.runId
 const runRequest = useRun(id)
 const { data: run } = runRequest
 
-const isLive = computed(() => isLiveStatus(run.value?.status))
+const isLive = computed(() => isActiveStatus(run.value?.status))
 const statusMeta = computed(() => runStatusMeta(run.value))
 
 const previewOnline = computed(() =>

@@ -7,6 +7,13 @@ export type EnvState = (typeof ENV_STATES)[number]
 export const SESSION_TIERS = ['code', 'preview'] as const
 export type SessionTier = (typeof SESSION_TIERS)[number]
 
+// A run or turn with work ahead of it, as opposed to 'running' alone: something executes right now.
+export const ACTIVE_STATUSES = ['queued', 'running'] as const
+
+export function isActiveStatus(status: string | null | undefined): boolean {
+  return ACTIVE_STATUSES.some(s => s === status)
+}
+
 export type RunDiagnosis
   = | { state: 'pending' }
     | { state: 'done', summary: string, steps: { id: number, stepId: string, label: string }[] }
@@ -69,7 +76,7 @@ export interface SessionActionInput extends EnvActionInput {
 export function sessionActions(input: SessionActionInput): { actions: SessionAction[], primaryAction: SessionAction | null } {
   const env = envActions(input)
   const run: SessionAction[] = []
-  if (input.status === 'queued' || input.status === 'running') run.push('cancelRun')
+  if (isActiveStatus(input.status)) run.push('cancelRun')
   const retryable = !input.operation && input.kind !== 'mention' && (input.status === 'failed' || (input.status === 'cancelled' && !input.rolledBack))
   // Run again would reset the checkout, and a session's own boot runs on top of its work.
   if (retryable) run.push(...(input.workflowId === null ? ['retry' as const] : ['runAgain' as const, 'resume' as const]))

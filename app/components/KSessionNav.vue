@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
 import type { RunStatus, SessionGroup } from '~/utils/dashboard'
-import type { EnvState, EnvTransition } from '#shared/utils/run'
+import { isActiveStatus, type EnvState, type EnvTransition } from '#shared/utils/run'
 import { computed, ref } from 'vue'
-import { isLiveStatus, sessionObjectMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, sessionStatusMeta, timeAgo, DOT_COLOR_VAR, RUN_STATUS_META } from '~/utils/dashboard'
+import { sessionObjectMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, sessionStatusMeta, timeAgo, DOT_COLOR_VAR, RUN_STATUS_META } from '~/utils/dashboard'
 import { integrationUi } from '~/utils/integrations'
 import KEmptyState from '~/components/KEmptyState.vue'
 import KIconButton from '~/components/KIconButton.vue'
@@ -48,7 +48,7 @@ const rows = computed(() => props.groups.map((g) => {
   const head = g.runs[0]!
   const ticket = sessionTicket(g)
   // The list is where a session needing attention has to stand out, so a failed newest run outranks the environment.
-  const status = head.status === 'failed' && !head.envTransition && !g.runs.some(r => isLiveStatus(r.status))
+  const status = head.status === 'failed' && !head.envTransition && !g.runs.some(r => isActiveStatus(r.status))
     ? RUN_STATUS_META.failed
     : sessionStatusMeta(g.runs)
   const at = head.lastActivityAt ?? head.createdAt
