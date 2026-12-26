@@ -376,44 +376,43 @@ describe('follow-ups over opencode serve', () => {
     expect(failed.error).toBe('Quota exhausted (HTTP 429)')
   })
 
-  it('reuses a warm opencode serve across consecutive turns and rotates it when config changes', async () => {
+  it('keeps the agent warm when its config changes, and the next turn already follows the new one', async () => {
     const { replaceAgentConfig } = await import('#server/utils/agent-config')
     const { projectMemoryDir } = await import('#server/utils/agent-memory')
-    const { run } = await runAi({})
-    const f1 = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
-    await startFollowup(f1.id)
-    const pid1 = itemsOf(f1.id).find(i => i.type === 'message')?.text
-
-    mkdirSync(projectMemoryDir(run.projectId), { recursive: true })
-    writeFileSync(join(projectMemoryDir(run.projectId), 'MEMORY.md'), '- learned between turns\n')
-
-    const f2 = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
-    await startFollowup(f2.id)
-    const pid2 = itemsOf(f2.id).find(i => i.type === 'message')?.text
-    expect(pid2).toBe(pid1)
-
-    // Adding a project skill (or command/plugin/opencode.jsonc) in the checkout rotates the warm server so opencode loads it.
     const { sessionCheckoutDir } = await import('#server/utils/storage')
-    mkdirSync(join(sessionCheckoutDir(run.sessionId), '.opencode/skills/deploy'), { recursive: true })
-    writeFileSync(join(sessionCheckoutDir(run.sessionId), '.opencode/skills/deploy/SKILL.md'), '---\ndescription: Deploy\n---\nDeploy steps\n')
-    const fProj = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
-    await startFollowup(fProj.id)
-    const pidProj = itemsOf(fProj.id).find(i => i.type === 'message')?.text
-    expect(pidProj).not.toBe(pid1)
-
-    replaceAgentConfig([['AGENTS.md', Buffer.from('# Changed rules\n')]])
-    let pid3: string | undefined
+    const { run } = await runAi({})
+    const ask = async (model?: string) => {
+      const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'LOADED_RULES', model }).returning().get()
+      await startFollowup(turn.id)
+      const text = itemsOf(turn.id).find(i => i.type === 'message')?.text ?? ''
+      return { pid: Number(/^pid: (\d+)/.exec(text)?.[1]), rules: text }
+    }
     try {
-      const f3 = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'SERVER_PID' }).returning().get()
-      await startFollowup(f3.id)
-      pid3 = itemsOf(f3.id).find(i => i.type === 'message')?.text
-      expect(pid3).not.toBe(pidProj)
+      const { pid } = await ask()
+      expect(pid).toBeGreaterThan(0)
+
+      mkdirSync(projectMemoryDir(run.projectId), { recursive: true })
+      writeFileSync(join(projectMemoryDir(run.projectId), 'MEMORY.md'), '- learned between turns\n')
+      expect((await ask()).pid).toBe(pid)
+
+      mkdirSync(join(sessionCheckoutDir(run.sessionId), '.opencode/skills/deploy'), { recursive: true })
+      writeFileSync(join(sessionCheckoutDir(run.sessionId), '.opencode/skills/deploy/SKILL.md'), '---\ndescription: Deploy\n---\nDeploy steps\n')
+      expect((await ask('claude-opus-4-6')).pid).toBe(pid)
+
+      replaceAgentConfig([['AGENTS.md', Buffer.from('# Changed rules\n')]])
+      const changed = await ask()
+      expect(changed.pid).toBe(pid)
+      expect(changed.rules).toContain('# Changed rules')
+
+      replaceAgentConfig([['AGENTS.md', Buffer.from('# RELOAD_FAILS\n')]])
+      const restarted = await ask()
+      expect(restarted.pid).not.toBe(pid)
+      expect(restarted.rules).toContain('# RELOAD_FAILS')
 
       // A workflow run carries a KNECHT_RUN process tag, so it rotates instead of borrowing an untagged follow-up server.
       const nextRun = await runAi({ prompt: 'SERVER_PID' }, getProject(run.projectId)!, { sessionId: run.sessionId })
       const wfTurn = db.select().from(schema.followups).where(eq(schema.followups.runId, nextRun.run.id)).get()!
-      const wfPid = itemsOf(wfTurn.id).find(i => i.type === 'message')?.text
-      expect(wfPid).not.toBe(pid3)
+      expect(itemsOf(wfTurn.id).find(i => i.type === 'message')?.text).not.toBe(`pid: ${restarted.pid}`)
     }
     finally {
       replaceAgentConfig([])
@@ -423,9 +422,9 @@ describe('follow-ups over opencode serve', () => {
   it.each([
     { ends: 'success', last: 'SERVER_PID' },
     { ends: 'failed', last: 'PROVIDER_ERROR_BODY' },
-  ])('shares one agent between the steps of a run and ends it with the run ($ends)', async ({ ends, last }) => {
+  ])('shares one agent between the steps of a run, also one with a fresh context, and ends it with the run ($ends)', async ({ ends, last }) => {
     const project = makeProject()
-    const run = makeRun(project, ['SERVER_PID', 'SERVER_PID', last].map((prompt, i) => ({ type: 'ai' as const, id: `step${i}`, prompt })))
+    const run = makeRun(project, ['SERVER_PID', 'SERVER_PID', last].map((prompt, i) => ({ type: 'ai' as const, id: `step${i}`, prompt, freshContext: i === 1 })))
     await startRun(run.id, project)
     expect(getRun(run.id).status).toBe(ends)
     const [first, second] = getSteps(run.id).slice(0, 2).map(step => Number(String((step.outputs as { text: string }).text).replace('pid: ', '')))

@@ -1,5 +1,4 @@
-import type { SandboxProcess } from '#server/daemon/sandbox-process'
-import { acquireOpencodeServer, type OpencodeServerHandle } from '#server/daemon/opencode-server'
+import type { OpencodeServerHandle } from '#server/daemon/opencode-server'
 import {
   ContextUsageResponseSchema,
   extractMessageText,
@@ -62,7 +61,7 @@ export interface TranscriptSink {
   end: () => void
 }
 
-export type OpenAgentOptions = {
+export interface OpenAgentOptions {
   cwd: string
   sink: TranscriptSink
   signal: AbortSignal
@@ -70,17 +69,8 @@ export type OpenAgentOptions = {
   sessionId?: string | null
   /** Provider-qualified model the turn must run on; a resumed session otherwise keeps its last one. */
   model?: string | null
-} & ({
   server: OpencodeServerHandle
-  process?: undefined
-  password?: undefined
-  host?: undefined
-} | {
-  server?: undefined
-  process: SandboxProcess
-  password: string
-  host?: string
-})
+}
 
 const CANCEL_GRACE_MS = 10_000
 const BACKGROUND_RESUME_GRACE_MS = 3_000
@@ -106,22 +96,13 @@ const KIND_LABEL: Record<NonNullable<TranscriptItem['kind']>, string> = {
 
 // One opencode serve session; HTTP commands drive turns and SSE streams the transcript through the pure Turn reducer.
 export async function openAgent(opts: OpenAgentOptions): Promise<AgentSession> {
-  const { sink } = opts
-  const ownedServer = !opts.server
-  const server = opts.server ?? await acquireOpencodeServer({
-    fingerprint: 'unpooled',
-    spawn: () => opts.process,
-    password: opts.password,
-    host: opts.host ?? '127.0.0.1',
-    cwd: opts.cwd,
-    idleTtlMs: 0,
-  })
+  const { sink, server } = opts
   let activeTurn: RunningTurn | null = null
   let serverUnhealthy = false
 
   const close = async () => {
     server.setEventListener(null)
-    if (ownedServer || serverUnhealthy) {
+    if (serverUnhealthy) {
       await server.destroy()
       server.release()
     }
