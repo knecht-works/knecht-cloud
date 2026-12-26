@@ -10,9 +10,15 @@ interface TimelineSource {
   origin: 'workflow' | 'followup'
   status: 'running' | 'success' | 'failed' | 'cancelled'
   params: Record<string, unknown> | null
+  finishedAt: string | number | Date | null
 }
 
-export function runLogTimeline<S extends TimelineSource>(rows: S[], runStatus: RunStatus | undefined) {
+interface TimelineRun {
+  status: RunStatus
+  finishedAt: string | number | Date | null
+}
+
+export function runLogTimeline<S extends TimelineSource>(rows: S[], run: TimelineRun | null | undefined) {
   const byStepId = new Map(rows.map(r => [r.stepId, r]))
   const depthOf = (row: S) => {
     let depth = 0
@@ -31,11 +37,13 @@ export function runLogTimeline<S extends TimelineSource>(rows: S[], runStatus: R
       }
     }
     // The cancel route flips the run first; the step row follows once the action notices the abort.
-    const status = s.status === 'running' && runStatus === 'cancelled' ? 'cancelled' : s.status
+    const windingDown = s.status === 'running' && run?.status === 'cancelled'
+    const status = windingDown ? 'cancelled' : s.status
     const followupTurn = s.origin === 'followup' && s.type === 'ai'
     return {
       ...s,
       status,
+      finishedAt: windingDown ? run.finishedAt : s.finishedAt,
       depth: depthOf(s),
       icon: followupTurn ? 'i-lucide-message-circle-reply' : (meta?.icon ?? def?.icon ?? 'i-lucide-square'),
       label: followupTurn ? 'Follow-up' : (meta?.label ?? def?.label ?? s.type),
