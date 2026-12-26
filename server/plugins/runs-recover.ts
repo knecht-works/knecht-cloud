@@ -1,17 +1,14 @@
-import { handBackObject } from '#server/integrations/assignee'
-import { clearPendingDiagnoses, failInterruptedRuns } from '#server/stores/runs'
+import { recoverFollowups } from '#server/daemon/followups'
+import { recoverRuns } from '#server/daemon/runner'
+import { clearPendingDiagnoses } from '#server/stores/runs'
 import { failInterruptedSteps } from '#server/stores/run-steps'
-import { failInterruptedFollowups } from '#server/stores/followups'
 import { defineNitroPlugin } from 'nitropack/runtime'
 
+const INTERRUPTED = 'Interrupted by a daemon restart'
+
 export default defineNitroPlugin(() => {
-  const runs = failInterruptedRuns('\n✗ Interrupted by a daemon restart\n')
-
-  failInterruptedSteps('Interrupted by a daemon restart')
-
-  const turns = failInterruptedFollowups('Interrupted by a daemon restart')
-
+  failInterruptedSteps(INTERRUPTED)
   clearPendingDiagnoses()
-
-  for (const runId of [...runs.map(r => r.id), ...turns.map(f => f.runId)]) void handBackObject(runId)
+  recoverRuns(INTERRUPTED)
+  recoverFollowups(INTERRUPTED)
 })

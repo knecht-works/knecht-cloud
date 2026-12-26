@@ -22,7 +22,7 @@ import { sessionSandbox, stopRunProcesses } from '#server/daemon/session-sandbox
 import { getProject } from '#server/stores/projects'
 import { getWorkflowRow } from '#server/stores/workflows'
 import { getSessionRow, updateSession, sessionBase, touchSessionPreview } from '#server/stores/sessions'
-import { appendRunLog, claimQueuedRun, failQueuedRun, finishRunningRun, getRun, runLogBytes, updateRun } from '#server/stores/runs'
+import { appendRunLog, claimQueuedRun, failInterruptedRuns, failQueuedRun, finishRunningRun, getRun, runLogBytes, updateRun } from '#server/stores/runs'
 import { diagnoseRunFailure } from '#server/daemon/failure-diagnosis'
 import { stepTimeout } from '#server/daemon/step-timeout'
 import { listTopLevelWorkflowSteps, listWorkflowStepOutputs, createRunStep, resumePoint, updateRunStep, replaceWorkflowStepsFrom, type NewRunStep } from '#server/stores/run-steps'
@@ -93,7 +93,7 @@ async function recordAttemptEnd(run: Pick<Run, 'id' | 'sessionId'>): Promise<voi
   updateRun(run.id, { endSha: await checkoutHead(sessionCheckoutDir(run.sessionId)) })
 }
 
-// What the end of a workflow run sets off, whoever ended it: its executor, or a cancel while it was queued.
+// What the end of a workflow run sets off, whoever ended it: its executor, a cancel while it was queued, or a restart.
 export async function endRun(runId: number, diagnosed?: Promise<void>): Promise<void> {
   const run = getRun(runId)
   const session = run && getSessionRow(run.sessionId)
@@ -113,6 +113,14 @@ async function stopEnvAfter(run: Run, diagnosed: Promise<void> | undefined): Pro
   if (!session) return
   if (run.status === 'failed') stopUnattendedEnv(session)
   stopEnvIfDone(session.id)
+}
+
+// Not diagnosed: the cause is known.
+export function recoverRuns(error: string): void {
+  for (const run of failInterruptedRuns(`\n✗ ${error}\n`)) {
+    recordAttemptEnd(run).then(() => endRun(run.id))
+      .catch(e => console.error(`[runner] ending the interrupted run ${run.id} failed:`, e))
+  }
 }
 
 function isUnattended(run: Run): boolean {
