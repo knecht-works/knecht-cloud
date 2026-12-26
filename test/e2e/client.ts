@@ -37,13 +37,14 @@ export interface PreviewResponse {
   body: string
   location?: string
   setCookie: string[]
+  contentType: string
 }
 
 // Preview hosts are wildcard subdomains a CI runner cannot resolve, so the preview origin
 // travels in the Host header. node:http because fetch controls the Host header.
 export function previewFetch(
   sessionId: number,
-  opts: { label?: string, path?: string, cookie?: string, accept?: string, json?: unknown } = {},
+  opts: { label?: string, host?: string, path?: string, cookie?: string, accept?: string, json?: unknown } = {},
 ): Promise<PreviewResponse> {
   const base = new URL(BASE_URL)
   const https = base.protocol === 'https:'
@@ -56,7 +57,7 @@ export function previewFetch(
         method: body === null ? 'GET' : 'POST',
         path: opts.path ?? '/',
         headers: {
-          host: previewHostname(sessionId, base.host, opts.label),
+          host: opts.host ?? previewHostname(sessionId, base.host, opts.label),
           accept: opts.accept ?? 'text/html',
           ...(opts.cookie ? { cookie: opts.cookie } : {}),
           ...(body === null ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }),
@@ -72,6 +73,7 @@ export function previewFetch(
           body: Buffer.concat(chunks).toString(),
           location: res.headers.location,
           setCookie: res.headers['set-cookie'] ?? [],
+          contentType: res.headers['content-type'] ?? '',
         }))
       },
     )
