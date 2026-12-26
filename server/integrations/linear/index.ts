@@ -146,7 +146,8 @@ export const linear: Integration = {
   id: 'linear',
   name: 'Linear',
 
-  isConfigured: () => !!linearCredentials()?.webhookSecret,
+  isConnected: () => !!linearCredentials(),
+  receivesEvents: () => !!linearCredentials()?.webhookSecret,
 
   trigger: {
     form: linearTriggerForm,

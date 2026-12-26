@@ -15,7 +15,7 @@ import { dataDir } from '#server/utils/storage'
 
 // No session gate: the integration authenticates the delivery with its signature over the raw body.
 export async function handleWebhook(integration: Integration, event: H3Event) {
-  if (!integration.isConfigured()) {
+  if (!integration.receivesEvents()) {
     throw createError({ statusCode: 404, statusMessage: `${integration.id} webhook not configured` })
   }
 

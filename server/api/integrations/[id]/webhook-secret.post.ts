@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
   if (connection.form.webhook.secret !== 'pasted') {
     throw createError({ statusCode: 404, statusMessage: `${integration.name} uses the secret Knecht generates` })
   }
-  if (!connection.store.status().configured) {
+  if (!connection.store.status().connected) {
     throw createError({ statusCode: 400, statusMessage: `${integration.name} is not connected` })
   }
   const result = bodySchema.safeParse(await readBody(event))

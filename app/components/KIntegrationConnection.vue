@@ -41,14 +41,27 @@ const fieldErrors = ref<Record<string, string>>({})
 async function submit() {
   const next = normalizeConnection(props.form, values)
   // An empty secret on a connected integration keeps the stored one.
-  const keepsStored = (key: string) => !!connection.value?.configured && secretKeys.value.includes(key) && !next[key]
+  const keepsStored = (key: string) => !!connection.value?.connected && secretKeys.value.includes(key) && !next[key]
   const issues = Object.fromEntries(Object.entries(connectionIssues(props.form, next)).filter(([key]) => !keepsStored(key)))
   fieldErrors.value = issues
   if (Object.keys(issues).length) return
   if (await connect(next)) load()
 }
 
-const showActions = computed(() => props.editable && !!connection.value && (!connection.value.configured || dirty.value))
+const showActions = computed(() => props.editable && !!connection.value && (!connection.value.connected || dirty.value))
+
+const state = computed(() => {
+  const c = connection.value
+  if (!c?.connected) return 'off'
+  return c.webhookSecret ? 'ok' : 'noEvents'
+})
+const STATE_CLASS = { off: 'text-dimmed', ok: 'text-primary', noEvents: 'text-(--status-orange)' } as const
+const stateText = computed(() => {
+  if (!connection.value) return 'Checking…'
+  if (state.value === 'off') return 'Not connected'
+  const connected = `Connected as ${connection.value.accountName}`
+  return state.value === 'ok' ? connected : `${connected}, webhook secret missing`
+})
 
 const confirmingDisconnect = ref(false)
 async function confirmDisconnect() {
@@ -69,12 +82,12 @@ const setupUrl = computed(() => props.form.webhook.setupUrl.replace(/\{(\w+)\}/g
     <template #action>
       <span
         class="text-xs"
-        :class="connection?.configured ? 'text-primary' : 'text-dimmed'"
+        :class="STATE_CLASS[state]"
       >
-        {{ connection ? (connection.configured ? `Connected as ${connection.accountName}` : 'Not connected') : 'Checking…' }}
+        {{ stateText }}
       </span>
       <UDropdownMenu
-        v-if="editable && connection?.configured"
+        v-if="editable && connection?.connected"
         :items="[{ label: 'Disconnect', icon: 'i-lucide-unplug', color: 'error', onSelect: () => { confirmingDisconnect = true } }]"
         :content="{ align: 'end' }"
       >
@@ -135,7 +148,7 @@ const setupUrl = computed(() => props.form.webhook.setupUrl.replace(/\{(\w+)\}/g
         <UButton
           type="submit"
           color="primary"
-          :label="connection?.configured ? 'Save' : 'Connect'"
+          :label="connection?.connected ? 'Save' : 'Connect'"
           :loading="connecting"
         />
       </div>
@@ -149,7 +162,7 @@ const setupUrl = computed(() => props.form.webhook.setupUrl.replace(/\{(\w+)\}/g
     </p>
 
     <KWebhookStatus
-      v-if="connection?.configured"
+      v-if="connection?.connected"
       :name="name"
       :connection="connection"
       :setup-url="setupUrl"
@@ -165,7 +178,7 @@ const setupUrl = computed(() => props.form.webhook.setupUrl.replace(/\{(\w+)\}/g
     </KWebhookStatus>
 
     <p
-      v-if="connection?.configured && !connection.accountId"
+      v-if="connection?.connected && !connection.accountId"
       class="mt-4 text-sm text-error"
     >
       Reconnect once so mentions and "assigned to Knecht" triggers know the account.

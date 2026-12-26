@@ -29,6 +29,7 @@ vi.mock('#server/integrations/plane/api', async importOriginal => ({
 vi.mock('#server/integrations/linear/api', async importOriginal => ({
   ...await importOriginal<typeof import('#server/integrations/linear/api')>(),
   linearMyself: myself,
+  listLinearLabels: async (key: string) => [{ id: '1', name: `${key} bug` }],
 }))
 
 const { INTEGRATIONS } = await import('#server/integrations')
@@ -37,11 +38,15 @@ const routes = {
   post: (await import('#server/api/integrations/[id]/connection.post')).default,
   delete: (await import('#server/api/integrations/[id]/connection.delete')).default,
   secret: (await import('#server/api/integrations/[id]/webhook-secret.post')).default,
+  list: (await import('#server/api/integrations/index.get')).default,
   options: (await import('#server/api/integrations/[id]/options/[name].get')).default,
 }
 
 const call = (handler: keyof typeof routes, id: string, opts: RouteCall = {}) =>
   callRoute(routes[handler], { route: '/:id', path: `/${id}`, ...opts })
+
+const listed = async (id: string) =>
+  ((await callRoute(routes.list, { method: 'GET' })).json as { id: string }[]).find(i => i.id === id)
 
 // A value every field type accepts, so the suite needs no per-integration input.
 const VALID: Record<string, string> = { url: 'https://acme.example.test/', email: 'knecht@acme.test', text: 'acme', secret: 'token-1234567890abcdef' }
@@ -53,7 +58,7 @@ describe.each(INTEGRATIONS.filter(i => i.connection).map(i => [i.id, i] as const
 
   it('starts unconnected', async () => {
     const res = await call('get', id, { method: 'GET' })
-    expect(res.json).toMatchObject({ configured: false, values: {}, previews: {}, webhookUrl: null, webhookSecret: null })
+    expect(res.json).toMatchObject({ connected: false, values: {}, previews: {}, webhookUrl: null, webhookSecret: null })
   })
 
   it('names the first field that is missing or malformed', async () => {
@@ -61,7 +66,7 @@ describe.each(INTEGRATIONS.filter(i => i.connection).map(i => [i.id, i] as const
     expect((await call('post', id, { body: { ...body, [first!.key]: '' } })).json).toMatchObject({ statusCode: 400, statusMessage: first!.required })
     const formatted = form.fields.find(f => f.invalid)!
     expect((await call('post', id, { body: { ...body, [formatted.key]: 'not valid!' } })).json).toMatchObject({ statusCode: 400, statusMessage: formatted.invalid })
-    expect((await call('get', id, { method: 'GET' })).json).toMatchObject({ configured: false })
+    expect((await call('get', id, { method: 'GET' })).json).toMatchObject({ connected: false })
   })
 
   it('reports a connection the tool rejects and stores nothing', async () => {
@@ -69,16 +74,18 @@ describe.each(INTEGRATIONS.filter(i => i.connection).map(i => [i.id, i] as const
     const res = await call('post', id, { body })
     vendor.rejects = false
     expect(res.json).toMatchObject({ statusCode: 400, statusMessage: form.rejected })
-    expect((await call('get', id, { method: 'GET' })).json).toMatchObject({ configured: false })
+    expect((await call('get', id, { method: 'GET' })).json).toMatchObject({ connected: false })
   })
 
   it('connects, shows secrets only as previews and keeps the webhook secret across a reconnect', async () => {
     const connected = (await call('post', id, { body })).json as { values: Record<string, string>, previews: Record<string, string>, webhookSecret: string | null }
-    expect(connected).toMatchObject({ configured: true, accountName: 'Knecht', accountId: 'acc-1', webhookUrl: expect.stringMatching(new RegExp(`/api/${id}/webhook$`)) })
+    expect(connected).toMatchObject({ connected: true, accountName: 'Knecht', accountId: 'acc-1', webhookUrl: expect.stringMatching(new RegExp(`/api/${id}/webhook$`)) })
     expect(Object.keys(connected.values).sort()).toEqual(form.fields.filter(f => f.type !== 'secret').map(f => f.key).sort())
     expect(Object.values(connected.values)).not.toContain('https://acme.example.test/')
     for (const key of secrets) expect(connected.previews[key]).not.toBe(body[key])
-    expect(integration.isConfigured()).toBe(form.webhook.secret === 'minted')
+    // Credentials are enough to call the tool; its events need the webhook secret too.
+    expect(integration.isConnected()).toBe(true)
+    expect(await listed(id)).toMatchObject({ connected: true, receivesEvents: form.webhook.secret === 'minted' })
 
     if (form.webhook.secret === 'pasted') {
       expect(connected.webhookSecret).toBeNull()
@@ -89,7 +96,7 @@ describe.each(INTEGRATIONS.filter(i => i.connection).map(i => [i.id, i] as const
       expect(connected.webhookSecret).toMatch(/^[0-9a-f]{64}$/)
       expect((await call('secret', id, { body: { webhookSecret: 'whsec' } })).status).toBe(404)
     }
-    expect(integration.isConfigured()).toBe(true)
+    expect(await listed(id)).toMatchObject({ connected: true, receivesEvents: true })
 
     const before = ((await call('get', id, { method: 'GET' })).json as { webhookSecret: string }).webhookSecret
     const again = (await call('post', id, { body })).json as { webhookSecret: string }
@@ -111,7 +118,7 @@ describe.each(INTEGRATIONS.filter(i => i.connection).map(i => [i.id, i] as const
     access.owner = false
     for (const res of await attempts()) expect(res.status).toBe(403)
     access.owner = true
-    expect((await call('get', id, { method: 'GET' })).json).toMatchObject({ configured: true })
+    expect((await call('get', id, { method: 'GET' })).json).toMatchObject({ connected: true })
   })
 
   it('shows members the webhook secret only as a preview', async () => {
@@ -125,8 +132,8 @@ describe.each(INTEGRATIONS.filter(i => i.connection).map(i => [i.id, i] as const
   })
 
   it('disconnects', async () => {
-    expect((await call('delete', id, { method: 'DELETE' })).json).toMatchObject({ configured: false, webhookSecret: null })
-    expect(integration.isConfigured()).toBe(false)
+    expect((await call('delete', id, { method: 'DELETE' })).json).toMatchObject({ connected: false, webhookSecret: null })
+    expect(await listed(id)).toMatchObject({ connected: false, receivesEvents: false })
   })
 })
 
@@ -149,5 +156,11 @@ describe('GET /api/integrations/:id/options/:name', () => {
     await call('post', 'jira', { body: { siteUrl: 'https://acme.atlassian.net', email: 'k@acme.test', apiToken: 't' } })
     expect((await options('jira', 'statuses')).status).toBe(400)
     expect((await options('jira', 'statuses', 'P')).json).toEqual(['P To Do', 'P Done'])
+  })
+
+  it('serves them to a connected tool whose webhook secret is still missing', async () => {
+    await call('post', 'linear', { body: { apiKey: 'lin_api_key' } })
+    expect(await listed('linear')).toMatchObject({ connected: true, receivesEvents: false })
+    expect((await options('linear', 'labels', 'ENG')).json).toEqual(['ENG bug'])
   })
 })

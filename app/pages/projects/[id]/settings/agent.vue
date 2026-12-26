@@ -67,7 +67,7 @@ async function setStarter(value: number | null) {
   }
 }
 const { data: integrations } = await useIntegrations()
-const configuredIntegrations = computed(() => integrations.value.filter(i => i.configured))
+const mentionIntegrations = computed(() => integrations.value.filter(i => i.receivesEvents))
 function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
   const { as, on } = integrationUi(i.id).mention
   const name = as ?? i.accountName
@@ -154,7 +154,7 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
       >
         <div class="flex flex-wrap items-center gap-1.5 @2xl:justify-end">
           <UTooltip
-            v-for="i in configuredIntegrations"
+            v-for="i in mentionIntegrations"
             :key="i.id"
             :text="mentionHint(i)"
           >
