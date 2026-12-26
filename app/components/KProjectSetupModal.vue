@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { liveTopics } from '#shared/utils/live-topics'
-import { runWorkspacePath } from '#shared/utils/routes'
+import { sessionWorkspacePath } from '#shared/utils/routes'
 import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
 import { DDEV_DATABASE_GROUPS, formatDatabase, projectDetectedEnv, resolveEnv, type DdevDatabase, type DetectedEnv } from '#shared/utils/env-spec'
 import { useToastError } from '~/composables/useToastError'
@@ -208,7 +208,7 @@ async function bootAndPreview() {
       body: { preview: true },
     })
     open.value = false
-    await navigateTo(runWorkspacePath(run.projectId, run.id))
+    await navigateTo(sessionWorkspacePath(run.projectId, run.sessionId))
   }
   catch (e) {
     booting.value = false

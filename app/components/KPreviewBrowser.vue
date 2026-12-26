@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { EnvTransition } from '#shared/utils/run'
+import type { EnvTransition } from '#shared/utils/session'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRequestURL } from '#imports'
 import { previewLabel, previewHostname, isWebUrl, parsePreviewHost } from '#shared/utils/preview-host'

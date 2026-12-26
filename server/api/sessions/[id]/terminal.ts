@@ -1,11 +1,9 @@
 import { openRunTerminal, type RunTerminal } from '#server/daemon/terminal'
 import { sessionMember } from '#server/utils/member-session'
 import { touchSessionPreview } from '#server/stores/sessions'
-import { actionFacts } from '#server/utils/session-actions'
-import { getRun } from '#server/stores/runs'
-import { defineWebSocketHandler } from 'h3'
+import { requireSessionAction } from '#server/utils/session-actions'
+import { defineWebSocketHandler, type H3Error } from 'h3'
 import { isPreviewHost } from '#shared/utils/preview-host'
-import { actionRefusal } from '#shared/utils/run'
 import { isForeignOrigin } from '#server/utils/origin'
 import { useNitroApp } from 'nitropack/runtime'
 
@@ -33,14 +31,14 @@ function bumpPreviewSeen(sessionId: number): void {
 // slow line, less makes output slower on a fast line with a long round trip.
 const MAX_UNSHOWN_BYTES = 2 * 1024 * 1024
 
-function parseTerminalUrl(url: string): { runId: number, service: string, cols: number, rows: number, acks: boolean } | null {
+function parseTerminalUrl(url: string): { sessionId: number, service: string, cols: number, rows: number, acks: boolean } | null {
   const parsed = new URL(url, 'http://localhost')
-  const match = /^\/api\/runs\/(\d+)\/terminal$/.exec(parsed.pathname)
+  const match = /^\/api\/sessions\/(\d+)\/terminal$/.exec(parsed.pathname)
   if (!match) return null
   const service = parsed.searchParams.get('service') ?? 'web'
   if (!/^[a-z0-9-]+$/i.test(service)) return null
   return {
-    runId: Number(match[1]),
+    sessionId: Number(match[1]),
     service,
     cols: Math.max(2, Number(parsed.searchParams.get('cols')) || 80),
     rows: Math.max(2, Number(parsed.searchParams.get('rows')) || 24),
@@ -63,30 +61,27 @@ export default defineWebSocketHandler({
     if (!target) {
       throw new Response('Bad terminal target', { status: 400 })
     }
-    const run = getRun(target.runId)
-    if (!run) {
-      throw new Response('Run not found', { status: 404 })
+    try {
+      requireSessionAction(target.sessionId, 'terminal')
     }
-    const refusal = actionRefusal('terminal', actionFacts(run))
-    if (refusal) {
-      throw new Response(refusal, { status: 409 })
+    catch (e) {
+      const { statusCode = 500, statusMessage } = e as Partial<H3Error>
+      throw new Response(statusMessage, { status: statusCode })
     }
   },
 
   async open(peer) {
     const target = parseTerminalUrl(peer.request?.url ?? '')
     if (!target) return peer.close(1008, 'Bad terminal target')
-    const anchor = getRun(target.runId)
-    if (!anchor) return peer.close(1008, 'Bad terminal target')
     try {
-      const terminal = await openRunTerminal(anchor.sessionId, target.service, target)
+      const terminal = await openRunTerminal(target.sessionId, target.service, target)
       // close() ran before this terminal existed: discard it, or the
       // container-side shell leaks forever.
       if (closedEarly.delete(peer.id)) {
         void terminal.close()
         return
       }
-      const entry = { terminal, sessionId: anchor.sessionId, unshown: 0 }
+      const entry = { terminal, sessionId: target.sessionId, unshown: 0 }
       terminals.set(peer.id, entry)
       terminal.stream.on('data', (chunk: Buffer) => {
         peer.send(chunk)
@@ -95,7 +90,7 @@ export default defineWebSocketHandler({
       })
       terminal.stream.on('close', () => peer.close(1000, 'Session ended'))
       terminal.stream.on('error', () => peer.close(1011, 'Session error'))
-      bumpPreviewSeen(anchor.sessionId)
+      bumpPreviewSeen(target.sessionId)
     }
     catch {
       closedEarly.delete(peer.id)

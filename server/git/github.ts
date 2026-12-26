@@ -15,7 +15,6 @@ export const githubProvider: GitProvider = {
   },
 
   repoUrl: repo => `https://github.com/${repo.fullName}`,
-  branchUrl: (repo, branch) => `https://github.com/${repo.fullName}/tree/${branch}`,
   async listRepos() {
     return (await listAppRepositories())
       .sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''))

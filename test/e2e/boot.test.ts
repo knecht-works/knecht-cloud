@@ -161,8 +161,6 @@ interface RunRow {
   id: number
   sessionId: number
   status: 'queued' | 'running' | 'success' | 'failed' | 'cancelled'
-  envState: string
-  previewHosts: string[] | null
   log: string | null
 }
 
@@ -270,11 +268,12 @@ for (const fixture of selected) {
       if (finished.status !== 'success') {
         throw new Error(`Run ${run.id} finished '${finished.status}'. Log:\n${(finished.log ?? '').slice(-4000)}`)
       }
-      expect(finished.envState).toBe('up')
-      if (fixture.primaryHost) expect(finished.previewHosts).toContain(fixture.primaryHost)
-      else expect(finished.previewHosts).toEqual([])
+      const session = await expectJson<{ envState: string, previewHosts: string[] }>(await client.fetch(`/api/sessions/${sessionId}`))
+      expect(session.envState).toBe('up')
+      if (fixture.primaryHost) expect(session.previewHosts).toContain(fixture.primaryHost)
+      else expect(session.previewHosts).toEqual([])
       for (const host of fixture.extraHosts ?? []) {
-        expect(finished.previewHosts).toContain(host)
+        expect(session.previewHosts).toContain(host)
       }
 
       const primary = await previewFetch(run.sessionId, { cookie: client.cookie })
@@ -315,10 +314,10 @@ for (const fixture of selected) {
     })
 
     it('ends what a closed terminal left running, except what was detached', async () => {
-      const { services } = await expectJson<{ services: string[] }>(await client.fetch(`/api/runs/${runId}/ssh`))
+      const { services } = await expectJson<{ services: string[] }>(await client.fetch(`/api/sessions/${sessionId}/ssh`))
       for (const service of services.filter(s => s === 'web' || s === 'db')) {
-        const watcher = await openTerminal(client, runId!, service)
-        const left = await openTerminal(client, runId!, service)
+        const watcher = await openTerminal(client, sessionId!, service)
+        const left = await openTerminal(client, sessionId!, service)
         left.type('nohup sleep 4001 & sleep 4002 & sleep 4003')
         const running = async () => {
           const seen = watcher.output().length

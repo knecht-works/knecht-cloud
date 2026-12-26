@@ -6,7 +6,8 @@ import { linkAgentImages } from '#shared/utils/agent-images'
 import { sessionWorkspacePath } from '#shared/utils/routes'
 import { getSessionRow, findBranchSession, createSession, requireSession, sessionHasActiveWork, updateSession } from '#server/stores/sessions'
 import { findObjectRow, getObjectRow, insertObjectRow, listSessionObjectRows, updateObjectRow } from '#server/stores/session-objects'
-import { latestSessionPrUrl, sessionChanged } from '#server/stores/runs'
+import { latestSessionPrUrl } from '#server/stores/runs'
+import { sessionChanged } from '#server/utils/live'
 import { stopEnv } from '#server/daemon/envs'
 
 export interface SessionObject {

@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path'
 import { execa } from 'execa'
 import ignore from 'ignore'
-import type { NewSession, Project } from '#server/db/schema'
-import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
+import type { NewSession, Project, Session } from '#server/db/schema'
+import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/session'
 import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
 import { partialArchive, removePartialArchives, removeTree, replaceFile, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
@@ -18,7 +18,7 @@ import { getProject } from '#server/stores/projects'
 import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, sessionHasActiveWork, sessionHasRunningWork, updateSession, touchSessionPreview } from '#server/stores/sessions'
 import { listSessionRunIds } from '#server/stores/runs'
 import { archiveRunLogs } from '#server/utils/run-logs'
-import { lastSuccessfulSessionStep } from '#server/stores/run-steps'
+import { lastSuccessfulSessionStep, sessionsWithSuccessfulStep } from '#server/stores/run-steps'
 import { bootSlot, withBootSlot } from '#server/daemon/boot-gate'
 import { webContainerFailure } from '#server/daemon/web-container'
 import { abortOperation, asOperation, cancelOperation, envOperation, inMailbox, mailboxDrained, operationSignal, relabelOperation, showWaiting } from '#server/daemon/session-env'
@@ -417,7 +417,7 @@ async function revive(sessionId: number, log: ((text: string) => void) | undefin
   const session = getSessionRow(sessionId)
   if (!session || session.envState === 'down') throw new Error('The session has no checkout')
   if (session.envState === 'archived') return asOperation(sessionId, 'restoring', () => restoreFromArchive(sessionId, log ?? (() => {})))
-  if (bootLostPreview && previewLost(sessionId)) return rebootLostPreview(sessionId, log)
+  if (bootLostPreview && lostPreviews([session]).has(sessionId)) return rebootLostPreview(sessionId, log)
   if (session.envState === 'stopped') return asOperation(sessionId, 'rebooting', () => reboot(sessionId, log))
   await startSandbox(sessionId, session.tier, false, log)
   touchSessionPreview(sessionId)
@@ -461,8 +461,8 @@ export function applyEnvDefinition(sessionId: number, log: (text: string) => voi
 }
 
 // An expired archive resets the tier, so a later checkout comes back as a bare workspace.
-export function previewLost(sessionId: number): boolean {
-  return getSessionRow(sessionId)?.tier === 'code' && !!lastBootStep(sessionId)
+export function lostPreviews(sessions: Pick<Session, 'id' | 'tier'>[]): Set<number> {
+  return sessionsWithSuccessfulStep(sessions.filter(s => s.tier === 'code').map(s => s.id), 'ddev-start')
 }
 
 function rebootLostPreview(sessionId: number, log?: (text: string) => void): Promise<void> {

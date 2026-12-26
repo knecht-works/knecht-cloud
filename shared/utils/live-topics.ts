@@ -2,7 +2,7 @@ export const liveTopics = {
   projects: 'projects',
   project: (id: number) => `project:${id}`,
   runs: 'runs',
-  run: (id: number) => `run:${id}`,
+  session: (id: number) => `session:${id}`,
   workflows: 'workflows',
   triggers: 'triggers',
   integrations: 'integrations',

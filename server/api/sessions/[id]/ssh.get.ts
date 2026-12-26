@@ -3,22 +3,17 @@ import { sessionContainer } from '#server/daemon/session-sandbox'
 import { reviveEnv } from '#server/daemon/envs'
 import { getSettings } from '#server/utils/settings'
 import { defaultSshTarget, sshTerminalCommand } from '#server/utils/ssh'
-import { requireSession, touchSessionPreview } from '#server/stores/sessions'
-import { requireRun } from '#server/stores/runs'
-import { defineEventHandler, createError } from 'h3'
+import { requireSessionAction } from '#server/utils/session-actions'
+import { touchSessionPreview } from '#server/stores/sessions'
+import { defineEventHandler } from 'h3'
 import { requireIntParam } from '#server/utils/http'
 
 export default defineEventHandler(async (event) => {
-  const id = requireIntParam(event)
-  const run = requireRun(id)
-  const session = requireSession(run.sessionId)
-  if (session.envState === 'down' || session.envState === 'archived') {
-    throw createError({ statusCode: 409, statusMessage: 'The environment is not available' })
-  }
+  const { session } = requireSessionAction(requireIntParam(event), 'terminal')
 
-  if (session.envState === 'up') await reviveEnv(session.id)
+  await reviveEnv(session.id)
   const sshTarget = getSettings().sshTarget ?? defaultSshTarget()
-  const services = session.envState !== 'up' ? [] : session.tier === 'preview' ? await listRunServices(session.id) : ['web']
+  const services = session.tier === 'preview' ? await listRunServices(session.id) : ['web']
 
   let sshCommands: Record<string, string> | null = null
   if (sshTarget && services.length) {

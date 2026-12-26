@@ -25,17 +25,18 @@ vi.mock('#server/daemon/terminal', () => ({
   },
 }))
 
-const terminalRoute = (await import('#server/api/runs/[id]/terminal')).default
+const terminalRoute = (await import('#server/api/sessions/[id]/terminal')).default
 
 let server: Server
-let runId: number
+let sessionId: number
 const sockets: WebSocket[] = []
 
 beforeEach(async () => {
   const project = makeProject()
   const session = makeSession(project, { envState: 'up' })
-  runId = makeRun(project, [], { sessionId: session.id }).id
-  const app = createApp().use(createRouter().get('/api/runs/:id/terminal', terminalRoute))
+  makeRun(project, [], { sessionId: session.id })
+  sessionId = session.id
+  const app = createApp().use(createRouter().get('/api/sessions/:id/terminal', terminalRoute))
   server = createServer(toNodeListener(app))
   server.on('upgrade', wsAdapter(app.websocket as never).handleUpgrade)
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -46,7 +47,7 @@ afterEach(() => {
 })
 
 async function openTab(query = '') {
-  const socket = new WebSocket(`ws://127.0.0.1:${(server.address() as AddressInfo).port}/api/runs/${runId}/terminal?service=web${query}`, { headers: { cookie: (await signIn()).cookie } } as unknown as string[])
+  const socket = new WebSocket(`ws://127.0.0.1:${(server.address() as AddressInfo).port}/api/sessions/${sessionId}/terminal?service=web${query}`, { headers: { cookie: (await signIn()).cookie } } as unknown as string[])
   sockets.push(socket)
   socket.binaryType = 'arraybuffer'
   const hash = createHash('sha1')

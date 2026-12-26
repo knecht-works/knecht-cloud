@@ -2,7 +2,7 @@ import { publishStepsSchema } from '#server/workflows/schema'
 import { dispatchRuns } from '#server/daemon/dispatcher'
 import { stopRunProcesses } from '#server/daemon/session-sandbox'
 import { isRunExecuting } from '#server/daemon/runner'
-import { requireAction } from '#server/utils/session-actions'
+import { requireRunAction } from '#server/utils/session-actions'
 import { requireProject } from '#server/stores/projects'
 import { requireSession } from '#server/stores/sessions'
 import { requireWorkflowRow } from '#server/stores/workflows'
@@ -12,7 +12,7 @@ import { requireIntParam, zodBadRequest } from '#server/utils/http'
 
 export default defineEventHandler(async (event) => {
   // Checked first: a follow-up of this run carries the same tag, and its commands must survive a refusal.
-  const run = requireAction(requireIntParam(event), 'runAgain')
+  const run = requireRunAction(requireIntParam(event), 'runAgain')
   const workflow = requireWorkflowRow(run.workflowId!)
   const validated = publishStepsSchema.safeParse(workflow.draftSteps ?? workflow.steps)
   if (!validated.success) {
@@ -28,7 +28,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 409, statusMessage: 'The previous attempt is still stopping. Try again in a moment.' })
   }
   // Again after the await, so nothing can start between this check and createRun.
-  requireAction(run.id, 'runAgain')
+  requireRunAction(run.id, 'runAgain')
 
   const again = createRun({
     projectId: project.id,

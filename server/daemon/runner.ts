@@ -25,7 +25,7 @@ import { getSessionRow, updateSession, sessionBase, touchSessionPreview } from '
 import { appendRunLog, claimQueuedRun, failInterruptedRuns, failQueuedRun, finishRunningRun, getRun, runLogBytes, updateRun } from '#server/stores/runs'
 import { diagnoseRunFailure } from '#server/daemon/failure-diagnosis'
 import { stepTimeout } from '#server/daemon/step-timeout'
-import { listTopLevelWorkflowSteps, listWorkflowStepOutputs, createRunStep, resumePoint, updateRunStep, replaceWorkflowStepsFrom, type NewRunStep } from '#server/stores/run-steps'
+import { listWorkflowStepOutputs, createRunStep, resumePoint, runHasWorkflowSteps, updateRunStep, replaceWorkflowStepsFrom, type NewRunStep } from '#server/stores/run-steps'
 
 const MAX_OUTPUT_BYTES = 64 * 1024
 
@@ -89,7 +89,7 @@ function pinnedSteps(run: Run): Step[] | undefined {
 // Run again discards the attempt's commits only while the checkout still ends where the attempt left it.
 // An attempt without a step left nothing there.
 async function recordAttemptEnd(run: Pick<Run, 'id' | 'sessionId'>): Promise<void> {
-  if (!listTopLevelWorkflowSteps(run.id).length) return
+  if (!runHasWorkflowSteps(run.id)) return
   updateRun(run.id, { endSha: await checkoutHead(sessionCheckoutDir(run.sessionId)) })
 }
 

@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { liveTopics } from '#shared/utils/live-topics'
 import type { AgentItemView, FollowupView } from '#server/utils/transcript'
 
 export type LiveEvent
@@ -48,6 +49,12 @@ export function emitTopics(...topics: string[]): void {
     pendingTopics.clear()
     bus.emit('topics', batch)
   }, TOPIC_WINDOW_MS).unref()
+}
+
+// A run is only shown as part of its session, so its change is a change of that session.
+export function sessionChanged(...sessionIds: number[]): void {
+  if (!sessionIds.length) return
+  emitTopics(liveTopics.runs, ...sessionIds.map(liveTopics.session))
 }
 
 export function onTopics(handler: (topics: string[]) => void): () => void {

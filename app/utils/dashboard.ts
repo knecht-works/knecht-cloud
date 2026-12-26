@@ -1,5 +1,4 @@
 import type { Step } from '#shared/utils/workflow'
-import { isActiveStatus, type EnvState, type EnvTransition, type RunDiagnosis } from '#shared/utils/run'
 import { INTEGRATION_IDS, type IntegrationId, type ObjectKind } from '#shared/utils/integrations'
 import { FRAMEWORKS } from '#shared/utils/frameworks'
 import { INTEGRATION_UI, integrationUi, type SessionObjectMeta } from '~/utils/integrations'
@@ -34,35 +33,6 @@ export const RUN_STATUS_META: Record<RunStatus, RunStatusMeta> = {
   cancelled: { dot: 'neutral', text: 'var(--text-dimmed)', label: 'Cancelled' },
 }
 
-export const IDLE_STATUS_META: RunStatusMeta = {
-  dot: 'neutral',
-  text: 'var(--text-dimmed)',
-  label: 'No runs yet',
-}
-
-const ENV_LABEL: Partial<Record<EnvState, string>> = { stopped: 'Stopped', archived: 'Archived' }
-
-const TRANSITION_LABEL: Record<EnvTransition, string> = {
-  waiting: 'Waiting',
-  booting: 'Booting',
-  stopping: 'Stopping',
-  rebooting: 'Starting',
-  restoring: 'Restoring',
-  archiving: 'Archiving',
-  expiring: 'Expiring',
-}
-
-// A success only stays green while its environment is up to inspect.
-export function runStatusMeta(run: { status: RunStatus, envState: EnvState, envTransition?: EnvTransition | null } | null | undefined): RunStatusMeta {
-  if (!run) return IDLE_STATUS_META
-  const meta = RUN_STATUS_META[run.status]
-  if (run.envTransition && !isActiveStatus(run.status)) {
-    return { dot: 'orange', text: 'var(--status-orange)', label: TRANSITION_LABEL[run.envTransition] }
-  }
-  if (run.status !== 'success' || run.envState === 'up') return meta
-  return { dot: 'neutral', text: 'var(--text-dimmed)', label: ENV_LABEL[run.envState] ?? meta.label }
-}
-
 const WORKFLOW_STATUS_META: Partial<Record<RunStatus, RunStatusMeta>> = {
   success: RUN_STATUS_META.success,
   failed: RUN_STATUS_META.failed,
@@ -78,56 +48,11 @@ export function workflowStatusMeta(runs: { status: RunStatus }[]): RunStatusMeta
   return null
 }
 
-const SESSION_ENV_META: Record<EnvState, RunStatusMeta> = {
-  up: { dot: 'primary', text: 'var(--text-primary)', label: 'Up' },
-  stopped: { dot: 'neutral', text: 'var(--text-muted)', label: 'Stopped' },
-  archived: { dot: 'neutral', text: 'var(--text-muted)', label: 'Archived' },
-  down: { dot: 'neutral', text: 'var(--text-muted)', label: 'Idle' },
-}
-
-export interface ProjectRunSummary {
-  status: RunStatus
-  envState: EnvState
-  previewReady: boolean
-  envTransition?: EnvTransition | null
-  sessionStatus: 'open' | 'closed'
-  workflow: string
-  createdAt: string | number | Date | null
-}
-
-export interface SessionHeaderRun extends ProjectRunSummary {
-  title: string | null
-}
-
 export interface ProjectActivity {
   open: number
   live: number
   prs: number
   lastActivityAt?: string | Date | null
-}
-
-// The session's own state: what it is doing, else its environment. How its runs ended shows on the runs.
-export function sessionStatusMeta(runs: Omit<ProjectRunSummary, 'workflow' | 'createdAt'>[]): RunStatusMeta {
-  const live = runs.find(r => r.status === 'running') ?? runs.find(r => r.status === 'queued')
-  if (live) return RUN_STATUS_META[live.status]
-  const head = runs[0]
-  if (!head) return IDLE_STATUS_META
-  if (head.envTransition) return { dot: 'orange', text: 'var(--status-orange)', label: TRANSITION_LABEL[head.envTransition] }
-  if (head.envState === 'up' && head.previewReady) return { ...SESSION_ENV_META.up, label: 'Live' }
-  if (head.envState === 'down' && head.sessionStatus === 'closed') return { ...SESSION_ENV_META.down, label: 'Closed' }
-  return SESSION_ENV_META[head.envState]
-}
-
-const PROJECT_BADGE_ORDER = ['Running', 'Queued', ...Object.values(TRANSITION_LABEL), 'Live']
-
-// A project has no state of its own: a calm "Stopped" would read as the project being stopped, so only activity earns a badge.
-export function projectBadgeMeta(runs: (SessionRunRow & Omit<ProjectRunSummary, 'workflow' | 'createdAt'>)[]): RunStatusMeta | null {
-  const rank = (m: RunStatusMeta) => PROJECT_BADGE_ORDER.indexOf(m.label)
-  return groupRunsBySession(runs)
-    .filter(g => g.runs[0]!.sessionStatus !== 'closed')
-    .map(g => sessionStatusMeta(g.runs))
-    .filter(m => rank(m) >= 0)
-    .sort((a, b) => rank(a) - rank(b))[0] ?? null
 }
 
 interface TriggerSourceMeta {
@@ -166,102 +91,10 @@ export function projectIntegrations(repoProvider: IntegrationId, links?: Partial
   return [repoProvider, ...Object.keys(links ?? {}) as IntegrationId[]].map(integrationUi)
 }
 
-export type SessionObjectKind = ObjectKind
-
 const UNKNOWN_OBJECT: SessionObjectMeta = { icon: 'i-lucide-circle-dot', label: 'Object', color: 'var(--text-default)', prefix: '' }
 
-export function sessionObjectMeta(integration: IntegrationId, kind: SessionObjectKind): SessionObjectMeta {
+export function sessionObjectMeta(integration: IntegrationId, kind: ObjectKind): SessionObjectMeta {
   return INTEGRATION_UI[integration]?.objects[kind] ?? UNKNOWN_OBJECT
-}
-
-export interface SessionObject {
-  integration: IntegrationId
-  kind: SessionObjectKind
-  key: string
-  title: string | null
-  url: string | null
-  closed: boolean
-}
-
-interface SessionRunRow {
-  sessionId: number
-  objects: SessionObject[]
-}
-
-export interface SessionGroup<T> {
-  sessionId: number
-  objects: SessionObject[]
-  runs: T[]
-}
-
-export function groupRunsBySession<T extends SessionRunRow>(runs: T[]): SessionGroup<T>[] {
-  const bySession = new Map<number, T[]>()
-  for (const r of runs) {
-    const group = bySession.get(r.sessionId)
-    if (group) group.push(r)
-    else bySession.set(r.sessionId, [r])
-  }
-  return [...bySession.values()].map((groupRuns) => {
-    const head = groupRuns[0]!
-    return {
-      sessionId: head.sessionId,
-      objects: head.objects,
-      runs: groupRuns,
-    }
-  })
-}
-
-// A later run of the session, such as a started preview, has no title of its own.
-export function sessionTitle(g: SessionGroup<{ title: string | null, workflow: string }>): string {
-  const o = g.objects[0]
-  if (o) return o.title ?? `${sessionObjectMeta(o.integration, o.kind).prefix}${o.key}`
-  return g.runs.find(r => r.title)?.title ?? g.runs[0]!.workflow
-}
-
-export function sessionTicket(g: SessionGroup<unknown>): SessionObject | undefined {
-  return g.objects.find(o => o.kind !== 'pull_request')
-}
-
-export function sessionBranch(g: SessionGroup<{ branch: string | null }>): string | null {
-  return g.runs.find(r => r.branch)?.branch ?? null
-}
-
-export function sessionPr(g: SessionGroup<{ prUrl: string | null }>): { label: string, url: string, closed: boolean } | null {
-  const o = g.objects.find(o => o.kind === 'pull_request' && o.url)
-  if (o) return { label: `PR ${sessionObjectMeta(o.integration, o.kind).prefix}${o.key}`, url: o.url!, closed: o.closed }
-  const url = g.runs.find(r => r.prUrl)?.prUrl
-  return url ? { label: 'PR', url, closed: false } : null
-}
-
-interface SessionStatusRun {
-  status: RunStatus
-  workflow: string
-  envState: EnvState
-  envTransition?: EnvTransition | null
-  hasEnv: boolean
-  hasPreviewTarget: boolean
-  failureDiagnosis: RunDiagnosis | null
-  failedStep: string | null
-}
-
-export function sessionStatusLine(r: SessionStatusRun | null | undefined): string {
-  if (!r) return 'No runs yet. Start a workflow to boot this project.'
-  if (r.envTransition === 'waiting') return 'The server is at its limit. This preview starts as soon as there is room for it.'
-  if (r.status === 'queued') return `${r.workflow} is queued and starts once the runs ahead of it finish.`
-  if (r.status === 'running') return `Working on ${r.workflow} right now.`
-  if (r.status === 'failed') {
-    if (r.failureDiagnosis?.state === 'pending') return 'Knecht is looking into why the last run failed.'
-    return r.failureDiagnosis?.summary ?? (r.failedStep ? `The last run failed at ${r.failedStep}` : 'The last run failed. Its log shows why.')
-  }
-  if (!r.hasEnv) return 'This session has code only. Start a preview to boot the project.'
-  if (r.envTransition === 'stopping') return 'The environment is shutting down.'
-  if (r.envTransition === 'rebooting') return 'The environment is starting. The preview is back in a moment.'
-  if (r.envTransition === 'restoring') return 'The environment is being restored from its archive. This takes a few minutes.'
-  if (r.envTransition === 'archiving') return 'The environment is being archived.'
-  if (r.envState === 'up') return r.hasPreviewTarget ? 'The preview is live and ready to inspect.' : 'The environment is up. Open the terminal or the IDE to work in it.'
-  if (r.envState === 'stopped') return 'The environment is stopped. Start it or send a follow-up to work in it again.'
-  if (r.envState === 'archived') return 'The environment is archived. Start it or send a follow-up to work in it again.'
-  return 'The environment is gone. Run the workflow again for a fresh one.'
 }
 
 interface FrameworkMeta {

@@ -6,6 +6,12 @@ import { getRun, readRunLog } from '#server/stores/runs'
 
 export type NewRunStep = typeof schema.runSteps.$inferInsert
 
+function stepsChanged(...runIds: number[]): void {
+  if (!runIds.length) return
+  const sessions = db.selectDistinct({ id: schema.runs.sessionId }).from(schema.runs).where(inArray(schema.runs.id, runIds)).all()
+  emitTopics(...sessions.map(s => liveTopics.session(s.id)))
+}
+
 export function listRunSteps(runId: number) {
   return db
     .select({
@@ -32,12 +38,12 @@ export function listRunSteps(runId: number) {
 }
 
 // Follow-up rows appended after the run finished are not part of the workflow's steps.
-export function listTopLevelWorkflowSteps(runId: number) {
+function listTopLevelSteps(runIds: number[]) {
   return db
-    .select({ id: schema.runSteps.id, stepIndex: schema.runSteps.stepIndex, status: schema.runSteps.status })
+    .select({ id: schema.runSteps.id, runId: schema.runSteps.runId, stepIndex: schema.runSteps.stepIndex, status: schema.runSteps.status })
     .from(schema.runSteps)
     .where(and(
-      eq(schema.runSteps.runId, runId),
+      inArray(schema.runSteps.runId, runIds),
       isNull(schema.runSteps.parentStepId),
       eq(schema.runSteps.origin, 'workflow'),
       eq(schema.runSteps.replacedByRetry, false),
@@ -46,13 +52,28 @@ export function listTopLevelWorkflowSteps(runId: number) {
     .all()
 }
 
-// Where a retry continues.
-export function resumePoint(runId: number): { fromIndex: number, tailRowId: number | null } {
-  const top = listTopLevelWorkflowSteps(runId)
-  const last = top.at(-1)
-  if (!last) return { fromIndex: 0, tailRowId: null }
-  if (last.status === 'success') return { fromIndex: last.stepIndex + 1, tailRowId: null }
-  return { fromIndex: last.stepIndex, tailRowId: last.id }
+export function runHasWorkflowSteps(runId: number): boolean {
+  return listTopLevelSteps([runId]).length > 0
+}
+
+export interface ResumePoint {
+  fromIndex: number
+  tailRowId: number | null
+}
+
+// Where a retry continues, by run.
+export function resumePoints(runIds: number[]): Map<number, ResumePoint> {
+  const last = new Map(listTopLevelSteps(runIds).map(s => [s.runId, s]))
+  const after = (step: ReturnType<typeof last.get>): ResumePoint => {
+    if (!step) return { fromIndex: 0, tailRowId: null }
+    if (step.status === 'success') return { fromIndex: step.stepIndex + 1, tailRowId: null }
+    return { fromIndex: step.stepIndex, tailRowId: step.id }
+  }
+  return new Map(runIds.map(id => [id, after(last.get(id))]))
+}
+
+export function resumePoint(runId: number): ResumePoint {
+  return resumePoints([runId]).get(runId)!
 }
 
 export function listWorkflowStepOutputs(runId: number) {
@@ -89,6 +110,21 @@ export function lastSuccessfulSessionStep(sessionId: number, type: string): { pa
     .get()
 }
 
+export function sessionsWithSuccessfulStep(sessionIds: number[], type: string): Set<number> {
+  return new Set(db
+    .selectDistinct({ id: schema.runs.sessionId })
+    .from(schema.runSteps)
+    .innerJoin(schema.runs, eq(schema.runSteps.runId, schema.runs.id))
+    .where(and(
+      inArray(schema.runs.sessionId, sessionIds),
+      eq(schema.runSteps.type, type),
+      eq(schema.runSteps.status, 'success'),
+      eq(schema.runSteps.replacedByRetry, false),
+    ))
+    .all()
+    .map(s => s.id))
+}
+
 export function latestSessionStep(sessionId: number, type: string): { id: number, runId: number } | undefined {
   return db
     .select({ id: schema.runSteps.id, runId: schema.runSteps.runId })
@@ -101,13 +137,13 @@ export function latestSessionStep(sessionId: number, type: string): { id: number
 
 export function createRunStep(values: NewRunStep): number {
   const { id } = db.insert(schema.runSteps).values(values).returning({ id: schema.runSteps.id }).get()
-  emitTopics(liveTopics.run(values.runId))
+  stepsChanged(values.runId)
   return id
 }
 
 export function updateRunStep(id: number, patch: Partial<NewRunStep>): void {
   const row = db.update(schema.runSteps).set(patch).where(eq(schema.runSteps.id, id)).returning({ runId: schema.runSteps.runId }).get()
-  if (row) emitTopics(liveTopics.run(row.runId))
+  if (row) stepsChanged(row.runId)
 }
 
 export function failInterruptedSteps(error: string): void {
@@ -116,7 +152,7 @@ export function failInterruptedSteps(error: string): void {
     .where(eq(schema.runSteps.status, 'running'))
     .returning({ runId: schema.runSteps.runId })
     .all()
-  emitTopics(...failed.map(r => liveTopics.run(r.runId)))
+  stepsChanged(...failed.map(r => r.runId))
 }
 
 // Kept rather than deleted so the replaced attempt's log stays with its steps.
@@ -130,11 +166,10 @@ export function replaceWorkflowStepsFrom(runId: number, fromRowId: number): void
       eq(schema.runSteps.replacedByRetry, false),
     ))
     .run()
-  emitTopics(liveTopics.run(runId))
+  stepsChanged(runId)
 }
 
 export function deleteRunSteps(runIds: number[], tx: Executor = db): void {
   if (!runIds.length) return
   tx.delete(schema.runSteps).where(inArray(schema.runSteps.runId, runIds)).run()
-  emitTopics(...runIds.map(liveTopics.run))
 }
