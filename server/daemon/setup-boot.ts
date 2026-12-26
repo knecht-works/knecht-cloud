@@ -61,6 +61,7 @@ const CLOSING = 'End your turn with one short sentence in plain text, at most 30
 export async function setupFailedMessage(project: Project, session: Session, failure: string, inWorkspace: boolean): Promise<string> {
   const inRepo = await repoHasConfig(session.id)
   const settings = repoConfigText(chosenSettings(checkoutEnv(sessionCheckoutDir(session.id), project)))
+  const variables = (project.envVars ?? []).map(v => v.key)
   return `You are setting up this project in Knecht. Every new session boots it from a fresh checkout, and that has to work without you. Knecht booted it and it failed: ${failure}
 
 ${inWorkspace ? 'The environment is stopped, so this turn runs in a workspace with the checkout and no database or running site.' : 'The environment is running, so you can look into it: `knecht-logs` shows the logs of its containers.'}
@@ -69,12 +70,13 @@ Find the cause and fix it where it belongs:
 - Boot commands, dev server, port, versions, folders that sessions share: in ${REPO_CONFIG_FILE} in the root of the repository. ${inRepo ? 'The repository has this file already, so treat it like any other file of it.' : 'Do not commit this file. Knecht saves it when the project is up.'} A field you leave out keeps its current value, a list replaces the whole list. Its fields are stack (php, node, packageManager, database), bootCommands, devServer (command, port), persistentFolders and baseUrls (env or database).
 - A mistake in the repository itself: fix it and commit only the files you changed for it, on a work branch. Do not push yet: Knecht asks you to open the pull request when the project is up.
 - A value only the user has, like a license key or an API token: ask for it with \`knecht-env request\`. Never invent one and never write one to a file.
+- Content only the user has, like a database dump or a content folder that git ignores: change nothing and tell the user what is missing. Never make up content, a page or an installation just so that the start page answers.
 
 Knecht uses these settings now, written as ${REPO_CONFIG_FILE}:
 \`\`\`yaml
 ${settings.trim()}
 \`\`\`
-
+${variables.length ? `These env variables are set in the environment, so no file has to carry them: ${variables.join(', ')}.\n` : ''}
 Then run \`knecht-preview start\`. Knecht resets the checkout to your last commit${inRepo ? '' : `, keeps only ${REPO_CONFIG_FILE}`}, takes a fresh database and boots again. Whatever you install, build or change without a commit is gone then: the boot commands have to do it. Do not run \`knecht-preview start\` when you changed nothing or when you wait for the user.
 
 ${CLOSING}`
