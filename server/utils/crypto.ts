@@ -1,14 +1,25 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto'
 
 // The key derives from NUXT_SESSION_PASSWORD. Rotating that password makes
-// stored secrets unreadable; the fix is to re-run the GitHub App setup.
+// stored secrets unreadable; the fix is to enter them again.
+
+// Published in .env.example: with it, anyone could forge a login and decrypt the database.
+const PLACEHOLDER = 'change-me-to-a-random-string-at-least-32-chars'
 
 const ALGO = 'aes-256-gcm'
 const IV_LEN = 12
 const TAG_LEN = 16
 
+export function assertSessionPassword(): void {
+  if (process.env.NUXT_SESSION_PASSWORD === PLACEHOLDER) {
+    throw new Error('NUXT_SESSION_PASSWORD is still the placeholder from .env.example. Set it to a random string of at least 32 characters, for example with: openssl rand -hex 32')
+  }
+}
+
 export function deriveKey(salt: string, info: string): Buffer {
-  return Buffer.from(hkdfSync('sha256', process.env.NUXT_SESSION_PASSWORD!, salt, info, 32))
+  const password = process.env.NUXT_SESSION_PASSWORD
+  if (!password) throw new Error('NUXT_SESSION_PASSWORD is not set, so Knecht can neither store nor read secrets')
+  return Buffer.from(hkdfSync('sha256', password, salt, info, 32))
 }
 
 function key(): Buffer {

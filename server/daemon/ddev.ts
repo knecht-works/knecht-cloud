@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parse, stringify } from 'yaml'
 import type { Session } from '#server/db/schema'
-import type { EnvVar } from '#shared/utils/env'
+import { ENV_VARS_UNREADABLE, type EnvVar } from '#shared/utils/env'
 import { resolveEnv, type DdevDatabase, type EnvOverrides, type ResolvedEnv, type UrlMode } from '#shared/utils/env-spec'
 import { PREVIEW_FORWARD_PORT, previewHostname, previewLabel } from '#shared/utils/preview-host'
 import { checkoutReader, detectEnv, GENERATED_MARKER, parseDdevConfig, repoShipsDdevConfig, type DdevConfigFile } from '#server/utils/env-detect'
@@ -61,7 +61,7 @@ const PNPM_LEGACY_STORE_ENV = `npm_config_store_dir=${PACKAGE_CACHE}/pnpm-store`
 
 export interface SessionEnvProject extends EnvOverrides {
   id: number
-  envVars: EnvVar[]
+  envVars: EnvVar[] | null
 }
 
 export interface SessionEnvResult {
@@ -76,6 +76,7 @@ export interface SessionEnvResult {
 
 // The caller must pin urlMode and devServerPort on the session right away: the preview proxy reads both live.
 export async function configureSessionEnv(checkoutDir: string, project: SessionEnvProject, session: Pick<Session, 'id' | 'tier' | 'urlMode'>): Promise<SessionEnvResult> {
+  if (!project.envVars) throw new Error(ENV_VARS_UNREADABLE)
   const detected = detectEnv(checkoutReader(checkoutDir))
   const env = resolveEnv(detected, project)
   // Baked into the environment on the first boot. A preview without one is from before the setting existed.
