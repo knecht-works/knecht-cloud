@@ -60,14 +60,16 @@ const logRuns = useSessionLogs(props.sessionId, () => props.sessionRuns, () => f
 const terminalOpen = ref(false)
 
 const toastError = useToastError()
-const pending = ref<EnvTransition | null>(null)
+const clicked = ref<EnvTransition | null>(null)
+// Once the click has a run going, the run says what is happening.
+const pending = computed(() => isLive.value ? null : clicked.value)
 const busy = computed(() => run.value?.envTransition ?? pending.value)
 
-// The run status is the session's latest, the environment this view's, which also knows a Stop just clicked.
+// All from this view, which also knows a Stop just clicked: the list arrives at another moment, and the badge would mix two states.
 const sessionStatus = computed(() => {
   const r = run.value!
   const [head, ...rest] = props.group.runs
-  return sessionStatusMeta([{ ...head!, envState: r.envState, previewReady: r.previewReady, envTransition: busy.value }, ...rest])
+  return sessionStatusMeta([{ ...head!, status: r.status, envState: r.envState, previewReady: r.previewReady, envTransition: busy.value }, ...rest])
 })
 
 function refreshWorkspace() {
@@ -78,18 +80,25 @@ function refreshWorkspace() {
 const actions = computed<SessionAction[]>(() => pending.value ? (cancellable(pending.value) ? ['cancel'] : []) : run.value?.actions ?? [])
 const primaryAction = computed(() => pending.value ? null : run.value?.primaryAction ?? null)
 
-async function startEnv() {
-  const { envState, previewLost } = run.value!
-  pending.value = envState === 'archived' ? 'restoring' : previewLost ? 'booting' : 'rebooting'
+const ENV_ACTIONS = {
+  start: { transition: 'rebooting', error: 'Could not start the environment' },
+  stop: { transition: 'stopping', error: 'Stop failed' },
+  archive: { transition: 'archiving', error: 'Archive failed' },
+} as const satisfies Partial<Record<SessionAction, { transition: EnvTransition, error: string }>>
+
+async function envAction(action: keyof typeof ENV_ACTIONS) {
+  clicked.value = ENV_ACTIONS[action].transition
   try {
-    await $fetch(`/api/runs/${id}/start`, { method: 'POST' })
-    headerEvents.changed()
+    await $fetch(`/api/runs/${id}/${action}`, { method: 'POST' })
+    emit('changed')
   }
   catch (e) {
-    toastError('Could not start the environment', e)
+    toastError(ENV_ACTIONS[action].error, e)
   }
   finally {
-    pending.value = null
+    // Cleared before the new state is here, the view would fall back to the old one for a moment.
+    await refreshWorkspace()
+    clicked.value = null
   }
 }
 
@@ -112,8 +121,7 @@ const headerEvents = {
   deleted: () => emit('deleted'),
   started: (runId: number) => emit('started', runId),
   openTerminal: () => { terminalOpen.value = true },
-  pending: (t: EnvTransition | null) => { pending.value = t },
-  startEnv,
+  envAction,
 }
 
 // The parent's Suspense keeps the previous session on screen until this one is loaded.
@@ -153,7 +161,7 @@ await runRequest
       :is-live="isLive"
       :busy="busy"
       @started="(runId) => emit('started', runId)"
-      @start-env="startEnv"
+      @start-env="envAction('start')"
     >
       <template #actions>
         <KPreviewShareButton :session-id="run.sessionId" />
