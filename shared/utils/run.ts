@@ -117,9 +117,9 @@ function stateRefusal(action: SessionAction, facts: ActionFacts): string | null 
 
 export function sessionActions(facts: ActionFacts): { actions: SessionAction[], primaryAction: SessionAction | null } {
   const actions = SESSION_ACTIONS.filter(action => !actionRefusal(action, facts) && (action !== 'stop' || facts.envState === 'up'))
-  // The one next step: finish the last run, else bring the environment back. Everything else waits in the menu.
+  // The one next step: finish the last run, else bring the environment back, else boot the preview it never had. Everything else waits in the menu.
   // Run again resets the checkout, so it comes first and a retry is offered beside it.
-  const primaryAction = actions.find(a => a === 'runAgain' || a === 'retry' || a === 'start') ?? null
+  const primaryAction = actions.find(a => a === 'runAgain' || a === 'retry' || a === 'start' || a === 'startPreview') ?? null
   return { actions, primaryAction }
 }
 
