@@ -8,7 +8,8 @@ import { previewHostname } from '#shared/utils/preview-host'
 export default defineEventHandler(async (event) => {
   const run = requireRun(requireIntParam(event))
   const session = requireSession(run.sessionId)
-  if (session.envState !== 'up') return []
+  // A code session is up while its preview still boots, and its half-started containers may go again.
+  if (session.envState !== 'up' || session.tier !== 'preview') return []
   const url = getRequestURL(event)
   return (await sessionServices(session.id)).map(s => ({
     label: s.label,
