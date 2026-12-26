@@ -2,7 +2,7 @@ import { parse } from 'yaml'
 import { parseEnvText, type EnvVar } from '#shared/utils/env'
 import { DDEV_DATABASES, resolveEnv, type DatabaseType, type DdevDatabase, type ResolvedEnv } from '#shared/utils/env-spec'
 import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
-import { databaseTypeOf, withContainerDatabase } from '#shared/utils/container-database'
+import { containerType, databaseOfVars, databaseTypeOf, DEFAULT_DATABASES, withContainerDatabase } from '#shared/utils/container-database'
 import type { SetupGuess } from '#shared/utils/setup'
 import { portFlag, readDevScript, type DevScript, type DevTool, type Scripts } from '#server/utils/dev-script'
 import { detectEnv, ENV_DETECT_FILES, parseDdevConfig, repoShipsDdevConfig, type DdevConfigFile, type ReadFile } from '#server/utils/env-detect'
@@ -27,7 +27,6 @@ export const SETUP_FILES: string[] = [
 ]
 
 const DEFAULT_PORTS: Record<DevTool, number> = { vite: 5173, nuxt: 3000, next: 3000 }
-const DEFAULT_DATABASES: Record<DatabaseType, DdevDatabase> = { mysql: 'mysql:8.4', mariadb: 'mariadb:11.8', postgres: 'postgres:17' }
 
 interface Repo {
   read: ReadFile
@@ -94,8 +93,7 @@ const usesSqlite = (repo: Repo) => databaseTypeOf(exampleValue(repo, 'DB_CONNECT
 
 function ddevDatabase(repo: Repo): DatabaseType | null {
   if (!repo.ddev?.hasDb || (usesSqlite(repo) && !repo.ddev.managesSettings)) return null
-  const type = databaseTypeOf(repo.ddev.dbType ?? 'mariadb')
-  return type === 'sqlite' || type === 'other' ? null : type
+  return containerType(repo.ddev.dbType ?? 'mariadb')
 }
 
 function guessBootCommands(repo: Repo, database: SetupGuess['database']): SetupGuess['bootCommands'] {
@@ -224,7 +222,7 @@ function exposedPort(ports: DdevConfigFile['extraPorts'], tool: DevTool): number
 function guessDatabase(repo: Repo): SetupGuess['database'] {
   const image = composeDatabase(repo.read)
   const candidates = [
-    { type: exampleDatabase(repo), source: repo.example?.file ?? '' },
+    { type: databaseOfVars(repo.example?.vars ?? []), source: repo.example?.file ?? '' },
     { type: image?.type ?? null, source: image?.file ?? '' },
     { type: prismaDatabase(repo.read), source: PRISMA_SCHEMA },
   ]
@@ -236,26 +234,12 @@ function guessDatabase(repo: Repo): SetupGuess['database'] {
   return null
 }
 
-const asDatabaseType = (value: string | undefined): DatabaseType | null => {
-  const type = databaseTypeOf(value ?? '')
-  return type === 'sqlite' || type === 'other' ? null : type
-}
-
-function exampleDatabase(repo: Repo): DatabaseType | null {
-  for (const key of ['DB_CONNECTION', 'CRAFT_DB_DRIVER', 'DATABASE_URL', 'DATABASE_URI', 'DB_URL', 'POSTGRES_URL', 'MYSQL_URL']) {
-    const value = exampleValue(repo, key)
-    const type = value === undefined ? null : asDatabaseType(value || key)
-    if (type) return type
-  }
-  return null
-}
-
 function composeDatabase(read: ReadFile): { file: string, type: DatabaseType, database: DdevDatabase | null } | null {
   for (const file of COMPOSE_FILES) {
     for (const image of composeImages(read(file))) {
       const [, name, tag = ''] = /(?:^|\/)(postgres|postgresql|postgis|pgvector|mysql|mysql-server|mariadb)(?::(.*))?$/.exec(image) ?? []
       if (!name) continue
-      const type = asDatabaseType(name) ?? 'postgres'
+      const type = containerType(name) ?? 'postgres'
       return { file, type, database: supportedVersion(type, tag) }
     }
   }
@@ -280,5 +264,5 @@ function supportedVersion(type: DatabaseType, tag: string): DdevDatabase | null 
 }
 
 function prismaDatabase(read: ReadFile): DatabaseType | null {
-  return asDatabaseType(/datasource\s+\w+\s*\{[^{}]*?\bprovider\s*=\s*"(\w+)"/.exec(read(PRISMA_SCHEMA) ?? '')?.[1])
+  return containerType(/datasource\s+\w+\s*\{[^{}]*?\bprovider\s*=\s*"(\w+)"/.exec(read(PRISMA_SCHEMA) ?? '')?.[1])
 }

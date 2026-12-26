@@ -4,7 +4,7 @@ import { computed, nextTick, ref, useTemplateRef, watch, watchEffect } from 'vue
 import { liveTopics } from '#shared/utils/live-topics'
 import { fromRepoConfig, projectDetectedEnv, resolveEnv, type DetectedEnv, type EnvOverrides } from '#shared/utils/env-spec'
 import { sessionWorkspacePath } from '#shared/utils/routes'
-import type { ProjectSetup, SetupGuess } from '#shared/utils/setup'
+import type { ProjectSetup } from '#shared/utils/setup'
 import { $fetch, navigateTo, useFetch, useToast } from '#imports'
 import { useBranchPicker } from '~/composables/useBranchPicker'
 import { showingDbImport } from '~/composables/useDbImportToasts'
@@ -15,7 +15,7 @@ import { useStickToBottom } from '~/composables/useStickToBottom'
 import { useUploads } from '~/composables/useUploads'
 import { errMsg } from '~/utils/dashboard'
 import { devServerError } from '~/utils/dev-server'
-import { emptyForm, formSettings, guessedForm, projectForm } from '~/utils/setup-form'
+import { emptyForm, formSettings, guessedForm, projectForm, repoSetup, UNREAD_REPO, type RepoSetup } from '~/utils/setup-form'
 import KAlertBanner from '~/components/KAlertBanner.vue'
 import KModal from '~/components/KModal.vue'
 import KSetupInput from '~/components/KSetupInput.vue'
@@ -82,28 +82,28 @@ const { items: branches, loading: loadingBranches } = useBranchPicker(
 )
 
 const detected = ref<DetectedEnv | null>(null)
-const guess = ref<SetupGuess | null>(null)
+const found = ref<RepoSetup>(UNREAD_REPO)
 const reading = ref(false)
 const unreadable = ref(false)
 let reads = 0
 async function readRepo(fullName: string, ref: string | undefined) {
   const read = ++reads
   reading.value = true
-  const meta = await $fetch<{ ddevEnv: { detected?: DetectedEnv }, setup?: SetupGuess }>(`/api/github/repos/${fullName}/meta`, { query: { branch: ref } }).catch(() => null)
+  const meta = await $fetch<InternalApi['/api/github/repos/:owner/:name/meta']['get']>(`/api/github/repos/${fullName}/meta`, { query: { branch: ref } }).catch(() => null)
   if (read !== reads) return
   reading.value = false
   unreadable.value = !meta
   // An unreadable repo is treated like one with ddev; the server reads it again.
   detected.value = projectDetectedEnv(meta?.ddevEnv)
-  const previous = guess.value
-  guess.value = meta?.setup ?? null
+  const previous = found.value
+  found.value = meta ? repoSetup(meta) : UNREAD_REPO
   return { previous }
 }
 
 watch(picked, (next) => {
   branch.value = next?.defaultBranch
   form.value = emptyForm()
-  guess.value = null
+  found.value = UNREAD_REPO
   detected.value = null
 })
 // A resumed setup starts from what it has saved, not from the guess.
@@ -113,7 +113,7 @@ watch([() => repo.value?.fullName, branch], async ([fullName]) => {
   const read = await readRepo(fullName, branch.value)
   if (!read) return
   if (resumed) takeOver()
-  else form.value = guessedForm(form.value, guess.value, read.previous)
+  else form.value = guessedForm(form.value, found.value, read.previous)
   resumed = false
 })
 
@@ -191,7 +191,7 @@ async function loadProject(id: number) {
 }
 // The agent's changes and the values filled in during the test are part of the next one.
 const takeOver = () => {
-  form.value = projectForm(project.value!, guess.value, setup.value?.changes)
+  form.value = projectForm(project.value!, found.value, setup.value?.changes)
 }
 
 async function goTo(key: StepKey) {
@@ -346,6 +346,7 @@ const title = computed(() => project.value && step.value !== 'input' ? `Setting 
               :loading-branches="loadingBranches"
               :detected="detected"
               :resolved="resolved"
+              :repo-setup="found"
               :reading="reading"
               :unreadable="unreadable"
               :active="open"
@@ -363,7 +364,7 @@ const title = computed(() => project.value && step.value !== 'input' ? `Setting 
               v-model:form="form"
               :project="project"
               :resolved="resolved"
-              :guess="guess"
+              :repo-setup="found"
             />
             <KSetupPreview
               v-if="step === 'preview' && setup"

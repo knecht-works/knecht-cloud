@@ -2,7 +2,7 @@
 import { computed, useTemplateRef, watch } from 'vue'
 import { fromRepoConfig, type DetectedEnv, type ResolvedEnv, type StackOverrides } from '#shared/utils/env-spec'
 import type { DumpProject } from '~/composables/useProjectDump'
-import type { SetupForm } from '~/utils/setup-form'
+import { withDatabase, withPastedEnv, type RepoSetup, type SetupForm } from '~/utils/setup-form'
 import KAlertBanner from '~/components/KAlertBanner.vue'
 import KDumpFlow from '~/components/KDumpFlow.vue'
 import KEnvFill from '~/components/KEnvFill.vue'
@@ -16,7 +16,7 @@ export interface SetupRepo {
   disabled?: boolean
 }
 
-defineProps<{
+const props = defineProps<{
   repos: SetupRepo[]
   loadingRepos: boolean
   // The project exists already, so its repo is settled.
@@ -26,6 +26,7 @@ defineProps<{
   // What Knecht read from the repo; null until then.
   detected: DetectedEnv | null
   resolved: ResolvedEnv
+  repoSetup: RepoSetup
   reading: boolean
   unreadable: boolean
   active: boolean
@@ -42,7 +43,10 @@ const stack = computed({
     const { phpVersion, nodeVersion, packageManager, database } = form.value
     return { phpVersion, nodeVersion, packageManager, database }
   },
-  set: (next) => { form.value = { ...form.value, ...next } },
+  set: ({ database, ...versions }) => {
+    const next = { ...form.value, ...versions }
+    form.value = database === next.database ? next : withDatabase(next, props.repoSetup, database)
+  },
 })
 const stackLocked = (resolved: ResolvedEnv) =>
   [resolved.phpVersion, resolved.nodeVersion, resolved.packageManager, resolved.database].some(fromRepoConfig)
@@ -127,7 +131,10 @@ defineExpose({
         label="Env variables"
         hint="Paste your local .env to fill all values at once."
       >
-        <KEnvFill v-model="form.envText" />
+        <KEnvFill
+          v-model="form.envText"
+          @fill="vars => form = withPastedEnv(form, repoSetup, vars)"
+        />
       </KSettingRow>
       <KSettingRow
         v-if="resolved.hasDb.value"

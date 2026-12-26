@@ -16,6 +16,23 @@ export function databaseTypeOf(value: string): DatabaseType | 'sqlite' | 'other'
   return name === 'file' || name.includes('sqlite') ? 'sqlite' : 'other'
 }
 
+export const DEFAULT_DATABASES: Record<DatabaseType, DdevDatabase> = { mysql: 'mysql:8.4', mariadb: 'mariadb:11.8', postgres: 'postgres:17' }
+
+export function containerType(value: string | null | undefined): DatabaseType | null {
+  const type = databaseTypeOf(value ?? '')
+  return type === 'sqlite' || type === 'other' ? null : type
+}
+
+/** The database the variables connect to; null when they name none that runs in a container. */
+export function databaseOfVars(vars: EnvVar[]): DatabaseType | null {
+  for (const key of ['DB_CONNECTION', 'CRAFT_DB_DRIVER', 'DATABASE_URL', 'DATABASE_URI', 'DB_URL', 'POSTGRES_URL', 'MYSQL_URL']) {
+    const found = vars.find(v => v.key === key)
+    const type = found && containerType(found.value || key)
+    if (type) return type
+  }
+  return null
+}
+
 /** The variables with the host, port, name, user and password of the environment's database container. */
 export function withContainerDatabase(vars: EnvVar[], database: DdevDatabase | DatabaseType | null): EnvVar[] {
   const connection = vars.find(v => v.key === 'DB_CONNECTION')?.value ?? ''
