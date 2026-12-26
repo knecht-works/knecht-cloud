@@ -54,9 +54,6 @@ case "$lines" in
   *) lines=$((10#$lines)) ;;
 esac
 
-[ -n "${KNECHT_BRIDGE_URL:-}" ] && [ -n "${KNECHT_BRIDGE_TOKEN:-}" ] && [ -n "${KNECHT_RUN_ID:-}" ] || {
-  echo "knecht-logs is not available in this run (bridge not configured)" >&2
-  exit 1
-}
+require_bridge knecht-logs
 
 bridge_post "{\"op\":\"logs\",\"source\":$(json_escape "${source_name:-web}"),\"lines\":$lines}"

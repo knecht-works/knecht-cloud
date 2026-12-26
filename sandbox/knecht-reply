@@ -22,7 +22,7 @@ EOF
   exit 2
 }
 
-require_bridge knecht-reply
+require_object knecht-reply
 
 new_thread=false
 on=""
