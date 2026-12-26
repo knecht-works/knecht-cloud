@@ -1,7 +1,6 @@
 import { archiveEnv } from '#server/daemon/envs'
-import { sessionHasActiveWork } from '#server/utils/sessions'
 import { withRunSessionEnv } from '#server/utils/run-view'
-import { requireSession } from '#server/stores/sessions'
+import { requireSession, sessionHasActiveWork } from '#server/stores/sessions'
 import { requireRun } from '#server/stores/runs'
 import { defineEventHandler, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'

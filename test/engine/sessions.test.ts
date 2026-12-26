@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
 import { fireTrigger } from '#server/utils/triggers'
-import { resolveSession, sessionHasActiveWork, setObjectlessSessionStatus, syncObjectStatus, withSessionFooter, withSessionLinks } from '#server/utils/sessions'
+import { resolveSession, setObjectlessSessionStatus, syncObjectStatus, withSessionFooter, withSessionLinks } from '#server/utils/sessions'
 import { attachTestObject, getSessionRow, makeProject, makeRun, sessionObjectOf } from '../helpers/db'
+import { sessionHasActiveWork } from '#server/stores/sessions'
 
 let n = 0
 function makePublishedWorkflow() {

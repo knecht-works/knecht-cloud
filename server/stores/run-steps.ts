@@ -90,15 +90,6 @@ export function latestSessionStep(sessionId: number, type: string): { id: number
     .get()
 }
 
-export function listRunIdsWithRunningSteps(): number[] {
-  return db
-    .select({ runId: schema.runSteps.runId })
-    .from(schema.runSteps)
-    .where(eq(schema.runSteps.status, 'running'))
-    .all()
-    .map(r => r.runId)
-}
-
 export function createRunStep(values: NewRunStep): number {
   const { id } = db.insert(schema.runSteps).values(values).returning({ id: schema.runSteps.id }).get()
   emitTopics(liveTopics.run(values.runId))
