@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { previewLabel } from '#shared/utils/preview-host'
 import type { DdevDatabase } from '#shared/utils/env-spec'
@@ -183,6 +187,18 @@ function previewFailure(origin: string, res: PreviewResponse): string {
   return `${origin} answered ${res.status}:\n${res.body.replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1500)}`
 }
 
+// Cloned, because raw.githubusercontent.com often answers CI runners with a 503.
+function readFromRepo(repo: string, branch: string, path: string): Buffer {
+  const dir = mkdtempSync(join(tmpdir(), 'knecht-e2e-'))
+  try {
+    execFileSync('git', ['clone', '-q', '--depth', '1', '--branch', branch, `https://github.com/${repo}.git`, dir])
+    return readFileSync(join(dir, path))
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 async function cleanup(client: E2eClient, path: string): Promise<void> {
   const res = await client.fetch(path, { method: 'DELETE' })
   if (!res.ok) console.warn(`Cleanup DELETE ${path} failed: ${res.status} ${await res.text()}`)
@@ -226,13 +242,11 @@ for (const fixture of selected) {
       }
 
       if (ownProject && fixture.seedDbPath) {
-        const seedUrl = `https://raw.githubusercontent.com/${fixture.repo}/${connected.defaultBranch}/${fixture.seedDbPath}`
-        const seed = await fetch(seedUrl)
-        if (!seed.ok) throw new Error(`Fetching the fixture seed at ${seedUrl} failed: ${seed.status}`)
+        const seed = readFromRepo(fixture.repo, connected.defaultBranch, fixture.seedDbPath)
         const uploaded = await client.fetch(`/api/projects/${projectId}/dump?name=seed.sql.gz`, {
           method: 'POST',
           headers: { 'content-type': 'application/octet-stream' },
-          body: await seed.arrayBuffer(),
+          body: new Uint8Array(seed),
         })
         expect(uploaded.ok).toBe(true)
       }
