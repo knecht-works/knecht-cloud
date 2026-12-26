@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
-import { appendRunLog, failQueuedRun, retryEndedRun } from '#server/stores/runs'
-import { createRunStep } from '#server/stores/run-steps'
+import { appendRunLog, failQueuedRun, retryEndedRun, runLogBytes } from '#server/stores/runs'
+import { createRunStep, updateRunStep } from '#server/stores/run-steps'
+import { httpAction } from '#server/workflows/actions/http'
+import type { Step } from '#shared/utils/workflow'
+import { bareRuntime } from '../helpers/action-rt'
+import { withServer } from '../helpers/http-server'
 import { makeProject, makeRun, getRun } from '../helpers/db'
 
 const generateText = vi.fn()
@@ -44,6 +48,52 @@ describe('diagnoseRunFailure', () => {
     const calls = db.select().from(schema.toolCalls).where(eq(schema.toolCalls.channel, 'daemon')).all()
       .filter(c => (c.input as { runId?: number }).runId === run.id)
     expect(calls.map(c => [c.tool, c.actor])).toEqual([['get_run', null], ['get_step_log', null]])
+  })
+
+  describe('of a failed http step', () => {
+    const SECRET = 'hunter2'
+
+    // Everything the provider gets: the prompt and what each tool answers.
+    async function sentToProvider(params: { url: string, headers?: string }): Promise<string> {
+      const step: Extract<Step, { type: 'http' }> = { type: 'http', id: 'call', method: 'GET', ...params }
+      const run = makeRun(makeProject(), [], { status: 'failed', finishedAt: new Date() })
+      const stepId = createRunStep({ runId: run.id, stepIndex: 0, stepId: 'call', type: 'http', params, logStart: runLogBytes(run.id) })
+      const error = await httpAction.run(step, { ...bareRuntime(), log: text => appendRunLog(run.id, text) }).then(() => null, (e: Error) => e.message)
+      updateRunStep(stepId, { status: 'failed', error })
+      appendRunLog(run.id, `\n✗ ${error}\n`)
+
+      let sent = ''
+      generateText.mockImplementation(async ({ prompt, tools }: { prompt: string, tools: Record<string, { execute: (input: object) => Promise<unknown> }> }) => {
+        const input = { runId: run.id, stepId, maxChars: 24_000, maxBytes: 24_000 }
+        const answers = await Promise.all(['get_run', 'get_step_log', 'get_run_log'].map(name => tools[name]!.execute(input)))
+        sent = prompt + JSON.stringify(answers)
+        return answer({ summary: 'x', stepIds: [] })
+      })
+      await diagnoseRunFailure(run.id)
+      expect(sent).toContain(error)
+      return sent
+    }
+
+    it('names the address and the status, but no secret of the request', async () => {
+      await withServer({
+        'GET /items': (_req, res) => {
+          res.statusCode = 401
+          res.end('denied')
+        },
+      }, async (origin) => {
+        const sent = await sentToProvider({ url: `${origin}/items?token=${SECRET}`, headers: `Authorization: Bearer ${SECRET}` })
+        expect(sent).toContain(`HTTP 401 from ${origin}/items?token=***`)
+        expect(sent).not.toContain(SECRET)
+      })
+    })
+
+    it.each([
+      ['a URL with credentials', { url: `https://user:${SECRET}@api.test/items` }],
+      ['a URL that cannot be parsed', { url: `http://api.test:99999/?token=${SECRET}` }],
+      ['a header value that cannot be sent', { url: 'http://api.test/', headers: `Authorization: ${SECRET}\0` }],
+    ])('keeps the secret out of the reason fetch gives for refusing %s', async (_, params) => {
+      expect(await sentToProvider(params)).not.toContain(SECRET)
+    })
   })
 
   it('drops a diagnosis that arrives after the run was retried', async () => {

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { maskUrl } from '#server/tools/redact'
 import { tryParseJson } from '#server/utils/json'
 import { render, textAt, valueAt, type RunContext } from '#server/workflows/context'
 import { defineAction, ActionError, requiredText } from '#server/workflows/actions/types'
@@ -17,7 +18,9 @@ export const httpAction = defineAction({
   templateParams: ['body'],
   async run(step, rt) {
     const method = step.method.toUpperCase()
-    rt.log(`\n▶ http: ${method} ${step.url}\n`)
+    // Logs and errors are shown in the dashboard and sent to the AI provider that explains a failure.
+    const shownUrl = maskUrl(step.url)
+    rt.log(`\n▶ http: ${method} ${shownUrl}\n`)
 
     const headers: Record<string, string> = {}
     for (const line of (step.headers ?? '').split('\n')) {
@@ -33,6 +36,10 @@ export const httpAction = defineAction({
       headers,
       body: body || undefined,
       signal: AbortSignal.timeout(30_000),
+    }).catch((e: Error) => {
+      // fetch quotes the URL or the header value it refuses.
+      const message = Object.values(headers).reduce((text, value) => text.replaceAll(`"${value}"`, '"***"'), e.message)
+      throw new Error(message.replaceAll(step.url, () => shownUrl))
     })
     const text = await res.text()
     rt.log(`← ${res.status} (${text.length} chars)\n`)
@@ -41,7 +48,7 @@ export const httpAction = defineAction({
       status: res.status,
       body: text.length > MAX_BODY_CHARS ? text.slice(0, MAX_BODY_CHARS) : tryParseJson(text) ?? text,
     }
-    if (!res.ok) throw new ActionError(`HTTP ${res.status} from ${step.url}`, outputs)
+    if (!res.ok) throw new ActionError(`HTTP ${res.status} from ${shownUrl}`, outputs)
     return outputs
   },
 })

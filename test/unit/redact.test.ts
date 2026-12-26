@@ -17,6 +17,9 @@ describe('maskSecrets', () => {
   it('masks credentials in the URL userinfo', () => {
     expect(maskSecrets({ url: 'https://user:token@api.test/x?a=1' }).url).toBe('https://***@api.test/x?a=***')
     expect(maskSecrets({ url: 'https://{{ secrets.auth }}@api.test/x' }).url).toBe('https://{{ secrets.auth }}@api.test/x')
+    expect(maskSecrets({ url: ' https://user:p@ss@api.test/x@2' }).url).toBe(' https://***@api.test/x@2')
+    expect(maskSecrets({ url: 'http:user:token@api.test/?=abc' }).url).toBe('http:***@api.test/?=***')
+    expect(maskSecrets({ url: '//user:token@api.test/x' }).url).toBe('//***@api.test/x')
   })
 
   it('masks http steps nested in if and loop', () => {
