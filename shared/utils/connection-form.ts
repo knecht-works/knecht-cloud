@@ -33,7 +33,7 @@ export interface ConnectionFormDef {
 }
 
 export interface ConnectionStatus {
-  configured: boolean
+  connected: boolean
   accountName: string | null
   accountId: string | null
   values: Record<string, string>

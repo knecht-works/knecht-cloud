@@ -8,7 +8,7 @@ export default defineEventHandler(async (event) => {
   if (!integration || !list) {
     throw createError({ statusCode: 404, statusMessage: 'Unknown option list' })
   }
-  if (!integration.isConfigured()) {
+  if (!integration.isConnected()) {
     throw createError({ statusCode: 400, statusMessage: `${integration.name} is not connected` })
   }
   const project = z.string().min(1).safeParse(getQuery(event).project)
