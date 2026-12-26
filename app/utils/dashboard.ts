@@ -46,7 +46,7 @@ const TRANSITION_LABEL: Record<EnvTransition, string> = {
   waiting: 'Waiting',
   booting: 'Booting',
   stopping: 'Stopping',
-  rebooting: 'Rebooting',
+  rebooting: 'Starting',
   restoring: 'Restoring',
   archiving: 'Archiving',
   expiring: 'Expiring',
@@ -254,12 +254,12 @@ export function sessionStatusLine(r: SessionStatusRun | null | undefined): strin
   }
   if (!r.hasEnv) return 'This session has code only. Start a preview from the run menu to boot it.'
   if (r.envTransition === 'stopping') return 'The environment is shutting down.'
-  if (r.envTransition === 'rebooting') return 'The environment is booting again. The preview is back in a moment.'
+  if (r.envTransition === 'rebooting') return 'The environment is starting. The preview is back in a moment.'
   if (r.envTransition === 'restoring') return 'The environment is being restored from its archive. This takes a few minutes.'
   if (r.envTransition === 'archiving') return 'The environment is being archived.'
   if (r.envState === 'up') return r.hasPreviewTarget ? 'The preview is live and ready to inspect.' : 'The environment is up. Open the terminal or the IDE to work in it.'
-  if (r.envState === 'stopped') return 'The environment is stopped. Reboot it from the run menu or send a follow-up to wake it.'
-  if (r.envState === 'archived') return 'The environment is archived. Restore it from the run menu to work in it again.'
+  if (r.envState === 'stopped') return 'The environment is stopped. Start it or send a follow-up to work in it again.'
+  if (r.envState === 'archived') return 'The environment is archived. Start it or send a follow-up to work in it again.'
   return 'The environment is gone. Run the workflow again for a fresh one.'
 }
 

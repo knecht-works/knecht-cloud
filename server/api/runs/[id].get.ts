@@ -4,7 +4,7 @@ import { getRunView, latestSessionPrUrl } from '#server/stores/runs'
 import { getProject } from '#server/stores/projects'
 import { gitProvider } from '#server/git'
 import { withSessionEnv, withSessionObjects } from '#server/utils/run-view'
-import { actionRefusal, bootUnfinished, sessionActions } from '#shared/utils/run'
+import { actionRefusal, sessionActions } from '#shared/utils/run'
 import { defineEventHandler, createError } from 'h3'
 import { requireIntParam } from '#server/utils/http'
 
@@ -29,7 +29,8 @@ export default defineEventHandler((event) => {
     previewLost: facts.previewLost,
     ...sessionActions(facts),
     followupRefusal: actionRefusal('followup', facts),
-    bootUnfinished: bootUnfinished(facts),
+    // Only the workflow can finish its own boot step: a start would bring the session back without a preview.
+    bootUnfinished: view.hasEnv && !facts.previewReady && !facts.previewLost && !facts.startUnfinished,
     sessionPrUrl: latestSessionPrUrl(run.sessionId),
     archiveExpiresAt: archiveExpiresAt(run.sessionId),
   }
