@@ -17,8 +17,8 @@ import { sessionCheckoutDir } from '#server/utils/storage'
 import { getProject } from '#server/stores/projects'
 import { getWorkflowRow } from '#server/stores/workflows'
 import { getSessionRow, isBaseBranch, sessionBase, updateSession } from '#server/stores/sessions'
-import { createFollowup, getRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
-import { latestSessionRun, getRunningSessionRun, updateRun, appendRunLog } from '#server/stores/runs'
+import { createFollowup, getExecutingRun, getRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
+import { latestSessionRun, getRunningWorkflowRun, updateRun, appendRunLog } from '#server/stores/runs'
 import { logLinesSchema, readSessionLogs } from '#server/utils/session-logs'
 import { PREVIEW_ACTIONS } from '#shared/utils/followup'
 import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody } from 'h3'
@@ -93,7 +93,7 @@ export default defineEventHandler(async (event) => {
 
   // Bridge activity lands in the log of the run doing the work, else the session's newest run:
   // a review the agent's own PR queued must not get the log of the run that opened it.
-  const run = getRunningSessionRun(sessionId) ?? latestSessionRun(sessionId)
+  const run = getExecutingRun(sessionId) ?? latestSessionRun(sessionId)
   const log = (text: string) => {
     if (run) appendRunLog(run.id, text)
   }
@@ -132,7 +132,7 @@ export default defineEventHandler(async (event) => {
         requireRepliesEnabled(sessionId)
         const followup = getRunningFollowup(sessionId)
         // Whoever asked lives on the object the work came from; on another object nobody is addressed.
-        const target = isWork ? followup?.replyTo ?? addressee(getRunningSessionRun(sessionId)?.actor) : null
+        const target = isWork ? followup?.replyTo ?? addressee(getRunningWorkflowRun(sessionId)?.actor) : null
         // Still addressed to whoever asked, only no longer under their comment.
         const replyTo = body.newThread && target ? { ...target, thread: null } : target
         await requireWorkingLinks(session, body.body)
@@ -234,7 +234,7 @@ async function requireWorkingLinks(session: Session, text: string): Promise<void
 // Replies go where the running work came from; the ticket (status, context) is the primary object.
 function currentObject(sessionId: number, of: 'work' | 'primary'): SessionObject | null {
   if (of === 'primary') return primaryObject(sessionId)
-  const work = getRunningFollowup(sessionId) ?? getRunningSessionRun(sessionId)
+  const work = getRunningFollowup(sessionId) ?? getRunningWorkflowRun(sessionId)
   return workObject(sessionId, work?.objectId)
 }
 
@@ -286,7 +286,7 @@ async function viaIntegration<T>(fn: () => Promise<T>): Promise<T> {
 // whatever workflow run is executing in the session right now. Follow-ups
 // (no running run) always carry the reply tools.
 function requireRepliesEnabled(sessionId: number): void {
-  const running = getRunningSessionRun(sessionId)
+  const running = getRunningWorkflowRun(sessionId)
   if (!running?.workflowId) return
   const workflow = getWorkflowRow(running.workflowId)
   if (workflow && !workflow.repliesEnabled) {
