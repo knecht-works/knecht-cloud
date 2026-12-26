@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `env_requests` text DEFAULT '[]' NOT NULL;

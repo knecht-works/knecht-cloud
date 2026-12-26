@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { canSteerPrompt, CHAT_COMMANDS, checkAttachments, CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
 import type { AgentCatalog } from '#shared/utils/agent-config'
+import type { EnvRequest } from '#shared/utils/env'
 import { isActiveStatus, type EnvState } from '#shared/utils/run'
 import type { RunStatus } from '~/utils/dashboard'
 import type { ChatRun, ChatTurn } from '~/composables/useSessionTranscript'
@@ -15,6 +16,7 @@ import { RUN_STATUS_META, timeAgo } from '~/utils/dashboard'
 import { useProjectAi } from '~/composables/useProjects'
 import { useMembers } from '~/composables/useMembers'
 import { useResizableHeight } from '~/composables/useResizableHeight'
+import KEnvRequest from '~/components/KEnvRequest.vue'
 import KEmptyState from '~/components/KEmptyState.vue'
 import ChatDivider from '~/components/chat/Divider.vue'
 import ChatTurnItem from '~/components/chat/Turn.vue'
@@ -36,6 +38,7 @@ const props = defineProps<{
   status: RunStatus
   envState: EnvState
   refusal: string | null
+  envRequests: EnvRequest[]
 }>()
 
 const emit = defineEmits<{
@@ -141,6 +144,12 @@ const listEl = ref<HTMLElement | null>(null)
 function scrollToBottom() {
   nextTick(() => listEl.value?.scrollTo({ top: listEl.value.scrollHeight }))
 }
+// Below the last message, so it would arrive out of sight.
+function showEnvRequests() {
+  if (props.envRequests.length) scrollToBottom()
+}
+watch(() => props.envRequests.map(r => r.key).join(), showEnvRequests)
+onMounted(showEnvRequests)
 
 const prompt = ref('')
 const promptEditor = ref<{ focus: () => void, setCursor: (offset: number) => void } | null>(null)
@@ -482,7 +491,7 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
       :style="chatHeight ? { height: `${chatHeight}px`, aspectRatio: 'auto' } : undefined"
     >
       <div
-        v-if="visibleTurns"
+        v-if="visibleTurns || envRequests.length"
         class="relative min-h-0 flex-1"
       >
         <div
@@ -521,6 +530,13 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
               />
             </template>
           </UChatMessages>
+          <KEnvRequest
+            v-if="envRequests.length"
+            class="mt-4"
+            :session-id="sessionId"
+            :requests="envRequests"
+            @changed="emit('changed')"
+          />
         </div>
       </div>
       <div

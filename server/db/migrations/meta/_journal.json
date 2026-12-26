@@ -673,6 +673,13 @@
       "when": 1797807856784,
       "tag": "0095_agent-preview-action",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "6",
+      "when": 1798314287568,
+      "tag": "0096_env-requests",
+      "breakpoints": true
     }
   ]
 }

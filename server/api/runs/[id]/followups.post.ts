@@ -56,7 +56,7 @@ export default defineEventHandler(async (event) => {
       startedAt: now,
       finishedAt: now,
     })
-    updateSession(session.id, { agentSessionId: null, agentHandover: null })
+    updateSession(session.id, { agentSessionId: null, agentHandover: null, envRequests: [] })
     const item = createAgentItem({
       sessionId: session.id,
       followupId: followup.id,

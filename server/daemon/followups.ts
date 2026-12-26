@@ -9,6 +9,7 @@ import { handBackObject, takeObject } from '#server/integrations/assignee'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import { agentRepliedSince, reopenSession, taskBriefing, workObject, withSessionLinks } from '#server/utils/sessions'
 import { brokenPreviewLinks, withoutLinks } from '#server/utils/preview-links'
+import { dropEnvRequests } from '#server/stores/env-requests'
 import { transcriptSink } from '#server/utils/agent-items'
 import { notice } from '#server/daemon/agent'
 import { currentBranch } from '#server/daemon/git'
@@ -188,8 +189,8 @@ async function runPreviewAction(rt: ActionRuntime, sink: ReturnType<typeof trans
   const session = getSessionRow(rt.sessionId)
   status(running, 'in_progress')
   try {
-    // A stopped preview starts again with its database, like a restart.
-    if (action === 'restart' || (action === 'start' && session?.tier === 'preview' && session.envState === 'stopped')) {
+    // A stopped preview starts again with its database, like a restart. A running one may be from before the new values.
+    if (action === 'restart' || (action === 'env' && session?.tier === 'preview') || (action === 'start' && session?.tier === 'preview' && session.envState === 'stopped')) {
       await rebootEnv(rt.sessionId, log, rt.signal)
     }
     else if (action === 'rebuild') {
@@ -216,11 +217,14 @@ async function runPreviewAction(rt: ActionRuntime, sink: ReturnType<typeof trans
 function continueMessage(followup: Followup, session: Session, action: PreviewAction, result: PreviewResult, inWorkspace: boolean): string {
   const thread = taskBriefing(session.id, followup.objectId, followup.requestedBy, !followup.replyTo)
   const { verb, past } = PREVIEW_ACTIONS[action]
+  const [done, failed] = action === 'env'
+    ? [`The user filled in the values you asked for with knecht-env: they are env variables of the project now, and Knecht ${past} the preview with them.`, `The user filled in the values you asked for with knecht-env, but the preview did not ${verb} with them`]
+    : [`Knecht ${past} the preview you asked for with knecht-preview.`, `The preview you asked for with \`knecht-preview ${action}\` did not ${verb}`]
   const outcome = result.ok
-    ? `Knecht ${past} the preview you asked for with knecht-preview. Continue the task you were working on.`
-    : `The preview you asked for with \`knecht-preview ${action}\` did not ${verb}: ${result.failure}\n\n${inWorkspace ? 'The preview is stopped, so this turn runs in a workspace with the checkout and no database or running site. ' : ''}If you can fix the cause, fix it and run knecht-preview again. Otherwise continue without the preview and say that it is missing.`
+    ? `${done} Continue the task you were working on.`
+    : `${failed}: ${result.failure}\n\n${inWorkspace ? 'The preview is stopped, so this turn runs in a workspace with the checkout and no database or running site. ' : ''}If you can fix the cause, fix it and run knecht-preview again. Otherwise continue without the preview and say that it is missing.`
   const next = followup.prompt ? `\n\nWhat you wanted to do with it: ${followup.prompt}` : ''
-  return `${thread}${outcome}${next}`
+  return `${carriedOver(session)}${thread}${outcome}${next}`
 }
 
 // docker cp needs the target directory; ensureUp ran already, so the container is there.
@@ -240,12 +244,15 @@ function followupAttachmentsText(followup: Followup): string {
     : ''
 }
 
+// Told once: the turn that gets it clears both.
+function carriedOver(session: Session): string {
+  return `${session.agentHandover ? handoverPreamble(session.agentHandover) : ''}${session.agentNotes ? notesPreamble(session.agentNotes) : ''}`
+}
+
 function followupPreamble(followup: Followup, session: Session): string {
   const thread = taskBriefing(session.id, followup.objectId, followup.requestedBy, followup.origin === 'dashboard')
-  const handover = session.agentHandover ? handoverPreamble(session.agentHandover) : ''
-  const notes = session.agentNotes ? notesPreamble(session.agentNotes) : ''
   const codeOnly = session.tier === 'code' ? 'This is a code session (no database, no running site).\n\n' : ''
-  return `${handover}${notes}${thread}${codeOnly}`
+  return `${carriedOver(session)}${thread}${codeOnly}`
 }
 
 // Sent as synthetic context before a native /command so Knecht's guidance does not pollute $ARGUMENTS.
@@ -277,6 +284,8 @@ export function cancelFollowupWork(scope: { sessionId: number } | { runId: numbe
   const { followupIds, runIds } = cancelActiveFollowups(scope)
   const executing = followupIds.flatMap(id => controllers.get(id) ?? [])
   for (const controller of executing) controller.abort()
+  const sessionId = 'sessionId' in scope ? scope.sessionId : getRun(scope.runId)?.sessionId
+  if (sessionId !== undefined) dropEnvRequests(sessionId, r => r.followupId !== null && followupIds.includes(r.followupId))
   const runId = runIds.at(-1)
   if (runId === undefined) return false
   // An aborted turn hands the ticket back once it has wound down.
