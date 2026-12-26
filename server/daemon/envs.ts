@@ -5,6 +5,7 @@ import ignore from 'ignore'
 import type { NewSession, Project, Session } from '#server/db/schema'
 import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/run'
 import { projectEnv, REPO_CONFIG_FILE, type EnvSource, type ResolvedEnv } from '#shared/utils/env-spec'
+import { ensureBox } from '#server/daemon/boxes'
 import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
 import { partialArchive, removePartialArchives, removeTree, replaceFile, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
@@ -186,6 +187,7 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
   const since = new Date()
   let started = false
   try {
+    await ensureBox(sessionId)
     if (plan.dbArchive) {
       log(`\n▶ Restoring the archived database\n`)
       await restoreDbVolume(sessionId, plan.dbArchive)

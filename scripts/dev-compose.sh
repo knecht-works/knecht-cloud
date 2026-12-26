@@ -28,4 +28,4 @@ fi
 
 [ -f .env ] || touch .env
 
-exec docker compose -f docker-compose.yml -f docker-compose.dev.yml "$@"
+exec docker compose -f docker-compose.yml -f docker-compose.dev.yml ${KNECHT_BOXES:+-f docker-compose.boxes.yml} "$@"

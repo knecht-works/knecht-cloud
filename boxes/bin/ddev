@@ -1,0 +1,13 @@
+#!/bin/bash
+# Runs every ddev call about one session inside that session's box.
+. "$(dirname "$0")/box.sh"
+[ -n "$KNECHT_BOXES" ] && [[ "$PWD $*" =~ (knecht-run-|projects/run-)([0-9]+) ]] || exec /usr/bin/ddev "$@"
+n=${BASH_REMATCH[2]}
+case "$1" in
+  delete) box_delete "$n"; exit ;;
+  # Never on the host instead: ddev would run the hooks of a config the session can write.
+  *) box_up "$n" || { echo "session $n has no box" >&2; exit 1; } ;;
+esac
+dir=$PROJECTS/run-$n; [ -d "$dir" ] || dir=/home/dev
+incus exec "kn-$n" -T --user 1000 --group 1000 --cwd "$dir" \
+  --env HOME=/home/dev --env USER=dev --env DDEV_NONINTERACTIVE=true --env NO_COLOR=1 -- ddev "$@"

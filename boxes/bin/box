@@ -1,0 +1,7 @@
+#!/bin/bash
+# box create <session>: called by server/daemon/boxes.ts.
+. "$(dirname "$0")/box.sh"
+case "$1" in
+  create) box_create "$2" ;;
+  *) echo "unknown: $1" >&2; exit 2 ;;
+esac
