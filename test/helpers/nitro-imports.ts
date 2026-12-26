@@ -5,7 +5,7 @@ Object.assign(globalThis, { defineNuxtConfig: <T>(config: T) => config })
 // A variable, because the test type check does not know the globals of Nuxt.
 const configFile: string = '../../nuxt.config.ts'
 const { session } = (await import(configFile)).default.runtimeConfig
-export const useRuntimeConfig = () => ({ session: { name: 'nuxt-session', ...session } })
+export const useRuntimeConfig = () => ({ session })
 
 // Nitro provides these at runtime; a test that reaches one mocks #imports.
 const unmocked = (name: string) => () => {
