@@ -23,8 +23,8 @@ vi.mock('#server/workflows/actions/ai', async importOriginal => ({
 
 const { db, schema } = await import('#server/db')
 const { dispatchRuns } = await import('#server/daemon/dispatcher')
-const sendHandler = await asMember('ann', (await import('#server/api/runs/[id]/followups.post')).default)
-const stopHandler = (await import('#server/api/runs/[id]/followups/cancel.post')).default
+const sendHandler = await asMember('ann', (await import('#server/api/sessions/[id]/followups.post')).default)
+const stopHandler = (await import('#server/api/sessions/[id]/followups/cancel.post')).default
 const retryHandler = (await import('#server/api/followups/[id]/retry.post')).default
 const deleteSessionHandler = (await import('#server/api/sessions/[id].delete')).default
 
@@ -34,8 +34,8 @@ function idleSession() {
   return run
 }
 
-async function send(runId: number, prompt = 'more'): Promise<number> {
-  return ((await callRoute(sendHandler, { route: '/runs/:id/followups', path: `/runs/${runId}/followups`, body: { prompt } })).json as { id: number }).id
+async function send(sessionId: number, prompt = 'more'): Promise<number> {
+  return ((await callRoute(sendHandler, { route: '/sessions/:id/followups', path: `/sessions/${sessionId}/followups`, body: { prompt } })).json as { id: number }).id
 }
 
 const status = (id: number) => db.select().from(schema.followups).where(eq(schema.followups.id, id)).get()?.status
@@ -54,7 +54,7 @@ describe('work queued behind a chat turn', () => {
 
   it('starts when the turn ends, in order and one at a time, also after a failed turn', async () => {
     const run = idleSession()
-    const [first, second, third] = [await send(run.id), await send(run.id), await send(run.id)]
+    const [first, second, third] = [await send(run.sessionId), await send(run.sessionId), await send(run.sessionId)]
     await turnStarted(1)
     expect([first, second, third].map(status)).toEqual(['running', 'queued', 'queued'])
 
@@ -71,7 +71,7 @@ describe('work queued behind a chat turn', () => {
     const run = idleSession()
     const retried = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'again', status: 'failed' }).returning().get().id
     await callRoute(retryHandler, { route: '/followups/:id/retry', path: `/followups/${retried}/retry` })
-    const queued = await send(run.id)
+    const queued = await send(run.sessionId)
     await turnStarted(1)
     agent.turns[0]!.finish()
     await turnStarted(2)
@@ -80,21 +80,21 @@ describe('work queued behind a chat turn', () => {
 
   it('starts a workflow run once the turn is stopped', async () => {
     const run = idleSession()
-    await send(run.id)
+    await send(run.sessionId)
     await turnStarted(1)
     const next = makeRun(makeProject(), [], { sessionId: run.sessionId })
     dispatchRuns()
     expect(getRun(next.id).status).toBe('queued')
-    await callRoute(stopHandler, { route: '/runs/:id/followups/cancel', path: `/runs/${run.id}/followups/cancel` })
+    await callRoute(stopHandler, { route: '/sessions/:id/followups/cancel', path: `/sessions/${run.sessionId}/followups/cancel` })
     await vi.waitFor(() => expect(getRun(next.id).status).not.toBe('queued'))
   })
 
   it('runs only the message sent right after a stop, not the ones behind it', async () => {
     const run = idleSession()
-    const stopped = await send(run.id)
+    const stopped = await send(run.sessionId)
     await turnStarted(1)
-    await callRoute(stopHandler, { route: '/runs/:id/followups/cancel', path: `/runs/${run.id}/followups/cancel` })
-    const [next, last] = [await send(run.id), await send(run.id)]
+    await callRoute(stopHandler, { route: '/sessions/:id/followups/cancel', path: `/sessions/${run.sessionId}/followups/cancel` })
+    const [next, last] = [await send(run.sessionId), await send(run.sessionId)]
     await settle()
     expect([stopped, next, last].map(status)).toEqual(['failed', 'running', 'queued'])
     agent.turns[1]!.finish()
@@ -104,15 +104,15 @@ describe('work queued behind a chat turn', () => {
 
   it('still waits for a free slot, while a message to an idle session never does', async () => {
     const [chat, ...others] = [idleSession(), idleSession(), idleSession()]
-    const first = await send(chat.id)
+    const first = await send(chat.sessionId)
     await turnStarted(1)
     const slotTurns = others.map(o => db.insert(schema.followups).values({ sessionId: o.sessionId, runId: o.id, prompt: 'x' }).returning().get().id)
     dispatchRuns()
     await turnStarted(3)
     expect(slotTurns.map(status)).toEqual(['running', 'running'])
 
-    const second = await send(chat.id)
-    const idle = await send(idleSession().id)
+    const second = await send(chat.sessionId)
+    const idle = await send(idleSession().sessionId)
     await turnStarted(4)
     expect(status(idle)).toBe('running')
 
@@ -126,7 +126,7 @@ describe('work queued behind a chat turn', () => {
 
   it('survives its session being deleted mid-turn', async () => {
     const run = idleSession()
-    const ids = [await send(run.id), await send(run.id)]
+    const ids = [await send(run.sessionId), await send(run.sessionId)]
     await turnStarted(1)
     await callRoute(deleteSessionHandler, { method: 'DELETE', route: '/sessions/:id', path: `/sessions/${run.sessionId}` })
     await settle()
@@ -139,7 +139,7 @@ describe('work queued behind a chat turn', () => {
     db.run(sql`CREATE TRIGGER disk_full BEFORE UPDATE ON followups BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END`)
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const id = await send(run.id)
+      const id = await send(run.sessionId)
       await settle()
       dispatchRuns()
       await settle()

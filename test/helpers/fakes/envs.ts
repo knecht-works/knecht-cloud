@@ -38,7 +38,7 @@ export const module = {
   },
   releaseWorkspace: record('release'),
   applyEnvDefinition: record('apply-definition'),
-  previewLost: () => false,
+  lostPreviews: () => new Set<number>(),
   reconcileEnvStates: () => notFaked('reconcileEnvStates'),
   stopEnv: record('stop'),
   reapIdleEnvs: () => notFaked('reapIdleEnvs'),

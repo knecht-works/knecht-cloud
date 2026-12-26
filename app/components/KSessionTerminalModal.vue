@@ -3,14 +3,14 @@ import { useToastError } from '~/composables/useToastError'
 import { useToast, $fetch } from '#imports'
 import { ref, computed, watch } from 'vue'
 import { copyText } from '~/utils/clipboard'
-import KRunTerminal from '~/components/KRunTerminal.vue'
+import KSessionTerminal from '~/components/KSessionTerminal.vue'
 import KModal from '~/components/KModal.vue'
 import KSegmented from '~/components/KSegmented.vue'
 import { UButton } from '#components'
 
 interface SshInfo { services: string[], sshCommands: Record<string, string> | null }
 
-const props = defineProps<{ runId: number }>()
+const props = defineProps<{ sessionId: number }>()
 const open = defineModel<boolean>('open', { required: true })
 
 const toastError = useToastError()
@@ -23,7 +23,7 @@ watch(open, async (isOpen) => {
   if (!isOpen) return
   terminalService.value = 'web'
   try {
-    sshInfo.value = await $fetch<SshInfo>(`/api/runs/${props.runId}/ssh`)
+    sshInfo.value = await $fetch<SshInfo>(`/api/sessions/${props.sessionId}/ssh`)
   }
   catch {
     sshInfo.value = { services: ['web'], sshCommands: null }
@@ -46,8 +46,8 @@ async function copySshCommand() {
 <template>
   <KModal
     v-model:open="open"
-    :title="`Terminal · Run #${runId}`"
-    description="A shell inside the run's environment. Files and databases you touch here are the preview's."
+    title="Terminal"
+    description="A shell inside the session's environment. Files and databases you touch here are the preview's."
     size="lg"
   >
     <template #default>
@@ -60,10 +60,10 @@ async function copySshCommand() {
             class="mt-2 w-fit"
           />
         </div>
-        <KRunTerminal
+        <KSessionTerminal
           v-if="open"
           :key="terminalService"
-          :run-id="runId"
+          :session-id="sessionId"
           :service="terminalService"
         />
       </div>

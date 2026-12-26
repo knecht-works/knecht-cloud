@@ -143,7 +143,7 @@ function time(value: string | number | Date | null | undefined) {
 
 function attentionRank(w: (typeof enriched.value)[number]) {
   if (w.latest?.status === 'failed') return 0
-  if (w.latest && (isActiveStatus(w.latest.status) || w.latest.envTransition)) return 1
+  if (isActiveStatus(w.latest?.status)) return 1
   return 2
 }
 

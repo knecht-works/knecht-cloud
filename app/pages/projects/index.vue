@@ -3,10 +3,12 @@ import { liveTopics } from '#shared/utils/live-topics'
 import { matchesFilters, uniqueOptions, type FilterFields } from '#shared/utils/filter'
 import { TRACKER_IDS } from '#shared/utils/integrations'
 import { useProjects, useProjectActivity } from '~/composables/useProjects'
-import { useRuns, useRunStatsBy } from '~/composables/useRuns'
+import { useRunStatsBy } from '~/composables/useRuns'
+import { useSessions } from '~/composables/useSessions'
 import { computed, ref } from 'vue'
 import { isActiveStatus } from '#shared/utils/run'
-import { frameworkMeta, projectBadgeMeta } from '~/utils/dashboard'
+import { frameworkMeta } from '~/utils/dashboard'
+import { projectBadgeMeta, sessionRun } from '~/utils/session'
 import { integrationUi } from '~/utils/integrations'
 import { useFilterPreference, useQueryPreference, oneOf } from '~/composables/useQueryPreference'
 import { invalidate } from '~/composables/useLiveTopics'
@@ -18,18 +20,10 @@ import KProjectSetupModal from '~/components/KProjectSetupModal.vue'
 import { UButton, UTooltip, UIcon } from '#components'
 
 const { data: projects } = await useProjects()
-const { data: runs } = useRuns()
+const { data: sessions } = useSessions()
 
-const runsByProject = computed(() => {
-  const latest = new Map<number, (typeof runs.value)[number]>()
-  const all = new Map<number, (typeof runs.value)>()
-  for (const r of runs.value ?? []) {
-    if (!latest.has(r.projectId)) latest.set(r.projectId, r)
-    all.set(r.projectId, [...all.get(r.projectId) ?? [], r])
-  }
-  const status = new Map([...all].map(([id, projectRuns]) => [id, projectBadgeMeta(projectRuns)]))
-  return { latest, status }
-})
+const sessionsByProject = computed(() => Map.groupBy(sessions.value, s => s.projectId))
+const statusByProject = computed(() => new Map([...sessionsByProject.value].map(([id, own]) => [id, projectBadgeMeta(own)])))
 
 const { data: activity } = useProjectActivity()
 
@@ -48,7 +42,7 @@ function facts(p: NonNullable<typeof projects.value>[number]) {
   return {
     stack: frameworkMeta(p.framework).label,
     version: p.frameworkVersion,
-    state: runsByProject.value.status.get(p.id)?.label ?? null,
+    state: statusByProject.value.get(p.id)?.label ?? null,
     tracker: Object.keys(p.links ?? {}),
   }
 }
@@ -87,9 +81,10 @@ function lastActivity(id: number) {
 }
 
 function attentionRank(id: number) {
-  const run = runsByProject.value.latest.get(id)
-  if (run?.status === 'failed') return 0
-  if (run && (isActiveStatus(run.status) || run.envTransition)) return 1
+  const latest = sessionsByProject.value.get(id)?.[0]
+  const status = latest && sessionRun(latest).status
+  if (status === 'failed') return 0
+  if (isActiveStatus(status) || latest?.envTransition) return 1
   if (activityByProject.value.get(id)?.live) return 2
   return 3
 }
@@ -155,7 +150,7 @@ const open = ref(false)
         :framework="p.framework"
         :framework-version="p.frameworkVersion"
         :favicon="p.favicon"
-        :status="runsByProject.status.get(p.id)"
+        :status="statusByProject.get(p.id)"
         :stats="statsByProject.get(p.id) ?? null"
         :activity="activityByProject.get(p.id) ?? null"
         :links="p.links"
@@ -198,7 +193,7 @@ const open = ref(false)
         :framework="p.framework"
         :framework-version="p.frameworkVersion"
         :favicon="p.favicon"
-        :status="runsByProject.status.get(p.id)"
+        :status="statusByProject.get(p.id)"
         :stats="statsByProject.get(p.id) ?? null"
         :activity="activityByProject.get(p.id) ?? null"
         :links="p.links"

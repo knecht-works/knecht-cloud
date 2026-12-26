@@ -84,7 +84,7 @@ export default defineNuxtConfig({
     rollupConfig: {
       watch: { exclude: ['**/app/app.config.ts'] },
     },
-    // The run page's web terminal (server/api/runs/[id]/terminal.ts).
+    // The session page's web terminal (server/api/sessions/[id]/terminal.ts).
     experimental: {
       websocket: true,
     },

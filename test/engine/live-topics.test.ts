@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { onTopics } from '#server/utils/live'
+import { deleteProjectCascade } from '#server/stores/projects'
 import { updateSession } from '#server/stores/sessions'
 import { cancelActiveRun, claimQueuedRun, createRun, finishRunningRun, retryEndedRun } from '#server/stores/runs'
 import { cancelActiveFollowups, claimQueuedFollowup, createFollowup, deleteQueuedFollowup, finishRunningFollowup, retryFailedFollowup } from '#server/stores/followups'
 import { transcriptSink } from '#server/utils/agent-items'
-import { makeProject, makeRun } from '../helpers/db'
+import { createRunStep, updateRunStep } from '#server/stores/run-steps'
+import type { Run } from '#server/db/schema'
+import { makeProject, makeRun, makeSession } from '../helpers/db'
 import { consumeInvite, createInvite, revokeInvite } from '#server/stores/invites'
 
 function nextBatch(): Promise<string[]> {
@@ -17,27 +20,28 @@ function nextBatch(): Promise<string[]> {
 }
 
 describe('live topics', () => {
-  it('announces a session change on the runs of that session', async () => {
-    const run = makeRun(makeProject(), [])
+  it('announces a session change on the session', async () => {
+    const { sessionId } = makeRun(makeProject(), [])
     const batch = nextBatch()
-    updateSession(run.sessionId, { envState: 'up' })
-    expect(await batch).toEqual(['run:' + run.id, 'runs'])
+    updateSession(sessionId, { envState: 'up' })
+    expect(await batch).toEqual(['runs', `session:${sessionId}`])
   })
 
-  // What a page may offer for one run depends on the other runs and turns of its session.
-  it('announces every transition of a run or a turn on all runs of its session', async () => {
+  it('announces every transition of a run, a step or a turn on its session', async () => {
     const project = makeProject()
-    const shown = makeRun(project, [], { status: 'success' })
-    const { sessionId } = shown
-    const announced = async (change: () => unknown) => {
+    const { id: sessionId } = makeSession(project)
+    const announced = async (change: () => unknown, topics = ['runs', `session:${sessionId}`]) => {
       const batch = nextBatch()
       change()
-      expect(await batch).toEqual(expect.arrayContaining(['runs', `run:${shown.id}`]))
+      expect(await batch).toEqual(topics)
     }
 
-    let run = shown
+    let run!: Run
     await announced(() => run = createRun({ projectId: project.id, sessionId, workflow: 'x', steps: [] }))
     await announced(() => claimQueuedRun(run.id))
+    let step = 0
+    await announced(() => step = createRunStep({ runId: run.id, stepIndex: 0, stepId: 'a', type: 'bash' }), [`session:${sessionId}`])
+    await announced(() => updateRunStep(step, { status: 'failed' }), [`session:${sessionId}`])
     await announced(() => finishRunningRun(run.id, 'failed'))
     await announced(() => retryEndedRun(run.id))
     await announced(() => cancelActiveRun(run.id))
@@ -51,6 +55,14 @@ describe('live topics', () => {
     await announced(() => cancelActiveFollowups({ sessionId }))
     await announced(send)
     await announced(() => deleteQueuedFollowup(turn))
+  })
+
+  it('announces the sessions that go with a deleted project', async () => {
+    const project = makeProject()
+    const { id: sessionId } = makeSession(project)
+    const batch = nextBatch()
+    deleteProjectCascade(project.id, [sessionId])
+    expect(await batch).toEqual(expect.arrayContaining(['runs', `session:${sessionId}`]))
   })
 
   it('announces nothing for what a turn writes into its transcript', async () => {

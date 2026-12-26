@@ -13,7 +13,7 @@ import { getSessionRow, touchSessionPreview, updateSession } from '#server/store
 import { envTransition, wakeEnv } from '#server/daemon/envs'
 import { shareTokenValid } from '#server/utils/preview-share'
 import { SHARE_PARAM } from '#shared/utils/preview-access'
-import { cancellable } from '#shared/utils/run'
+import { cancellable } from '#shared/utils/session'
 import type { Session } from '#server/db/schema'
 import { createError, getRequestHeader, getQuery, getRequestURL, setCookie, sendRedirect, setResponseStatus, setResponseHeaders, send } from 'h3'
 import { stripPreviewPrefix, previewLabel, previewHostname } from '#shared/utils/preview-host'

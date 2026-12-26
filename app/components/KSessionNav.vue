@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
-import type { RunStatus, SessionGroup } from '~/utils/dashboard'
-import { isActiveStatus, type EnvState, type EnvTransition } from '#shared/utils/run'
+import type { SessionView } from '~/utils/session'
 import { computed, ref } from 'vue'
-import { sessionObjectMeta, sessionTitle, sessionTicket, sessionBranch, sessionPr, sessionStatusMeta, timeAgo, DOT_COLOR_VAR, RUN_STATUS_META } from '~/utils/dashboard'
+import { sessionObjectMeta, timeAgo, DOT_COLOR_VAR, RUN_STATUS_META } from '~/utils/dashboard'
+import { sessionBranch, sessionOrigin, sessionPrs, sessionRun, sessionStatusMeta, sessionTicket, sessionTitle } from '~/utils/session'
 import { integrationUi } from '~/utils/integrations'
 import KEmptyState from '~/components/KEmptyState.vue'
 import KIconButton from '~/components/KIconButton.vue'
@@ -15,56 +15,32 @@ import { liveTopics } from '#shared/utils/live-topics'
 import { invalidate } from '~/composables/useLiveTopics'
 import { useToastError } from '~/composables/useToastError'
 
-interface Run {
-  status: RunStatus
-  envState: EnvState
-  envTransition?: EnvTransition | null
-  previewReady: boolean
-  sessionStatus: 'open' | 'closed'
-  workflow: string
-  workflowId: number | null
-  title: string | null
-  branch: string | null
-  prUrl: string | null
-  createdAt: string | number | Date | null
-  lastActivityAt?: string | number | Date | null
-}
-
 const props = defineProps<{
-  groups: SessionGroup<Run>[]
-  sessionTo: (group: SessionGroup<Run>) => RouteLocationRaw
+  sessions: SessionView[]
+  sessionTo: (session: SessionView) => RouteLocationRaw
   selectedSessionId?: number | null
   showDone?: boolean
 }>()
 
-// Manual sessions are named "New Preview Session" or "New Code Session" after how they started.
-function sessionLabel(g: SessionGroup<Run>) {
-  const first = g.runs.at(-1)!
-  if (first.workflowId === null) return first.workflow.replace(/^New /, '')
-  return first.workflow === sessionTitle(g) ? 'Workflow' : first.workflow
-}
-
-const rows = computed(() => props.groups.map((g) => {
-  const head = g.runs[0]!
-  const ticket = sessionTicket(g)
-  // The list is where a session needing attention has to stand out, so a failed newest run outranks the environment.
-  const status = head.status === 'failed' && !head.envTransition && !g.runs.some(r => isActiveStatus(r.status))
-    ? RUN_STATUS_META.failed
-    : sessionStatusMeta(g.runs)
-  const at = head.lastActivityAt ?? head.createdAt
+const rows = computed(() => props.sessions.map((s) => {
+  const ticket = sessionTicket(s)
+  const pr = sessionPrs(s)[0]
+  // The list is where a session needing attention has to stand out, so a failed run outranks the environment.
+  const status = sessionRun(s).status === 'failed' && !s.envTransition ? RUN_STATUS_META.failed : sessionStatusMeta(s)
+  const at = s.lastActivityAt
   return {
-    group: g,
-    title: sessionTitle(g),
+    session: s,
+    title: sessionTitle(s),
     status,
     // Archived, stopped and closed are what almost every session ends as, so only the rest earn a badge.
     notable: status.dot !== 'neutral',
-    closed: head.sessionStatus === 'closed',
+    closed: s.status === 'closed',
     // Reopen only for sessions without objects; Mark done also once all objects are closed, as work can bring such a session back.
-    toggles: head.sessionStatus === 'closed' ? !g.objects.length : g.objects.every(o => o.closed),
+    toggles: s.status === 'closed' ? !s.objects.length : s.objects.every(o => o.closed),
     ticket: ticket && { ...ticket, meta: sessionObjectMeta(ticket.integration, ticket.kind) },
-    label: sessionLabel(g),
-    branch: sessionBranch(g),
-    pr: sessionPr(g),
+    label: sessionOrigin(s) ?? 'Workflow',
+    branch: sessionBranch(s),
+    pr: pr && { ...pr, label: `PR ${pr.ref}`.trim() },
     at,
     atFull: at ? new Date(at).toLocaleString() : undefined,
   }
@@ -89,7 +65,7 @@ const active = computed(() => query.value.trim() ? matches.value : matches.value
 const done = computed(() => query.value.trim() ? [] : matches.value.filter(r => r.closed))
 
 const DONE_STEP = 25
-const selectedDoneIndex = rows.value.filter(r => r.closed).findIndex(r => r.group.sessionId === props.selectedSessionId)
+const selectedDoneIndex = rows.value.filter(r => r.closed).findIndex(r => r.session.id === props.selectedSessionId)
 const doneOpen = ref(props.showDone || selectedDoneIndex >= 0)
 const doneLimit = ref(Math.max(10, selectedDoneIndex + 1))
 const doneMore = computed(() => Math.min(DONE_STEP, done.value.length - doneLimit.value))
@@ -97,14 +73,14 @@ const doneMore = computed(() => Math.min(DONE_STEP, done.value.length - doneLimi
 const toastError = useToastError()
 const togglingId = ref<number | null>(null)
 async function setStatus(r: Row, status: 'open' | 'closed') {
-  togglingId.value = r.group.sessionId
+  togglingId.value = r.session.id
   const next = status === 'open'
-    ? r.group
-    : r.group.sessionId === props.selectedSessionId
-      ? active.value.find(x => x !== r)?.group
+    ? r.session
+    : r.session.id === props.selectedSessionId
+      ? active.value.find(x => x !== r)?.session
       : undefined
   try {
-    await $fetch(`/api/sessions/${r.group.sessionId}/status`, { method: 'POST', body: { status } })
+    await $fetch(`/api/sessions/${r.session.id}/status`, { method: 'POST', body: { status } })
     await invalidate(liveTopics.runs)
     if (status === 'open') doneOpen.value = false
     if (next) open(next)
@@ -119,8 +95,8 @@ async function setStatus(r: Row, status: 'open' | 'closed') {
 
 // The stretched link sits below the tooltip targets, so a click on the branch opens the session itself.
 const router = useRouter()
-function open(g: SessionGroup<Run>) {
-  router.replace(props.sessionTo(g))
+function open(s: SessionView) {
+  router.replace(props.sessionTo(s))
 }
 
 // The title tooltip only repeats what is cut off, so it stays away while the title fits.
@@ -155,14 +131,14 @@ function enterRow(e: MouseEvent) {
         </KEmptyState>
         <div
           v-for="r in active"
-          :key="r.group.sessionId"
+          :key="r.session.id"
           data-nav-item
-          :data-nav-active="r.group.sessionId === selectedSessionId"
+          :data-nav-active="r.session.id === selectedSessionId"
           class="group relative flex flex-col gap-0.5 rounded-md px-3 py-3"
           @mouseenter="enterRow"
         >
           <span
-            v-if="r.group.sessionId === selectedSessionId"
+            v-if="r.session.id === selectedSessionId"
             class="pointer-events-none absolute inset-y-3 -left-px w-0.5 rounded-sm"
             :style="{ background: DOT_COLOR_VAR[r.status.dot] }"
           />
@@ -173,11 +149,11 @@ function enterRow(e: MouseEvent) {
             :disabled="!hoveredTitleCut"
           >
             <NuxtLink
-              :to="sessionTo(r.group)"
+              :to="sessionTo(r.session)"
               replace
               class="absolute inset-0 z-1 rounded-md ring-inset"
               :aria-label="`Open session ${r.title}`"
-              :aria-current="r.group.sessionId === selectedSessionId ? 'true' : undefined"
+              :aria-current="r.session.id === selectedSessionId ? 'true' : undefined"
             />
           </UTooltip>
           <div class="flex h-4 items-center gap-2">
@@ -212,7 +188,7 @@ function enterRow(e: MouseEvent) {
               :class="r.toggles ? 'group-focus-within:hidden group-hover:hidden' : ''"
             >
               <KStatusBadge
-                v-if="r.notable && r.group.sessionId !== selectedSessionId"
+                v-if="r.notable && r.session.id !== selectedSessionId"
                 :meta="r.status"
               />
               <UTooltip
@@ -229,14 +205,14 @@ function enterRow(e: MouseEvent) {
               :icon="r.closed ? 'i-lucide-rotate-ccw' : 'i-lucide-check'"
               :label="r.closed ? 'Reopen' : 'Mark done'"
               class="relative z-2 -my-1 hidden flex-none group-focus-within:inline-flex group-hover:inline-flex"
-              :disabled="togglingId === r.group.sessionId"
+              :disabled="togglingId === r.session.id"
               @click="setStatus(r, r.closed ? 'open' : 'closed')"
             />
           </div>
           <p
             data-title
             class="truncate text-sm font-medium leading-snug"
-            :class="r.group.sessionId === selectedSessionId ? 'text-highlighted' : r.closed ? 'text-muted' : 'text-default'"
+            :class="r.session.id === selectedSessionId ? 'text-highlighted' : r.closed ? 'text-muted' : 'text-default'"
           >
             {{ r.title }}
           </p>
@@ -250,7 +226,7 @@ function enterRow(e: MouseEvent) {
             >
               <span
                 class="relative z-2 flex min-w-0 cursor-pointer items-center gap-1"
-                @click="open(r.group)"
+                @click="open(r.session)"
               >
                 <UIcon
                   name="i-lucide-git-branch"
@@ -305,18 +281,18 @@ function enterRow(e: MouseEvent) {
         >
           <div
             v-for="r in done.slice(0, doneLimit)"
-            :key="r.group.sessionId"
+            :key="r.session.id"
             data-nav-item
-            :data-nav-active="r.group.sessionId === selectedSessionId"
+            :data-nav-active="r.session.id === selectedSessionId"
             class="group relative flex h-9 flex-none items-center gap-2.5 rounded-md px-3 text-sm"
             @mouseenter="enterRow"
           >
             <NuxtLink
-              :to="sessionTo(r.group)"
+              :to="sessionTo(r.session)"
               replace
               class="absolute inset-0 z-1 rounded-md ring-inset"
               :aria-label="`Open session ${r.title}`"
-              :aria-current="r.group.sessionId === selectedSessionId ? 'true' : undefined"
+              :aria-current="r.session.id === selectedSessionId ? 'true' : undefined"
             />
             <UIcon
               :name="r.ticket?.meta.icon ?? (r.pr ? 'i-lucide-git-pull-request' : 'i-lucide-message-square')"
@@ -325,7 +301,7 @@ function enterRow(e: MouseEvent) {
             <span
               data-title
               class="min-w-0 flex-1 truncate"
-              :class="r.group.sessionId === selectedSessionId ? 'text-highlighted' : 'text-muted'"
+              :class="r.session.id === selectedSessionId ? 'text-highlighted' : 'text-muted'"
             >{{ r.title }}</span>
             <div
               class="flex flex-none items-center gap-2.5"
@@ -339,7 +315,7 @@ function enterRow(e: MouseEvent) {
               icon="i-lucide-rotate-ccw"
               label="Reopen"
               class="relative z-2 -mr-1.5 hidden flex-none group-focus-within:inline-flex group-hover:inline-flex"
-              :disabled="togglingId === r.group.sessionId"
+              :disabled="togglingId === r.session.id"
               @click="setStatus(r, 'open')"
             />
           </div>

@@ -1,85 +1,75 @@
 <script setup lang="ts">
-import { liveTopics } from '#shared/utils/live-topics'
-import { useRoute, navigateTo, $fetch } from '#imports'
-import { useRuns } from '~/composables/useRuns'
-import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
-import { groupRunsBySession } from '~/utils/dashboard'
-import { invalidate } from '~/composables/useLiveTopics'
+import { useRoute, navigateTo, useNuxtApp, useRequestFetch } from '#imports'
+import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { sessionsKey, useSessions } from '~/composables/useSessions'
 import { confirmKept } from '~/composables/useKeptFetch'
 import KEmptyState from '~/components/KEmptyState.vue'
-import KRunWorkspace from '~/components/KRunWorkspace.vue'
 import KPreviewBrowser from '~/components/KPreviewBrowser.vue'
+import KSessionMissing from '~/components/KSessionMissing.vue'
 import KSessionNav from '~/components/KSessionNav.vue'
-import KSessionStatus from '~/components/KSessionStatus.vue'
+import KSessionWorkspace from '~/components/KSessionWorkspace.vue'
 import KSpinner from '~/components/KSpinner.vue'
 import { UIcon } from '#components'
 
 const route = useRoute()
 const id = Number(route.params.id)
 
-const { data: runs } = await useRuns(id)
+const { data: sessions } = await useSessions(id)
 
-const projectRuns = computed(() => runs.value ?? [])
+// A ref, not a computed from the list, so a new session appearing never changes what the workspace shows.
+const selected = ref<number | 'missing' | null>(null)
+const requestFetch = useRequestFetch()
+const nuxtApp = useNuxtApp()
 
-const RUNS_KEY = `runs:project:${id}`
-// A link can name a session that is newer than the kept list.
-if (route.query.session && !projectRuns.value.some(r => r.sessionId === Number(route.query.session))) await confirmKept(RUNS_KEY)
+function selectDefault() {
+  selected.value = sessions.value.find(s => s.status !== 'closed')?.id ?? null
+}
 
-const sessionGroups = computed(() => groupRunsBySession(projectRuns.value))
+function openSession(sessionId: number) {
+  return navigateTo({ query: { ...route.query, run: undefined, session: String(sessionId) } }, { replace: true })
+}
 
-// The selection is a ref, not a computed from the query, so a new run appearing
-// changes the list but never what the workspace shows.
-const offListRun = ref<(typeof projectRuns.value)[number] | null>(null)
-const queryRun = Number(route.query.run)
-if (Number.isInteger(queryRun) && !projectRuns.value.some(r => r.id === queryRun)) {
-  const fetched = await $fetch(`/api/runs/${queryRun}`).catch(() => null)
-  if (fetched && fetched.projectId === id) {
-    const { steps, ...row } = fetched
-    offListRun.value = row
+function queryId(value: unknown): number | null {
+  const id = Number(value)
+  return Number.isInteger(id) && id > 0 ? id : null
+}
+
+async function selectFromQuery() {
+  const { session, run } = route.query
+  if (session) {
+    selected.value = queryId(session) ?? 'missing'
+  }
+  else if (run) {
+    // Old links name a run (they sit in published PR bodies and agent comments); they open its session.
+    const runId = queryId(run)
+    const found = runId && await requestFetch<{ sessionId: number }>(`/api/runs/${runId}`).catch(() => null)
+    if (route.query.run !== run) return
+    selected.value = found ? found.sessionId : 'missing'
+    if (found) await nuxtApp.runWithContext(() => openSession(found.sessionId))
+  }
+  else {
+    selectDefault()
   }
 }
-
-// Old links name a run (they sit in published PR bodies and agent comments); they open its session.
-function sessionFromQuery(): number | null {
-  const s = Number(route.query.session)
-  if (sessionGroups.value.some(g => g.sessionId === s) || offListRun.value?.sessionId === s) return s
-  const r = Number(route.query.run)
-  return projectRuns.value.find(run => run.id === r)?.sessionId
-    ?? (offListRun.value && offListRun.value.id === r ? offListRun.value.sessionId : null)
-}
-
-const defaultSessionId = () => projectRuns.value.find(r => r.sessionStatus !== 'closed')?.sessionId ?? null
-
-const selectedSessionId = ref<number | null>(sessionFromQuery() ?? defaultSessionId())
-const selectedGroup = computed(() =>
-  sessionGroups.value.find(g => g.sessionId === selectedSessionId.value)
-  ?? (offListRun.value?.sessionId === selectedSessionId.value
-    ? { sessionId: offListRun.value.sessionId, objects: offListRun.value.objects, runs: [offListRun.value] }
-    : null))
-const selectedRun = computed(() => selectedGroup.value?.runs[0] ?? null)
-
-const navOpen = ref(false)
-watch(selectedSessionId, () => {
-  navOpen.value = false
-})
-
-function selectSession(sessionId: number) {
-  navigateTo({ query: { ...route.query, run: undefined, session: String(sessionId) } }, { replace: true })
-}
-
-function syncQuery() {
-  const q = sessionFromQuery()
-  if (route.query.run && q !== null) selectSession(q)
-  else if ((route.query.run || route.query.session) && q === null)
-    navigateTo({ query: { ...route.query, run: undefined, session: undefined } }, { replace: true })
-}
-
-onMounted(syncQuery)
+await selectFromQuery()
+watch(() => [route.query.session, route.query.run], selectFromQuery)
 
 // Picked from a kept list, the default can be an outdated one.
 onMounted(async () => {
-  await confirmKept(RUNS_KEY)
-  if (sessionFromQuery() === null) selectedSessionId.value = defaultSessionId()
+  if (route.query.session || route.query.run) return
+  await confirmKept(sessionsKey(id))
+  if (!route.query.session && !route.query.run) selectDefault()
+})
+
+async function onDeleted() {
+  sessions.value = sessions.value.filter(s => s.id !== selected.value)
+  await navigateTo({ query: { ...route.query, run: undefined, session: undefined } }, { replace: true })
+  selectDefault()
+}
+
+const navOpen = ref(false)
+watch(selected, () => {
+  navOpen.value = false
 })
 
 // The list starts below the project header and sticks once that scrolls away, so its height follows the scroll to keep the Settled bar on screen.
@@ -99,20 +89,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('scroll', fitNav, { capture: true })
   window.removeEventListener('resize', fitNav)
-})
-
-watch(() => [route.query.session, route.query.run], () => {
-  const q = sessionFromQuery()
-  if (q !== null) selectedSessionId.value = q
-  syncQuery()
-})
-
-watch(runs, () => {
-  if (selectedSessionId.value === offListRun.value?.sessionId) return
-  if (selectedSessionId.value !== null && !sessionGroups.value.some(g => g.sessionId === selectedSessionId.value)) {
-    selectedSessionId.value = defaultSessionId()
-    navigateTo({ query: { ...route.query, run: undefined, session: undefined } }, { replace: true })
-  }
 })
 
 // A slow switch shows the spinner, and then long enough that it never just flashes.
@@ -149,16 +125,6 @@ onBeforeUnmount(() => {
   clearTimeout(showTimer)
   clearTimeout(hideTimer)
 })
-
-async function onRunStarted(runId: number) {
-  await invalidate(liveTopics.runs)
-  await navigateTo({ query: { ...route.query, session: undefined, run: String(runId) } }, { replace: true })
-}
-
-async function onRunDeleted() {
-  if (offListRun.value?.id === selectedRun.value?.id) offListRun.value = null
-  await invalidate(liveTopics.runs)
-}
 </script>
 
 <template>
@@ -170,14 +136,14 @@ async function onRunDeleted() {
       :class="navOpen ? 'border-b border-default lg:border-b-0' : ''"
     >
       <button
-        v-if="projectRuns.length"
+        v-if="sessions.length"
         type="button"
         class="mx-4 flex h-10 w-[calc(100%-2rem)] cursor-pointer items-center gap-2 rounded-md border border-default bg-default px-3 text-left text-sm font-medium text-highlighted sm:mx-6 sm:w-[calc(100%-3rem)] lg:hidden"
         :aria-expanded="navOpen"
         @click="navOpen = !navOpen"
       >
         All sessions
-        <span class="ml-auto text-xs font-normal tabular-nums text-dimmed">{{ sessionGroups.length }}</span>
+        <span class="ml-auto text-xs font-normal tabular-nums text-dimmed">{{ sessions.length }}</span>
         <UIcon
           name="i-lucide-chevron-down"
           class="size-3.5 text-dimmed transition-transform"
@@ -191,15 +157,15 @@ async function onRunDeleted() {
         :style="navHeight ? { '--nav-h': `${navHeight}px` } : undefined"
       >
         <KEmptyState
-          v-if="!projectRuns.length"
+          v-if="!sessions.length"
           class="px-3 py-2"
         >
           No sessions yet.
         </KEmptyState>
         <KSessionNav
-          :groups="sessionGroups"
-          :session-to="g => ({ query: { session: String(g.sessionId) } })"
-          :selected-session-id="selectedSessionId"
+          :sessions="sessions"
+          :session-to="s => ({ query: { session: String(s.id) } })"
+          :selected-session-id="selected === 'missing' ? null : selected"
           :show-done="route.query.done === '1'"
         />
       </nav>
@@ -222,24 +188,18 @@ async function onRunDeleted() {
         @pending="onSwitchPending"
         @resolve="onSwitchResolve"
       >
-        <KRunWorkspace
-          v-if="selectedRun"
-          :key="selectedRun.id"
-          :run-id="selectedRun.id"
-          :session-id="selectedRun.sessionId"
-          :session-runs="selectedGroup!.runs"
-          :group="selectedGroup!"
-          @deleted="onRunDeleted"
-          @started="onRunStarted"
-          @changed="invalidate(liveTopics.runs)"
-        >
-          <template #status>
-            <KSessionStatus
-              v-if="selectedRun?.status === 'failed'"
-              :run="selectedRun"
-            />
-          </template>
-        </KRunWorkspace>
+        <KSessionMissing
+          v-if="selected === 'missing'"
+          :project-id="id"
+        />
+        <KSessionWorkspace
+          v-else-if="selected"
+          :key="selected"
+          :session-id="selected"
+          :project-id="id"
+          @deleted="onDeleted"
+          @opened="openSession"
+        />
         <KPreviewBrowser
           v-else
           :session-id="0"

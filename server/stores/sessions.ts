@@ -1,9 +1,10 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, lt, max, ne, or, sql, type SQL } from 'drizzle-orm'
 import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
-import type { NewSession, Project, Run, Session } from '#server/db/schema'
+import type { NewSession, Project, Session } from '#server/db/schema'
 import type { SessionObject } from '#server/utils/sessions'
-import { sessionChanged, sessionHasActiveRun } from '#server/stores/runs'
+import { sessionHasActiveRun } from '#server/stores/runs'
+import { sessionChanged } from '#server/utils/live'
 import { getExecutingRun, sessionHasActiveFollowup } from '#server/stores/followups'
 import { findObjectRow } from '#server/stores/session-objects'
 
@@ -15,10 +16,6 @@ export function requireSession(id: number): Session {
   const session = getSessionRow(id)
   if (!session) throw createError({ statusCode: 404, statusMessage: 'Session not found' })
   return session
-}
-
-export function requireRunSession(run: Run): Session {
-  return requireSession(run.sessionId)
 }
 
 export function findObjectSession(projectId: number, object: SessionObject): Session | undefined {
@@ -81,6 +78,50 @@ export function listSessionsInEnvState(
     .all()
 }
 
+// Correlated: newest start, end or creation of a run or message in the scope the two conditions name.
+const lastActivity = (runScope: SQL, followupScope: SQL) => sql<Date | null>`(select max(t) from (
+  select max(coalesce(r.finished_at, r.started_at, r.created_at)) as t from runs r where ${runScope}
+  union all
+  select max(coalesce(f.finished_at, f.started_at, f.created_at)) from followups f where ${followupScope}
+))`.mapWith(schema.runs.createdAt)
+
+const sessionViewColumns = {
+  session: schema.sessions,
+  project: {
+    fullName: schema.projects.fullName,
+    ddevEnv: schema.projects.ddevEnv,
+    devServer: schema.projects.devServer,
+    previewPort: schema.projects.previewPort,
+  },
+  lastActivityAt: lastActivity(sql`r.session_id = ${schema.sessions.id}`, sql`f.session_id = ${schema.sessions.id}`),
+}
+
+export type SessionViewRow = NonNullable<ReturnType<typeof getSessionViewRow>>
+
+export function getSessionViewRow(id: number) {
+  return db.select(sessionViewColumns)
+    .from(schema.sessions)
+    .innerJoin(schema.projects, eq(schema.sessions.projectId, schema.projects.id))
+    .where(eq(schema.sessions.id, id))
+    .get()
+}
+
+// Only sessions with a run, the one with the newest run first.
+export function listSessionViewRows(projectId: number | undefined, limit: number): SessionViewRow[] {
+  const newest = db.select({ sessionId: schema.runs.sessionId, runId: max(schema.runs.id).as('run_id') })
+    .from(schema.runs)
+    .where(projectId === undefined ? undefined : eq(schema.runs.projectId, projectId))
+    .groupBy(schema.runs.sessionId)
+    .as('newest')
+  return db.select(sessionViewColumns)
+    .from(newest)
+    .innerJoin(schema.sessions, eq(schema.sessions.id, newest.sessionId))
+    .innerJoin(schema.projects, eq(schema.sessions.projectId, schema.projects.id))
+    .orderBy(desc(newest.runId))
+    .limit(limit)
+    .all()
+}
+
 // The preview condition mirrors hasPreviewTarget for a booted session.
 export function listProjectSessionCounts() {
   const s = schema.sessions
@@ -90,11 +131,7 @@ export function listProjectSessionCounts() {
     open: sql<number>`coalesce(sum(${s.status} = 'open'), 0)`,
     live: sql<number>`coalesce(sum(${s.envState} = 'up' and ${s.tier} = 'preview' and (json_array_length(${s.previewHosts}) > 0 or ${s.previewPort} is not null or coalesce(json_extract(${p.ddevEnv}, '$.detected.source'), 'ddev') = 'ddev')), 0)`,
     prs: sql<number>`coalesce(sum(${s.status} = 'open' and exists (select 1 from ${schema.runs} where ${schema.runs.sessionId} = ${s.id} and ${schema.runs.prUrl} is not null)), 0)`,
-    lastActivityAt: sql<Date | null>`(select max(t) from (
-      select max(coalesce(r.finished_at, r.started_at, r.created_at)) as t from runs r where r.project_id = ${s.projectId}
-      union all
-      select max(coalesce(f.finished_at, f.started_at, f.created_at)) from followups f join sessions fs on fs.id = f.session_id where fs.project_id = ${s.projectId}
-    ))`.mapWith(schema.runs.createdAt),
+    lastActivityAt: lastActivity(sql`r.project_id = ${s.projectId}`, sql`f.session_id in (select fs.id from sessions fs where fs.project_id = ${s.projectId})`),
   }).from(s).innerJoin(p, eq(p.id, s.projectId)).groupBy(s.projectId).all()
 }
 
@@ -131,5 +168,6 @@ export function deleteSession(id: number, tx: Executor = db): void {
 }
 
 export function deleteProjectSessions(projectId: number, tx: Executor = db): void {
-  tx.delete(schema.sessions).where(eq(schema.sessions.projectId, projectId)).run()
+  const deleted = tx.delete(schema.sessions).where(eq(schema.sessions.projectId, projectId)).returning({ id: schema.sessions.id }).all()
+  sessionChanged(...deleted.map(s => s.id))
 }

@@ -2,10 +2,8 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, notInArray, sql, t
 import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
 import type { NewRun, Project, Run } from '#server/db/schema'
-import { ACTIVE_STATUSES, type RunDiagnosis } from '#shared/utils/run'
-import { flattenSteps } from '#shared/utils/workflow'
-import { liveTopics } from '#shared/utils/live-topics'
-import { emitRunLog, emitTopics, type RunLogChunk } from '#server/utils/live'
+import { ACTIVE_STATUSES, currentRun, type RunDiagnosis } from '#shared/utils/run'
+import { emitRunLog, sessionChanged, type RunLogChunk } from '#server/utils/live'
 import { appendRunLogFile, readRunLogBytes, readRunLogSlice, removeRunLogs } from '#server/utils/run-logs'
 import { primaryObjectId } from '#server/stores/session-objects'
 
@@ -14,59 +12,43 @@ type FinalStatus = 'success' | 'failed' | 'cancelled'
 
 const ENDED: RunStatus[] = ['success', 'failed', 'cancelled']
 
-const runSessionColumns = {
-  envState: schema.sessions.envState,
-  previewHosts: schema.sessions.previewHosts,
-  tier: schema.sessions.tier,
-  previewPort: schema.sessions.previewPort,
-  projectEnv: schema.projects.ddevEnv,
-  projectDevServer: schema.projects.devServer,
-  projectPreviewPort: schema.projects.previewPort,
-  objectIntegration: schema.sessionObjects.integration,
-  objectKind: schema.sessionObjects.kind,
-  objectKey: schema.sessionObjects.key,
-  objectTitle: schema.sessionObjects.title,
-  objectUrl: schema.sessionObjects.url,
-  sessionStatus: schema.sessions.status,
-  baseBranch: schema.sessions.baseBranch,
-}
-
-// The run's own object, else its session's primary one.
-const runObjectJoin = eq(schema.sessionObjects.id, sql`coalesce(${schema.runs.objectId}, ${primaryObjectId(schema.runs.sessionId)})`)
-
-const runListColumns = {
+const runColumns = {
   id: schema.runs.id,
-  projectId: schema.runs.projectId,
-  project: schema.projects.fullName,
   sessionId: schema.runs.sessionId,
   workflow: schema.runs.workflow,
   title: schema.runs.title,
   workflowId: schema.runs.workflowId,
   kind: schema.runs.kind,
   status: schema.runs.status,
-  ...runSessionColumns,
   steps: schema.runs.steps,
   trigger: schema.runs.trigger,
-  triggerId: schema.runs.triggerId,
   startedAt: schema.runs.startedAt,
   finishedAt: schema.runs.finishedAt,
   createdAt: schema.runs.createdAt,
-  lastActivityAt: sql<Date>`(select max(t) from (
-    select max(coalesce(r.finished_at, r.started_at, r.created_at)) as t from runs r where r.session_id = ${schema.runs.sessionId}
-    union all
-    select max(coalesce(f.finished_at, f.started_at, f.created_at)) from followups f where f.session_id = ${schema.runs.sessionId}
-  ))`.mapWith(schema.runs.createdAt),
   failureDiagnosis: schema.runs.failureDiagnosis,
   // The newest failed step: a failed if or loop only wraps the child after it.
-  failedStep: sql<string | null>`case when ${schema.runs.status} = 'failed' then (
+  // Table names spelled out: in a query without joins drizzle leaves them away, and `id` would be the step's.
+  failedStep: sql<string | null>`case when runs.status = 'failed' then (
     select s.step_id || ': ' || substr(s.error, 1, 300) from run_steps s
-    where s.run_id = ${schema.runs.id} and s.status = 'failed' and s.origin = 'workflow' and not s.replaced_by_retry and s.error is not null
+    where s.run_id = runs.id and s.status = 'failed' and s.origin = 'workflow' and not s.replaced_by_retry and s.error is not null
     order by s.id desc limit 1
   ) end`,
   retryLogStarts: schema.runs.retryLogStarts,
   branch: schema.runs.branch,
   prUrl: schema.runs.prUrl,
 }
+
+const runViewColumns = {
+  ...runColumns,
+  projectId: schema.runs.projectId,
+  project: schema.projects.fullName,
+  baseBranch: schema.sessions.baseBranch,
+  objectTitle: schema.sessionObjects.title,
+  objectUrl: schema.sessionObjects.url,
+}
+
+// The run's own object, else its session's primary one.
+const runObjectJoin = eq(schema.sessionObjects.id, sql`coalesce(${schema.runs.objectId}, ${primaryObjectId(schema.runs.sessionId)})`)
 
 export function getRun(id: number): Run | undefined {
   return db.select().from(schema.runs).where(eq(schema.runs.id, id)).get()
@@ -80,7 +62,7 @@ export function requireRun(id: number): Run {
 
 export function getRunView(id: number) {
   return db
-    .select(runListColumns)
+    .select(runViewColumns)
     .from(schema.runs)
     .innerJoin(schema.projects, eq(schema.runs.projectId, schema.projects.id))
     .innerJoin(schema.sessions, eq(schema.runs.sessionId, schema.sessions.id))
@@ -91,7 +73,7 @@ export function getRunView(id: number) {
 
 export function listRunViews(projectId: number | undefined, limit: number, status?: RunStatus) {
   return db
-    .select(runListColumns)
+    .select(runViewColumns)
     .from(schema.runs)
     .innerJoin(schema.projects, eq(schema.runs.projectId, schema.projects.id))
     .innerJoin(schema.sessions, eq(schema.runs.sessionId, schema.sessions.id))
@@ -121,24 +103,22 @@ export function listRunStats(since: Date) {
     .all()
 }
 
-export function listSessionRunSummaries(sessionId: number) {
-  return db.select({
-    id: schema.runs.id,
-    workflow: schema.runs.workflow,
-    kind: schema.runs.kind,
-    status: schema.runs.status,
-    prUrl: schema.runs.prUrl,
-    createdAt: schema.runs.createdAt,
-    finishedAt: schema.runs.finishedAt,
-    steps: schema.runs.steps,
-  }).from(schema.runs)
-    .where(eq(schema.runs.sessionId, sessionId))
-    .orderBy(asc(schema.runs.id))
+// Newest first.
+export function listRunsOfSessions(sessionIds: number[]) {
+  if (!sessionIds.length) return []
+  return db.select(runColumns).from(schema.runs)
+    .where(inArray(schema.runs.sessionId, sessionIds))
+    .orderBy(desc(schema.runs.id))
     .all()
-    .map(({ steps, ...run }) => ({
-      ...run,
-      freshContext: flattenSteps(steps ?? []).some(s => s.type === 'ai' && s.freshContext),
-    }))
+}
+
+export function currentSessionRun(sessionId: number): Run | undefined {
+  const current = currentRun(db.select({ id: schema.runs.id, status: schema.runs.status, kind: schema.runs.kind })
+    .from(schema.runs)
+    .where(eq(schema.runs.sessionId, sessionId))
+    .orderBy(desc(schema.runs.id))
+    .all())
+  return current && getRun(current.id)
 }
 
 export function latestSessionRun(sessionId: number): Run | undefined {
@@ -296,15 +276,6 @@ export function readRunLog(runId: number, fromByte: number, toByte?: number): Ru
   return readRunLogSlice(runId, fromByte, toByte)
 }
 
-export function runsChanged(ids: number[]): void {
-  emitTopics(liveTopics.runs, ...ids.map(liveTopics.run))
-}
-
-// Run views join their session and its other work, so a session change is a change of its runs.
-export function sessionChanged(sessionId: number): void {
-  runsChanged(listSessionRunIds(sessionId))
-}
-
 export function createRun(values: NewRun): Run {
   const run = db.insert(schema.runs).values(values).returning().get()
   sessionChanged(run.sessionId)
@@ -314,8 +285,8 @@ export function createRun(values: NewRun): Run {
 type RunLifecycle = 'status' | 'startedAt' | 'finishedAt'
 
 export function updateRun(id: number, patch: Partial<Omit<NewRun, RunLifecycle>>): void {
-  db.update(schema.runs).set(patch).where(eq(schema.runs.id, id)).run()
-  runsChanged([id])
+  const run = db.update(schema.runs).set(patch).where(eq(schema.runs.id, id)).returning({ sessionId: schema.runs.sessionId }).get()
+  if (run) sessionChanged(run.sessionId)
 }
 
 // The only write of a status: a run that already moved on stays as it is.
@@ -325,7 +296,7 @@ function moveRuns(which: SQL | undefined, from: readonly RunStatus[], patch: Par
     .where(and(which, inArray(schema.runs.status, from)))
     .returning({ id: schema.runs.id, sessionId: schema.runs.sessionId })
     .all()
-  for (const run of moved) sessionChanged(run.sessionId)
+  if (moved.length) sessionChanged(...moved.map(r => r.sessionId))
   return moved
 }
 
@@ -388,12 +359,12 @@ export function failMentionRunsExcept(working: number[], tx: Executor): void {
 
 // A retry reuses the id, so finishedAt tells which failed attempt the diagnosis belongs to.
 export function setRunDiagnosis(id: number, finishedAt: Date, diagnosis: RunDiagnosis | null): void {
-  const written = db.update(schema.runs)
+  const run = db.update(schema.runs)
     .set({ failureDiagnosis: diagnosis })
     .where(and(eq(schema.runs.id, id), eq(schema.runs.status, 'failed'), eq(schema.runs.finishedAt, finishedAt)))
-    .run()
-    .changes > 0
-  if (written) runsChanged([id])
+    .returning({ sessionId: schema.runs.sessionId })
+    .get()
+  if (run) sessionChanged(run.sessionId)
 }
 
 export function clearPendingDiagnoses(): void {
@@ -414,17 +385,16 @@ export function failInterruptedRuns(note: string): Pick<Run, 'id' | 'sessionId'>
 }
 
 export function unlinkWorkflowRuns(workflowId: number, tx: Executor = db): void {
-  const unlinked = tx.update(schema.runs).set({ workflowId: null }).where(eq(schema.runs.workflowId, workflowId)).returning({ id: schema.runs.id }).all()
-  runsChanged(unlinked.map(r => r.id))
+  const unlinked = tx.update(schema.runs).set({ workflowId: null }).where(eq(schema.runs.workflowId, workflowId)).returning({ sessionId: schema.runs.sessionId }).all()
+  sessionChanged(...unlinked.map(r => r.sessionId))
 }
 
 export function deleteRun(id: number): void {
-  db.delete(schema.runs).where(eq(schema.runs.id, id)).run()
+  const run = db.delete(schema.runs).where(eq(schema.runs.id, id)).returning({ sessionId: schema.runs.sessionId }).get()
   removeRunLogs([id])
-  runsChanged([id])
+  if (run) sessionChanged(run.sessionId)
 }
 
 export function deleteProjectRuns(projectId: number, tx: Executor = db): void {
   tx.delete(schema.runs).where(eq(schema.runs.projectId, projectId)).run()
-  runsChanged([])
 }

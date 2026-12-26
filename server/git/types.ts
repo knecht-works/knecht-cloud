@@ -31,7 +31,6 @@ export interface GitProvider {
   id: RepoProvider
   credentials(repo: GitRepo): Promise<GitCredentials>
   repoUrl(repo: GitRepo): string
-  branchUrl(repo: GitRepo, branch: string): string
   listRepos(): Promise<RemoteRepo[]>
   listBranches(repo: GitRepo): Promise<string[]>
   listLabels(repo: GitRepo): Promise<string[]>

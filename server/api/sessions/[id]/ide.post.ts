@@ -1,13 +1,13 @@
 import { ideMountMissing, ideStaged, startRunIde } from '#server/daemon/ide'
 import { rebootEnv, reviveEnv } from '#server/daemon/envs'
-import { requireAction } from '#server/utils/session-actions'
+import { requireSessionAction } from '#server/utils/session-actions'
 import { sessionHasActiveWork } from '#server/stores/sessions'
 import { defineEventHandler, createError, getRequestURL } from 'h3'
 import { requireIntParam } from '#server/utils/http'
 import { previewHostname } from '#shared/utils/preview-host'
 
 export default defineEventHandler(async (event) => {
-  const { sessionId } = requireAction(requireIntParam(event), 'ide')
+  const sessionId = requireSessionAction(requireIntParam(event), 'ide').session.id
 
   await reviveEnv(sessionId).catch((e: Error) => {
     throw createError({ statusCode: 409, statusMessage: e.message })

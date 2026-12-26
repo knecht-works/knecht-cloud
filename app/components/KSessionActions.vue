@@ -1,40 +1,35 @@
 <script setup lang="ts">
-import type { EnvState, SessionAction } from '#shared/utils/run'
+import type { SessionAction } from '#shared/utils/session'
+import type { SessionRequestAction } from '~/composables/useSessionActions'
+import type { SessionDetail } from '~/utils/session'
 import { useToastError } from '~/composables/useToastError'
 import { computed, ref } from 'vue'
-import { useRunServices } from '~/composables/useRuns'
-import { invalidate } from '~/composables/useLiveTopics'
-import { liveTopics } from '#shared/utils/live-topics'
+import { useSessionServices } from '~/composables/useSessions'
 import { $fetch, useToast } from '#imports'
 import { errMsg } from '~/utils/dashboard'
+import { sessionPrs } from '~/utils/session'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KIconButton from '~/components/KIconButton.vue'
 import KModal from '~/components/KModal.vue'
 import { UButton, UDropdownMenu } from '#components'
 
 const props = defineProps<{
-  runId: number
-  sessionId: number
-  actions: SessionAction[]
-  primaryAction: SessionAction | null
-  envState: EnvState
-  prs: { url: string, label: string }[]
+  session: SessionDetail
+  acting: boolean
 }>()
 
 const emit = defineEmits<{
-  changed: []
+  act: [action: SessionRequestAction]
   deleted: []
   openTerminal: []
-  started: [runId: number]
-  envAction: [action: 'start' | 'stop' | 'archive']
 }>()
 
 const toast = useToast()
 const toastError = useToastError()
 
-const can = (action: SessionAction) => props.actions.includes(action)
+const can = (action: SessionAction) => props.session.actions.includes(action)
 
-const { data: services } = useRunServices(props.runId)
+const { data: services } = useSessionServices(() => props.session)
 const KNOWN_SERVICES: Record<string, { label: string, icon: string }> = {
   mailpit: { label: 'Mailpit', icon: 'i-lucide-mail' },
   adminer: { label: 'Adminer', icon: 'i-lucide-database' },
@@ -46,7 +41,7 @@ const deleting = ref(false)
 async function remove() {
   deleting.value = true
   try {
-    await $fetch(`/api/sessions/${props.sessionId}`, { method: 'DELETE' })
+    await $fetch(`/api/sessions/${props.session.id}`, { method: 'DELETE' })
     emit('deleted')
   }
   catch (e) {
@@ -66,7 +61,7 @@ async function replaceDbBase() {
   replacingDbBase.value = true
   dbBaseError.value = ''
   try {
-    await $fetch(`/api/sessions/${props.sessionId}/db-base`, { method: 'POST' })
+    await $fetch(`/api/sessions/${props.session.id}/db-base`, { method: 'POST' })
     confirmDbBase.value = false
     toast.add({ title: 'Copying the database', description: 'The project settings show the progress.' })
   }
@@ -78,33 +73,6 @@ async function replaceDbBase() {
   }
 }
 
-const acting = ref(false)
-// Busy until the new state is here: a button of the old one would take another click that can only be refused.
-async function act(error: string, request: () => Promise<unknown>) {
-  if (acting.value) return
-  acting.value = true
-  try {
-    await request()
-    emit('changed')
-  }
-  catch (e) {
-    toastError(error, e)
-  }
-  finally {
-    await invalidate(liveTopics.run(props.runId))
-    acting.value = false
-  }
-}
-const cancel = () => act('Cancel failed', () => $fetch(`/api/runs/${props.runId}/cancel`, { method: 'POST' }))
-const cancelEnv = () => act('Cancel failed', () => $fetch(`/api/sessions/${props.sessionId}/cancel-env`, { method: 'POST' }))
-const retry = () => act('Retry failed', () => $fetch(`/api/runs/${props.runId}/retry`, { method: 'POST' }))
-const runAgain = () => act('Failed to start run', async () => {
-  emit('started', (await $fetch(`/api/runs/${props.runId}/again`, { method: 'POST' })).id)
-})
-const startPreview = () => act('Failed to start the preview', async () => {
-  emit('started', (await $fetch(`/api/sessions/${props.sessionId}/preview`, { method: 'POST' })).id)
-})
-
 // The tab opens synchronously (popup blockers kill windows opened after an
 // await) and navigates once the server confirms the IDE is up.
 async function openInVscode() {
@@ -113,7 +81,7 @@ async function openInVscode() {
   // the IDE host runs session code, which must not be able to redirect this tab.
   if (tab) tab.opener = null
   try {
-    const { url } = await $fetch<{ url: string }>(`/api/runs/${props.runId}/ide`, { method: 'POST' })
+    const { url } = await $fetch<{ url: string }>(`/api/sessions/${props.session.id}/ide`, { method: 'POST' })
     if (tab) tab.location.href = url
     else window.open(url, '_blank', 'noopener')
   }
@@ -131,20 +99,43 @@ const tools = computed(() => can('terminal')
     }))
   : [])
 
-// A running environment can only be missing its preview.
-const startEnv = computed(() => ({
-  ...(props.envState === 'up' ? { label: 'Start preview', icon: 'i-lucide-monitor-play' } : { label: 'Start environment', icon: 'i-lucide-power' }),
-  onSelect: () => emit('envAction', 'start'),
+interface Item {
+  label: string
+  icon: string
+  disabled?: boolean
+  onSelect?: () => void
+  to?: string
+  color?: 'primary' | 'error'
+}
+
+const requestLabels = computed<Record<SessionRequestAction, Pick<Item, 'label' | 'icon'>>>(() => ({
+  cancelRun: { label: 'Cancel run', icon: 'i-lucide-square' },
+  cancel: { label: 'Cancel', icon: 'i-lucide-square' },
+  runAgain: { label: 'Run workflow again', icon: 'i-lucide-rotate-ccw' },
+  // Beside a new run in the menu, a bare "Retry" would not say what it goes on from.
+  retry: props.session.primaryAction === 'retry'
+    ? { label: 'Retry', icon: 'i-lucide-rotate-ccw' }
+    : { label: 'Resume from the failed step', icon: 'i-lucide-step-forward' },
+  // A running environment can only be missing its preview.
+  start: props.session.envState === 'up'
+    ? { label: 'Start preview', icon: 'i-lucide-monitor-play' }
+    : { label: 'Start environment', icon: 'i-lucide-power' },
+  startPreview: { label: 'Start preview', icon: 'i-lucide-monitor-play' },
+  stop: { label: 'Stop environment', icon: 'i-lucide-power-off' },
+  archive: { label: 'Archive environment', icon: 'i-lucide-archive' },
 }))
-const addPreview = computed(() => ({ label: 'Start preview', icon: 'i-lucide-monitor-play', disabled: acting.value, onSelect: startPreview }))
+
+function requestItems(actions: SessionRequestAction[], color?: Item['color']): Item[] {
+  return actions.filter(can).map(action => ({
+    ...requestLabels.value[action],
+    color,
+    disabled: props.acting,
+    onSelect: () => emit('act', action),
+  }))
+}
 
 const menuItems = computed(() => {
-  const lifecycle = [
-    ...(can('start') && props.primaryAction !== 'start' ? [startEnv.value] : []),
-    ...(can('stop') ? [{ label: 'Stop environment', icon: 'i-lucide-power-off', onSelect: () => emit('envAction', 'stop') }] : []),
-    ...(can('archive') ? [{ label: 'Archive environment', icon: 'i-lucide-archive', onSelect: () => emit('envAction', 'archive') }] : []),
-  ]
-  const preview = can('startPreview') && props.primaryAction !== 'startPreview' ? [addPreview.value] : []
+  const secondary = (actions: SessionRequestAction[]) => requestItems(actions.filter(a => a !== props.session.primaryAction))
   const dbBase = can('replaceDbBase')
     ? [{ label: 'Use database for new sessions', icon: 'i-lucide-database', onSelect: askDbBase }]
     : []
@@ -154,40 +145,14 @@ const menuItems = computed(() => {
     color: 'error' as const,
     onSelect: () => { confirmDelete.value = true },
   }]
-  const run = can('retry') && props.primaryAction !== 'retry'
-    ? [{ label: 'Resume from the failed step', icon: 'i-lucide-step-forward', disabled: acting.value, onSelect: retry }]
-    : []
-  return [run, [...preview, ...lifecycle, ...dbBase, ...remove]].filter(group => group.length)
+  return [secondary(['retry']), [...secondary(['startPreview', 'start', 'stop', 'archive']), ...dbBase, ...remove]].filter(group => group.length)
 })
 
-interface PinnedAction {
-  label: string
-  icon: string
-  disabled?: boolean
-  onSelect?: () => void
-  to?: string
-  color?: 'primary' | 'error'
-}
-
-const pinned = computed<PinnedAction[]>(() => [
-  ...(can('cancelRun')
-    ? [{ label: 'Cancel run', icon: 'i-lucide-square', disabled: acting.value, onSelect: cancel, color: 'error' as const }]
-    : can('cancel')
-      ? [{ label: 'Cancel', icon: 'i-lucide-square', disabled: acting.value, onSelect: cancelEnv, color: 'error' as const }]
-      : []),
-  ...(can('runAgain')
-    ? [{ label: 'Run workflow again', icon: 'i-lucide-rotate-ccw', disabled: acting.value, onSelect: runAgain, color: 'primary' as const }]
-    : []),
-  ...(props.primaryAction === 'retry'
-    ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', disabled: acting.value, onSelect: retry, color: 'primary' as const }]
-    : []),
-  ...(props.primaryAction === 'start'
-    ? [{ ...startEnv.value, color: 'primary' as const }]
-    : []),
-  ...(props.primaryAction === 'startPreview'
-    ? [{ ...addPreview.value, color: 'primary' as const }]
-    : []),
-  ...props.prs.map(pr => ({ label: `Open ${pr.label}`, icon: 'i-lucide-git-pull-request', to: pr.url, color: 'primary' as const })),
+const pinned = computed<Item[]>(() => [
+  ...requestItems(['cancelRun', 'cancel'], 'error'),
+  ...requestItems(props.session.primaryAction ? [props.session.primaryAction] : [], 'primary'),
+  // Pull requests of an earlier run belong to the session as much as those of the latest.
+  ...sessionPrs(props.session).map(pr => ({ label: `Open Pull Request ${pr.ref}`.trim(), icon: 'i-lucide-git-pull-request', to: pr.url, color: 'primary' as const })),
   ...(can('ide')
     ? [{ label: 'Open in IDE', icon: 'i-lucide-code-xml', onSelect: openInVscode }]
     : []),

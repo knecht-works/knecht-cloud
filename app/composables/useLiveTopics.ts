@@ -45,9 +45,10 @@ async function flush(): Promise<void> {
       pending.clear()
       const hit = (t: string[]) => all || t.some(topic => topics.includes(topic))
       const matchedKeys = [...keys].filter(([, e]) => hit(e.topics)).map(([key]) => key)
-      await Promise.all([
+      // A refresh that fails must not hold up the others: its next topic tries it again.
+      await Promise.allSettled([
         matchedKeys.length ? refreshNuxtData(matchedKeys) : undefined,
-        ...[...listeners].filter(l => hit(l.topics())).map(l => l.refresh()),
+        ...[...listeners].filter(l => hit(l.topics())).map(async l => l.refresh()),
       ])
     }
   }

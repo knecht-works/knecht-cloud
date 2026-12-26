@@ -3,9 +3,9 @@ import { db, schema, type Executor } from '#server/db'
 import type { Followup, NewFollowup, Run } from '#server/db/schema'
 import type { IntegrationId } from '#shared/utils/integrations'
 import { ACTIVE_STATUSES } from '#shared/utils/run'
-import { emitLive } from '#server/utils/live'
+import { emitLive, sessionChanged } from '#server/utils/live'
 import { deleteAgentItems } from '#server/stores/agent-items'
-import { cancelMentionRuns, endMentionRun, failMentionRunsExcept, getRun, getRunningWorkflowRun, requeueMentionRun, sessionChanged, startMentionRun } from '#server/stores/runs'
+import { cancelMentionRuns, endMentionRun, failMentionRunsExcept, getRun, getRunningWorkflowRun, requeueMentionRun, startMentionRun } from '#server/stores/runs'
 
 type Scope = { runId: number } | { sessionId: number } | { sessionIds: number[] }
 

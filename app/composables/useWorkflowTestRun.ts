@@ -10,6 +10,7 @@ import { isActiveStatus } from '#shared/utils/run'
 
 export interface TestRunRow {
   id: number
+  sessionId: number
   status: RunStatus
   retryLogStarts: number[]
   startedAt: string | number | null
@@ -115,7 +116,7 @@ export function useWorkflowTestRun<P extends TestProject>(
   }
 
   onLiveTopics(
-    () => activeRun.value ? [liveTopics.run(activeRun.value.id)] : [],
+    () => activeRun.value ? [liveTopics.session(activeRun.value.sessionId)] : [],
     async () => {
       if (!activeRun.value) return
       const id = activeRun.value.id

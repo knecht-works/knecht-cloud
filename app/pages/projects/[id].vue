@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { liveTopics } from '#shared/utils/live-topics'
+import { sessionWorkspacePath } from '#shared/utils/routes'
 import { useRoute, navigateTo } from '#imports'
 import { useProject } from '~/composables/useProjects'
 import { invalidate } from '~/composables/useLiveTopics'
@@ -12,9 +13,9 @@ const id = Number(useRoute().params.id)
 // Not awaited, or the tab below would start loading only after the project. The header waits for it.
 const { error } = useProject(id)
 
-async function onRunStarted(runId: number) {
+async function onSessionStarted(sessionId: number) {
   await invalidate(liveTopics.runs)
-  await navigateTo({ path: `/projects/${id}/sessions`, query: { run: String(runId) } })
+  await navigateTo(sessionWorkspacePath(id, sessionId))
 }
 </script>
 
@@ -31,7 +32,7 @@ async function onRunStarted(runId: number) {
   <div v-else>
     <KProjectHeader
       :project-id="id"
-      @run-started="onRunStarted"
+      @session-started="onSessionStarted"
     />
     <NuxtPage />
   </div>
