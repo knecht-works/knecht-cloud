@@ -215,7 +215,9 @@ function splitEnvironment(environment: string[], projectKeys: Set<string>): { li
   const lines: string[] = []
   const multiline = new Map<string, string>()
   for (const entry of environment) {
-    const key = entry.slice(0, entry.indexOf('='))
+    const key = entry.slice(0, Math.max(0, entry.indexOf('=')))
+    // Docker fills a name without a value from its own environment, which holds Knecht's secrets.
+    if (!key) continue
     if (entry.includes('\n') && ENV_KEY_PATTERN.test(key) && projectKeys.has(key) && !HOST_ENV.test(key)) {
       multiline.set(key, entry.slice(key.length + 1))
       continue
