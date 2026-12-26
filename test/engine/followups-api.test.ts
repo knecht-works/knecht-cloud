@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
 import { makeProject, makeRun } from '../helpers/db'
+import { asMember } from '../helpers/login'
 import { dispatcher } from '../helpers/fakes/dispatcher'
 import type { LiveEvent } from '#server/utils/live'
 
@@ -14,11 +15,10 @@ vi.mock('#server/daemon/run-title', () => ({
     titled.push({ runId, prompt })
   },
 }))
-vi.mock('#imports', () => ({ requireUserSession: async () => ({ user: { login: 'samuelreichor' } }) }))
 
 const { db, schema } = await import('#server/db')
 const { onLive } = await import('#server/utils/live')
-const handler = (await import('#server/api/runs/[id]/followups.post')).default
+const handler = await asMember('samuelreichor', (await import('#server/api/runs/[id]/followups.post')).default)
 const deleteHandler = (await import('#server/api/followups/[id].delete')).default
 const attachmentHandler = (await import('#server/api/followups/[id]/attachments/[name].get')).default
 const retryHandler = (await import('#server/api/followups/[id]/retry.post')).default

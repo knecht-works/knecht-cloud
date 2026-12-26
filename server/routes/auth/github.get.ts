@@ -6,11 +6,10 @@ import { dashboardOrigin } from '#server/utils/origin'
 import { githubAppCredentials } from '#server/utils/github-credentials'
 import { consumeInvite } from '#server/stores/invites'
 import { rememberLoginMethod } from '#server/utils/last-login'
-import { addMember, getMember, getMemberById, linkIdentity, loginWithIdentity } from '#server/stores/members'
-import { startMemberSession } from '#server/utils/member-session'
-import { defineEventHandler, sendRedirect, getRequestURL, getQuery, getCookie, deleteCookie } from 'h3'
+import { addMember, getMember, linkIdentity, loginWithIdentity } from '#server/stores/members'
+import { sessionMember, startMemberSession } from '#server/utils/member-session'
+import { defineEventHandler, sendRedirect, getRequestURL, getQuery, getCookie, getRequestHeader, deleteCookie } from 'h3'
 import { popFlowCookie, setFlowCookie } from '#server/utils/flow-cookie'
-import { getUserSession } from '#imports'
 
 // Hand-rolled OAuth: the client id and secret live in the DB (setup flow), not in static config.
 export default defineEventHandler(async (event) => {
@@ -71,8 +70,7 @@ export default defineEventHandler(async (event) => {
     const profile = { name: user.name, avatarUrl: user.avatar_url }
 
     if (mode === 'link') {
-      const session = await getUserSession(event)
-      const current = getMemberById(session.user?.id)
+      const current = await sessionMember(getRequestHeader(event, 'cookie'))
       if (!current) return sendRedirect(event, '/login')
       return sendRedirect(event, `/settings?github=${linkIdentity(current.id, 'github', account)}`)
     }

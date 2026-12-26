@@ -26,6 +26,19 @@ const storeQueries = {
   },
 }
 
+// A session cookie counts only while its member exists and has not changed the password, which only member-session.ts checks.
+const memberSessions = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    return {
+      ImportSpecifier(node) {
+        if (!['getUserSession', 'requireUserSession', 'getSession', 'useSession', 'unsealSession'].includes(node.imported.name)) return
+        context.report({ node, message: 'Read the login with requireMember or sessionMember from #server/utils/member-session.' })
+      },
+    }
+  },
+}
+
 // The Vue defaults plus KLink: it sits inside sentences, a line break in it would render as a space under the underline.
 const INLINE_TAGS = ['pre', 'textarea', 'router-link', 'RouterLink', 'nuxt-link', 'NuxtLink', 'u-link', 'ULink', 'KLink', 'a', 'abbr', 'audio', 'b', 'bdi', 'bdo', 'canvas', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'i', 'iframe', 'ins', 'kbd', 'label', 'map', 'mark', 'noscript', 'object', 'output', 'picture', 'q', 'ruby', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'svg', 'time', 'u', 'var', 'video']
 
@@ -63,6 +76,12 @@ export default withNuxt(
     ignores: ['server/stores/**', 'server/db/**'],
     plugins: { knecht: { rules: { 'store-queries': storeQueries } } },
     rules: { 'knecht/store-queries': 'error' },
+  },
+  {
+    files: ['server/**/*.ts'],
+    ignores: ['server/utils/member-session.ts'],
+    plugins: { 'knecht-auth': { rules: { 'member-sessions': memberSessions } } },
+    rules: { 'knecht-auth/member-sessions': 'error' },
   },
   {
     files: ['server/**/*.ts', 'shared/**/*.ts'],
