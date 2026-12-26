@@ -69,7 +69,9 @@ jobs:
           fi
           TAKEN=""
           if [ "${{ matrix.from }}" = uid-taken ]; then TAKEN="SMOKE_TAKEN_UID=8659"; fi
-          sudo $TAKEN bash scripts/ci-install-smoke.sh "$GITHUB_REPOSITORY" "$REF" "$FROM_REF"
+          git fetch -q --depth 1 origin "$FROM_REF"
+          git show FETCH_HEAD:scripts/install.sh > "$RUNNER_TEMP/install.sh"
+          sudo $TAKEN bash scripts/ci-install-smoke.sh "$RUNNER_TEMP/install.sh" "$REF" "$FROM_REF"
 
   # The other supported distributions, each in a fresh VM from its official
   # cloud image (GitHub only hosts Ubuntu runners). amd64 only: arm64 is
@@ -105,8 +107,10 @@ jobs:
 
       - name: Install, update and assert
         run: |
-          limactl copy scripts/ci-install-smoke.sh default:/tmp/ci-install-smoke.sh
-          limactl shell default sudo bash /tmp/ci-install-smoke.sh "$GITHUB_REPOSITORY" "$REF"
+          git fetch -q --depth 1 origin "$REF"
+          git show FETCH_HEAD:scripts/install.sh > "$RUNNER_TEMP/install.sh"
+          limactl copy scripts/ci-install-smoke.sh "$RUNNER_TEMP/install.sh" default:/tmp/
+          limactl shell default sudo bash /tmp/ci-install-smoke.sh /tmp/install.sh "$REF"
 
   # The single "install" check the main ruleset requires, so the matrix can
   # change without touching the ruleset. `always()` so a failed leg reaches it
