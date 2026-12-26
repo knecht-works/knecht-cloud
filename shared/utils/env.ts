@@ -23,6 +23,11 @@ export function mergeEnvVars(vars: EnvVar[], changed: EnvVar[]): EnvVar[] {
   ]
 }
 
+// What still needs a value comes first, so nobody has to look for it.
+export function emptyFirst(vars: EnvVar[]): EnvVar[] {
+  return [...vars.filter(v => !v.value), ...vars.filter(v => v.value)]
+}
+
 export function envVarsToText(vars: EnvVar[]): string {
   return vars.map(v => `${v.key}=${quoteEnvValue(v.value)}`).join('\n')
 }

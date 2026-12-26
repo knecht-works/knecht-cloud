@@ -1,6 +1,13 @@
-import type { EnvRequest } from './env'
+import type { EnvRequest, EnvVar } from './env'
 import type { EnvOverrides } from './env-spec'
 import type { EnvTransition } from './run'
+
+// What the repo's files say about its boot.
+export interface SetupGuess {
+  bootCommands: { value: string, sources: string[] }
+  devServer: { command: string, port: number, commandSource: string, portSource: string } | null
+  envExample: { file: string, vars: EnvVar[] } | null
+}
 
 export const SETUP_TARGETS = ['knecht', 'repo'] as const
 export type SetupTarget = (typeof SETUP_TARGETS)[number]

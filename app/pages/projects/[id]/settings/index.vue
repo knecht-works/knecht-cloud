@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { DDEV_DATABASE_GROUPS, DDEV_PHP_VERSIONS, GENERATED_ENV_DEFAULTS, NODE_LTS_MAJORS, PACKAGE_MANAGERS, type EnvOverrides, type EnvSpec, type DdevDatabase, type PackageManagerName, formatDatabase, formatPackageManager, fromRepoConfig, projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
-import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
+import { type EnvOverrides, type StackOverrides, fromRepoConfig, projectDetectedEnv, resolveEnv } from '#shared/utils/env-spec'
 import { sessionWorkspacePath } from '#shared/utils/routes'
 import { useToastError } from '~/composables/useToastError'
 import { useRoute, $fetch } from '#imports'
 import { useProject } from '~/composables/useProjects'
 import { computed, ref, watch } from 'vue'
 import { frameworkMeta } from '~/utils/dashboard'
+import { devServerError, parsePort } from '~/utils/dev-server'
 import { useAutosave } from '~/composables/useAutosave'
 import { ENV_VARS_UNREADABLE, envVarsToText, parseEnvText } from '#shared/utils/env'
 import { useProjectDump } from '~/composables/useProjectDump'
@@ -15,6 +15,7 @@ import KAlertBanner from '~/components/KAlertBanner.vue'
 import KSaveStatus from '~/components/KSaveStatus.vue'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KPanel from '~/components/KPanel.vue'
+import KDevServerFields from '~/components/KDevServerFields.vue'
 import KDumpFile from '~/components/KDumpFile.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
 import KDumpModal from '~/components/KDumpModal.vue'
@@ -24,7 +25,8 @@ import KSettingRow from '~/components/KSettingRow.vue'
 import KIconButton from '~/components/KIconButton.vue'
 import KLink from '~/components/KLink.vue'
 import KSegmented from '~/components/KSegmented.vue'
-import { UIcon, UInput, USelectMenu, UButton } from '#components'
+import KStackFields from '~/components/KStackFields.vue'
+import { UIcon, UInput, UButton } from '#components'
 
 const toastError = useToastError()
 const id = Number(useRoute().params.id)
@@ -39,30 +41,12 @@ const fwLabel = computed(() => {
 const detectedEnv = computed(() => projectDetectedEnv(project.value?.ddevEnv))
 const envSource = computed(() => detectedEnv.value.source)
 
-const phpOverride = ref<string | null>(project.value?.phpVersion ?? null)
-const nodeOverride = ref<string | null>(project.value?.nodeVersion ?? null)
-const packageManagerOverride = ref<PackageManagerName | null>(project.value?.packageManager ?? null)
-const databaseOverride = ref<DdevDatabase | null>(project.value?.database ?? null)
-const envOverrides = computed(() => ({
-  phpVersion: phpOverride.value,
-  nodeVersion: nodeOverride.value,
-  packageManager: packageManagerOverride.value,
-  database: databaseOverride.value,
-}))
-function overrideItems<K extends 'phpVersion' | 'nodeVersion' | 'packageManager'>(field: K, choices: readonly string[], format: (value: EnvSpec[K]) => string) {
-  const detected = detectedEnv.value.fields[field]
-  const label = detected
-    ? `Detected: ${format(detected.value)}`
-    : `Default: ${format(GENERATED_ENV_DEFAULTS[field])}`
-  return [{ label, value: null as string | null }, ...choices.map(v => ({ label: v, value: v }))]
-}
-const phpItems = computed(() => overrideItems('phpVersion', [...DDEV_PHP_VERSIONS].reverse(), String))
-const nodeItems = computed(() => overrideItems('nodeVersion', NODE_LTS_MAJORS, String))
-const packageManagerItems = computed(() => overrideItems('packageManager', PACKAGE_MANAGERS, formatPackageManager))
-const databaseItems = [
-  [{ label: 'None', value: null as DdevDatabase | null }],
-  ...DDEV_DATABASE_GROUPS.map(group => group.map(value => ({ label: formatDatabase(value), value }))),
-]
+const envOverrides = ref<StackOverrides>({
+  phpVersion: project.value?.phpVersion as StackOverrides['phpVersion'] ?? null,
+  nodeVersion: project.value?.nodeVersion ?? null,
+  packageManager: project.value?.packageManager ?? null,
+  database: project.value?.database ?? null,
+})
 
 const { state: envState, error: envError, schedule: scheduleEnv } = useAutosave(async () => {
   const body = envOverrides.value
@@ -79,10 +63,9 @@ watch(envOverrides, (next) => {
 
 const devServer = ref(project.value?.devServer ?? '')
 const previewPort = ref(project.value?.previewPort == null ? '' : String(project.value.previewPort))
-const previewPortNumber = computed(() => /^\d+$/.test(previewPort.value.trim()) ? Number(previewPort.value.trim()) : null)
 const devServerBody = computed(() => {
   const command = devServer.value.trim() || null
-  return { devServer: command, previewPort: command ? previewPortNumber.value : null }
+  return { devServer: command, previewPort: command ? parsePort(previewPort.value) : null }
 })
 const { state: devState, error: devError, schedule: scheduleDev, invalid: devInvalid } = useAutosave(async () => {
   const body = devServerBody.value
@@ -90,9 +73,8 @@ const { state: devState, error: devError, schedule: scheduleDev, invalid: devInv
   if (project.value) project.value = { ...project.value, ...body }
 })
 watch(devServerBody, ({ devServer: command, previewPort: port }) => {
-  if (command && port === null) return devInvalid('Add the port the dev server listens on')
-  if (port !== null && (port < 1 || port > 65535)) return devInvalid('The port must be between 1 and 65535')
-  if (port === PREVIEW_FORWARD_PORT) return devInvalid(`Port ${PREVIEW_FORWARD_PORT} is reserved for the preview`)
+  const invalid = devServerError(devServer.value, previewPort.value)
+  if (invalid) return devInvalid(invalid)
   if (command === (project.value?.devServer ?? null) && port === (project.value?.previewPort ?? null)) return
   scheduleDev()
 })
@@ -105,7 +87,6 @@ const resolvedEnv = computed(() => resolveEnv(detectedEnv.value, {
   urlMode: urlMode.value,
 }))
 const locked = (key: keyof EnvOverrides) => fromRepoConfig(resolvedEnv.value[key])
-const lockedItem = (label: string) => ({ label, value: null })
 
 const envText = ref(envVarsToText(project.value?.envVars ?? []))
 const { state: envVarsState, error: envVarsError, schedule: scheduleEnvVars } = useAutosave(async () => {
@@ -258,51 +239,11 @@ watch(bootCommands, () => {
           :from-repo="locked('phpVersion') || locked('nodeVersion') || locked('packageManager') || locked('database')"
           :hint="`${fwLabel}, detected from the repository. Override a version if it is wrong.`"
         >
-          <div class="grid grid-cols-2 gap-x-2 gap-y-2.5">
-            <label class="flex flex-col gap-1 text-sm text-muted">
-              PHP
-              <USelectMenu
-                :model-value="locked('phpVersion') ? lockedItem(resolvedEnv.phpVersion.value) : phpItems.find(i => i.value === phpOverride)"
-                :disabled="locked('phpVersion')"
-                :items="phpItems"
-                :search-input="false"
-                class="w-full"
-                @update:model-value="(item: { value: string | null } | undefined) => phpOverride = item?.value ?? null"
-              />
-            </label>
-            <label class="flex flex-col gap-1 text-sm text-muted">
-              Node
-              <USelectMenu
-                :model-value="locked('nodeVersion') ? lockedItem(resolvedEnv.nodeVersion.value) : nodeItems.find(i => i.value === nodeOverride)"
-                :disabled="locked('nodeVersion')"
-                :items="nodeItems"
-                :search-input="false"
-                class="w-full"
-                @update:model-value="(item: { value: string | null } | undefined) => nodeOverride = item?.value ?? null"
-              />
-            </label>
-            <label class="flex flex-col gap-1 text-sm text-muted">
-              Package manager
-              <USelectMenu
-                :model-value="locked('packageManager') ? lockedItem(formatPackageManager(resolvedEnv.packageManager.value)) : packageManagerItems.find(i => i.value === packageManagerOverride)"
-                :disabled="locked('packageManager')"
-                :items="packageManagerItems"
-                :search-input="false"
-                class="w-full"
-                @update:model-value="(item: { value: string | null } | undefined) => packageManagerOverride = (item?.value ?? null) as PackageManagerName | null"
-              />
-            </label>
-            <label class="flex flex-col gap-1 text-sm text-muted">
-              Database
-              <USelectMenu
-                :model-value="databaseItems.flat().find(i => i.value === (locked('database') ? resolvedEnv.database.value : databaseOverride))"
-                :disabled="locked('database')"
-                :items="databaseItems"
-                class="w-full"
-                @update:model-value="(item: { value: DdevDatabase | null } | undefined) => databaseOverride = item?.value ?? null"
-              />
-            </label>
-          </div>
+          <KStackFields
+            v-model="envOverrides"
+            :detected="detectedEnv"
+            :resolved="resolvedEnv"
+          />
         </KSettingRow>
         <KSettingRow
           v-if="resolvedEnv.hasDb.value"
@@ -489,26 +430,11 @@ watch(bootCommands, () => {
           <template #hint>
             Command and port, like <code class="k-code">npm run dev</code>. Previewed without a ddev config.
           </template>
-          <div class="grid grid-cols-[1fr_5.5rem] items-start gap-2">
-            <div class="k-code-box">
-              <WorkflowCodeEditor
-                :model-value="locked('devServer') ? resolvedEnv.devServer.value ?? '' : devServer"
-                :disabled="locked('devServer')"
-                lang="bash"
-                :rows="1"
-                placeholder="npm run dev"
-                @update:model-value="devServer = $event ?? ''"
-              />
-            </div>
-            <UInput
-              :model-value="locked('previewPort') ? String(resolvedEnv.previewPort.value) : previewPort"
-              :disabled="locked('previewPort')"
-              placeholder="Port"
-              aria-label="Port"
-              inputmode="numeric"
-              @update:model-value="previewPort = $event"
-            />
-          </div>
+          <KDevServerFields
+            v-model:command="devServer"
+            v-model:port="previewPort"
+            :resolved="resolvedEnv"
+          />
         </KSettingRow>
         <KSettingRow
           v-if="envSource === 'ddev'"

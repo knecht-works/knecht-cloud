@@ -34,6 +34,8 @@ export const RUN_STATUS_META: Record<RunStatus, RunStatusMeta> = {
   cancelled: { dot: 'neutral', text: 'var(--text-dimmed)', label: 'Cancelled' },
 }
 
+export const SETUP_OPEN_META: RunStatusMeta = { dot: 'amber', text: 'var(--status-amber)', label: 'Setup open' }
+
 export const IDLE_STATUS_META: RunStatusMeta = {
   dot: 'neutral',
   text: 'var(--text-dimmed)',

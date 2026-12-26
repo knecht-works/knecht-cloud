@@ -112,13 +112,15 @@ export function useProjectDump<T extends DumpProject>(
     }
   }
 
-  async function rebuildBase() {
-    if (!project.value) return
+  async function rebuildBase(): Promise<boolean> {
+    if (!project.value) return false
     try {
       project.value = await $fetch(`/api/projects/${project.value.id}/db-base`, { method: 'POST' }) as T
+      return true
     }
     catch (e) {
       toastError('Failed to start the import', e)
+      return false
     }
   }
 

@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import { liveTopics } from '#shared/utils/live-topics'
 import { matchesFilters, uniqueOptions, type FilterFields } from '#shared/utils/filter'
 import { TRACKER_IDS } from '#shared/utils/integrations'
 import { useProjects, useProjectActivity } from '~/composables/useProjects'
 import { useRuns, useRunStatsBy } from '~/composables/useRuns'
 import { computed, ref } from 'vue'
 import { isActiveStatus } from '#shared/utils/run'
-import { frameworkMeta, projectBadgeMeta } from '~/utils/dashboard'
+import { SETUP_OPEN_META, frameworkMeta, projectBadgeMeta } from '~/utils/dashboard'
 import { integrationUi } from '~/utils/integrations'
 import { useFilterPreference, useQueryPreference, oneOf } from '~/composables/useQueryPreference'
-import { invalidate } from '~/composables/useLiveTopics'
 import KTopBar from '~/components/KTopBar.vue'
 import KListToolbar from '~/components/KListToolbar.vue'
 import KProjectRow from '~/components/KProjectRow.vue'
@@ -31,6 +29,9 @@ const runsByProject = computed(() => {
   return { latest, status }
 })
 
+// An unfinished setup says more than the run that tests it.
+const projectStatus = (p: { id: number, setup: unknown }) => p.setup ? SETUP_OPEN_META : runsByProject.value.status.get(p.id)
+
 const { data: activity } = useProjectActivity()
 
 const statsByProject = useRunStatsBy('projectId')
@@ -48,7 +49,7 @@ function facts(p: NonNullable<typeof projects.value>[number]) {
   return {
     stack: frameworkMeta(p.framework).label,
     version: p.frameworkVersion,
-    state: runsByProject.value.status.get(p.id)?.label ?? null,
+    state: projectStatus(p)?.label ?? null,
     tracker: Object.keys(p.links ?? {}),
   }
 }
@@ -155,7 +156,7 @@ const open = ref(false)
         :framework="p.framework"
         :framework-version="p.frameworkVersion"
         :favicon="p.favicon"
-        :status="runsByProject.status.get(p.id)"
+        :status="projectStatus(p)"
         :stats="statsByProject.get(p.id) ?? null"
         :activity="activityByProject.get(p.id) ?? null"
         :links="p.links"
@@ -179,7 +180,7 @@ const open = ref(false)
             Connect a new project
           </div>
           <div class="text-sm text-muted">
-            A GitHub repo with DDEV
+            A GitHub repo
           </div>
         </div>
       </button>
@@ -198,7 +199,7 @@ const open = ref(false)
         :framework="p.framework"
         :framework-version="p.frameworkVersion"
         :favicon="p.favicon"
-        :status="runsByProject.status.get(p.id)"
+        :status="projectStatus(p)"
         :stats="statsByProject.get(p.id) ?? null"
         :activity="activityByProject.get(p.id) ?? null"
         :links="p.links"
@@ -222,15 +223,12 @@ const open = ref(false)
             Connect a new project
           </div>
           <div class="mx-auto max-w-50 text-sm text-muted">
-            A GitHub repo with DDEV
+            A GitHub repo
           </div>
         </div>
       </button>
     </div>
 
-    <KProjectSetupModal
-      v-model:open="open"
-      @created="invalidate(liveTopics.projects)"
-    />
+    <KProjectSetupModal v-model:open="open" />
   </div>
 </template>
