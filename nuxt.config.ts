@@ -1,3 +1,5 @@
+import { SESSION_COOKIE } from './server/utils/cookies'
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   modules: ['@nuxt/ui', '@nuxt/eslint', 'nuxt-auth-utils', '@comark/nuxt'],
@@ -42,6 +44,7 @@ export default defineNuxtConfig({
   // NUXT_SESSION_COOKIE_DOMAIN (docker-compose.yml derives it from .env).
   runtimeConfig: {
     session: {
+      name: SESSION_COOKIE,
       // Overridden at runtime via NUXT_SESSION_PASSWORD; never bake a secret into the image.
       password: '',
       maxAge: 60 * 60 * 24 * 30,

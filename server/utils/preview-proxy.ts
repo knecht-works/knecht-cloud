@@ -4,13 +4,14 @@ import type { H3Event } from 'h3'
 import { devServerIsPreview, previewTargetPort, readDdevHosts, type DdevHosts } from '#server/daemon/ddev'
 import { DEV_SERVER_TIMEOUT_MS } from '#server/daemon/dev-server'
 import { resolvePreview, forgetPreview } from '#server/daemon/sandbox'
+import { shareCookieName } from '#server/utils/cookies'
 import { credentialDevServerTags, devServerCorsOrigin, devServerLabel, looksLikeDevServerLabel, pointTagsAtDevServer, verifyDevServerLabel } from '#server/utils/dev-origin'
 import { clientGone } from '#server/utils/http'
 import { askForLogin, mayOpenApp, type PreviewVisitor } from '#server/utils/preview-gate'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import { getSessionRow, touchSessionPreview, updateSession } from '#server/stores/sessions'
 import { envTransition, wakeEnv } from '#server/daemon/envs'
-import { shareCookieName, shareTokenValid } from '#server/utils/preview-share'
+import { shareTokenValid } from '#server/utils/preview-share'
 import { SHARE_PARAM } from '#shared/utils/preview-access'
 import { cancellable } from '#shared/utils/run'
 import type { Session } from '#server/db/schema'
@@ -42,12 +43,6 @@ function injectBridge(html: string): string {
     return html.slice(0, at) + BRIDGE_SCRIPT + html.slice(at)
   }
   return html + BRIDGE_SCRIPT
-}
-
-const KNECHT_COOKIE = /^(?:nuxt-session|knecht-share-\d+|knecht-agent-\d+)=/
-
-export function withoutKnechtCookies(header: string | undefined): string | undefined {
-  return header?.split(';').map(c => c.trim()).filter(c => c && !KNECHT_COOKIE.test(c)).join('; ') || undefined
 }
 
 export async function proxyRunPreview(event: H3Event, sessionId: number, visitor: PreviewVisitor, label?: string): Promise<void> {

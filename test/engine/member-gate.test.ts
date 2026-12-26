@@ -177,6 +177,21 @@ it.each(Object.keys(signInRoutes))('a preview cannot sign a visitor in through %
   expect((await send({ path, method: 'POST', headers: { origin: 'http://knecht.test' } })).status).toBe(400)
 })
 
+describe('what a previewed project or tool gets to see', () => {
+  it.each(['', 'mailpit'])('is its own cookies and none that Knecht sets for all hosts, on the host "%s"', async (label) => {
+    const { cookie } = await signIn()
+    await send({ host: host(label), headers: { cookie: [
+      'CraftSessionId=a',
+      cookie,
+      `knecht-share-${sessionId}=token`,
+      `knecht-agent-${sessionId}=token`,
+      `knecht-redirect=${encodeURIComponent('http://ide--7.preview.knecht.test/')}`,
+      'knecht-theme=dark',
+    ].join('; ') } })
+    expect(seen.map(r => r.headers.cookie)).toEqual(['CraftSessionId=a; knecht-theme=dark'])
+  })
+})
+
 describe('a request without a login', () => {
   // The cookie is valid for all of the domain: setting one would replace the login of the member behind an anonymous font request.
   it.each(['', 'ide', 'mailpit'])('gets no session cookie from the preview host "%s"', async (label) => {

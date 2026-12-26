@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { withoutKnechtCookies } from '#server/utils/preview-proxy'
+import { withoutKnechtCookies } from '#server/utils/cookies'
 import { isForeignOrigin } from '#server/utils/origin'
 
 describe('isForeignOrigin', () => {
@@ -17,10 +17,15 @@ describe('isForeignOrigin', () => {
 })
 
 describe('withoutKnechtCookies', () => {
-  it('drops only the dashboard session and share cookies', () => {
+  it('drops only the cookies of Knecht', () => {
     expect(withoutKnechtCookies('CraftSessionId=a; nuxt-session=secret; theme=dark')).toBe('CraftSessionId=a; theme=dark')
     expect(withoutKnechtCookies('nuxt-session=secret')).toBeUndefined()
     expect(withoutKnechtCookies(undefined)).toBeUndefined()
-    expect(withoutKnechtCookies('knecht-share-7=token; theme=dark')).toBe('theme=dark')
+    expect(withoutKnechtCookies('knecht-share-7=token; knecht-agent-12=token; knecht-redirect=url; theme=dark')).toBe('theme=dark')
+  })
+
+  it('leaves a project its own cookies that only look like them', () => {
+    const own = 'knecht-theme=dark; knecht-sidebar-collapsed=true; knecht-share-button=1; knecht-redirects=2; my-nuxt-session=3'
+    expect(withoutKnechtCookies(own)).toBe(own)
   })
 })
