@@ -43,6 +43,7 @@ const ENDPOINTS = {
   reboot: await endpoint(import('#server/api/runs/[id]/reboot.post')),
   ide: await endpoint(import('#server/api/runs/[id]/ide.post')),
   followups: await endpoint(import('#server/api/runs/[id]/followups.post')),
+  retryTurn: await endpoint(import('#server/api/followups/[id]/retry.post')),
   preview: await endpoint(import('#server/api/sessions/[id]/preview.post')),
   dbBase: await endpoint(import('#server/api/sessions/[id]/db-base.post')),
   cancelEnv: await endpoint(import('#server/api/sessions/[id]/cancel-env.post')),
@@ -66,6 +67,11 @@ async function openTerminal(run: Run): Promise<Answer> {
   }
 }
 
+function retryTurn(run: Run): Promise<Answer> {
+  const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'x', status: 'failed' }).returning().get()
+  return post(ENDPOINTS.retryTurn, turn.id)
+}
+
 // One call per endpoint, with every action it carries out.
 const CALLS: { actions: SessionAction[], call: (run: Run) => Promise<Answer> }[] = [
   { actions: ['cancelRun'], call: run => post(ENDPOINTS.cancel, run.id) },
@@ -80,6 +86,7 @@ const CALLS: { actions: SessionAction[], call: (run: Run) => Promise<Answer> }[]
   { actions: ['replaceDbBase'], call: run => post(ENDPOINTS.dbBase, run.sessionId) },
   { actions: ['cancel'], call: run => post(ENDPOINTS.cancelEnv, run.sessionId) },
   { actions: ['followup'], call: run => post(ENDPOINTS.followups, run.id, { prompt: 'more' }) },
+  { actions: ['followup'], call: retryTurn },
 ]
 
 const workflow = db.insert(schema.workflows).values({ name: 'session-actions', steps: [{ type: 'bash', command: 'true', id: 'work' }] }).returning().get()

@@ -85,3 +85,9 @@ export function canSteerPrompt(opts: SteerPromptCheck): boolean {
   if (effectiveRequested && effectiveRunning && effectiveRequested !== effectiveRunning) return false
   return true
 }
+
+// Null when the turn itself can start over. Whether the session takes another turn at all is the 'followup' action.
+export function turnRetryRefusal(turn: { status: string, origin: string }): string | null {
+  if (turn.status !== 'failed') return 'Only a failed turn can be retried.'
+  return turn.origin === 'workflow' ? 'A workflow step is retried with its run.' : null
+}

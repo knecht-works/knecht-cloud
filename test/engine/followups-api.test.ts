@@ -270,6 +270,26 @@ describe('chat commands and options', () => {
     expect((await callRoute(retryHandler, { route: '/followups/:id/retry', path: `/followups/${running.id}/retry` })).status).toBe(409)
   })
 
+  it.each([
+    ['a stopped mention turn', { kind: 'mention' as const }],
+    ['a turn on a cancelled run that only booted the preview', { steps: [{ type: 'ddev-start' as const, id: 'boot-preview' }] }],
+  ])('retries %s, like a new message would be accepted', async (_case, cancelled) => {
+    const run = liveRun('cancelled')
+    db.update(schema.runs).set(cancelled).where(eq(schema.runs.id, run.id)).run()
+    const stopped = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'x', status: 'failed', error: 'Cancelled' }).returning().get()
+    expect((await callRoute(retryHandler, { route: '/followups/:id/retry', path: `/followups/${stopped.id}/retry` })).status).toBe(200)
+  })
+
+  it('retries a turn of an earlier cancelled run once a later run took the session on', async () => {
+    const earlier = liveRun('cancelled')
+    db.update(schema.runs).set({ steps: [{ type: 'bash', id: 'work', command: 'true' }] }).where(eq(schema.runs.id, earlier.id)).run()
+    const failed = db.insert(schema.followups).values({ sessionId: earlier.sessionId, runId: earlier.id, prompt: 'x', status: 'failed' }).returning().get()
+    const retry = () => callRoute(retryHandler, { route: '/followups/:id/retry', path: `/followups/${failed.id}/retry` })
+    expect((await retry()).status).toBe(409)
+    makeRun(makeProject(), [], { sessionId: earlier.sessionId, status: 'success' })
+    expect((await retry()).status).toBe(200)
+  })
+
   it('leaves a failed workflow step to the run\'s own retry', async () => {
     const run = liveRun('failed')
     const step = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'x', origin: 'workflow', status: 'failed', error: 'boom' }).returning().get()
