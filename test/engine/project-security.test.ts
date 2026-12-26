@@ -37,6 +37,7 @@ vi.mock('@knecht-works/bote', async (importOriginal) => {
 
 const { planSecurity, projectSecurity, onNewSecurityIssues, onSecurityNotice, onDefaultBranchPush, securityInputs, PLAN_STALE_MS, replanStale } = await import('#server/utils/security')
 const { fireSecurityTriggers, createSecurityWorkflow } = await import('#server/utils/security-trigger')
+const { fireTrigger } = await import('#server/utils/triggers')
 const { securitySummaries, getSecurityPlan, saveSecurityPlan } = await import('#server/stores/security-plans')
 const { deleteProjectCascade } = await import('#server/stores/projects')
 const { updateSettings } = await import('#server/utils/settings')
@@ -490,9 +491,30 @@ describe('project security', () => {
 
     const shared = securityTrigger([project.id])
     expect(projectSecurity(project)).toMatchObject({
-      automation: { workflowId: shared.id, workflowName: shared.name },
+      automation: { workflowId: shared.id, workflowName: shared.name, paused: false },
       sharedWorkflow: { workflowId: shared.id, workflowName: shared.name },
     })
+  })
+
+  it('says the automation is paused exactly when its trigger starts nothing', () => {
+    db.delete(schema.triggers).run()
+    for (const workflow of [{ enabled: false }, { publishedAt: null }, { enabled: true }]) {
+      const project = craftProject()
+      const { id } = securityTrigger([project.id])
+      db.update(schema.workflows).set(workflow).where(eq(schema.workflows.id, id)).run()
+      const [trigger] = db.select().from(schema.triggers).where(eq(schema.triggers.workflowId, id)).all()
+      const fired = fireTrigger(trigger!, { projectIds: [project.id] })
+      expect(projectSecurity(project).automation).toMatchObject({ workflowId: id, paused: !fired.length })
+    }
+  })
+
+  it('names the workflow that runs when another one of the project is paused', () => {
+    db.delete(schema.triggers).run()
+    const project = craftProject()
+    const paused = securityTrigger([project.id])
+    db.update(schema.workflows).set({ enabled: false }).where(eq(schema.workflows.id, paused.id)).run()
+    const live = securityTrigger([project.id])
+    expect(projectSecurity(project).automation).toMatchObject({ workflowId: live.id, paused: false })
   })
 
   it('plans unscanned projects and replans stale ones during the periodic sweep, leaving fresh ones alone', async () => {

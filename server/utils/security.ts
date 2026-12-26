@@ -11,7 +11,7 @@ import { emptyInputs, type TriggerInputs } from '#server/utils/inputs'
 import { getProject, listProjects } from '#server/stores/projects'
 import { getSecurityPlan, listSecurityPlans, saveSecurityPlan } from '#server/stores/security-plans'
 import { listActiveTriggers } from '#server/stores/triggers'
-import { getWorkflowRow, getWorkflowRowByName } from '#server/stores/workflows'
+import { getWorkflowRow, getWorkflowRowByName, isWorkflowLive } from '#server/stores/workflows'
 
 // New releases can free a held back fix, so a plan is made again once a day even without a push or a notice.
 export const PLAN_STALE_MS = 24 * 60 * 60 * 1000
@@ -196,13 +196,14 @@ export function projectSecurity(project: Project): ProjectSecurity {
 }
 
 export function securityTriggerOf(project: Project, workflowId?: number): Trigger | null {
-  return listActiveTriggers('security').find(t => t.projectIds.includes(project.id) && (workflowId === undefined || t.workflowId === workflowId)) ?? null
+  const triggers = listActiveTriggers('security').filter(t => t.projectIds.includes(project.id) && (workflowId === undefined || t.workflowId === workflowId))
+  return triggers.find(t => isWorkflowLive(getWorkflowRow(t.workflowId))) ?? triggers[0] ?? null
 }
 
 function securityAutomation(project: Project): ProjectSecurity['automation'] {
   const trigger = securityTriggerOf(project)
   const workflow = trigger && getWorkflowRow(trigger.workflowId)
-  return workflow ? { workflowId: workflow.id, workflowName: workflow.name } : null
+  return workflow ? { workflowId: workflow.id, workflowName: workflow.name, paused: !isWorkflowLive(workflow) } : null
 }
 
 export const SECURITY_WORKFLOW_NAME = 'Security updates'

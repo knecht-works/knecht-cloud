@@ -6,7 +6,7 @@ import { existingObjectSession, resolveObjectSession, type SessionObject } from 
 import type { IntegrationId, TrackerId, TriggerSource } from '#shared/utils/integrations'
 import type { TriggerSegment } from '#shared/utils/trigger-form'
 import { getTriggerSource } from '#server/utils/trigger-sources'
-import { getWorkflowRow, getWorkflowRows } from '#server/stores/workflows'
+import { getWorkflowRow, getWorkflowRows, isWorkflowLive } from '#server/stores/workflows'
 import { getProjects } from '#server/stores/projects'
 import { recordTriggerFired } from '#server/stores/triggers'
 import { appendRunLog, createRun, finishRun, workflowRanOnProjectVersion, workflowRanOnVersion } from '#server/stores/runs'
@@ -82,7 +82,7 @@ export function triggerTakesBranch(source: Trigger['source'], config: Record<str
 
 export function fireTrigger(t: Trigger, opts: FireOverrides = {}): number[] {
   const workflow = getWorkflowRow(t.workflowId)
-  if (!workflow || !workflow.enabled || !workflow.publishedAt) return []
+  if (!isWorkflowLive(workflow)) return []
 
   const projectIds = opts.projectIds ?? t.projectIds
   const projects = getProjects(projectIds)

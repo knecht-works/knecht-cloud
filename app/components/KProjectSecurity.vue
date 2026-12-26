@@ -116,13 +116,13 @@ const npmMissing = computed(() => {
     <p
       v-if="security?.automation && summary"
       class="mt-4 flex min-w-0 items-center gap-1.5 text-xs text-dimmed"
-      title="Runs when new advisories come in"
+      :title="security.automation.paused ? 'Nothing starts when new advisories come in' : 'Runs when new advisories come in'"
     >
       <UIcon
-        name="i-lucide-zap"
+        :name="security.automation.paused ? 'i-lucide-pause' : 'i-lucide-zap'"
         class="size-3.5 flex-none"
       />
-      <span class="truncate">Connected with "<KLink :to="`/workflows/${security.automation.workflowId}`">{{ security.automation.workflowName }}</KLink>" workflow</span>
+      <span class="truncate">Connected with "<KLink :to="`/workflows/${security.automation.workflowId}`">{{ security.automation.workflowName }}</KLink>" workflow{{ security.automation.paused ? ', which is paused' : '' }}</span>
     </p>
   </div>
 </template>
