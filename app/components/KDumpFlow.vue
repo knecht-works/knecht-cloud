@@ -62,13 +62,14 @@ const { tables, hasTables, selected, summary, loadError, emptying, emptyError, e
 /** Empties the checked tables, or imports a dump that has no base yet. False when that did not start. */
 async function run(): Promise<boolean> {
   if (!selected.value.length) {
-    if (!project.value?.dbBase && build.value?.state !== 'running') await rebuildBase()
-    return true
+    return !!project.value?.dbBase || build.value?.state === 'running' || await rebuildBase()
   }
   const started = await empty()
   if (started) uploaded(started)
   return !!started
 }
+
+const errors = computed(() => [uploadError.value, failure.value, loadError.value, emptyError.value].flatMap(e => e || []))
 
 defineExpose({
   hasDump: computed(() => !!dump.value || !!shownProgress.value),
@@ -91,106 +92,76 @@ defineExpose({
       accept=".sql,.gz,.zip"
       @change="pick"
     >
-    <div class="flex flex-col gap-2">
-      <p class="text-sm font-medium text-highlighted">
-        Database dump
-      </p>
-      <KDumpProgress
-        v-if="shownProgress && !importing"
-        :progress="shownProgress"
-        :uploading="!!upload || !project"
-        @cancel="stop"
-      />
-      <template v-else>
-        <KAlertBanner
-          v-if="uploadError"
-          role="alert"
-          icon="i-lucide-triangle-alert"
-          class="wrap-break-word"
-        >
-          {{ uploadError }}
-        </KAlertBanner>
-        <KDumpFile
-          v-if="dump"
-          :name="dump.name"
-          :size="dump.size"
-        >
-          <KIconButton
-            size="xs"
-            icon="i-lucide-refresh-cw"
-            label="Replace dump"
-            @click="input?.click()"
-          />
-        </KDumpFile>
-        <div v-else>
-          <UButton
-            label="Choose dump"
-            variant="subtle"
-            color="neutral"
-            @click="input?.click()"
-          />
-        </div>
-        <KAlertBanner
-          v-if="failure"
-          role="alert"
-          icon="i-lucide-triangle-alert"
-          class="wrap-break-word"
-        >
-          {{ failure }}
-        </KAlertBanner>
-      </template>
-      <p class="text-sm text-muted">
-        A .sql, .sql.gz or .zip file.
-      </p>
-    </div>
-    <template v-if="editable">
+    <KDumpProgress
+      v-if="shownProgress && !importing"
+      :progress="shownProgress"
+      :uploading="!!upload || !project"
+      @cancel="stop"
+    />
+    <template v-else>
       <KAlertBanner
-        v-if="loadError"
+        v-for="error in errors"
+        :key="error"
         role="alert"
         icon="i-lucide-triangle-alert"
-        class="wrap-break-word"
+        class="flex-none wrap-break-word"
       >
-        {{ loadError }}
+        {{ error }}
       </KAlertBanner>
-      <KAlertBanner
-        v-else-if="tables && !tables.complete"
-        tone="warning"
-        icon="i-lucide-triangle-alert"
+      <KDumpFile
+        v-if="dump"
+        :name="dump.name"
+        :size="dump.size"
       >
-        {{ hasTables
-          ? 'The dump could not be read to its end. Tables may be missing.'
-          : 'The dump could not be read to its end. No tables were found, so nothing can be emptied.' }}
-      </KAlertBanner>
-      <div
-        v-if="tables && hasTables"
-        class="flex min-h-0 flex-1 flex-col gap-2"
-      >
-        <p class="text-sm font-medium text-highlighted">
-          Tables to empty
-        </p>
-        <KDumpTables
-          v-model:selected="selected"
-          :tables="tables"
+        <KIconButton
+          size="xs"
+          icon="i-lucide-refresh-cw"
+          label="Replace dump"
+          @click="input?.click()"
+        />
+        <template
+          v-if="editable && !loadError"
+          #body
+        >
+          <KSpinner
+            v-if="!tables"
+            class="mx-auto my-8 size-5 text-dimmed"
+          />
+          <template v-else>
+            <p
+              v-if="!tables.complete"
+              class="text-sm text-(--status-amber)"
+            >
+              {{ hasTables
+                ? 'The dump could not be read to its end. Tables may be missing.'
+                : 'The dump could not be read to its end. No tables were found, so nothing can be emptied.' }}
+            </p>
+            <template v-if="hasTables">
+              <p class="text-sm font-medium text-highlighted">
+                Tables to empty
+              </p>
+              <KDumpTables
+                v-model:selected="selected"
+                :tables="tables"
+              />
+            </template>
+            <p
+              v-else-if="tables.complete"
+              class="text-sm text-muted"
+            >
+              No tables found in this dump.
+            </p>
+          </template>
+        </template>
+      </KDumpFile>
+      <div v-else>
+        <UButton
+          label="Choose dump"
+          variant="subtle"
+          color="neutral"
+          @click="input?.click()"
         />
       </div>
-      <p
-        v-else-if="tables?.complete"
-        class="text-sm text-muted"
-      >
-        No tables found in this dump.
-      </p>
-      <KSpinner
-        v-else-if="!tables && !loadError"
-        class="mx-auto my-8 size-5 text-dimmed"
-      />
-      <KAlertBanner
-        v-if="emptyError"
-        role="alert"
-        icon="i-lucide-triangle-alert"
-        class="wrap-break-word"
-      >
-        {{ emptyError }}
-      </KAlertBanner>
     </template>
   </div>
 </template>

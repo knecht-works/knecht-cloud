@@ -1,6 +1,13 @@
-import type { EnvRequest } from './env'
+import type { EnvRequest, EnvVar } from './env'
 import type { EnvOverrides } from './env-spec'
 import type { EnvTransition } from './session'
+
+// What the repo's files say about its boot.
+export interface SetupGuess {
+  bootCommands: { value: string, sources: string[] }
+  devServer: { command: string, port: number, commandSource: string, portSource: string } | null
+  envExample: { file: string, vars: EnvVar[] } | null
+}
 
 type StepStatus = 'running' | 'success' | 'failed' | 'cancelled'
 

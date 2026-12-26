@@ -33,6 +33,8 @@ export const RUN_STATUS_META: Record<RunStatus, RunStatusMeta> = {
   cancelled: { dot: 'neutral', text: 'var(--text-dimmed)', label: 'Cancelled' },
 }
 
+export const SETUP_OPEN_META: RunStatusMeta = { dot: 'amber', text: 'var(--status-amber)', label: 'Setup open' }
+
 const WORKFLOW_STATUS_META: Partial<Record<RunStatus, RunStatusMeta>> = {
   success: RUN_STATUS_META.success,
   failed: RUN_STATUS_META.failed,

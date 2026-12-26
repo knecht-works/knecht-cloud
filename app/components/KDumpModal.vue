@@ -18,6 +18,7 @@ async function run() {
   <KModal
     v-model:open="open"
     title="Database dump"
+    description="A .sql, .sql.gz or .zip file."
     size="md"
     :min-height="576"
     fixed-height

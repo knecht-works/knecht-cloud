@@ -14,6 +14,8 @@ const props = withDefaults(defineProps<{
   hosts?: string[]
   online?: boolean
   busy?: EnvTransition | null
+  // Takes the height of its container instead of one the user can drag.
+  fill?: boolean
 }>(), {
   hosts: () => [],
   online: false,
@@ -51,6 +53,10 @@ const BUSY_COPY: Record<NonNullable<typeof props.busy>, { address: string, text:
   },
 }
 const busyCopy = computed(() => props.busy ? BUSY_COPY[props.busy] : null)
+
+const emptySize = computed(() => props.fill
+  ? '[--mascot-h:min(12rem,calc(100cqh_-_6rem))] [&>p]:max-w-80'
+  : '[--mascot-h:min(20rem,calc(100cqh_-_4.5rem))]')
 
 const reqUrl = useRequestURL()
 const primaryHost = computed(() => props.hosts[0] ?? null)
@@ -217,11 +223,12 @@ const hostItems = computed(() => props.hosts.map(host => ({
 
 <template>
   <div
-    class="overflow-hidden rounded-lg border border-default bg-default"
+    class="@container overflow-hidden rounded-lg border border-default bg-default"
+    :class="fill && 'flex h-full flex-col'"
   >
     <div class="flex items-center gap-3 border-b border-default bg-elevated px-4 py-2.5">
       <div class="flex flex-1 items-center gap-3">
-        <div class="hidden flex-none items-center gap-2 sm:flex">
+        <div class="hidden flex-none items-center gap-2 @xl:flex">
           <span class="size-3 rounded-full bg-(--status-error)" />
           <span class="size-3 rounded-full bg-(--status-amber)" />
           <span class="size-3 rounded-full bg-primary" />
@@ -295,7 +302,7 @@ const hostItems = computed(() => props.hosts.map(host => ({
       </div>
 
       <div class="flex flex-1 items-center justify-end gap-3">
-        <div class="hidden flex-none items-center gap-0.5 rounded-md bg-default p-0.5 sm:flex">
+        <div class="hidden flex-none items-center gap-0.5 rounded-md bg-default p-0.5 @xl:flex">
           <UTooltip
             v-for="s in SCREENS"
             :key="s.id"
@@ -334,7 +341,8 @@ const hostItems = computed(() => props.hosts.map(host => ({
 
     <div
       ref="viewport"
-      class="relative aspect-video min-h-60 w-full bg-default"
+      class="relative min-h-60 w-full bg-default"
+      :class="fill ? 'flex-1' : 'aspect-video'"
       :style="viewportHeight ? { height: `${viewportHeight}px`, aspectRatio: 'auto' } : undefined"
     >
       <!-- The iframe would swallow pointermove while the handle is dragged across it. -->
@@ -359,17 +367,22 @@ const hostItems = computed(() => props.hosts.map(host => ({
       <KEmptyState
         v-else-if="busyCopy"
         knecht="working"
-        class="absolute inset-0 justify-center px-5! py-4! [container-type:size] [--mascot-h:min(24rem,calc(100cqh_-_4.5rem))]"
+        class="absolute inset-0 justify-center px-5! py-4! [container-type:size]"
+        :class="emptySize"
       >
         {{ busyCopy.text }}
       </KEmptyState>
       <div
         v-else
-        class="absolute inset-0 flex flex-col items-center justify-center gap-3 px-5 text-center [container-type:size] [--mascot-h:min(24rem,calc(100cqh_-_4.5rem))]"
+        class="absolute inset-0 flex flex-col items-center justify-center gap-3 px-5 text-center [container-type:size]"
+        :class="emptySize"
       >
         <slot />
       </div>
     </div>
-    <KResizeHandle @start="startResize" />
+    <KResizeHandle
+      v-if="!fill"
+      @start="startResize"
+    />
   </div>
 </template>

@@ -4,7 +4,7 @@ import { REPO_PROVIDERS } from '#shared/utils/integrations'
 import { frameworkUrlMode } from '#shared/utils/frameworks'
 import type { ProjectMeta } from '#server/utils/framework'
 import { gitProvider } from '#server/git'
-import { assertDevServerConfig, projectConfigSchema } from '#server/utils/project-config'
+import { assertDevServerConfig, setupSettingsSchema } from '#server/utils/project-config'
 import { ensureSecurityPlans } from '#server/utils/security'
 import { defineEventHandler, readBody, createError } from 'h3'
 
@@ -16,7 +16,7 @@ const bodySchema = z.object({
   fullName: z.string().min(1),
   defaultBranch: z.string().min(1),
   private: z.boolean(),
-}).extend(projectConfigSchema.pick({ envVars: true, bootCommands: true, database: true, devServer: true, previewPort: true }).shape)
+}).extend(setupSettingsSchema.shape)
 
 export default defineEventHandler(async (event) => {
   const result = bodySchema.safeParse(await readBody(event))

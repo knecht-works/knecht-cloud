@@ -14,10 +14,11 @@ defineProps<{
   <div class="grid grid-cols-1 gap-2 py-2.5 first:pt-0 last:pb-0 @2xl:grid-cols-[minmax(0,1fr)_min(40cqi,24rem)] @2xl:items-start @2xl:gap-10 @2xl:border-b @2xl:border-muted @2xl:py-3.5 @2xl:last:border-0">
     <div class="min-w-0">
       <div
-        class="text-sm font-medium"
+        class="flex items-center gap-2 text-sm font-medium"
         :class="danger ? 'text-error' : 'text-highlighted'"
       >
         {{ label }}
+        <slot name="mark" />
       </div>
       <p
         v-if="hint || $slots.hint"

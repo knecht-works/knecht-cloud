@@ -72,6 +72,8 @@ export interface EnvOverrides {
   urlMode: UrlMode
 }
 
+export type StackOverrides = Pick<EnvOverrides, 'phpVersion' | 'nodeVersion' | 'packageManager' | 'database'>
+
 export type RepoConfig = { [K in keyof EnvOverrides]?: NonNullable<EnvOverrides[K]> }
 
 // A repo's own ddev config defines these, so neither knecht.yaml nor a setting applies to them there.
