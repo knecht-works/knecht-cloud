@@ -1,7 +1,7 @@
 import type { AgentItem } from '#server/db/schema'
 import { emitLive } from '#server/utils/live'
 import { listSessionRunSummaries } from '#server/stores/runs'
-import { getFollowupView, listSessionFollowupViews, updateFollowup } from '#server/stores/followups'
+import { getFollowupView, listSessionFollowupViews } from '#server/stores/followups'
 import { listAgentItems } from '#server/stores/agent-items'
 
 export type FollowupView = Omit<NonNullable<ReturnType<typeof getFollowupView>>, 'sessionId'>
@@ -20,18 +20,6 @@ export function followupView(id: number): FollowupView | undefined {
 
 export function emitItem(item: AgentItem): void {
   emitLive({ type: 'item', sessionId: item.sessionId, item: itemView(item) })
-}
-
-export function emitFollowup(id: number): void {
-  const row = getFollowupView(id)
-  if (!row) return
-  const { sessionId, ...followup } = row
-  emitLive({ type: 'followup', sessionId, followup })
-}
-
-export function finishFollowup(id: number, status: 'success' | 'failed', error?: string): void {
-  updateFollowup(id, { status, error: error ?? null, finishedAt: new Date() })
-  emitFollowup(id)
 }
 
 export function sessionTranscript(sessionId: number) {

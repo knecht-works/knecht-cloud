@@ -8,7 +8,6 @@ import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { getIntegration, type Integration } from '#server/integrations'
 import { addressee, applyLabels, moveToStatus } from '#server/integrations/capabilities'
 import { verifyBridgeToken } from '#server/utils/agent-bridge'
-import { emitFollowup } from '#server/utils/transcript'
 import { gitProvider } from '#server/git'
 import { brokenLinksMessage, brokenPreviewLinks } from '#server/utils/preview-links'
 import { attachPullRequest, describeObject, primaryObject, recordAgentReply, sessionObjects, withSessionFooter, withSessionLinks, workObject, type SessionObject } from '#server/utils/sessions'
@@ -169,8 +168,8 @@ export default defineEventHandler(async (event) => {
         if (!followup) throw new BridgeError('knecht-preview works in follow-ups and mentions; a workflow boots its preview with a boot step')
         // The turn after a boot that failed must not ask again, or it would loop.
         if (followup.origin === 'agent') throw new BridgeError('the preview boot did not succeed: continue without a preview and say so')
-        if (!queuedAgentFollowup(sessionId)) {
-          const next = createFollowup({
+        if (!queuedAgentFollowup({ sessionId })) {
+          createFollowup({
             sessionId,
             runId: followup.runId,
             prompt: body.task?.trim() ?? '',
@@ -180,7 +179,6 @@ export default defineEventHandler(async (event) => {
             origin: 'agent',
             replyTo: followup.replyTo,
           })
-          emitFollowup(next.id)
         }
         log(`\nagent-preview: queued a preview boot\n`)
         return reply(event, 200, 'queued a preview boot. Booting replaces this sandbox, so do not reply on the thread yet: finish your turn now with a short note on what you will check. Knecht boots the preview and then continues this session in a new turn')

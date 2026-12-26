@@ -8,7 +8,7 @@ import type { Step } from '#shared/utils/workflow'
 import { checkoutDirOf } from '../helpers/local-sandbox'
 import { eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
-import { readRunLog, requeueRun, runLogBytes } from '#server/stores/runs'
+import { readRunLog, retryEndedRun, runLogBytes } from '#server/stores/runs'
 import { readStepLog } from '#server/stores/run-steps'
 import { attachTestObject, getRun, getSessionRow, getSteps, makeProject, makeRun, makeSession } from '../helpers/db'
 import { sandbox } from '../helpers/fakes/sandbox'
@@ -411,7 +411,7 @@ describe('runner', () => {
     await startRun(run.id, project)
     expect(getRun(run.id).status).toBe('failed')
 
-    requeueRun(run.id)
+    retryEndedRun(run.id)
     await startRun(run.id, project)
 
     expect(getRun(run.id).status).toBe('success')
@@ -429,7 +429,7 @@ describe('runner', () => {
       { type: 'bash', id: 'flaky', command: 'test -f marker && echo second-try || { touch marker; echo first-try; exit 1; }' },
     ])
     await startRun(run.id, project)
-    requeueRun(run.id)
+    retryEndedRun(run.id)
     await startRun(run.id, project)
 
     const [replaced, retried] = getSteps(run.id).filter(s => s.stepId === 'flaky')
@@ -446,11 +446,17 @@ describe('runner', () => {
     const run = makeRun(project, [{ type: 'bash', id: 'only', command: 'echo done' }])
     await startRun(run.id, project)
     const first = runLogBytes(run.id)
-    requeueRun(run.id)
+    const retry = () => {
+      db.update(schema.runs).set({ status: 'failed' }).where(eq(schema.runs.id, run.id)).run()
+      retryEndedRun(run.id)
+    }
+    retry()
     await startRun(run.id, project)
-    requeueRun(run.id)
+    const second = runLogBytes(run.id)
+    retry()
+    await startRun(run.id, project)
 
-    expect(getRun(run.id).retryLogStarts).toEqual([first, runLogBytes(run.id)])
+    expect(getRun(run.id).retryLogStarts).toEqual([first, second])
     expect(getSteps(run.id).some(s => s.replacedByRetry)).toBe(false)
   })
 

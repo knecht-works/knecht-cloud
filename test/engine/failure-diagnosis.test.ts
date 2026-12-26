@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
-import { appendRunLog, finishRun, requeueRun } from '#server/stores/runs'
+import { appendRunLog, failQueuedRun, retryEndedRun } from '#server/stores/runs'
 import { createRunStep } from '#server/stores/run-steps'
 import { makeProject, makeRun, getRun } from '../helpers/db'
 
@@ -49,7 +49,7 @@ describe('diagnoseRunFailure', () => {
   it('drops a diagnosis that arrives after the run was retried', async () => {
     const { run } = failedRun()
     generateText.mockImplementation(async () => {
-      requeueRun(run.id)
+      retryEndedRun(run.id)
       return answer({ summary: 'stale', stepIds: [] })
     })
     await diagnoseRunFailure(run.id)
@@ -65,8 +65,8 @@ describe('diagnoseRunFailure', () => {
     }))
     const first = diagnoseRunFailure(run.id)
     await vi.waitFor(() => expect(releaseFirst).toBeDefined())
-    requeueRun(run.id)
-    finishRun(run.id, 'failed')
+    retryEndedRun(run.id)
+    failQueuedRun(run.id)
     generateText.mockResolvedValueOnce(answer({ summary: 'second', stepIds: [] }))
     await diagnoseRunFailure(run.id)
     releaseFirst()
