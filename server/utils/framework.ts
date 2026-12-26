@@ -5,7 +5,7 @@ import { FRAMEWORKS } from '#shared/utils/frameworks'
 import type { DdevEnv, Project } from '#server/db/schema'
 import { getProject, setProjectMeta } from '#server/stores/projects'
 import { detectEnv, parseDdevConfig, repoShipsDdevConfig, type ReadFile } from '#server/utils/env-detect'
-import { fetchFrameworkVersion, fetchPackageManager, repoReader } from '#server/utils/github'
+import { fetchFrameworkVersion, repoReader } from '#server/utils/github'
 import { gitProvider } from '#server/git'
 
 export interface ProjectMeta {
@@ -44,6 +44,15 @@ export function detectFramework(read: ReadFile): DetectedFramework | null {
   return null
 }
 
+function packageManagerField(read: ReadFile): string | null {
+  try {
+    return (JSON.parse(read('package.json') ?? 'null') as { packageManager?: string } | null)?.packageManager ?? null
+  }
+  catch {
+    return null
+  }
+}
+
 function npmVersion(range: string): string | null {
   const v = semver.validRange(range) ? semver.minVersion(range) : null
   return v ? `${v.major}.${v.minor}` : null
@@ -54,18 +63,16 @@ export async function resolveProjectMeta(
   owner: string,
   name: string,
   ref?: string,
+  loaded?: ReadFile,
 ): Promise<ProjectMeta> {
-  const read = await repoReader(octokit, owner, name, ref)
+  const read = loaded ?? await repoReader(octokit, owner, name, ref)
   const detected = detectEnv(read)
   const ddevText = read('.ddev/config.yaml')
   const cfg = repoShipsDdevConfig(ddevText) ? parseDdevConfig(ddevText) : null
   const framework = detectFramework(read)
-  const [frameworkVersion, packageManager] = await Promise.all([
-    framework?.composer
-      ? fetchFrameworkVersion(octokit, owner, name, framework.composer, ref)
-      : Promise.resolve(framework?.npmRange ? npmVersion(framework.npmRange) : null),
-    fetchPackageManager(octokit, owner, name, ref),
-  ])
+  const frameworkVersion = framework?.composer
+    ? await fetchFrameworkVersion(octokit, owner, name, framework.composer, ref)
+    : framework?.npmRange ? npmVersion(framework.npmRange) : null
   return {
     framework: framework?.id ?? cfg?.type ?? null,
     frameworkVersion,
@@ -75,7 +82,7 @@ export async function resolveProjectMeta(
       dbType: cfg?.dbType ?? null,
       dbVersion: cfg?.dbVersion ?? null,
       nodeVersion: detected.fields.nodeVersion?.value ?? null,
-      packageManager,
+      packageManager: packageManagerField(read),
       detected,
     },
   }
