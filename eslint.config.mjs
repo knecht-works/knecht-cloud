@@ -46,7 +46,7 @@ export default withNuxt(
   // The Claude Design handoff bundle (HTML/CSS/JS prototypes) is reference
   // material, not part of the app, so keep it out of linting.
   {
-    ignores: ['knecht-dashboard/**'],
+    ignores: ['knecht-dashboard/**', 'test/fixtures/setup/**'],
   },
   {
     plugins: { 'knecht-rules': { meta: { name: 'knecht-rules', version: rulesVersion } } },

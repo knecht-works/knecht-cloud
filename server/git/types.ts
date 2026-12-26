@@ -1,4 +1,5 @@
 import type { Project } from '#server/db/schema'
+import type { SetupGuess } from '#shared/utils/setup'
 import type { ProjectMeta } from '#server/utils/framework'
 import type { RepoProvider } from '#shared/utils/integrations'
 
@@ -40,6 +41,8 @@ export interface GitProvider {
   updatePullRequest(repo: GitRepo, number: number, params: { body: string }): Promise<void>
   commentOnPullRequest(repo: GitRepo, number: number, body: string): Promise<{ url: string }>
   projectMeta(repo: GitRepo, ref?: string): Promise<ProjectMeta>
+  // The stack and what to suggest for a new project. Never stored, so a better rule changes no existing project.
+  projectSetup(repo: GitRepo, ref?: string): Promise<ProjectMeta & { setup: SetupGuess }>
   // The files directly in `dir` by name; empty when the directory does not exist.
   readDir(repo: GitRepo, dir: string, ref?: string): Promise<Record<string, string>>
   // Null when the file does not exist.

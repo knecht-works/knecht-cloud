@@ -102,6 +102,8 @@ export interface DdevConfigFile {
   phpVersion: string | null
   nodeVersion: string | null
   extraPorts: { name: string, port: number }[]
+  daemons: string[]
+  managesSettings: boolean
 }
 
 export function parseDdevConfig(text: string): DdevConfigFile | null {
@@ -117,6 +119,8 @@ export function parseDdevConfig(text: string): DdevConfigFile | null {
     nodejs_version?: string | number
     database?: { type?: string, version?: string | number }
     web_extra_exposed_ports?: { name?: string, container_port?: number }[]
+    web_extra_daemons?: { command?: string }[]
+    disable_settings_management?: boolean
   } | null
   try {
     cfg = parse(text)
@@ -146,6 +150,8 @@ export function parseDdevConfig(text: string): DdevConfigFile | null {
     extraPorts: (Array.isArray(cfg.web_extra_exposed_ports) ? cfg.web_extra_exposed_ports : [])
       .filter(p => p?.name && Number.isInteger(p.container_port))
       .map(p => ({ name: String(p.name), port: Number(p.container_port) })),
+    daemons: (Array.isArray(cfg.web_extra_daemons) ? cfg.web_extra_daemons : []).flatMap(d => d?.command ? [String(d.command)] : []),
+    managesSettings: cfg.disable_settings_management !== true,
   }
 }
 
