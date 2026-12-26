@@ -1,0 +1,53 @@
+{
+	"@schema": "https://getcomposer.org/schema.json",
+	"name": "tobimori/kirby-baukasten",
+	"description": "An opinionated, supercharged version of the Kirby CMS Plainkit",
+	"type": "project",
+	"keywords": [
+		"kirby",
+		"cms",
+		"starterkit"
+	],
+	"homepage": "https://moeritz.io",
+	"authors": [
+		{
+			"name": "Tobias Möritz",
+			"email": "tobias@moeritz.io",
+			"homepage": "https://moeritz.io"
+		}
+	],
+	"require": {
+		"php": "~8.4.0",
+		"getkirby/cms": "^5",
+		"bnomei/kirby3-dotenv": "^5.0",
+		"tobimori/kirby-seo": "^2.0.0-alpha.5",
+		"lukaskleinschmidt/kirby-laravel-vite": "^2.1.1",
+		"distantnative/retour-for-kirby": "^5.0",
+		"getkirby/cli": "^1.2",
+		"tobimori/kirby-tailwind-merge": "^4.0",
+		"tobimori/kirby-thumbhash": "^2",
+		"johannschopplich/kirby-plausible": "^1",
+		"genxbe/kirby-ray": "^2.0",
+		"junohamburg/kirby-language-selector": "^2.0",
+		"lukaskleinschmidt/kirby-types": "^2.0",
+		"tobimori/kirby-trawl": "^1.0",
+		"tobimori/kirby-queues": "^1.0@beta",
+		"spatie/schema-org": "^4.0",
+		"moinframe/kirby-panel-menu": "^1.0"
+	},
+	"autoload": {
+		"files": [
+			"site/plugins/extended/helpers.php"
+		]
+	},
+	"extra": {
+		"kirby-cms-path": false
+	},
+	"config": {
+		"optimize-autoloader": true,
+		"allow-plugins": {
+			"getkirby/composer-installer": true,
+			"php-http/discovery": true
+		}
+	}
+}

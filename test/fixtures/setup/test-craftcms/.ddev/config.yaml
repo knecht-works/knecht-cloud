@@ -1,0 +1,25 @@
+name: test-craftcms
+type: craftcms
+docroot: web
+php_version: "8.4"
+webserver_type: nginx-fpm
+xdebug_enabled: false
+additional_hostnames:
+    - cp.craftcms
+    - de.craftcms
+    - en.craftcms
+additional_fqdns: []
+database:
+    type: mysql
+    version: "8.0"
+use_dns_when_possible: true
+composer_version: "2"
+web_environment: []
+corepack_enable: false
+disable_settings_management: true
+nodejs_version: "24"
+web_extra_exposed_ports:
+    - name: vite
+      container_port: 3000
+      http_port: 2999
+      https_port: 3000

@@ -1,0 +1,9 @@
+name: test-php
+type: php
+docroot: public
+php_version: "8.3"
+webserver_type: nginx-fpm
+additional_hostnames:
+  - alpha.test-php
+  - beta.test-php
+nodejs_version: "24"

@@ -88,7 +88,7 @@ const DDEV_DATABASE_VERSIONS = {
   mysql: ['9.7', '8.4', '8.0'],
   postgres: ['18', '17', '16', '15', '14', '13', '12', '11', '10', '9'],
 } as const
-type DatabaseType = keyof typeof DDEV_DATABASE_VERSIONS
+export type DatabaseType = keyof typeof DDEV_DATABASE_VERSIONS
 export type DdevDatabase = { [T in DatabaseType]: `${T}:${(typeof DDEV_DATABASE_VERSIONS)[T][number]}` }[DatabaseType]
 export const DDEV_DATABASE_GROUPS = (Object.keys(DDEV_DATABASE_VERSIONS) as DatabaseType[])
   .map(type => DDEV_DATABASE_VERSIONS[type].map(version => `${type}:${version}` as DdevDatabase))

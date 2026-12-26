@@ -6,6 +6,7 @@ import { emptyForm, fillEnvText, formSettings, guessedForm, ownEnvVars, projectF
 const guess = (over: Partial<SetupGuess> = {}): SetupGuess => ({
   bootCommands: { value: 'ddev composer install', sources: ['composer.json'] },
   devServer: { command: 'ddev npm run dev', port: 5173, commandSource: 'package.json', portSource: 'vite.config.js' },
+  database: null,
   envExample: { file: '.env.example', vars: [{ key: 'APP_ENV', value: 'local' }, { key: 'STRIPE_SECRET', value: '' }] },
   ...over,
 })
