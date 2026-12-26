@@ -115,6 +115,12 @@ describe('the project variables of a workspace', () => {
     expect(passed).toEqual({})
     expect(lines).toContain('NOTE=a\\nb')
   })
+
+  it('a name without a value takes nothing from the host', async () => {
+    const { lines } = await start(['NUXT_SESSION_PASSWORD', 'EMPTY='], [])
+    expect(lines).not.toContain('NUXT_SESSION_PASSWORD')
+    expect(lines).toContain('EMPTY=')
+  })
 })
 
 describe('the PHP and Node version of a workspace', () => {
