@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { EnvState, EnvTransition, SessionAction } from '#shared/utils/run'
+import type { EnvState, SessionAction } from '#shared/utils/run'
 import { useToastError } from '~/composables/useToastError'
 import { computed, ref } from 'vue'
 import { useRunServices } from '~/composables/useRuns'
@@ -24,9 +24,8 @@ const emit = defineEmits<{
   changed: []
   deleted: []
   openTerminal: []
-  pending: [transition: EnvTransition | null]
   started: [runId: number]
-  startEnv: []
+  envAction: [action: 'start' | 'stop' | 'archive']
 }>()
 
 const toast = useToast()
@@ -109,25 +108,6 @@ async function cancelEnv() {
   }
 }
 
-const ENV_ACTIONS = {
-  stop: { transition: 'stopping', error: 'Stop failed' },
-  archive: { transition: 'archiving', error: 'Archive failed' },
-} as const satisfies Record<string, { transition: EnvTransition, error: string }>
-
-async function envAction(action: keyof typeof ENV_ACTIONS) {
-  emit('pending', ENV_ACTIONS[action].transition)
-  try {
-    await $fetch(`/api/runs/${props.runId}/${action}`, { method: 'POST' })
-    emit('changed')
-  }
-  catch (e) {
-    toastError(ENV_ACTIONS[action].error, e)
-  }
-  finally {
-    emit('pending', null)
-  }
-}
-
 const restarting = ref(false)
 async function runAgain() {
   restarting.value = true
@@ -189,9 +169,9 @@ const startLabel = computed(() => props.envState === 'up' ? 'Start preview' : 'S
 
 const menuItems = computed(() => {
   const lifecycle = [
-    ...(can('start') && props.primaryAction !== 'start' ? [{ label: startLabel.value, icon: 'i-lucide-power', onSelect: () => emit('startEnv') }] : []),
-    ...(can('stop') ? [{ label: 'Stop environment', icon: 'i-lucide-power-off', onSelect: () => envAction('stop') }] : []),
-    ...(can('archive') ? [{ label: 'Archive environment', icon: 'i-lucide-archive', onSelect: () => envAction('archive') }] : []),
+    ...(can('start') && props.primaryAction !== 'start' ? [{ label: startLabel.value, icon: 'i-lucide-power', onSelect: () => emit('envAction', 'start') }] : []),
+    ...(can('stop') ? [{ label: 'Stop environment', icon: 'i-lucide-power-off', onSelect: () => emit('envAction', 'stop') }] : []),
+    ...(can('archive') ? [{ label: 'Archive environment', icon: 'i-lucide-archive', onSelect: () => emit('envAction', 'archive') }] : []),
   ]
   const preview = can('startPreview')
     ? [{ label: 'Start preview', icon: 'i-lucide-monitor-play', disabled: startingPreview.value, onSelect: startPreview }]
@@ -233,7 +213,7 @@ const pinned = computed<PinnedAction[]>(() => [
     ? [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', disabled: retrying.value, onSelect: retry, color: 'primary' as const }]
     : []),
   ...(props.primaryAction === 'start'
-    ? [{ label: startLabel.value, icon: 'i-lucide-power', onSelect: () => emit('startEnv'), color: 'primary' as const }]
+    ? [{ label: startLabel.value, icon: 'i-lucide-power', onSelect: () => emit('envAction', 'start'), color: 'primary' as const }]
     : []),
   ...props.prs.map(pr => ({ label: `Open ${pr.label}`, icon: 'i-lucide-git-pull-request', to: pr.url, color: 'primary' as const })),
   ...(can('ide')
