@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -391,6 +392,39 @@ describe('a chat turn', () => {
 })
 
 describe('after a daemon restart', () => {
+  const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim()
+
+  it('an interrupted run knows the commit it stopped at, tells the ticket and hands it back', async () => {
+    const at = ticketSession()
+    const setup = makeRun(at.project, [{ type: 'bash', id: 'work', command: 'git -c user.name=t -c user.email=t@t commit -q --allow-empty -m attempt' }], { sessionId: at.session.id })
+    dispatchRuns()
+    await vi.waitFor(() => expect(getRun(setup.id).status).toBe('success'))
+    await vi.waitFor(() => expect(at.holder()).not.toBe('knecht'))
+    jira.holders.set(at.key, 'knecht')
+
+    const run = makeRun(at.project, [], { sessionId: at.session.id, status: 'running', actor: ann })
+    db.insert(schema.runSteps).values({ runId: run.id, stepIndex: 0, stepId: 'work', type: 'bash', status: 'running' }).run()
+    // Cut off before its first step: what the checkout holds is not its work.
+    const early = ticketSession()
+    const unstarted = makeRun(early.project, [], { sessionId: early.session.id, status: 'running', endSha: 'copied' })
+    recover()
+
+    expect(getRun(run.id).status).toBe('failed')
+    await vi.waitFor(() => expect(at.holder()).toBe('ann'))
+    await vi.waitFor(() => expect(jira.comments.filter(c => c.key === at.key)).toMatchObject([{ text: expect.stringContaining('I could not finish the run for this ticket') }]))
+    expect(getRun(run.id).endSha).toBe(git(sessionCheckoutDir(at.session.id), 'rev-parse', 'HEAD'))
+    expect(getRun(unstarted.id)).toMatchObject({ status: 'failed', endSha: 'copied' })
+  })
+
+  it('an interrupted mention fails with its run and answers the thread', async () => {
+    const at = ticketSession()
+    const { run, turn } = mention(at, { run: { status: 'running' }, turn: { status: 'running' } })
+    recover()
+    expect([turnRow(turn.id).status, getRun(run.id).status]).toEqual(['failed', 'failed'])
+    await vi.waitFor(() => expect(at.holder()).toBe('ann'))
+    expect(jira.comments).toMatchObject([{ key: at.key, text: expect.stringContaining('Interrupted by a daemon restart') }])
+  })
+
   it('a mention whose next turn is still queued goes on with it', async () => {
     const at = ticketSession()
     const { run } = mention(at, { run: { status: 'running' }, turn: { status: 'success' } })
