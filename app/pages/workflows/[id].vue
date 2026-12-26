@@ -554,6 +554,7 @@ const pr = computed(() => {
               size="lg"
               color="primary"
               label="Test again"
+              :loading="starting"
               @click="retest"
             />
           </UTooltip>
