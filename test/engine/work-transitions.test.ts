@@ -247,6 +247,19 @@ describe('a mention and its run', () => {
     await vi.waitFor(() => expect(getRun(run.id).status).toBe('success'))
   })
 
+  it('go on with the turn the agent queued for its preview', async () => {
+    const at = ticketSession()
+    const { run } = mention(at)
+    dispatchRuns()
+    await turnStarted(1)
+    const next = turnOf(at, run, { origin: 'agent' })
+    agent.turns[0]!.finish('booting')
+    await turnStarted(2)
+    expect([turnRow(next.id).status, getRun(run.id).status]).toEqual(['running', 'running'])
+    agent.turns[1]!.finish()
+    await vi.waitFor(() => expect(getRun(run.id).status).toBe('success'))
+  })
+
   it('are both queued again by a retry and succeed together', async () => {
     const at = ticketSession()
     const { run, turn } = mention(at)
@@ -272,6 +285,20 @@ describe('a mention and its run', () => {
     expect([turnRow(turn.id).status, getRun(run.id).status]).toEqual(['queued', 'success'])
     await remove(turn.id)
     expect([turnRow(busy.id).status, getRun(run.id).status]).toEqual(['running', 'success'])
+  })
+
+  it('end although the agent queued a preview turn for another mention of the session', async () => {
+    const at = ticketSession()
+    const waiting = mention(at, { run: { status: 'running' }, turn: { status: 'success' } })
+    const { run, turn } = mention(at)
+    turnOf(at, waiting.run, { origin: 'agent', previewAction: 'start' })
+    dispatchRuns()
+    await turnStarted(1)
+    expect(turnRow(turn.id).status).toBe('running')
+    agent.turns[0]!.finish('the answer')
+    await vi.waitFor(() => expect(getRun(run.id).status).toBe('success'))
+    expect(jira.comments).toMatchObject([{ key: at.key, text: expect.stringContaining('the answer') }])
+    expect(getRun(waiting.run.id).status).toBe('running')
   })
 
   it('cancelled while queued leave another running turn of the session alone', async () => {

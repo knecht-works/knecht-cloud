@@ -173,9 +173,9 @@ export function latestSessionPrUrl(sessionId: number): string | null {
     .get()?.prUrl ?? null
 }
 
-export function getRunningSessionRun(sessionId: number): Run | undefined {
+export function getRunningWorkflowRun(sessionId: number): Run | undefined {
   return db.select().from(schema.runs)
-    .where(and(eq(schema.runs.sessionId, sessionId), eq(schema.runs.status, 'running')))
+    .where(and(eq(schema.runs.sessionId, sessionId), eq(schema.runs.status, 'running'), eq(schema.runs.kind, 'workflow')))
     .get()
 }
 
@@ -227,10 +227,11 @@ export function workflowRanOnProjectVersion(workflowId: number, projectId: numbe
     .get()
 }
 
-export function listRunningRunSessionIds(): number[] {
+// Not a mention's run: between two of its turns it is running although nothing executes, and the next turn has to start.
+export function listRunningWorkflowRunSessionIds(): number[] {
   return db.select({ sessionId: schema.runs.sessionId })
     .from(schema.runs)
-    .where(eq(schema.runs.status, 'running'))
+    .where(and(eq(schema.runs.status, 'running'), eq(schema.runs.kind, 'workflow')))
     .all()
     .map(r => r.sessionId)
 }
