@@ -204,6 +204,17 @@ describe('session actions', () => {
     expect(await failed('workflow with a boot step')).toMatchObject({ bootUnfinished: true, primaryAction: 'runAgain', actions: expect.arrayContaining(['retry']) })
   })
 
+  it.each([
+    ['workflow', 'runAgain'],
+    ['deleted workflow', 'retry'],
+    ['new preview session', 'start'],
+  ] as const)('takes a message after a cancelled %s and still offers to go on with it', async (kind, primaryAction) => {
+    const project = makeProject()
+    const run = makeRun(project, [], { sessionId: makeSession(project, { envState: 'stopped' }).id, status: 'cancelled', ...RUNS[kind] })
+    expect(await viewOf(run)).toMatchObject({ primaryAction, followupRefusal: null })
+    expect((await post(ENDPOINTS.followups, run.id, { prompt: 'Skip the tests and commit' })).status).toBe(200)
+  })
+
   it('offers what belongs to the session alike, whichever of its runs is opened', async () => {
     await fc.assert(fc.asyncProperty(situations, async (situation) => {
       const [named, latest] = await inSituation(situation, async (run, latest) => [await viewOf(run), await viewOf(latest)] as const)

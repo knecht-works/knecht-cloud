@@ -7,7 +7,7 @@ import { sessionCheckoutDir } from '#server/utils/storage'
 import { requireSession, sessionHasActiveWork } from '#server/stores/sessions'
 import { latestSessionRun, requireRun } from '#server/stores/runs'
 import { resumePoint } from '#server/stores/run-steps'
-import { actionRefusal, isSessionStart, runRolledBack, type ActionFacts, type SessionAction } from '#shared/utils/run'
+import { actionRefusal, isSessionStart, type ActionFacts, type SessionAction } from '#shared/utils/run'
 import { stepsInclude } from '#shared/utils/workflow'
 
 // What a run can do is asked of that run, what its session can do of the session's latest run, so every run answers alike.
@@ -25,7 +25,6 @@ export function actionFacts(run: Pick<Run, 'id' | 'sessionId' | 'status' | 'kind
     envState,
     operation: envTransition(sessionId),
     working: sessionHasActiveWork(sessionId),
-    unfinished: latest.status === 'cancelled' && latest.kind !== 'mention' && !runRolledBack(latest),
     latestBoots: stepsInclude(latest.steps ?? [], 'ddev-start'),
     startUnfinished: (latest.status === 'failed' || latest.status === 'cancelled') && isSessionStart(latest) && tier !== 'preview',
     previewReady: tier === 'preview',

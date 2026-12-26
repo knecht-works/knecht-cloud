@@ -47,17 +47,9 @@ function liveRun(status: 'success' | 'failed' | 'running' | 'queued' | 'cancelle
 }
 
 describe('POST /api/runs/:id/followups', () => {
-  it('refuses cancelled runs and finished runs whose environment is gone', async () => {
-    const cancelled = liveRun('cancelled')
-    db.update(schema.runs).set({ steps: [{ type: 'bash', id: 'work', command: 'true' }, { type: 'ddev-start', id: 'boot' }] }).where(eq(schema.runs.id, cancelled.id)).run()
-    expect((await post(cancelled.id)).status).toBe(409)
-    expect((await post(liveRun('success', 'down').id)).status).toBe(409)
-  })
-
-  it('accepts a follow-up on a cancelled run that only booted the preview: its cancel left the session as it was', async () => {
-    const run = liveRun('cancelled')
-    db.update(schema.runs).set({ steps: [{ type: 'ddev-start', id: 'boot-preview' }] }).where(eq(schema.runs.id, run.id)).run()
-    expect((await post(run.id)).status).toBe(200)
+  it.each(['success', 'failed', 'cancelled'] as const)('refuses a %s run only once its environment is gone', async (status) => {
+    expect((await post(liveRun(status).id)).status).toBe(200)
+    expect((await post(liveRun(status, 'down').id)).status).toBe(409)
   })
 
   it('accepts a follow-up on a cancelled mention run: the conversation goes on', async () => {
@@ -69,18 +61,19 @@ describe('POST /api/runs/:id/followups', () => {
 
 describe('a session that changes while a message is on its way', () => {
   const turnsOf = (sessionId: number) => db.select().from(schema.followups).where(eq(schema.followups.sessionId, sessionId)).all()
-  const cancelWorkflow = (runId: number) => {
-    db.update(schema.runs).set({ status: 'cancelled', steps: [{ type: 'bash', id: 'work', command: 'true' }] }).where(eq(schema.runs.id, runId)).run()
+  const loseEnvironment = (run: { id: number, sessionId: number }) => {
+    db.update(schema.runs).set({ status: 'cancelled' }).where(eq(schema.runs.id, run.id)).run()
+    db.update(schema.sessions).set({ envState: 'down' }).where(eq(schema.sessions.id, run.sessionId)).run()
   }
 
-  it('refuses the message when the run is cancelled while its sender is looked up', async () => {
+  it('refuses the message when the environment goes while its sender is looked up', async () => {
     const run = liveRun('running')
-    duringUserLookup = () => cancelWorkflow(run.id)
+    duringUserLookup = () => loseEnvironment(run)
     expect((await post(run.id)).status).toBe(409)
     expect(turnsOf(run.sessionId)).toEqual([])
   })
 
-  it('refuses the message when the run is cancelled while its files are written', async () => {
+  it('refuses the message when the environment goes while its files are written', async () => {
     const run = liveRun('running')
     const form = new FormData()
     form.append('prompt', 'look at these')
@@ -90,7 +83,7 @@ describe('a session that changes while a message is on its way', () => {
     const uploading = () => readdirSync(files).some(name => name.startsWith('upload-'))
     const sending = callRoute(handler, { route: '/runs/:id/followups', path: `/runs/${run.id}/followups`, form })
     while (!uploading()) await new Promise(resolve => setImmediate(resolve))
-    cancelWorkflow(run.id)
+    loseEnvironment(run)
     expect((await sending).status).toBe(409)
     expect(turnsOf(run.sessionId)).toEqual([])
     expect(uploading()).toBe(false)
@@ -278,16 +271,6 @@ describe('chat commands and options', () => {
     db.update(schema.runs).set(cancelled).where(eq(schema.runs.id, run.id)).run()
     const stopped = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'x', status: 'failed', error: 'Cancelled' }).returning().get()
     expect((await callRoute(retryHandler, { route: '/followups/:id/retry', path: `/followups/${stopped.id}/retry` })).status).toBe(200)
-  })
-
-  it('retries a turn of an earlier cancelled run once a later run took the session on', async () => {
-    const earlier = liveRun('cancelled')
-    db.update(schema.runs).set({ steps: [{ type: 'bash', id: 'work', command: 'true' }] }).where(eq(schema.runs.id, earlier.id)).run()
-    const failed = db.insert(schema.followups).values({ sessionId: earlier.sessionId, runId: earlier.id, prompt: 'x', status: 'failed' }).returning().get()
-    const retry = () => callRoute(retryHandler, { route: '/followups/:id/retry', path: `/followups/${failed.id}/retry` })
-    expect((await retry()).status).toBe(409)
-    makeRun(makeProject(), [], { sessionId: earlier.sessionId, status: 'success' })
-    expect((await retry()).status).toBe(200)
   })
 
   it('leaves a failed workflow step to the run\'s own retry', async () => {
