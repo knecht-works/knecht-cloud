@@ -3,10 +3,10 @@ import type { AddressInfo, Socket } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, toNodeListener } from 'h3'
 import { sandbox } from '../helpers/fakes/sandbox'
-import { makeMember, makeProject, makeSession } from '../helpers/db'
+import { makeProject, makeSession } from '../helpers/db'
+import { signIn } from '../helpers/login'
 
 const upstream = vi.hoisted(() => ({ port: 0 }))
-const user = vi.hoisted(() => ({ id: 0 }))
 vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 vi.mock('#server/daemon/ddev', async importOriginal => ({
@@ -14,14 +14,12 @@ vi.mock('#server/daemon/ddev', async importOriginal => ({
   previewTargetPort: () => upstream.port,
   readDdevHosts: () => ({ primary: 'rotax.ddev.site', all: ['rotax.ddev.site'] }),
 }))
-vi.mock('#imports', () => ({ getUserSession: async () => ({ user }), clearUserSession: async () => {} }))
 
 const { proxyRunPreview } = await import('#server/utils/preview-proxy')
 const { proxyRunService } = await import('#server/utils/ide-proxy')
-const { getMember } = await import('#server/stores/members')
 
-makeMember('abort-tester')
-user.id = getMember('abort-tester')!.id
+const { member } = await signIn()
+const visitor = { member, internal: false }
 
 const HTML = '<html><head></head><body>hello</body></html>'
 let site: Server
@@ -78,7 +76,7 @@ const targets = {
   'preview': () => proxyRunPreview,
   'preview in rewrite mode': () => proxyRunPreview,
   'service': () => (event: Parameters<typeof proxyRunPreview>[0], id: number) =>
-    proxyRunService(event, id, { label: 'mailpit', container: 'web', port: upstream.port }),
+    proxyRunService(event, id, visitor, { label: 'mailpit', container: 'web', port: upstream.port }),
 }
 
 let proxyPort: number
@@ -122,7 +120,7 @@ describe.each(Object.entries(targets))('%s proxy when the client leaves', (name,
     const app = createApp({ onError: error => void appErrors.push(error) })
       .use(async (event) => {
         await beforeProxy()
-        return target()(event, sessionId, undefined, false)
+        return target()(event, sessionId, visitor)
       })
       .use((event) => {
         fellThrough.push(event.path)

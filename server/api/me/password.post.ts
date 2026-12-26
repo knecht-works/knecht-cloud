@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { setPasswordHash } from '#server/stores/members'
-import { updateMemberSession } from '#server/utils/member-session'
+import { requireMember, updateMemberSession } from '#server/utils/member-session'
 import { passwordProblem } from '#shared/utils/account'
 import { defineEventHandler, readBody, createError } from 'h3'
-import { requireUserSession, hashPassword } from '#imports'
+import { hashPassword } from '#imports'
 
 const bodySchema = z.object({
   password: z.string().max(1024).superRefine((v, ctx) => {
@@ -13,11 +13,11 @@ const bodySchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
-  const { user } = await requireUserSession(event)
+  const member = await requireMember(event)
   const result = bodySchema.safeParse(await readBody(event))
   if (!result.success) {
     throw createError({ statusCode: 400, statusMessage: result.error.issues[0]!.message, data: { field: 'password' } })
   }
-  await updateMemberSession(event, setPasswordHash(user.id, await hashPassword(result.data.password)))
+  await updateMemberSession(event, setPasswordHash(member.id, await hashPassword(result.data.password)))
   return { ok: true }
 })

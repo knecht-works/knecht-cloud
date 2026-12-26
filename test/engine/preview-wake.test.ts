@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, toNodeListener } from 'h3'
 import { getSessionRow, makeProject, makeSession } from '../helpers/db'
 import { sandbox } from '../helpers/fakes/sandbox'
+import { signIn } from '../helpers/login'
+import type { MemberSummary } from '#server/stores/members'
 import { sessionCheckoutDir } from '#server/utils/storage'
 
 const site = vi.hoisted(() => ({ port: 0 }))
@@ -16,8 +18,6 @@ vi.mock('#server/daemon/ddev', async importOriginal => ({
   ...await importOriginal<typeof import('#server/daemon/ddev')>(),
   previewTargetPort: () => site.port,
 }))
-const visitor = vi.hoisted(() => ({ session: {} as { user?: { id: number } } }))
-vi.mock('#imports', () => ({ getUserSession: async () => visitor.session, clearUserSession: async () => {} }))
 
 const { proxyRunPreview } = await import('#server/utils/preview-proxy')
 const { archiveEnv, stopEnv } = await import('#server/daemon/envs')
@@ -43,7 +43,6 @@ beforeEach(async () => {
 afterEach(() => {
   app.close()
   knecht.close()
-  visitor.session = {}
 })
 
 function get(port: number, sessionId: number, path: string, headers: Record<string, string>) {
@@ -57,8 +56,8 @@ function get(port: number, sessionId: number, path: string, headers: Record<stri
 }
 
 // A tab that runs the scripts of the page it is served, on a clock a hundred times faster.
-async function openTab(sessionId: number) {
-  knecht = createServer(toNodeListener(createApp().use(event => proxyRunPreview(event, sessionId, undefined, false))))
+async function openTab(sessionId: number, member?: MemberSummary) {
+  knecht = createServer(toNodeListener(createApp().use(event => proxyRunPreview(event, sessionId, { member, internal: false }))))
   const port = await listen(knecht)
   const tab = { body: '', loads: 0, polls: 0 }
   async function load() {
@@ -154,7 +153,6 @@ describe('the page a sleeping preview shows while it starts', () => {
     { archive: 'an archive by hand', byHand: true, ends: 'archived', page: 'was stopped' },
     { archive: 'an automatic archive', byHand: false, ends: 'up', page: 'starting now' },
   ])('opened during $archive, it ends $ends', async ({ byHand, ends, page }) => {
-    visitor.session = { user: { id: 1 } }
     const id = makeSession(makeProject({ previewAccess: 'public' }), { envState: 'stopped', tier: 'preview', wakeOnVisit: true }).id
     let finishArchive = () => {}
     sandbox.around = async (event, apply) => {
@@ -163,7 +161,7 @@ describe('the page a sleeping preview shows while it starts', () => {
     }
     mkdirSync(join(sessionCheckoutDir(id), '.git'), { recursive: true })
     const archiving = archiveEnv(id, { byHand })
-    const tab = await openTab(id)
+    const tab = await openTab(id, (await signIn()).member)
     await vi.waitFor(() => expect(sandbox.ops(id)).toContain('remove'))
     finishArchive()
     await archiving

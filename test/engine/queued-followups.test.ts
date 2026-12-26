@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq, sql } from 'drizzle-orm'
 import { callRoute } from '../helpers/routes'
 import { getRun, makeProject, makeRun } from '../helpers/db'
+import { asMember } from '../helpers/login'
 
 vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
 vi.mock('#server/daemon/envs', () => import('../helpers/fakes/envs').then(m => m.module))
@@ -10,7 +11,6 @@ vi.mock('#server/daemon/git', async importOriginal => ({
   currentBranch: async () => 'main',
 }))
 vi.mock('#server/daemon/run-title', () => ({ titleRun: async () => {} }))
-vi.mock('#imports', () => ({ requireUserSession: async () => ({ user: { login: 'ann' } }) }))
 
 const agent = vi.hoisted(() => ({ turns: [] as { finish: () => void, fail: () => void }[] }))
 vi.mock('#server/workflows/actions/ai', async importOriginal => ({
@@ -23,7 +23,7 @@ vi.mock('#server/workflows/actions/ai', async importOriginal => ({
 
 const { db, schema } = await import('#server/db')
 const { dispatchRuns } = await import('#server/daemon/dispatcher')
-const sendHandler = (await import('#server/api/runs/[id]/followups.post')).default
+const sendHandler = await asMember('ann', (await import('#server/api/runs/[id]/followups.post')).default)
 const stopHandler = (await import('#server/api/runs/[id]/followups/cancel.post')).default
 const retryHandler = (await import('#server/api/followups/[id]/retry.post')).default
 const deleteSessionHandler = (await import('#server/api/sessions/[id].delete')).default
