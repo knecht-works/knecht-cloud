@@ -7,6 +7,7 @@ import { execa } from 'execa'
 import { parse, stringify } from 'yaml'
 import { toolsDir } from '#server/utils/storage'
 import { readSandboxAsset } from '#server/utils/sandbox-assets'
+import { sandboxToolNames } from '#server/utils/sandbox-tools'
 import { stageIde } from '#server/daemon/ide'
 import { ensureSharedWebImage, warmUpDdev } from '#server/daemon/sandbox'
 import { defineNitroPlugin } from 'nitropack/runtime'
@@ -23,8 +24,10 @@ export default defineNitroPlugin(() => {
   }
   void warmUpDdev().then(ensureSharedWebImage).catch(e =>
     console.error('shared web image build failed:', (e as Error).message))
-  void stageAgentTools().catch(e =>
-    console.error('agent tools staging failed:', (e as Error).message))
+  void stageSandboxAssets().catch(e =>
+    console.error('sandbox assets staging failed:', (e as Error).message))
+  void stageOpencode(toolsDir(), process.arch).catch(e =>
+    console.error('opencode staging failed:', (e as Error).message))
   void stageSandboxBinaries().catch(e =>
     console.error('sandbox binaries staging failed:', (e as Error).message))
   void stageIde().catch(e =>
@@ -40,7 +43,6 @@ const OPENCODE_SHA256: Record<'arm64' | 'x64', string> = {
 }
 
 const SANDBOX_BIN_DIR = '/usr/local/lib/knecht'
-const SANDBOX_BINARIES = ['knecht-forward', 'knecht-run']
 
 const GLOBAL_CONFIG: Record<string, unknown> = {
   omit_containers: ['ddev-router', 'ddev-ssh-agent'],
@@ -62,13 +64,12 @@ function ensureDdevGlobalConfig(): void {
   }
 }
 
-async function stageAgentTools(): Promise<void> {
+export async function stageSandboxAssets(): Promise<void> {
   const tools = toolsDir()
   await mkdir(tools, { recursive: true })
 
-  for (const name of ['knecht-git', 'knecht-reply', 'knecht-label', 'knecht-status', 'knecht-object', 'knecht-preview', 'knecht-logs', 'knecht-bridge-lib', 'ddev-shim']) {
+  for (const name of sandboxToolNames('asset')) {
     const content = await readSandboxAsset(name)
-    if (!content) continue
     if (content.subarray(0, 2).toString() !== '#!') {
       throw new Error(`sandbox asset ${name} is corrupted (missing #! header)`)
     }
@@ -76,11 +77,10 @@ async function stageAgentTools(): Promise<void> {
     writeFileSync(dest, content)
     chmodSync(dest, 0o755)
   }
-
-  await stageOpencode(tools, process.arch)
 }
 
 export async function stageOpencode(tools: string, arch: string): Promise<void> {
+  await mkdir(tools, { recursive: true })
   const opencode = join(tools, 'opencode')
   const versionFile = `${opencode}.version`
   const staged = existsSync(opencode) && existsSync(versionFile) ? readFileSync(versionFile, 'utf8') : null
@@ -112,7 +112,7 @@ async function stageSandboxBinaries(): Promise<void> {
   const tools = toolsDir()
   await mkdir(tools, { recursive: true })
   // Writing into a binary a sandbox is running fails with ETXTBSY; a new inode leaves it alone.
-  for (const name of SANDBOX_BINARIES) {
+  for (const name of sandboxToolNames('image')) {
     const dest = join(tools, name)
     await copyFile(join(SANDBOX_BIN_DIR, name), `${dest}.tmp`)
     chmodSync(`${dest}.tmp`, 0o755)
