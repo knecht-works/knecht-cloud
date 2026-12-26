@@ -36,13 +36,25 @@ export async function readRepoDir(
   return Object.fromEntries(await Promise.all(files.map(async f => [f.name, await readRepoFile(octokit, owner, repo, f.path, ref) ?? ''])))
 }
 
+async function rootNames(octokit: Octokit, owner: string, repo: string, ref?: string): Promise<Set<string>> {
+  try {
+    const { data } = await octokit.rest.repos.getContent({ owner, repo, path: '', ref })
+    return new Set(Array.isArray(data) ? data.map(entry => entry.name) : [])
+  }
+  catch (e) {
+    if ((e as { status?: number }).status === 404) return new Set()
+    throw e
+  }
+}
+
 export async function repoReader(
   octokit: Octokit,
   owner: string,
   repo: string,
   ref?: string,
+  paths: readonly string[] = ENV_DETECT_FILES,
 ): Promise<ReadFile> {
-  const files = new Map(await Promise.all(ENV_DETECT_FILES.map(async (path): Promise<[string, string | null]> => {
+  const load = async (path: string): Promise<[string, string | null]> => {
     try {
       return [path, await readRepoFile(octokit, owner, repo, path, ref)]
     }
@@ -50,25 +62,14 @@ export async function repoReader(
       if ((e as { status?: number }).status === 404) return [path, null]
       throw e
     }
-  })))
+  }
+  // All repositories share 10 request slots, so the root listing says which of its files are worth a request.
+  const [root, ...nested] = await Promise.all([
+    rootNames(octokit, owner, repo, ref),
+    ...paths.filter(path => path.includes('/')).map(load),
+  ])
+  const files = new Map([...nested, ...await Promise.all(paths.filter(path => root.has(path)).map(load))])
   return path => files.get(path) ?? null
-}
-
-export async function fetchPackageManager(
-  octokit: Octokit,
-  owner: string,
-  repo: string,
-  ref?: string,
-): Promise<string | null> {
-  try {
-    const content = await readRepoFile(octokit, owner, repo, 'package.json', ref)
-    if (content === null) return null
-    const pkg = JSON.parse(content) as { packageManager?: string }
-    return pkg.packageManager ?? null
-  }
-  catch {
-    return null
-  }
 }
 
 export async function fetchFrameworkVersion(
