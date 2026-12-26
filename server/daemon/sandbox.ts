@@ -260,6 +260,8 @@ export async function stopEnvStack(sessionId: number): Promise<void> {
 export async function removeEnvStack(sessionId: number): Promise<void> {
   forgetPreview(sessionId)
   await detachKnecht(sessionId)
+  // Killed first: a database still setting itself up ignores the stop signal, and ddev waits a minute for it.
+  await removeLabelledContainers(sessionId)
   try {
     await execa('ddev', ['delete', '--omit-snapshot', '-y', sessionSandboxName(sessionId)], { env: DDEV_ENV })
   }
