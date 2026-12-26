@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import type { Project } from '#server/db/schema'
 import { readRunLog } from '#server/stores/runs'
+import { addMember, loginWithIdentity } from '#server/stores/members'
 import { makeMember, makeProject, sessionObjectOf } from '../helpers/db'
 
 vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
@@ -15,7 +16,7 @@ function payload(body: string, overrides: Record<string, unknown> = {}) {
   return {
     action: 'created',
     issue: { number: 5, title: 'Broken build', html_url: 'https://x/issues/5' },
-    comment: { id: 99, body, user: { login: 'SamuelReichor', type: 'User' } },
+    comment: { id: 99, body, user: { id: 42, login: 'SamuelReichor', type: 'User' } },
     ...overrides,
   }
 }
@@ -36,7 +37,7 @@ beforeAll(() => {
     clientSecretEnc: 'x',
     privateKeyEnc: 'x',
   }).run()
-  makeMember('samuelreichor')
+  makeMember('samuelreichor', 42)
 })
 
 describe('handleMention', () => {
@@ -44,11 +45,28 @@ describe('handleMention', () => {
     const project = makeProject()
     expect(await handleMention(project, payload('just chatting'))).toContain('no mention')
     expect(await handleMention(project, payload('@knecht-test do it', {
-      comment: { id: 1, body: '@knecht-test do it', user: { login: 'stranger', type: 'User' } },
+      comment: { id: 1, body: '@knecht-test do it', user: { id: 7, login: 'stranger', type: 'User' } },
     }))).toContain('not an instance member')
     expect(await handleMention(project, payload('@knecht-test hi', {
-      comment: { id: 1, body: '@knecht-test hi', user: { login: 'other[bot]', type: 'Bot' } },
+      comment: { id: 1, body: '@knecht-test hi', user: { id: 8, login: 'other[bot]', type: 'Bot' } },
     }))).toContain('by Knecht itself')
+  })
+
+  const mentionBy = (id: number, login: string) =>
+    payload('@knecht-test do it', { comment: { id: 1, body: '@knecht-test do it', user: { id, login, type: 'User' } } })
+
+  it('knows a member by the GitHub account, not by a username someone else can take after a rename', async () => {
+    const project = makeProject()
+    expect(await handleMention(project, mentionBy(666, 'SamuelReichor'))).toContain('not an instance member')
+    expect(await handleMention(project, mentionBy(42, 'samuel-renamed'))).toContain('queued setup run')
+  })
+
+  it('ignores an invited account until its first login', async () => {
+    const project = makeProject()
+    addMember({ login: 'invited', identity: { provider: 'github', username: 'invited' } })
+    expect(await handleMention(project, mentionBy(50, 'invited'))).toContain('not an instance member')
+    loginWithIdentity('github', { subject: '50', username: 'invited' }, {})
+    expect(await handleMention(project, mentionBy(50, 'invited'))).toContain('queued setup run')
   })
 
   function bootRun(project: Project) {

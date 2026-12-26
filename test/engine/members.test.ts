@@ -9,7 +9,7 @@ describe('loginWithIdentity', () => {
   it('makes the first login of an empty instance its owner', () => {
     const owner = loginWithIdentity('github', { subject: '1', username: 'Owner' }, profile)!
     expect(owner).toMatchObject({ login: 'owner', isOwner: true, name: 'Octo Cat' })
-    expect(hasVerifiedIdentity('github', 'owner')).toBe(true)
+    expect(hasVerifiedIdentity('github', '1')).toBe(true)
   })
 
   it('refuses a stranger once the instance has members', () => {
@@ -18,17 +18,16 @@ describe('loginWithIdentity', () => {
 
   it('lets an invited member claim the pending identity, and counts mentions only from then on', () => {
     const invited = addMember({ login: 'invited', identity: { provider: 'github', username: 'Invited' } })
-    expect(hasVerifiedIdentity('github', 'invited')).toBe(false)
+    expect(hasVerifiedIdentity('github', '3')).toBe(false)
 
     expect(loginWithIdentity('github', { subject: '3', username: 'invited' }, profile)?.id).toBe(invited.id)
-    expect(hasVerifiedIdentity('github', 'invited')).toBe(true)
+    expect(hasVerifiedIdentity('github', '3')).toBe(true)
   })
 
   it('finds a member by subject after a rename on the provider, and keeps the Knecht username', () => {
     const member = loginWithIdentity('github', { subject: '3', username: 'renamed' }, profile)!
     expect(member.login).toBe('invited')
-    expect(hasVerifiedIdentity('github', 'renamed')).toBe(true)
-    expect(hasVerifiedIdentity('github', 'invited')).toBe(false)
+    expect(hasVerifiedIdentity('github', '3')).toBe(true)
   })
 
   it('does not hand a claimed username to another account', () => {
@@ -66,7 +65,7 @@ describe('linkIdentity and unlinkIdentity', () => {
     const { unlinkIdentity } = await import('#server/stores/members')
     const owner = loginWithIdentity('github', { subject: '1', username: 'owner' }, profile)!
     expect(unlinkIdentity(owner.id, 'github')).toBe(false)
-    expect(hasVerifiedIdentity('github', 'owner')).toBe(true)
+    expect(hasVerifiedIdentity('github', '1')).toBe(true)
   })
 })
 
