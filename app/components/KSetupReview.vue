@@ -3,10 +3,9 @@ import { computed, h, toRef, type FunctionalComponent } from 'vue'
 import { formatBytes } from '#shared/utils/bytes'
 import { parseEnvText } from '#shared/utils/env'
 import { fromRepoConfig, type ResolvedEnv } from '#shared/utils/env-spec'
-import type { SetupGuess } from '#shared/utils/setup'
 import { useProjectDump, type DumpProject } from '~/composables/useProjectDump'
 import { devServerError } from '~/utils/dev-server'
-import { ownEnvVars, type SetupForm } from '~/utils/setup-form'
+import { ownEnvVars, type RepoSetup, type SetupForm } from '~/utils/setup-form'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KDevServerFields from '~/components/KDevServerFields.vue'
 import KDumpProgress from '~/components/KDumpProgress.vue'
@@ -16,9 +15,10 @@ import { UIcon } from '#components'
 const props = defineProps<{
   project: DumpProject & { fullName: string, defaultBranch: string }
   resolved: ResolvedEnv
-  guess: SetupGuess | null
+  repoSetup: RepoSetup
 }>()
 const form = defineModel<SetupForm>('form', { required: true })
+const guess = computed(() => props.repoSetup.guess)
 
 const { dumpName, progress, failure, cancel, upload } = useProjectDump(toRef(props, 'project'))
 const dumpDetail = computed(() => {
@@ -29,10 +29,10 @@ const dumpDetail = computed(() => {
 const CHIPS = 3
 const env = computed(() => {
   const vars = parseEnvText(form.value.envText)
-  const own = ownEnvVars(vars, props.guess)
+  const own = ownEnvVars(form.value, props.repoSetup)
   const set = vars.filter(v => v.value)
-  const keys = [...own, ...set.filter(v => !own.includes(v))].map(v => v.key)
-  const file = props.guess?.envExample?.file
+  const keys = [...own, ...set.filter(v => !own.some(o => o.key === v.key))].map(v => v.key)
+  const file = guess.value?.envExample?.file
   const count = `${own.length} ${own.length === 1 ? 'value' : 'values'}`
   const empty = vars.length - set.length
   const origin = !set.length
@@ -52,20 +52,20 @@ function list(names: string[]): string {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? ''
 }
 const commands = computed(() => {
-  const { value = '', sources = [] } = props.guess?.bootCommands ?? {}
+  const { value = '', sources = [] } = guess.value?.bootCommands ?? {}
   const fromGuess = !!value && form.value.bootCommands === value && !fromRepoConfig(props.resolved.bootCommands)
   return { generated: fromGuess, hint: fromGuess ? `From ${list(sources)}.` : 'Prepare every new environment. One command per line.' }
 })
 const server = computed(() => {
-  const guess = props.guess?.devServer
-  const fromGuess = !!guess && form.value.devServer === guess.command && form.value.previewPort === String(guess.port) && !fromRepoConfig(props.resolved.devServer)
+  const found = guess.value?.devServer
+  const fromGuess = !!found && form.value.devServer === found.command && form.value.previewPort === String(found.port) && !fromRepoConfig(props.resolved.devServer)
   return {
     generated: fromGuess,
     hint: !fromGuess
       ? 'Command and port. Leave it empty if the project needs none.'
-      : guess.commandSource === guess.portSource
-        ? `From ${guess.commandSource}.`
-        : `Command from ${guess.commandSource}, port ${guess.port} from ${guess.portSource}.`,
+      : found.commandSource === found.portSource
+        ? `From ${found.commandSource}.`
+        : `Command from ${found.commandSource}, port ${found.port} from ${found.portSource}.`,
   }
 })
 const serverError = computed(() => fromRepoConfig(props.resolved.devServer) ? undefined : devServerError(form.value.devServer, form.value.previewPort))

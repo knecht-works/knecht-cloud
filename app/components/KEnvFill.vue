@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { parseEnvText } from '#shared/utils/env'
-import { fillEnvText } from '~/utils/setup-form'
+import { parseEnvText, type EnvVar } from '#shared/utils/env'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import { UButton } from '#components'
 
 const model = defineModel<string>({ required: true })
+const emit = defineEmits<{ fill: [vars: EnvVar[]] }>()
 
 const ROWS = 3
 const all = ref(false)
@@ -18,7 +18,7 @@ function paste(event: ClipboardEvent) {
   if (pasted.length < 2) return
   event.preventDefault()
   event.stopPropagation()
-  model.value = fillEnvText(model.value, pasted.filter(v => v.value))
+  emit('fill', pasted)
 }
 </script>
 
