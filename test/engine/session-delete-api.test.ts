@@ -10,7 +10,7 @@ const cancelled: number[] = []
 vi.mock('#server/daemon/runner', () => ({
   cancelRun: (runId: number) => { cancelled.push(runId) },
 }))
-vi.mock('#server/daemon/followups', () => ({ cancelFollowupWork: () => 0 }))
+vi.mock('#server/daemon/followups', () => ({ cancelFollowupWork: () => false }))
 
 const handler = (await import('#server/api/sessions/[id].delete')).default
 

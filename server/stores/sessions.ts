@@ -3,9 +3,7 @@ import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
 import type { NewSession, Project, Run, Session } from '#server/db/schema'
 import type { SessionObject } from '#server/utils/sessions'
-import { liveTopics } from '#shared/utils/live-topics'
-import { emitTopics } from '#server/utils/live'
-import { getRunningSessionRun, listSessionRunIds, sessionHasActiveRun } from '#server/stores/runs'
+import { getRunningSessionRun, sessionChanged, sessionHasActiveRun } from '#server/stores/runs'
 import { getRunningFollowup, sessionHasActiveFollowup } from '#server/stores/followups'
 import { findObjectRow } from '#server/stores/session-objects'
 
@@ -106,11 +104,6 @@ export function createSession(values: NewSession): Session {
 
 export function listSessionsWithEnvOperation(): Session[] {
   return db.select().from(schema.sessions).where(isNotNull(schema.sessions.envOperation)).all()
-}
-
-// Run views join their session, so a session change is a change of its runs.
-export function sessionChanged(id: number): void {
-  emitTopics(liveTopics.runs, ...listSessionRunIds(id).map(liveTopics.run))
 }
 
 export function updateSession(id: number, patch: Partial<NewSession>): void {

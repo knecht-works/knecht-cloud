@@ -25,9 +25,8 @@ import { getIntegration } from '#server/integrations'
 import { freshTicketSince, ticketFetched } from '#server/utils/object-freshness'
 import { snapshotDir, writeObjectSnapshot } from '#server/utils/object-snapshot'
 import { describeObject, primaryObject, taskBriefing } from '#server/utils/sessions'
-import { createFollowup } from '#server/stores/followups'
+import { createFollowup, finishRunningFollowup } from '#server/stores/followups'
 import { transcriptSink } from '#server/utils/agent-items'
-import { emitFollowup, finishFollowup } from '#server/utils/transcript'
 
 const MAX_OUTPUT_ATTEMPTS = 3
 
@@ -121,10 +120,9 @@ function startWorkflowTurn(rt: ActionRuntime, prompt: string, model: string | nu
     status: 'running',
     startedAt: new Date(),
   })
-  emitFollowup(followup.id)
   return {
     sink: teeSink(logSink(rt.log), transcriptSink(rt.sessionId, followup.id)),
-    finish: (status: 'success' | 'failed', error?: string) => finishFollowup(followup.id, status, error),
+    finish: (status: 'success' | 'failed', error?: string) => finishRunningFollowup(followup.id, status, error),
   }
 }
 

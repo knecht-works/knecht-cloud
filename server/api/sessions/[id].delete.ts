@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
   // Abort before deleting rows, or the runner races the delete and recreates
   // the sandbox for a row that no longer exists.
   for (const runId of listSessionRunIds(id)) cancelRun(runId)
-  cancelFollowupWork(id)
+  cancelFollowupWork({ sessionId: id })
   deleteSessionRows(id)
 
   // Not awaited: a cancelled boot winds down first, and the session is gone for the dashboard already.

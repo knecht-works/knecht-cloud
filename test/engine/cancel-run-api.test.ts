@@ -1,9 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { callRoute } from '../helpers/routes'
 import { getRun, getSessionRow, makeProject, makeRun } from '../helpers/db'
-
-vi.mock('#server/daemon/runner', () => ({ cancelRun: () => {} }))
-vi.mock('#server/integrations/assignee', () => ({ handBackObject: async () => {} }))
 
 const { inMailbox, operationSignal } = await import('#server/daemon/session-env')
 const handler = (await import('#server/api/runs/[id]/cancel.post')).default

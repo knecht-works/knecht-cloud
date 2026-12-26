@@ -1,6 +1,5 @@
 import type { Session, Trigger } from '#server/db/schema'
 import { dispatchRuns } from '#server/daemon/dispatcher'
-import { isGithubAppConfigured } from '#server/utils/github-credentials'
 import { emptyInputs, type TriggerInputs } from '#server/utils/inputs'
 import { existingObjectSession, resolveObjectSession, type SessionObject } from '#server/utils/sessions'
 import type { IntegrationId, TrackerId, TriggerSource } from '#shared/utils/integrations'
@@ -9,7 +8,7 @@ import { getTriggerSource } from '#server/utils/trigger-sources'
 import { getWorkflowRow, getWorkflowRows, isWorkflowLive } from '#server/stores/workflows'
 import { getProjects } from '#server/stores/projects'
 import { recordTriggerFired } from '#server/stores/triggers'
-import { appendRunLog, createRun, finishRun, workflowRanOnProjectVersion, workflowRanOnVersion } from '#server/stores/runs'
+import { createRun, workflowRanOnProjectVersion, workflowRanOnVersion } from '#server/stores/runs'
 
 export interface TriggerSummary {
   id: number
@@ -110,11 +109,6 @@ export function fireTrigger(t: Trigger, opts: FireOverrides = {}): number[] {
       inputs: opts.inputs ?? emptyInputs(t.source),
     })
     runIds.push(run.id)
-
-    if (!isGithubAppConfigured()) {
-      appendRunLog(run.id, 'GitHub App not configured. Complete the GitHub App setup (/setup) to enable runs.\n')
-      finishRun(run.id, 'failed')
-    }
   }
 
   if (!runIds.length) return []
