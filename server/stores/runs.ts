@@ -28,6 +28,7 @@ const runSessionColumns = {
   objectTitle: schema.sessionObjects.title,
   objectUrl: schema.sessionObjects.url,
   sessionStatus: schema.sessions.status,
+  baseBranch: schema.sessions.baseBranch,
 }
 
 // The run's own object, else its session's primary one.

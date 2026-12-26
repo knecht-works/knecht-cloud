@@ -10,7 +10,6 @@ import { isActiveStatus } from '#shared/utils/run'
 
 export interface TestRunRow {
   id: number
-  projectId: number
   status: RunStatus
   retryLogStarts: number[]
   startedAt: string | number | null
@@ -88,18 +87,22 @@ export function useWorkflowTestRun<P extends TestProject>(
     }
   }
 
+  async function startRun(id: number, projectId: number, base: string | undefined) {
+    await opts?.beforeStart?.()
+    rememberInputs()
+    activeRun.value = await $fetch<TestRunRow>('/api/runs', {
+      method: 'POST',
+      body: { projectId, workflowId: id, base, inputs: filledInputs() },
+    })
+    activeRunSteps.value = []
+  }
+
   async function start() {
     const id = workflowId()
     if (!project.value || !id) return
     starting.value = true
     try {
-      await opts?.beforeStart?.()
-      rememberInputs()
-      activeRun.value = await $fetch<TestRunRow>('/api/runs', {
-        method: 'POST',
-        body: { projectId: project.value.id, workflowId: id, base: testBranch.value, inputs: filledInputs() },
-      })
-      activeRunSteps.value = []
+      await startRun(id, project.value.id, testBranch.value)
       open.value = false
       opts?.onStarted?.()
     }
@@ -186,19 +189,18 @@ export function useWorkflowTestRun<P extends TestProject>(
 
   async function retest() {
     const id = workflowId()
-    if (!activeRun.value || !id) return
-    const projectId = activeRun.value.projectId
-    detach()
+    if (!activeRun.value || !id || starting.value) return
+    starting.value = true
     try {
-      await opts?.beforeStart?.()
-      rememberInputs()
-      activeRun.value = await $fetch<TestRunRow>('/api/runs', {
-        method: 'POST',
-        body: { projectId, workflowId: id, inputs: filledInputs() },
-      })
+      // From the run, not the picker: that is empty after a reload and may show another project.
+      const tested = await $fetch<{ projectId: number, baseBranch: string | null }>(`/api/runs/${activeRun.value.id}`)
+      await startRun(id, tested.projectId, tested.baseBranch ?? undefined)
     }
     catch (e) {
       toastError('Failed to start test', e)
+    }
+    finally {
+      starting.value = false
     }
   }
 
