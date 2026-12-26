@@ -60,12 +60,10 @@ export interface EnvOverrides {
   previewPort: number | null
 }
 
-// Must match the Dockerfile's DDEV_VERSION; check on a ddev bump.
-export const DDEV_PHP_VERSIONS = ['5.6', '7.0', '7.1', '7.2', '7.3', '7.4', '8.0', '8.1', '8.2', '8.3', '8.4'] as const
+// The PHP, Node and database versions of the ddev release in the Dockerfile; test/unit/ddev-version.test.ts fails on a bump.
+export const DDEV_PHP_VERSIONS = ['5.6', '7.0', '7.1', '7.2', '7.3', '7.4', '8.0', '8.1', '8.2', '8.3', '8.4', '8.5', '8.6'] as const
 export const DDEV_DEFAULT_PHP = '8.4'
-export const DDEV_DEFAULT_NODE = '22'
-
-// Must match the Dockerfile's DDEV_VERSION, like the PHP versions.
+export const DDEV_DEFAULT_NODE = '24'
 const DDEV_DATABASE_VERSIONS = {
   mariadb: ['12.3', '11.8', '11.4', '10.11', '10.8', '10.7', '10.6', '10.5', '10.4', '10.3', '10.2', '10.1', '10.0'],
   mysql: ['9.7', '8.4', '8.0'],
@@ -83,13 +81,16 @@ export function formatDatabase(database: DdevDatabase): string {
   const [type, version] = database.split(':') as [DatabaseType, string]
   return `${DATABASE_NAMES[type]} ${version}`
 }
+
+// Written into every environment Knecht generates, so ddev's own default never applies there.
+export const GENERATED_DEFAULT_NODE = '22'
 export const NODE_LTS_MAJORS = ['24', '22', '20', '18'] as const
 
 export const NODE_VERSION_PATTERN = /^\d+(\.\d+)?$/
 
-export const ENV_DEFAULTS: EnvSpec = {
+export const GENERATED_ENV_DEFAULTS: EnvSpec = {
   phpVersion: DDEV_DEFAULT_PHP,
-  nodeVersion: DDEV_DEFAULT_NODE,
+  nodeVersion: GENERATED_DEFAULT_NODE,
   packageManager: { name: 'npm', version: null },
   hasDb: false,
   database: null,
@@ -107,8 +108,9 @@ export function projectDetectedEnv(env: { detected?: DetectedEnv } | null | unde
 }
 
 export function resolveEnv(detected: DetectedEnv, overrides: EnvOverrides): ResolvedEnv {
+  const defaults: EnvSpec = detected.source === 'generated' ? GENERATED_ENV_DEFAULTS : { ...GENERATED_ENV_DEFAULTS, nodeVersion: DDEV_DEFAULT_NODE }
   const detect = <K extends keyof EnvSpec>(key: K): ResolvedField<EnvSpec[K]> =>
-    detected.fields[key] ?? { value: ENV_DEFAULTS[key], source: 'default' }
+    detected.fields[key] ?? { value: defaults[key], source: 'default' }
   const override = <K extends keyof EnvOverrides>(key: K, applies = true): ResolvedField<EnvSpec[K]> => {
     const value = overrides[key] as EnvSpec[K] | null
     return applies && value != null ? { value, source: 'setting' } : detect(key)

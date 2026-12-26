@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import semver from 'semver'
 import { parse } from 'yaml'
-import { DDEV_DEFAULT_NODE, DDEV_DEFAULT_PHP, DDEV_PHP_VERSIONS, NODE_LTS_MAJORS, PACKAGE_MANAGERS, type DetectedEnv, type EnvSource, type PackageManagerName, type ResolvedFields } from '#shared/utils/env-spec'
+import { DDEV_DEFAULT_PHP, DDEV_PHP_VERSIONS, GENERATED_DEFAULT_NODE, NODE_LTS_MAJORS, PACKAGE_MANAGERS, type DetectedEnv, type EnvSource, type PackageManagerName, type ResolvedFields } from '#shared/utils/env-spec'
 
 // Null only for a missing file. Anything else throws: a permission problem must
 // not pass as "the repo has no composer.json".
@@ -165,6 +165,7 @@ export function normalizePhpConstraint(constraint: string): string | null {
     .replace(/,/g, ' ')
     .replace(/~(\d+\.\d+)(?![.\d])/g, '^$1')
   if (!semver.validRange(range)) return null
+  if (semver.satisfies(`${DDEV_DEFAULT_PHP}.0`, range)) return DDEV_DEFAULT_PHP
   const best = semver.maxSatisfying(DDEV_PHP_VERSIONS.map(v => `${v}.0`), range)
   return best ? best.replace(/\.0$/, '') : null
 }
@@ -192,13 +193,13 @@ function detectNode(readFile: ReadFile, warnings: string[]): ResolvedFields['nod
       raw = read(text)
     }
     catch {
-      warnings.push(`${source} could not be parsed, using Node ${DDEV_DEFAULT_NODE}`)
+      warnings.push(`${source} could not be parsed, using Node ${GENERATED_DEFAULT_NODE}`)
       continue
     }
     if (!raw) continue
     const version = source === 'package.json' ? normalizeNodeConstraint(raw) : normalizeNodeVersion(raw)
     if (!version) {
-      warnings.push(`${source} names Node '${raw}', which Knecht cannot pin, using Node ${DDEV_DEFAULT_NODE}`)
+      warnings.push(`${source} names Node '${raw}', which Knecht cannot pin, using Node ${GENERATED_DEFAULT_NODE}`)
       return null
     }
     return { value: version, source }
@@ -247,7 +248,7 @@ export function normalizeNodeVersion(raw: string): string | null {
 
 export function normalizeNodeConstraint(constraint: string): string | null {
   if (!semver.validRange(constraint)) return null
-  if (semver.satisfies(`${DDEV_DEFAULT_NODE}.0.0`, constraint)) return DDEV_DEFAULT_NODE
+  if (semver.satisfies(`${GENERATED_DEFAULT_NODE}.0.0`, constraint)) return GENERATED_DEFAULT_NODE
   const best = semver.maxSatisfying(NODE_LTS_MAJORS.map(v => `${v}.0.0`), constraint)
   return best ? best.split('.')[0]! : null
 }
