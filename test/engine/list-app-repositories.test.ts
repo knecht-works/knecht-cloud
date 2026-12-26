@@ -48,7 +48,8 @@ function fakeGithub(input: string | URL, init?: RequestInit): Response {
   if (url.pathname === '/installation/repositories') {
     const id = Number(new Headers(init?.headers).get('authorization')?.match(/token-(\d+)/)?.[1])
     const { broken, repos: all } = installations.find(i => i.id === id)!
-    if (broken) return Response.json({ message: 'Bad gateway' }, { status: 502 })
+    // Not a 5xx: Octokit repeats those for 14 seconds.
+    if (broken) return Response.json({ message: 'Resource not accessible by integration' }, { status: 403 })
     const body = {
       total_count: all.length,
       repositories: slice(all).map(r => ({ ...r, name: `repo-${r.id}`, full_name: `org/repo-${r.id}`, owner: { login: 'org' } })),
@@ -67,7 +68,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllGlobals()
-  vi.useRealTimers()
 })
 
 describe('the repositories offered in the picker', () => {
@@ -98,9 +98,8 @@ describe('the repositories offered in the picker', () => {
   })
 
   it('fail with GitHub\'s reason when one installation cannot be read', async () => {
-    vi.useFakeTimers().setTimerTickMode('nextTimerAsync')
     installations = [{ id: 204, repos: repos(204, 3) }, { id: 205, broken: true, repos: repos(205, 3) }]
-    await expect(listedIds()).rejects.toThrow('Bad gateway')
+    await expect(listedIds()).rejects.toThrow('Resource not accessible by integration')
   })
 
   it('fail with GitHub\'s reason when every installation is suspended', async () => {
