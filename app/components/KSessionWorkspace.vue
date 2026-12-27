@@ -24,7 +24,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   deleted: []
-  opened: [sessionId: number]
 }>()
 
 const { session: loaded, missing, ready } = useSession(props.sessionId)
@@ -74,7 +73,6 @@ await ready
       :session="session"
       :acting="acting"
       @act="act"
-      @opened="emit('opened', $event)"
     >
       <template #actions>
         <KPreviewShareButton :session-id="session.id" />

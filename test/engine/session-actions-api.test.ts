@@ -87,9 +87,8 @@ const CALLS: { actions: SessionAction[], call: (asked: Asked) => Promise<Answer>
   { actions: ['startPreview'], call: ({ sessionId }) => post(ENDPOINTS.preview, sessionId) },
   { actions: ['replaceDbBase'], call: ({ sessionId }) => post(ENDPOINTS.dbBase, sessionId) },
   { actions: ['cancel'], call: ({ sessionId }) => post(ENDPOINTS.cancelEnv, sessionId) },
-  { actions: ['followup'], call: ({ sessionId }) => post(ENDPOINTS.followups, sessionId, { prompt: 'more' }) },
-  { actions: ['followup'], call: retryTurn },
 ]
+const MESSAGES = [({ sessionId }: Asked) => post(ENDPOINTS.followups, sessionId, { prompt: 'more' }), retryTurn]
 
 const workflow = db.insert(schema.workflows).values({ name: 'session-actions', steps: [{ type: 'bash', command: 'true', id: 'work' }] }).returning().get()
 const BOOT: Step = { type: 'ddev-start', id: 'boot' }
@@ -145,7 +144,7 @@ async function inSituation<T>(s: Situation, ask: (sessionId: number) => Promise<
 
 async function viewOf(sessionId: number) {
   const res = await callRoute(view, { method: 'GET', route: '/:id', path: `/${sessionId}` })
-  return res.json as { actions: SessionAction[], followupRefusal: string | null, currentRunId: number, preview: string }
+  return res.json as { actions: SessionAction[], currentRunId: number, preview: string }
 }
 
 describe('session actions', () => {
@@ -153,10 +152,17 @@ describe('session actions', () => {
     expect([...new Set(CALLS.flatMap(c => c.actions))].sort()).toEqual([...SESSION_ACTIONS].sort())
   })
 
+  it('takes a message in every situation', async () => {
+    await fc.assert(fc.asyncProperty(situations, async (situation) => {
+      for (const call of MESSAGES) {
+        expect(await inSituation(situation, async sessionId => call({ sessionId, runId: (await viewOf(sessionId)).currentRunId }))).toEqual({ status: 200, reason: '' })
+      }
+    }), { numRuns: 100 })
+  }, 60_000)
+
   it('offers exactly what the endpoints accept, and every refusal names its reason', async () => {
     await fc.assert(fc.asyncProperty(situations, async (situation) => {
-      const { actions, followupRefusal } = await inSituation(situation, viewOf)
-      expect(actions.includes('followup')).toBe(followupRefusal === null)
+      const { actions } = await inSituation(situation, viewOf)
       const idle = !situation.operation && !situation.otherWork && !isActiveStatus(situation.status) && !isActiveStatus(situation.later?.status)
       for (const { actions: carriedOut, call } of CALLS) {
         const answer = await inSituation(situation, async sessionId => call({ sessionId, runId: (await viewOf(sessionId)).currentRunId }))
@@ -178,11 +184,28 @@ describe('session actions', () => {
     expect(await viewOf(session.id)).toMatchObject({
       primaryAction: 'start',
       actions: expect.not.arrayContaining(['retry']),
-      followupRefusal: envState === 'down' ? expect.any(String) : null,
     })
     expect((await post(ENDPOINTS.preview, session.id)).status).toBe(409)
     expect((await post(ENDPOINTS.start, session.id)).status).toBe(200)
     expect(db.select().from(schema.runs).where(eq(schema.runs.sessionId, session.id)).all()).toMatchObject([{ id: boot.id, status: 'queued' }])
+  })
+
+  it.each([
+    ['preview', true, [{ type: 'ddev-start', commands: 'php craft up' }]],
+    ['code', false, []],
+  ] as const)('starts a %s session in place once its archive is deleted', async (_tier, bootedBefore, steps) => {
+    const project = makeProject()
+    const session = makeSession(project, { envState: 'down', tier: 'code', branch: 'feat/dates' })
+    const run = makeRun(project, [], { sessionId: session.id, status: 'success', ...RUNS.workflow })
+    if (bootedBefore) {
+      db.insert(schema.runSteps).values({ runId: run.id, stepIndex: 0, stepId: 'boot', type: 'ddev-start', status: 'success', params: { type: 'ddev-start', commands: 'php craft up' } }).run()
+    }
+    expect(await viewOf(session.id)).toMatchObject({ primaryAction: 'start' })
+    expect((await post(ENDPOINTS.start, session.id)).status).toBe(200)
+    expect(db.select().from(schema.runs).where(eq(schema.runs.sessionId, session.id)).all()).toMatchObject([
+      { id: run.id, status: 'success' },
+      { status: 'queued', branch: 'feat/dates', steps },
+    ])
   })
 
   it('brings the environment back without queueing a run that has no steps left to run', async () => {
@@ -209,7 +232,7 @@ describe('session actions', () => {
   ] as const)('takes a message after a cancelled %s and still offers to go on with it', async (kind, primaryAction) => {
     const project = makeProject()
     const run = makeRun(project, [], { sessionId: makeSession(project, { envState: 'stopped' }).id, status: 'cancelled', ...RUNS[kind] })
-    expect(await viewOf(run.sessionId)).toMatchObject({ primaryAction, followupRefusal: null })
+    expect(await viewOf(run.sessionId)).toMatchObject({ primaryAction })
     expect((await post(ENDPOINTS.followups, run.sessionId, { prompt: 'Skip the tests and commit' })).status).toBe(200)
   })
 

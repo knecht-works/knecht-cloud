@@ -7,7 +7,7 @@ import { getSessionViewRow, listSessionViewRows, type SessionViewRow } from '#se
 import { hasPreviewTarget } from '#server/utils/preview-target'
 import { previewStates, sessionFacts } from '#server/utils/session-actions'
 import { currentRun } from '#shared/utils/run'
-import { sessionActionRefusal, sessionActions, type PreviewState } from '#shared/utils/session'
+import { sessionActions, type PreviewState } from '#shared/utils/session'
 import { flattenSteps, type Step } from '#shared/utils/workflow'
 
 type RunRow = ReturnType<typeof listRunsOfSessions>[number]
@@ -68,7 +68,6 @@ export function requireSessionView(id: number) {
   return {
     ...baseView(row, runs, current, facts.preview, listObjectRowsOfSessions([id])),
     ...sessionActions(facts),
-    followupRefusal: sessionActionRefusal('followup', facts),
     archiveExpiresAt: archiveExpiresAt(id),
   }
 }

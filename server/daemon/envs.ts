@@ -415,7 +415,7 @@ export function wakeEnv(sessionId: number, guest: boolean): Promise<void> {
 
 async function revive(sessionId: number, log: ((text: string) => void) | undefined, bootLostPreview: boolean): Promise<void> {
   const session = getSessionRow(sessionId)
-  if (!session || session.envState === 'down') throw new Error('The session has no checkout')
+  if (!session || session.envState === 'down') throw new Error('The environment did not start, so there is no checkout to work in. The log of the session shows why.')
   if (session.envState === 'archived') return asOperation(sessionId, 'restoring', () => restoreFromArchive(sessionId, log ?? (() => {})))
   if (bootLostPreview && lostPreviews([session]).has(sessionId)) return rebootLostPreview(sessionId, log)
   if (session.envState === 'stopped') return asOperation(sessionId, 'rebooting', () => reboot(sessionId, log))

@@ -21,7 +21,7 @@ export function cancellable(operation: EnvTransition | null): boolean {
 export type PreviewState = 'none' | 'booting' | 'ready' | 'unfinished' | 'lost'
 
 // In the order the dashboard lists them.
-export const SESSION_ACTIONS = ['cancelRun', 'runAgain', 'retry', 'cancel', 'terminal', 'ide', 'stop', 'archive', 'start', 'startPreview', 'replaceDbBase', 'followup'] as const
+export const SESSION_ACTIONS = ['cancelRun', 'runAgain', 'retry', 'cancel', 'terminal', 'ide', 'stop', 'archive', 'start', 'startPreview', 'replaceDbBase'] as const
 export type SessionAction = (typeof SESSION_ACTIONS)[number]
 
 // Asked of one run. Everything else is asked of the session.
@@ -55,7 +55,7 @@ export interface SessionFacts {
   currentRun: RunFacts
 }
 
-const DURING_OPERATION: SessionAction[] = ['cancelRun', 'cancel', 'followup']
+const DURING_OPERATION: SessionAction[] = ['cancelRun', 'cancel']
 const DURING_WORK: SessionAction[] = [...DURING_OPERATION, 'terminal', 'ide']
 
 // Both are null when the action is allowed, else the reason the user reads. The dashboard offers from them and the endpoints refuse with their reason.
@@ -100,9 +100,6 @@ export function startUnfinished({ currentRun, preview }: Pick<SessionFacts, 'cur
 function envRefusal(action: SessionOnlyAction, session: SessionFacts): string | null {
   const { envState, preview } = session
   switch (action) {
-    case 'followup':
-      // Active work boots the environment itself, and the message waits behind it.
-      return envState === 'down' && !session.working ? 'The environment is gone. Run the workflow again to continue the conversation.' : null
     case 'cancel':
       if (!cancellable(session.operation)) return 'There is nothing to cancel.'
       return session.working ? 'The environment is changing for the work in this session. Cancel that work instead.' : null
@@ -116,17 +113,18 @@ function envRefusal(action: SessionOnlyAction, session: SessionFacts): string | 
       if (envState === 'up') return 'Stop the environment first, that is what exports its database.'
       return envState === 'stopped' ? null : 'Only a stopped environment can be archived.'
     // Brings back what was there, from a stop, an archive or without the preview it had, or finishes a start that was cut short.
+    // With nothing left of it, a fresh one is set up, so no session is ever a dead end.
     case 'start':
-      if (envState === 'up') return preview === 'lost' || (preview === 'unfinished' && startUnfinished(session)) ? null : 'The environment is already running.'
-      return envState === 'down' && !startUnfinished(session) ? 'No environment left. Run the workflow again.' : null
+      if (envState !== 'up') return null
+      return preview === 'lost' || (preview === 'unfinished' && startUnfinished(session)) ? null : 'The environment is already running.'
     case 'startPreview':
-      return previewStartRefusal(envState, preview)
+      return previewStartRefusal(preview)
     case 'replaceDbBase':
       return preview === 'ready' && envState !== 'down' ? null : 'This session has no database.'
   }
 }
 
-function previewStartRefusal(envState: EnvState, preview: PreviewState): string | null {
+function previewStartRefusal(preview: PreviewState): string | null {
   switch (preview) {
     case 'none':
       return null
@@ -137,9 +135,7 @@ function previewStartRefusal(envState: EnvState, preview: PreviewState): string 
     case 'unfinished':
       return 'The last run of this session boots its preview. Start or retry that one instead.'
     case 'lost':
-      return envState === 'down'
-        ? 'The environment of this session is gone. Start a new session to get a preview.'
-        : 'This session had a preview before. Start the environment to bring it back.'
+      return 'This session had a preview before. Start the environment to bring it back.'
   }
 }
 

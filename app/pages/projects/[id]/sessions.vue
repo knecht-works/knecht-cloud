@@ -198,7 +198,6 @@ onBeforeUnmount(() => {
           :session-id="selected"
           :project-id="id"
           @deleted="onDeleted"
-          @opened="openSession"
         />
         <KPreviewBrowser
           v-else
