@@ -9,13 +9,10 @@ import { NuxtTime } from '#components'
 const props = defineProps<{
   session: SessionDetail
   acting: boolean
-  restarting: boolean
-  canStartOver: boolean
 }>()
 
 const emit = defineEmits<{
   act: [action: SessionRequestAction]
-  startOver: []
 }>()
 
 const canStart = computed(() => props.session.actions.includes('start'))
@@ -32,14 +29,7 @@ const finish = computed(() => props.session.primaryAction && { action: props.ses
 
 <template>
   <KEmptyState
-    v-if="restarting"
-    knecht="working"
-    class="p-0!"
-  >
-    Knecht is starting a new run. It opens as soon as it exists.
-  </KEmptyState>
-  <KEmptyState
-    v-else-if="session.preview === 'unfinished'"
+    v-if="session.preview === 'unfinished'"
     icon="i-lucide-monitor-off"
     :action-label="finish?.label"
     :action-disabled="acting"
@@ -47,16 +37,6 @@ const finish = computed(() => props.session.primaryAction && { action: props.ses
     @action="finish && emit('act', finish.action)"
   >
     The last run ended before the preview was up. {{ finish?.text }}
-  </KEmptyState>
-  <KEmptyState
-    v-else-if="session.envState === 'down'"
-    icon="i-lucide-monitor-off"
-    :action-label="canStartOver ? 'Run in a new session' : undefined"
-    class="p-0!"
-    @action="emit('startOver')"
-  >
-    This session's environment and its archive are gone, so there is nothing left to
-    restore. {{ canStartOver ? 'Run the workflow in a new session to get a fresh environment.' : 'Start a new session to go on.' }}
   </KEmptyState>
   <KEmptyState
     v-else
@@ -84,6 +64,10 @@ const finish = computed(() => props.session.primaryAction && { action: props.ses
         until you delete the session,
       </template>
       and starting it takes a few minutes.
+    </template>
+    <template v-else-if="session.envState === 'down'">
+      This environment and its archive were deleted. Start it to get a fresh one from
+      what was pushed. Unpushed changes and the old database are gone.
     </template>
     <template v-else>
       The preview of this session is not running. Start it to boot it with the

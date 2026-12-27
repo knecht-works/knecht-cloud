@@ -52,7 +52,6 @@ export interface SessionView {
 export interface SessionDetail extends SessionView {
   actions: SessionAction[]
   primaryAction: PrimaryAction | null
-  followupRefusal: string | null
   archiveExpiresAt: string | null
 }
 
@@ -167,7 +166,7 @@ export function sessionStatusLine(s: SessionView): string {
   if (s.preview === 'unfinished') return 'The last run was cancelled before the preview was up.'
   if (s.envState === 'stopped') return 'The environment is stopped. Start it or send a follow-up to work in it again.'
   if (s.envState === 'archived') return 'The environment is archived. Start it or send a follow-up to work in it again.'
-  if (s.envState === 'down') return 'The environment is gone. Run the workflow again for a fresh one.'
+  if (s.envState === 'down') return 'The environment is gone. Start it or send a follow-up to get a fresh one.'
   if (s.preview === 'lost') return 'The preview is not running. Start it to inspect the project.'
   return s.hasPreviewTarget ? 'The preview is live and ready to inspect.' : 'The environment is up. Open the terminal or the IDE to work in it.'
 }

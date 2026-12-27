@@ -46,10 +46,24 @@ function liveRun(status: 'success' | 'failed' | 'running' | 'queued' | 'cancelle
   return run
 }
 
+const runsOf = (sessionId: number) => db.select().from(schema.runs).where(eq(schema.runs.sessionId, sessionId)).all()
+
 describe('POST /api/sessions/:id/followups', () => {
-  it.each(['success', 'failed', 'cancelled'] as const)('refuses a %s run only once its environment is gone', async (status) => {
-    expect((await post(liveRun(status).sessionId)).status).toBe(200)
-    expect((await post(liveRun(status, 'down').sessionId)).status).toBe(409)
+  it.each([
+    ['up', 1],
+    ['stopped', 1],
+    ['down', 2],
+  ] as const)('needs a run to start the environment only when that is gone: %s', async (envState, runs) => {
+    const { sessionId } = liveRun('success', envState)
+    expect((await post(sessionId)).status).toBe(200)
+    expect((await post(sessionId, { prompt: 'and this' })).status).toBe(200)
+    expect(runsOf(sessionId)).toHaveLength(runs)
+  })
+
+  it('starts nothing for /clear', async () => {
+    const { sessionId } = liveRun('success', 'down')
+    expect((await post(sessionId, { prompt: '/clear' })).status).toBe(200)
+    expect(runsOf(sessionId)).toHaveLength(1)
   })
 
   it('accepts a follow-up on a cancelled mention run: the conversation goes on', async () => {
@@ -66,14 +80,15 @@ describe('a session that changes while a message is on its way', () => {
     db.update(schema.sessions).set({ envState: 'down' }).where(eq(schema.sessions.id, run.sessionId)).run()
   }
 
-  it('refuses the message when the environment goes while its sender is looked up', async () => {
+  it('starts the environment when it goes while the sender is looked up', async () => {
     const run = liveRun('running')
     duringUserLookup = () => loseEnvironment(run)
-    expect((await post(run.sessionId)).status).toBe(409)
-    expect(turnsOf(run.sessionId)).toEqual([])
+    expect((await post(run.sessionId)).status).toBe(200)
+    expect(turnsOf(run.sessionId)).toMatchObject([{ status: 'queued' }])
+    expect(runsOf(run.sessionId).at(-1)).toMatchObject({ status: 'queued' })
   })
 
-  it('refuses the message when the environment goes while its files are written', async () => {
+  it('starts the environment when it goes while the files are written', async () => {
     const run = liveRun('running')
     const form = new FormData()
     form.append('prompt', 'look at these')
@@ -84,8 +99,9 @@ describe('a session that changes while a message is on its way', () => {
     const sending = callRoute(handler, { route: '/sessions/:id/followups', path: `/sessions/${run.sessionId}/followups`, form })
     while (!uploading()) await new Promise(resolve => setImmediate(resolve))
     loseEnvironment(run)
-    expect((await sending).status).toBe(409)
-    expect(turnsOf(run.sessionId)).toEqual([])
+    expect((await sending).status).toBe(200)
+    expect(turnsOf(run.sessionId)).toMatchObject([{ status: 'queued' }])
+    expect(runsOf(run.sessionId).at(-1)).toMatchObject({ status: 'queued' })
     expect(uploading()).toBe(false)
   })
 

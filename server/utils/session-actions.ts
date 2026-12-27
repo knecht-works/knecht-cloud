@@ -54,7 +54,9 @@ export function sessionFacts(session: Session, current: FactsRun): SessionFacts 
   }
 }
 
-function requireSessionFacts(sessionId: number): { session: Session, run: Run, facts: SessionFacts } {
+export interface CurrentSession { session: Session, run: Run, facts: SessionFacts }
+
+export function requireSessionFacts(sessionId: number): CurrentSession {
   const session = requireSession(sessionId)
   const run = currentSessionRun(sessionId)
   if (!run) throw createError({ statusCode: 409, statusMessage: 'This session has no run yet.' })
@@ -68,7 +70,7 @@ export function requireRunAction(runId: number, action: RunAction): Run {
   return run
 }
 
-export function requireSessionAction(sessionId: number, action: SessionOnlyAction) {
+export function requireSessionAction(sessionId: number, action: SessionOnlyAction): CurrentSession {
   const current = requireSessionFacts(sessionId)
   refuse(sessionActionRefusal(action, current.facts))
   return current
