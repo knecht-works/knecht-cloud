@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execa } from 'execa'
 import { parse } from 'yaml'
+import { ensureBox } from '#server/daemon/boxes'
 import { writeBridgeCredentialHelper } from '#server/utils/agent-bridge'
 import { sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
 import { getProject } from '#server/stores/projects'
@@ -44,6 +45,7 @@ export async function workspaceRunning(sessionId: number): Promise<boolean> {
 
 async function startWorkspace(sessionId: number, log: (text: string) => void): Promise<void> {
   if (await workspaceRunning(sessionId)) return
+  await ensureBox(sessionId)
   const name = workspaceContainerName(sessionId)
   const dir = sessionCheckoutDir(sessionId)
   const session = getSessionRow(sessionId)
@@ -98,8 +100,10 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
 // A one-off, offline container on the workspace image with only the checkout mounted.
 export async function runOnCheckout(sessionId: number, command: string[], input?: string): Promise<void> {
   const [entrypoint, ...args] = command
+  await ensureBox(sessionId)
   await execa('docker', [
     'run', '--rm', ...(input === undefined ? [] : ['-i']),
+    '--name', `${workspaceContainerName(sessionId)}-checkout`,
     '--network', 'none',
     '--user', `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
     '--workdir', WEB_PROJECT_DIR,

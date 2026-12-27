@@ -1,0 +1,15 @@
+# Experimental: every session in its own Incus box (boxes/README.md).
+services:
+  knecht:
+    environment:
+      - KNECHT_BOXES=1
+      - KNECHT_BOX_MEMORY
+      - KNECHT_BOX_CPUS
+      - KNECHT_BOX_DISK
+      - PATH=/app/boxes/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    group_add: ["${INCUS_GID:?run boxes/host/setup.sh}"]
+    volumes:
+      - ./boxes/bin:/app/boxes/bin:ro
+      - /data/knecht/boxes:/data/knecht/boxes
+      - /opt/incus:/opt/incus:ro
+      - /var/lib/incus/unix.socket:/var/lib/incus/unix.socket

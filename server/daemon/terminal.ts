@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import Docker from 'dockerode'
+import { sessionDocker } from '#server/daemon/boxes'
 import { resolveContainerUser, serviceContainerName, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
 import { sessionContainer } from '#server/daemon/session-sandbox'
 import { reviveEnv } from '#server/daemon/envs'
-
-const docker = new Docker({ socketPath: '/var/run/docker.sock' })
 
 const TERMINAL_TAG = 'KNECHT_TERMINAL'
 
@@ -30,7 +28,7 @@ export async function openRunTerminal(
   // A code session's workspace starts on first use.
   if (service === 'web') await reviveEnv(sessionId)
   const name = service === 'web' ? sessionContainer(sessionId) : serviceContainerName(sessionId, service)
-  const container = docker.getContainer(name)
+  const container = sessionDocker(sessionId).getContainer(name)
   const tag = `${TERMINAL_TAG}=${randomUUID()}`
   const identity = service === 'web'
     ? await resolveContainerUser(name).then(u => ({

@@ -1,0 +1,20 @@
+# A box may reach the internet and the host's DNS and DHCP, nothing else.
+# @WAN@ is replaced by setup.sh.
+table inet knecht_boxes
+delete table inet knecht_boxes
+table inet knecht_boxes {
+	chain forward {
+		type filter hook forward priority -10; policy accept;
+		iifname "incusbr0" ct state established,related accept
+		iifname "incusbr0" oifname != "@WAN@" drop
+		iifname "incusbr0" ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10 } drop
+	}
+	chain input {
+		type filter hook input priority -10; policy accept;
+		iifname != "incusbr0" accept
+		ct state established,related accept
+		udp dport { 53, 67 } accept
+		tcp dport 53 accept
+		drop
+	}
+}

@@ -1,0 +1,46 @@
+#!/bin/bash
+# Sends every docker call about one session to the daemon of that session's box.
+. "$(dirname "$0")/box.sh"
+real=/usr/bin/docker
+[ -n "$KNECHT_BOXES" ] && [[ "$*" =~ knecht-run-([0-9]+) ]] || exec $real "$@"
+n=${BASH_REMATCH[1]}
+box_up "$n" || { echo "Error: No such object: session $n has no box" >&2; exit 1; }
+box() { $real -H "tcp://$(box_ip "$n"):2375" "$@"; }
+
+case "$1 $2" in
+  "network connect") # Knecht is not in the box's network: its containers reach it over the box's proxy port.
+    net=${*: -2:1}; gateway=$(box network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$net")
+    for c in $(box network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$net"); do
+      box exec -u 0 "$c" sh -c "grep -q knecht-bridge /etc/hosts || echo '$gateway knecht-bridge' >> /etc/hosts" 2>/dev/null
+    done; exit 0 ;;
+  "network disconnect") exit 0 ;;
+esac
+
+# Project bases and archives live on the host, a session's volumes in its box: stream between them.
+if [ "$1" = run ]; then
+  image=$(cat "$STATE/webimage"); set -o pipefail
+  [[ "$*" =~ \ ([^ ]+):/from:ro ]] && from=${BASH_REMATCH[1]}
+  [[ "$*" =~ \ ([^ ]+):/to\  ]] && to=${BASH_REMATCH[1]}
+  case "$from>$to" in
+    knecht-base-*">knecht-run-"*)
+      src=db-imported-$from; [ -e "$STATE/$n.match" ] && src=db-booted-$from
+      if box volume inspect "$src" >/dev/null 2>&1; then
+        box run --rm -u 0 -v "$src:/from:ro" -v "$to:/to" --entrypoint cp "$image" -a --reflink=auto /from/. /to/; exit
+      fi
+      $real run --rm -u 0 -v "$from:/from:ro" --entrypoint tar "$image" -C /from -cf - . | box run --rm -i -u 0 -v "$to:/to" --entrypoint tar "$image" -C /to -xf -; exit ;;
+    knecht-run-*">knecht-base-"*)
+      box run --rm -u 0 -v "$from:/from:ro" --entrypoint tar "$image" -C /from -cf - . | $real run --rm -i -u 0 -v "$to:/to" --entrypoint tar "$image" -C /to -xf -; exit ;;
+    /*">knecht-run-"*)
+      [[ "$*" =~ -xzf\ /from/([^ ]+) ]] || exit 2
+      box run --rm -i -u 0 -v "$to:/to" --entrypoint tar "$image" -C /to -xzf - < "$from/${BASH_REMATCH[1]}"; exit ;;
+    knecht-run-*">/"*)
+      [[ "$*" =~ -czf\ /to/([^ ]+) ]] || exit 2
+      box run --rm -u 0 -v "$from:/from:ro" --entrypoint tar "$image" -C /from -czf - . > "$to/${BASH_REMATCH[1]}"; exit ;;
+  esac
+fi
+# Knecht builds the image with a project's PHP and Node once, on the host.
+if [ "$1" = run ] && [[ "$*" =~ (knecht-workspace:[^ ]+) ]]; then
+  image=${BASH_REMATCH[1]}; set -o pipefail
+  box image inspect "$image" >/dev/null 2>&1 || $real save "$image" | box load -q >/dev/null || exit 1
+fi
+exec $real -H "tcp://$(box_ip "$n"):2375" "$@"
