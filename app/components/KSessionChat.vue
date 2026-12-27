@@ -4,6 +4,7 @@ import type { AgentCatalog } from '#shared/utils/agent-config'
 import { isActiveStatus } from '#shared/utils/run'
 import type { SessionDetail, SessionRun } from '~/utils/session'
 import type { ChatTurn } from '~/composables/useSessionTranscript'
+import { sessionRun } from '~/utils/session'
 import { CHAT_IMAGES, chatImages, copyToClipboard, PROMPT_TOKEN_NAMES, recallPrompt } from '~/utils/chat'
 import { AGENT_IMAGE_FILE } from '#shared/utils/agent-images'
 import { replyItems } from '~/utils/chat-activity'
@@ -34,7 +35,6 @@ const props = defineProps<{
 }>()
 
 const { id: sessionId, projectId } = props.session
-const refusal = computed(() => props.session.followupRefusal)
 
 const toastError = useToastError()
 const toast = useToast()
@@ -57,13 +57,16 @@ watch(active, (v, was) => {
 const followupHint = computed(() => {
   if (props.session.envState === 'stopped') return 'The environment is stopped. Sending a message starts it, so the first reply takes a few seconds longer.'
   if (props.session.envState === 'archived') return 'The environment is archived. Sending a message starts it, so the first reply takes a few minutes longer.'
+  if (props.session.envState === 'down' && !isActiveStatus(sessionRun(props.session).status)) {
+    return 'The environment is gone. Sending a message starts a fresh one from what was pushed, and the agent no longer knows this conversation.'
+  }
   return null
 })
 
 const projectAiRequest = useProjectAi(projectId)
 const { data: projectAi } = projectAiRequest
 const aiConfigured = computed(() => !!projectAi.value?.effective.aiKeyConfigured)
-const promptDisabled = computed(() => !aiConfigured.value || !!refusal.value)
+const promptDisabled = computed(() => !aiConfigured.value)
 
 const { data: members } = useMembers()
 const { user: currentUser } = useUserSession()
@@ -501,7 +504,6 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
                 :turn="entry.turn"
                 :continued="entry.continued"
                 :waiting="isWaiting(entry.turn)"
-                :accepts-turns="!refusal"
                 :avatar="authorAvatar(entry.turn)"
                 :avatar-for="avatarFor"
                 @copy="copyText"
@@ -524,15 +526,12 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
       </div>
       <div class="mx-auto w-full max-w-6xl px-5 pb-3.5">
         <KAlertBanner
-          v-if="refusal || !aiConfigured || followupHint"
+          v-if="!aiConfigured || followupHint"
           icon="i-lucide-triangle-alert"
           tone="warning"
           class="mb-3"
         >
-          <template v-if="refusal">
-            {{ refusal }}
-          </template>
-          <template v-else-if="!aiConfigured">
+          <template v-if="!aiConfigured">
             Add your AI provider key under
             <KLink
               to="/settings/agent"

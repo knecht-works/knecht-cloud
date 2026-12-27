@@ -8,7 +8,7 @@ import { useToastError } from '~/composables/useToastError'
 import { sessionRun, type SessionDetail } from '~/utils/session'
 
 // The actions that are one request. The terminal, the IDE and the database copy open something of their own.
-export type SessionRequestAction = Exclude<SessionAction, 'terminal' | 'ide' | 'replaceDbBase' | 'followup'>
+export type SessionRequestAction = Exclude<SessionAction, 'terminal' | 'ide' | 'replaceDbBase'>
 
 interface ActionRequest {
   path: (s: SessionDetail) => string
