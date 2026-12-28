@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
+import type { PageFacts } from '#server/daemon/page-check'
 import type { ProjectSetup } from '#shared/utils/setup'
 import { credentialsFor, git, remoteWithMain } from '../helpers/git-remote'
 import { getSessionRow, makeProject } from '../helpers/db'
@@ -19,9 +20,11 @@ vi.mock('#server/daemon/sandbox', async (importOriginal: () => Promise<typeof im
   const fake = await module(importOriginal)
   return {
     ...fake,
-    execInContainer: (container: string, command: string[], options?: object, env?: Record<string, string>) => command[0] === 'git'
-      ? execa('git', command.slice(1), { ...options, env, cwd: sessionCheckoutDir(Number(/\d+/.exec(container)![0])) })
-      : fake.execInContainer(container, command, options, env),
+    execInContainer: (container: string, command: string[], options?: object, env?: Record<string, string>) => env?.KNECHT_LOOK
+      ? Promise.resolve({ stdout: JSON.stringify({ ...FACTS, ...site.facts }) })
+      : command[0] === 'git'
+        ? execa('git', command.slice(1), { ...options, env, cwd: sessionCheckoutDir(Number(/\d+/.exec(container)![0])) })
+        : fake.execInContainer(container, command, options, env),
   }
 })
 vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/workspace').then(m => m.module(importOriginal)))
@@ -37,7 +40,10 @@ vi.mock('#server/daemon/db-base', async importOriginal => ({
 vi.mock('#server/daemon/web-container', () => ({ webContainerFailure: async () => '' }))
 vi.mock('#server/daemon/failure-diagnosis', () => ({ diagnoseRunFailure: async () => {} }))
 
-const site = vi.hoisted(() => ({ port: 0, status: 200 }))
+const site = vi.hoisted(() => ({ port: 0, status: 200, facts: {} as Partial<PageFacts> }))
+// What the browser in the container prints. The script itself needs a real one.
+const FACTS: PageFacts = { status: 200, url: 'http://1.preview.knecht.test/', title: 'Shop', text: 'Welcome', images: { total: 0, broken: 0 }, assets: [], scriptErrors: [], links: [] }
+vi.mock('#server/utils/sandbox-assets', () => ({ readSandboxAsset: async () => Buffer.from('') }))
 vi.mock('#server/daemon/ddev', async importOriginal => ({
   ...await importOriginal<typeof import('#server/daemon/ddev')>(),
   previewTargetPort: () => site.port,
@@ -62,7 +68,8 @@ vi.mock('#server/git', () => ({
 }))
 
 type Turn = (sessionId: number) => Promise<string>
-const agent = vi.hoisted(() => ({ turns: [] as Turn[], messages: [] as string[] }))
+const WORKS = { works: true, problem: '' }
+const agent = vi.hoisted(() => ({ turns: [] as Turn[], messages: [] as string[], look: async (): Promise<{ works: boolean, problem: string }> => ({ works: true, problem: '' }) }))
 vi.mock('#server/workflows/actions/ai', async importOriginal => ({
   ...await importOriginal<typeof import('#server/workflows/actions/ai')>(),
   runFollowupPrompt: async (rt: { sessionId: number, sandbox: { ensureUp: () => Promise<void> } }, message: string, sink: { item: (item: object) => void }) => {
@@ -72,6 +79,7 @@ vi.mock('#server/workflows/actions/ai', async importOriginal => ({
     sink.item({ key: 'answer', type: 'message', text })
     return text
   },
+  askFreshAgent: () => agent.look(),
 }))
 
 const { db, schema } = await import('#server/db')
@@ -125,10 +133,12 @@ function write(dir: string, files: Record<string, string>) {
 
 beforeEach(() => {
   site.status = 200
+  site.facts = {}
   hosting.remote = repoWith(DDEV_REPO)
   hosting.pullRequests.length = 0
   agent.turns.length = 0
   agent.messages.length = 0
+  agent.look = async () => WORKS
   updateSettings({ aiKeyEnc: 'a-key' })
 })
 
@@ -348,6 +358,43 @@ describe('the setup of a project', () => {
     await test(project.id)
     expect(await settled(project.id)).toMatchObject({ status: 'up', pullRequest: { url: 'https://git.test/pull/7' } })
     expect(agent.messages).toHaveLength(2)
+  })
+
+  it('counts a page that answers without showing the site as failed, and shows it to the user', async () => {
+    const project = newProject()
+    agent.look = async () => ({ works: false, problem: 'It shows the 403 page of the web server.' })
+    agent.turns.push(async (sessionId) => {
+      agent.look = async () => WORKS
+      return fixSettings(sessionId)
+    }, async () => 'The database dump is missing.')
+    await test(project.id)
+    expect(await settled(project.id)).toMatchObject({
+      status: 'up',
+      attempts: [{ boot: { status: 'failed', error: expect.stringContaining('the 403 page') } }, { boot: { status: 'success' } }],
+    })
+    expect(agent.messages[0]).toContain('the 403 page')
+
+    agent.look = async () => ({ works: false, problem: 'It shows an installer.' })
+    await test(project.id)
+    expect(await settled(project.id)).toMatchObject({ status: 'failed', preview: { online: true } })
+    expect((await save(project.id)).status).toBe(409)
+  })
+
+  it('counts a page whose own styles do not load as failed, also without an AI key', async () => {
+    updateSettings({ aiKeyEnc: null })
+    const project = newProject()
+    site.facts = { assets: [{ url: 'http://1.preview.knecht.test/build/app.css', reason: 'HTTP 404' }] }
+    await test(project.id)
+    expect(await settled(project.id)).toMatchObject({ status: 'failed', attempts: [{ boot: { error: expect.stringContaining('/build/app.css (HTTP 404)') } }] })
+  }, 15_000)
+
+  it('goes by what the browser measured when no agent can judge the page', async () => {
+    const project = newProject()
+    agent.look = async () => {
+      throw new Error('No credit left')
+    }
+    await test(project.id)
+    expect(await settled(project.id)).toMatchObject({ status: 'up' })
   })
 
   it('waits for the user when the agent cannot fix it, and boots their edit in the same session', async () => {

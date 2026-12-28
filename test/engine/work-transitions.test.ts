@@ -19,6 +19,7 @@ vi.mock('#server/daemon/git', async (importOriginal) => {
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 vi.mock('#server/daemon/workspace', importOriginal => import('../helpers/fakes/workspace').then(m => m.module(importOriginal)))
 vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
+vi.mock('#server/daemon/start-page', () => ({ requireStartPage: async () => {} }))
 vi.mock('#server/daemon/run-title', () => ({ titleRun: async () => {} }))
 
 const hold = vi.hoisted(() => ({ stopProcesses: async () => {}, closeServer: async () => {} }))

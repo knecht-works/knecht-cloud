@@ -253,6 +253,21 @@ export async function runFollowupPrompt(
   }
 }
 
+// In a conversation of its own, so the answer does not lean on what the session's agent believes.
+export async function askFreshAgent(rt: ActionRuntime, prompt: string, output: string): Promise<unknown> {
+  const { model, bareModel, env, connection } = await resolveAgentEnv(rt)
+  const sink = logSink(rt.log)
+  await rt.sandbox.ensureUp()
+  const { env: mcpEnv, configHash } = await writeAgentConfig(rt, bareModel, connection, sink)
+  const agent = await startAgent(rt, { ...env, ...mcpEnv }, null, sink, configHash, model, null)
+  try {
+    return (await runWithOutput(rt, agent, prompt, output, sink)).json
+  }
+  finally {
+    await agent.close()
+  }
+}
+
 // A cancel also cancels the copy-back, and its error says nothing the user can act on.
 function memoryLog(rt: ActionRuntime): (text: string) => void {
   return (text) => {

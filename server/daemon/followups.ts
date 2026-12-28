@@ -14,7 +14,8 @@ import { transcriptSink } from '#server/utils/agent-items'
 import { notice } from '#server/daemon/agent'
 import { currentBranch } from '#server/daemon/git'
 import { hasUnpublishedFixes, isSetupSession, publishFixesMessage, rememberAgentSettings, resetCheckout, setupFailedMessage } from '#server/daemon/setup-boot'
-import { requireStartPage } from '#server/daemon/start-page'
+import { startPageProblem } from '#server/daemon/page-check'
+import { sessionPreviewUrl } from '#server/utils/preview-target'
 import { aiConnection } from '#server/utils/ai-connection'
 import { dropPreview, rebootEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview } from '#server/daemon/envs'
 import { sessionSandbox } from '#server/daemon/session-sandbox'
@@ -176,7 +177,7 @@ async function postMentionReply(followup: Followup, text: string): Promise<void>
   }
 }
 
-type PreviewResult = { ok: true } | { ok: false, failure: string }
+type PreviewResult = { ok: true, pageProblem: string | null } | { ok: false, failure: string }
 
 const FAILURE_LOG_LINES = 60
 
@@ -210,7 +211,8 @@ async function runPreviewAction(rt: ActionRuntime, sink: ReturnType<typeof trans
       await dropPreview(rt.sessionId, log, rt.signal)
       await resetCheckout(rt.sessionId, log)
       await boot()
-      await requireStartPage(rt.sessionId, rt.signal)
+      const problem = await startPageProblem(rt, log, { judged: true })
+      if (problem) throw new Error(problem)
     }
     // A stopped preview starts again with its database, like a restart. A running one may be from before the new values.
     else if (action === 'restart' || (action === 'env' && session?.tier === 'preview') || (action === 'start' && session?.tier === 'preview' && session.envState === 'stopped')) {
@@ -223,9 +225,11 @@ async function runPreviewAction(rt: ActionRuntime, sink: ReturnType<typeof trans
     else {
       await boot()
     }
+    // The site can be broken by what the agent works on, so this is news for it and no failed boot.
+    const pageProblem = !setup && sessionPreviewUrl(requireSession(rt.sessionId)) ? await startPageProblem(rt, log, { judged: false }) : null
     updateRunStep(rowId, { status: 'success', finishedAt: new Date() })
-    status(done, 'completed')
-    return { ok: true }
+    status(done, 'completed', pageProblem)
+    return { ok: true, pageProblem }
   }
   catch (e) {
     const message = (e as Error).message
@@ -246,7 +250,7 @@ function continueMessage(followup: Followup, session: Session, action: PreviewAc
     ? [`The user filled in the values you asked for with knecht-env: they are env variables of the project now, and Knecht ${past} the preview with them.`, `The user filled in the values you asked for with knecht-env, but the preview did not ${verb} with them`]
     : [`Knecht ${past} the preview you asked for with knecht-preview.`, `The preview you asked for with \`knecht-preview ${action}\` did not ${verb}`]
   const outcome = result.ok
-    ? `${done} Continue the task you were working on.`
+    ? `${done} ${result.pageProblem ? `But the site does not work: ${result.pageProblem} Unless that is what you are working on, find the cause first. ` : ''}Continue the task you were working on.`
     : `${failed}: ${result.failure}\n\n${inWorkspace ? 'The preview is stopped, so this turn runs in a workspace with the checkout and no database or running site. ' : ''}If you can fix the cause, fix it and run knecht-preview again. Otherwise continue without the preview and say that it is missing.`
   const next = followup.prompt ? `\n\nWhat you wanted to do with it: ${followup.prompt}` : ''
   return `${carriedOver(session)}${thread}${outcome}${next}`

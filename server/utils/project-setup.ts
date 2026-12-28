@@ -102,17 +102,18 @@ export async function projectSetup(project: Project): Promise<ProjectSetup | nul
     }
   })
   const pullRequest = listSessionObjectRows(session.id).findLast(o => o.kind === 'pull_request' && o.url)
-  const booted = attempts.findLast(a => a.boot)?.boot?.status === 'success'
+  const lastBoot = attempts.findLast(a => a.boot)?.boot
   return {
     sessionId: session.id,
     runId: steps.findLast(s => s.origin === 'followup')?.runId ?? run.id,
-    status: sessionHasActiveWork(session.id) ? 'working' : booted ? 'up' : 'failed',
+    status: sessionHasActiveWork(session.id) ? 'working' : lastBoot?.status === 'success' ? 'up' : 'failed',
     error: run.status === 'failed' ? readRunLog(run.id, 0).text.split('✗ ').at(-1)!.trim() : null,
     attempts,
     envRequests: openEnvRequests(session.id),
     preview: {
       hosts: session.previewHosts,
-      online: booted && session.tier === 'preview' && session.envState === 'up',
+      // Also after a failed boot: a page that answers shows the user what is wrong with it.
+      online: !!lastBoot && lastBoot.status !== 'running' && session.tier === 'preview' && session.envState === 'up',
       busy: envTransition(session.id),
     },
     changes: settingChanges(project, session.id),

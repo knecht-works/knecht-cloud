@@ -27,6 +27,8 @@ vi.mock('#server/daemon/db-base', async importOriginal => ({
   },
 }))
 vi.mock('#server/daemon/web-container', () => ({ webContainerFailure: async () => '' }))
+const page = vi.hoisted(() => ({ problem: null as string | null }))
+vi.mock('#server/daemon/page-check', () => ({ startPageProblem: async () => page.problem }))
 vi.mock('#server/utils/favicon', () => ({ detectPreviewFavicon: async () => {} }))
 vi.mock('#server/daemon/git', async importOriginal => ({
   ...await importOriginal<typeof import('#server/daemon/git')>(),
@@ -54,6 +56,7 @@ beforeEach(() => {
   dbVolumes.cloned.length = 0
   dbVolumes.removed.length = 0
   dbVolumes.base = null
+  page.problem = null
   agent.reply = async () => 'agent reply'
 })
 
@@ -106,6 +109,17 @@ describe('an agent turn after knecht-preview', () => {
     expect(agent.messages.at(-1)).toContain('What you wanted to do with it: look at the footer')
     expect(github.comments).toMatchObject([{ issue: 5, body: 'The footer links work.' }])
     expect(db.select().from(schema.runs).where(eq(schema.runs.id, run.id)).get()!.status).toBe('success')
+  })
+
+  it('tells the agent that the site it booted does not work', async () => {
+    const { session, agentTurn } = mentionSession(makeProject())
+    vi.stubEnv('KNECHT_BASE_URL', 'http://knecht.test')
+    page.problem = 'The start page returns HTTP 503.'
+    const turn = agentTurn('start')
+    await startFollowup(turn.id)
+    expect(agent.messages.at(-1)).toContain('But the site does not work: The start page returns HTTP 503.')
+    expect(getSessionRow(session.id)).toMatchObject({ tier: 'preview', envState: 'up' })
+    vi.unstubAllEnvs()
   })
 
   it('hands the agent the end of the log when the boot fails, in a workspace, and still answers', async () => {
