@@ -1103,6 +1103,10 @@ const dropdownItems = computed(() => [
               { key: 'CRAFT_LICENSE_KEY', reason: 'Craft refuses to boot in this environment without a license.' },
             ]"
           />
+          <KEnvRequest
+            :session-id="0"
+            :requests="[{ key: 'CRAFT_SECURITY_KEY', reason: 'Signs cookies and encrypts data in Craft.', suggested: 'sample' }]"
+          />
         </div>
       </KPanel>
 

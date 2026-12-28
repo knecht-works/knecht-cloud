@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { $fetch } from '#imports'
 import type { EnvRequest } from '#shared/utils/env'
 import { errMsg } from '~/utils/dashboard'
 import KIconButton from '~/components/KIconButton.vue'
 import KInset from '~/components/KInset.vue'
+import KInsetFooter from '~/components/KInsetFooter.vue'
 import KSecretField from '~/components/KSecretField.vue'
-import { UFormField, UIcon } from '#components'
+import { UButton, UFormField } from '#components'
 
 const props = defineProps<{
   sessionId: number
@@ -19,72 +20,89 @@ const emit = defineEmits<{
 
 const values = reactive<Record<string, string>>({})
 const errors = reactive<Record<string, string>>({})
-const saving = ref<string | null>(null)
+const saving = ref<string[]>([])
+
+watch(() => props.requests, (requests) => {
+  for (const { key, suggested } of requests) {
+    if (suggested && values[key] === undefined) values[key] = suggested
+  }
+}, { immediate: true })
 
 // A saved key stays busy until the session answers without it, or its empty field would flash up.
 watch(() => props.requests, () => {
-  saving.value = null
+  saving.value = []
 })
 
-async function save(key: string) {
-  const value = values[key]?.trim()
-  if (!value || saving.value) return
-  saving.value = key
-  errors[key] = ''
+const filled = computed(() => props.requests.map(r => r.key).filter(key => values[key]?.trim()))
+async function save(keys: string[]) {
+  const entries = keys.flatMap((key) => {
+    const value = values[key]?.trim()
+    return value ? [{ key, value }] : []
+  })
+  if (!entries.length || saving.value.length) return
+  saving.value = keys
+  for (const key of keys) errors[key] = ''
   try {
-    await $fetch(`/api/sessions/${props.sessionId}/env-values`, { method: 'POST', body: { values: [{ key, value }] } })
-    values[key] = ''
+    await $fetch(`/api/sessions/${props.sessionId}/env-values`, { method: 'POST', body: { values: entries } })
+    for (const key of keys) values[key] = ''
   }
   catch (e) {
-    errors[key] = errMsg(e, 'Could not save the value. Try again.')
-    saving.value = null
+    errors[keys[0]!] = errMsg(e, 'Could not save the value. Try again.')
+    saving.value = []
   }
   emit('changed')
 }
 </script>
 
 <template>
-  <KInset class="flex flex-col gap-4">
-    <form
-      v-for="request in requests"
-      :key="request.key"
-      @submit.prevent="save(request.key)"
-    >
-      <UFormField
-        :error="errors[request.key] || undefined"
+  <KInset flush>
+    <div class="flex flex-col gap-4 px-3.5 py-3">
+      <form
+        v-for="request in requests"
+        :key="request.key"
+        @submit.prevent="save([request.key])"
       >
-        <template #label>
-          <span class="break-all">{{ request.key }}</span>
-        </template>
-        <template #help>
-          <span class="wrap-anywhere">{{ request.reason }}</span>
-        </template>
-        <KSecretField
-          :model-value="values[request.key] ?? ''"
-          placeholder="Paste the value"
-          :disabled="saving === request.key"
-          :invalid="!!errors[request.key]"
-          @update:model-value="values[request.key] = $event"
+        <UFormField
+          :error="errors[request.key] || undefined"
         >
-          <KIconButton
-            type="submit"
-            :color="values[request.key]?.trim() ? 'primary' : 'neutral'"
-            icon="i-lucide-save"
-            label="Save value"
-            :disabled="!values[request.key]?.trim() || (!!saving && saving !== request.key)"
-            :loading="saving === request.key"
-            size="md"
-            variant="solid"
-          />
-        </KSecretField>
-      </UFormField>
-    </form>
-    <p class="flex items-center gap-1.5 text-xs text-muted">
-      <UIcon
-        name="i-lucide-lock"
-        class="size-3.5 flex-none"
+          <template #label>
+            <span class="break-all">{{ request.key }}</span>
+          </template>
+          <template #help>
+            <span class="wrap-anywhere">{{ request.reason }}</span>
+          </template>
+          <KSecretField
+            :model-value="values[request.key] ?? ''"
+            placeholder="Paste the value"
+            :disabled="saving.includes(request.key)"
+            :invalid="!!errors[request.key]"
+            @update:model-value="values[request.key] = $event"
+          >
+            <KIconButton
+              type="submit"
+              :color="values[request.key]?.trim() && filled.length === 1 ? 'primary' : 'neutral'"
+              icon="i-lucide-save"
+              label="Save value"
+              :disabled="!values[request.key]?.trim() || (!!saving.length && !saving.includes(request.key))"
+              :loading="saving.length === 1 && saving[0] === request.key"
+              size="md"
+              :variant="filled.length > 1 ? 'subtle' : 'solid'"
+            />
+          </KSecretField>
+        </UFormField>
+      </form>
+      <UButton
+        v-if="filled.length > 1"
+        :label="filled.length === requests.length ? 'Save all' : `Save ${filled.length}`"
+        color="primary"
+        class="self-start"
+        :loading="saving.length > 1"
+        :disabled="saving.length === 1"
+        @click="save(filled)"
       />
-      Stored encrypted. Never part of the chat.
-    </p>
+    </div>
+    <KInsetFooter icon="i-lucide-lock">
+      {{ requests.some(r => r.suggested) ? 'Prefilled by Knecht. Stored encrypted.' : 'Stored encrypted. Never part of the chat.' }}
+    </KInsetFooter>
   </KInset>
 </template>

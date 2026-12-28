@@ -1,5 +1,5 @@
 import { stripAnsi } from '#shared/utils/ansi'
-import type { ProjectSetup } from '#shared/utils/setup'
+import type { ProjectSetup, SetupAttempt } from '#shared/utils/setup'
 import { runDuration } from '~/utils/dashboard'
 
 export interface SetupEvent {
@@ -15,9 +15,13 @@ export interface SetupEvent {
 export function setupTimeline(setup: ProjectSetup, log: string): SetupEvent[] {
   if (setup.error) return [{ id: 'checkout', icon: 'failed', title: 'Checkout failed', detail: setup.error, tone: 'error' }]
   const last = setup.attempts.at(-1)
-  return setup.attempts.flatMap(({ id, status, boot, message, error }, i): SetupEvent[] => {
-    const name = `Boot ${i + 1}`
+  const boots = setup.attempts.filter(a => !a.answered)
+  return setup.attempts.flatMap((attempt): SetupEvent[] => {
+    const { id, status, boot, answered, error } = attempt
     const running = status === 'queued' || status === 'running'
+    if (answered) return [{ id: `${id}-answer`, icon: 'done', title: 'You answered' }, ...agentEvents(attempt, running, 'Knecht goes on with your answer.')]
+    const i = boots.indexOf(attempt)
+    const name = `Boot ${i + 1}`
     if (!boot || boot.status === 'running') {
       if (!running && error && error !== 'Cancelled') return [{ id: `${id}-boot`, icon: 'failed', title: `${name} failed`, detail: error, tone: 'error' }]
       if (!running) return [{ id: `${id}-boot`, icon: 'waiting', title: `${name} was cancelled` }]
@@ -32,11 +36,17 @@ export function setupTimeline(setup: ProjectSetup, log: string): SetupEvent[] {
       up
         ? { id: `${id}-boot`, icon: 'done', title: `${name} is up`, detail: runDuration(boot.startedAt, boot.finishedAt, 0) }
         : { id: `${id}-boot`, icon: 'failed', title: `${name} failed`, detail: boot.error ?? undefined, tone: 'error' },
-      ...(running && id === last?.id ? [{ id: `${id}-agent`, icon: 'working' as const, message: up ? 'Knecht opens a pull request with its fix.' : 'Knecht is looking for the cause.' }] : []),
-      ...(message ? [{ id: `${id}-agent`, icon: 'agent' as const, message: plainText(message) }] : []),
-      ...(error && error !== 'Cancelled' ? [{ id: `${id}-agent-error`, icon: 'failed' as const, title: 'The repair stopped', detail: error, tone: 'error' as const }] : []),
+      ...agentEvents(attempt, running && id === last?.id, up ? 'Knecht opens a pull request with its fix.' : 'Knecht is looking for the cause.'),
     ]
   })
+}
+
+function agentEvents({ id, message, error }: SetupAttempt, working: boolean, doing: string): SetupEvent[] {
+  return [
+    ...(working ? [{ id: `${id}-agent`, icon: 'working' as const, message: doing }] : []),
+    ...(message ? [{ id: `${id}-agent`, icon: 'agent' as const, message: plainText(message) }] : []),
+    ...(error && error !== 'Cancelled' ? [{ id: `${id}-agent-error`, icon: 'failed' as const, title: 'The repair stopped', detail: error, tone: 'error' as const }] : []),
+  ]
 }
 
 // The command that runs says more than its last line of output.

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { execa } from 'execa'
 import { parse } from 'yaml'
 import { writeBridgeCredentialHelper } from '#server/utils/agent-bridge'
-import { sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
+import { removeFile, sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
 import { checkoutEnv, LOG_DRIVER, LOG_OPTIONS, PACKAGE_CACHE_MOUNT, unescapeDdevCompose, WEB_MEM_LIMIT, WEB_PIDS_LIMIT, webVolumes } from '#server/daemon/ddev'
@@ -114,6 +114,27 @@ export async function runOnCheckout(sessionId: number, command: string[], input?
     ...args,
   ], { input })
   return stdout
+}
+
+// A few MB in git can hold gigabytes of zeros, so what a sandbox committed must not fill the disk of the host.
+export const MAX_COMMITTED_FILE_BYTES = 1024 ** 3
+
+// Out of the commit, never through the checkout's files: the sandbox could put a link to a file of the host there.
+export async function copyCommittedFile(sessionId: number, path: string, to: string): Promise<void> {
+  const copy = execa('docker', [
+    'run', '--rm', '--network', 'none',
+    '--user', `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
+    '--workdir', WEB_PROJECT_DIR,
+    '-v', `${sessionCheckoutDir(sessionId)}:${WEB_PROJECT_DIR}:ro`,
+    '--entrypoint', 'bash',
+    await workspaceImage(),
+    // Cut off here too: the sandbox can change the commit after its size was checked.
+    '-o', 'pipefail', '-c', 'git cat-file blob "HEAD:$1" | head -c "$2"', 'copy', path, String(MAX_COMMITTED_FILE_BYTES),
+  ], { stdout: { file: to } })
+  await copy.catch((e: Error) => {
+    removeFile(to)
+    throw e
+  })
 }
 
 async function createNetwork(sessionId: number, name: string): Promise<void> {

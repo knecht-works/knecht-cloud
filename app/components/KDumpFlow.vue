@@ -154,14 +154,20 @@ defineExpose({
           </template>
         </template>
       </KDumpFile>
-      <div v-else>
-        <UButton
-          label="Choose dump"
-          variant="subtle"
-          color="neutral"
-          @click="input?.click()"
-        />
-      </div>
+      <slot
+        v-else
+        name="empty"
+        :choose="() => input?.click()"
+      >
+        <div>
+          <UButton
+            label="Choose dump"
+            variant="subtle"
+            color="neutral"
+            @click="input?.click()"
+          />
+        </div>
+      </slot>
     </template>
   </div>
 </template>

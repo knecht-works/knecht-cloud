@@ -505,7 +505,7 @@ describe('replaceDbBaseWithSession', () => {
     importGate = new Promise<void>(() => {})
     startDbBaseBuild(project.id)
     const session = makeSession(project, { tier: 'preview', envState: 'stopped' })
-    expect(() => replaceDbBaseWithSession(session.id)).toThrow('The project is importing a dump.')
+    expect(() => replaceDbBaseWithSession(session.id)).toThrow(expect.objectContaining({ statusCode: 409, message: expect.stringContaining('The project is importing a dump.') }))
     dropDbBase(project.id)
   })
 

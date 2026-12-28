@@ -5,9 +5,9 @@ import { setupTimeline } from '~/utils/setup-timeline'
 const at = (seconds: number) => new Date(seconds * 1000)
 const boot = (status: NonNullable<SetupAttempt['boot']>['status'], error: string | null = null) =>
   ({ status, error, logStart: 0, startedAt: at(0), finishedAt: status === 'running' ? null : at(80) })
-const attempt = (id: number, over: Partial<SetupAttempt>): SetupAttempt => ({ id, status: 'success', boot: null, message: null, error: null, ...over })
+const attempt = (id: number, over: Partial<SetupAttempt>): SetupAttempt => ({ id, status: 'success', boot: null, answered: false, message: null, error: null, ...over })
 const setup = (attempts: SetupAttempt[], over: Partial<ProjectSetup> = {}): ProjectSetup => ({
-  sessionId: 1, runId: 1, status: 'working', error: null, attempts, envRequests: [],
+  sessionId: 1, runId: 1, status: 'working', error: null, attempts, envRequests: [], questions: [],
   preview: { hosts: [], online: false, busy: null }, changes: [], pullRequest: null, ...over,
 })
 
@@ -48,6 +48,19 @@ describe('the timeline of a setup', () => {
     const failed = { boot: boot('failed', 'exit 1') }
     expect(setupTimeline(setup([attempt(1, { status: 'running', ...failed })]), '').at(-1)).toMatchObject({ icon: 'working' })
     expect(setupTimeline(setup([attempt(1, { status: 'failed', error: 'No credit left', ...failed })]), '').at(-1)).toMatchObject({ title: 'The repair stopped', detail: 'No credit left' })
+  })
+
+  it('shows a turn that goes on with an answer, and does not count it as a boot', () => {
+    const answered = setup([
+      attempt(1, { boot: boot('failed', 'exit 1'), message: 'The database is empty.' }),
+      attempt(2, { answered: true, message: 'I set up a new site.' }),
+      attempt(3, { boot: boot('success') }),
+    ], { status: 'up' })
+    expect(setupTimeline(answered, '').slice(2)).toMatchObject([
+      { title: 'You answered' },
+      { icon: 'agent', message: 'I set up a new site.' },
+      { title: 'Boot 2 is up' },
+    ])
   })
 
   it('tells a failure before the boot from a cancelled one', () => {

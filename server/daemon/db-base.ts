@@ -4,10 +4,11 @@ import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { createGunzip } from 'node:zlib'
 import { execa } from 'execa'
+import { createError } from 'h3'
 import { stringify } from 'yaml'
 import { openPromise as openZip } from 'yauzl'
 import type { DbBase, DbBuild, DbBuildSource, DbBuildStep, Project } from '#server/db/schema'
-import { projectEnv } from '#shared/utils/env-spec'
+import { projectEnv, type ResolvedEnv } from '#shared/utils/env-spec'
 import { gitProvider } from '#server/git'
 import { advanceProjectDbBuild, getProject, listRunningDbBuilds, setProjectDbState, setProjectDump } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
@@ -85,8 +86,13 @@ async function databaseKey(type: string | null, version: string | null): Promise
   return version ? `${type}:${version}` : null
 }
 
+// While a project is set up, the agent may have given it a database that is not saved yet.
+export function databaseEnv(project: Project): ResolvedEnv {
+  return projectEnv({ ...project, ...project.setup?.found })
+}
+
 async function projectDatabase(project: Project): Promise<string | null> {
-  const env = projectEnv(project)
+  const env = databaseEnv(project)
   if (!env.hasDb.value) return null
   if (env.source === 'generated') return env.database.value
   return databaseKey(project.ddevEnv?.dbType ?? null, project.ddevEnv?.dbVersion ?? null)
@@ -94,7 +100,7 @@ async function projectDatabase(project: Project): Promise<string | null> {
 
 // Without ddev's default, which is never PostgreSQL: an upload is checked where ddev may not have started yet.
 export function projectUsesPostgres(project: Project): boolean {
-  const env = projectEnv(project)
+  const env = databaseEnv(project)
   const type = env.source === 'generated' ? env.database.value : project.ddevEnv?.dbType
   return !!type?.startsWith('postgres')
 }
@@ -276,7 +282,9 @@ export function replaceDbBaseWithSession(sessionId: number, log: (text: string) 
   const project = session && getProject(session.projectId)
   if (!project) throw new Error('Session or project not found')
   const prior = project.dbBuild
-  if (prior?.state === 'running') throw new Error(`${prior.from === 'session' ? 'The database of a session is already being copied' : 'The project is importing a dump'}. Try again once that is done.`)
+  if (prior?.state === 'running') {
+    throw createError({ statusCode: 409, statusMessage: `${prior.from === 'session' ? 'The database of a session is already being copied' : 'The project is importing a dump'}. Try again once that is done.` })
+  }
   const builder = newBuilder(project.id)
   const source: DbBuildSource = { from: 'session', sessionId }
   setProjectDbState(project.id, { dbBuild: { ...source, state: 'running', builder, step: 'copying' } })

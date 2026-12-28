@@ -7,6 +7,8 @@ export interface EnvVar {
 export interface EnvRequest {
   key: string
   reason: string
+  // A value the agent made up. It counts only once the user saves it.
+  suggested?: string
 }
 
 export const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/

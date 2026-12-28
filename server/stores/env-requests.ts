@@ -1,17 +1,29 @@
 import { createError } from 'h3'
 import { db } from '#server/db'
-import type { StoredEnvRequest } from '#server/db/schema'
+import type { Project, StoredEnvRequest } from '#server/db/schema'
 import { continueFollowup, getFollowup, queuedAgentFollowup, setQueuedPreviewAction } from '#server/stores/followups'
-import { requireProject, updateProjectConfig } from '#server/stores/projects'
+import { hasUnheardAnswer, requireProject, setupQuestions, updateProjectConfig } from '#server/stores/projects'
 import { getRun } from '#server/stores/runs'
 import { getSessionRow, requireSession, updateSession } from '#server/stores/sessions'
+import { decrypt, encrypt } from '#server/utils/crypto'
 import { ENV_VARS_UNREADABLE, mergeEnvVars, type EnvRequest, type EnvVar } from '#shared/utils/env'
 
 export function openEnvRequests(sessionId: number): EnvRequest[] {
-  return requireSession(sessionId).envRequests.map(({ key, reason }) => ({ key, reason }))
+  return requireSession(sessionId).envRequests.map(({ key, reason, suggested }) => ({ key, reason, suggested: suggested && readable(suggested) }))
 }
 
-export function requestEnvValue(sessionId: number, request: StoredEnvRequest): void {
+// Stored under another NUXT_SESSION_PASSWORD: the user still sees the request, with an empty field.
+function readable(suggested: string): string | undefined {
+  try {
+    return decrypt(suggested)
+  }
+  catch {
+    return undefined
+  }
+}
+
+export function requestEnvValue(sessionId: number, { suggested, ...asking }: StoredEnvRequest): void {
+  const request = { ...asking, ...(suggested && { suggested: encrypt(suggested) }) }
   const { envRequests } = requireSession(sessionId)
   const asked = envRequests.some(r => r.key === request.key)
   updateSession(sessionId, { envRequests: asked ? envRequests.map(r => r.key === request.key ? request : r) : [...envRequests, request] })
@@ -38,27 +50,32 @@ export function answerEnvRequests(sessionId: number, values: EnvVar[], answeredB
     updateProjectConfig(projectId, { envVars: mergeEnvVars(envVars, values) })
     const open = envRequests.filter(r => !answered.includes(r))
     updateSession(sessionId, { envRequests: open })
-    if (!open.length) continueWithValues(sessionId, answered.at(-1)!, answeredBy)
+    const project = requireProject(projectId)
+    const last = answered.at(-1)!
+    if (!open.length && !setupQuestions(project, sessionId).open.length) {
+      continueWithValues(project, sessionId, last, answeredBy, hasUnheardAnswer(project, sessionId, last.followupId) ? null : 'env')
+    }
   })
 }
 
-function continueWithValues(sessionId: number, { runId, followupId }: StoredEnvRequest, answeredBy: string): void {
+function continueWithValues(project: Project, sessionId: number, { runId, followupId }: StoredEnvRequest, answeredBy: string, previewAction: 'env' | null): void {
   const queued = queuedAgentFollowup({ sessionId })
   if (queued) {
-    // A rebuild boots from scratch and takes the new values anyway.
-    if (queued.previewAction !== 'rebuild') setQueuedPreviewAction(queued.id, 'env')
+    // A rebuild boots from scratch and takes the new values anyway. In a turn without a boot, the agent starts one itself.
+    if (queued.previewAction && queued.previewAction !== 'rebuild') setQueuedPreviewAction(queued.id, 'env')
     return
   }
   const asking = followupId === null ? undefined : getFollowup(followupId)
   continueFollowup({
     sessionId,
     runId,
-    prompt: '',
+    // In a setup, a prompt says that the turn works on a task of the user, which goes on after the boot.
+    prompt: project.setup?.sessionId === sessionId ? asking?.prompt ?? '' : '',
     model: asking?.model,
     requestedBy: asking?.requestedBy ?? answeredBy,
     objectId: asking ? asking.objectId : getRun(runId)?.objectId,
     replyTo: asking?.replyTo,
     origin: 'agent',
-    previewAction: 'env',
+    previewAction,
   })
 }

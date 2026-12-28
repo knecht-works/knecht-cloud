@@ -45,7 +45,7 @@ and continues in a new turn, with the end of its log if it failed. Never start
 a server or a database yourself.
 
 When something needs an env variable whose value only the user has, such as
-an API key, run `knecht-env request <KEY> "<why>"` and end your turn: Knecht
+an API key, run `knecht-ask env <KEY> "<why>"` and end your turn: Knecht
 shows the user a field, then boots the preview with the value and continues in
 a new turn. Never ask for the value in the chat, invent one or print it.
 

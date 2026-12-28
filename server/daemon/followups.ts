@@ -13,7 +13,7 @@ import { dropEnvRequests } from '#server/stores/env-requests'
 import { transcriptSink } from '#server/utils/agent-items'
 import { notice } from '#server/daemon/agent'
 import { currentBranch } from '#server/daemon/git'
-import { hasUnpublishedFixes, isSetupSession, publishFixesMessage, rememberAgentSettings, resetCheckout, setupFailedMessage } from '#server/daemon/setup-boot'
+import { bootProblem, hasUnpublishedFixes, isSetupSession, publishFixesMessage, rememberAgentSettings, resetCheckout, setupMessage } from '#server/daemon/setup-boot'
 import { startPageProblem } from '#server/daemon/page-check'
 import { sessionPreviewUrl } from '#server/utils/preview-target'
 import { aiConnection } from '#server/utils/ai-connection'
@@ -23,11 +23,11 @@ import { COMPACT_COMMAND, PREVIEW_ACTIONS, type PreviewAction } from '#shared/ut
 import { sessionAgentCatalog } from '#server/utils/agent-catalog'
 import { matchCommand, referencedSkills, skillHint } from '#shared/utils/agent-config'
 import { followupAttachmentsDir, SANDBOX_ATTACHMENTS_DIR, removeAttachments, sandboxAttachmentPath } from '#server/utils/attachments'
-import { getProject } from '#server/stores/projects'
+import { getProject, requireProject } from '#server/stores/projects'
 import { getSessionRow, isBaseBranch, requireSession, touchSessionPreview, updateSession } from '#server/stores/sessions'
 import { appendRunLog, getRun, latestWorkflowRun, readRunLog, runLogBytes, updateRun } from '#server/stores/runs'
 import { createRunStep, lastSuccessfulSessionStep, updateRunStep } from '#server/stores/run-steps'
-import { answersThread, cancelActiveFollowups, claimQueuedFollowup, deleteQueuedFollowup, failInterruptedFollowups, finishRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
+import { answersThread, cancelActiveFollowups, claimQueuedFollowup, clearPreviewAction, deleteQueuedFollowup, failInterruptedFollowups, finishRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
 
 const controllers = new Map<number, AbortController>()
 
@@ -99,9 +99,10 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
   }
   // An agent turn runs the preview action its previous turn asked for and boots nowhere else: a
   // failure reaches the agent, and no other boot runs the config the agent is fixing.
-  const action = followup.origin === 'agent' ? followup.previewAction ?? 'start' : null
+  let answered = followup.origin === 'agent' && !followup.previewAction && isSetupSession(project, session.id)
+  let action = followup.origin === 'agent' && !answered ? followup.previewAction ?? 'start' : null
   // Only the restore notices: a reboot's ddev output would flood the transcript.
-  if (!action || session.envState === 'archived') await reviveEnv(session.id, session.envState === 'archived' ? log : undefined, { signal })
+  if ((!action && !answered) || session.envState === 'archived') await reviveEnv(session.id, session.envState === 'archived' ? log : undefined, { signal })
 
   const rt: ActionRuntime = {
     runId: run.id,
@@ -115,7 +116,7 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
   }
   // A preview the action left stopped would only fail the same way again, so the agent works on the cause in a workspace.
   let inWorkspace = false
-  if (action) {
+  if (action || answered) {
     rt.sandbox = {
       ...rt.sandbox,
       ensureUp: () => inWorkspace ? reviveWithoutPreview(session.id).then(() => {}) : reviveEnv(session.id, undefined, { bootLostPreview: false }),
@@ -124,19 +125,27 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
 
   if (followup.prompt === COMPACT_COMMAND) return compactAgentSession(rt, sink, followup.model)
   if (followup.attachments.length) await stageAttachments(rt, followup)
-  const setup = !!action && isSetupSession(project, session.id)
+  const setup = answered || (!!action && isSetupSession(project, session.id))
   if (setup && session.envState === 'down') throw new Error('The session has no checkout')
+  const refused = setup && action ? await bootProblem(project, session.id, { onTask: !!followup.prompt }) : null
+  if (refused) {
+    if (!aiConnection(project.id).aiKeyEnc) throw new Error(refused)
+    clearPreviewAction(followup.id)
+    action = null
+    answered = true
+  }
   const fixed = setup && await hasUnpublishedFixes(session.id)
   const result = action ? await runPreviewAction(rt, sink, followup, action, setup) : null
-  if (setup) await rememberAgentSettings(session)
+  if (setup) await rememberAgentSettings(session, { tested: !!result?.ok })
   // In a setup only a turn the user asked for has a prompt: its task goes on after the boot.
   if (setup && ((result?.ok && !fixed && !followup.prompt) || !aiConnection(project.id).aiKeyEnc)) return ''
-  inWorkspace = result?.ok === false && getSessionRow(session.id)?.envState === 'stopped'
+  inWorkspace = (answered || result?.ok === false) && getSessionRow(session.id)?.envState === 'stopped'
   const message = (hint: string): string | Promise<string> => {
+    if (answered) return setupMessage(requireProject(project.id), session, { answered: true, refused, task: followup.prompt }, inWorkspace)
     if (!action || !result) return followupMessage(followup, session, hint)
     if (!setup) return continueMessage(followup, session, action, result, inWorkspace)
     if (result.ok && followup.prompt) return `${continueMessage(followup, session, action, result, inWorkspace)}${fixed ? UNPUBLISHED_FIXES : ''}`
-    return result.ok ? publishFixesMessage() : setupFailedMessage(project, session, result.failure, inWorkspace)
+    return result.ok ? publishFixesMessage() : setupMessage(requireProject(project.id), session, { failure: result.failure }, inWorkspace)
   }
   try {
     const catalog = sessionAgentCatalog(session.id)
@@ -247,7 +256,7 @@ function continueMessage(followup: Followup, session: Session, action: PreviewAc
   const thread = taskBriefing(session.id, followup.objectId, followup.requestedBy, !followup.replyTo)
   const { verb, past } = PREVIEW_ACTIONS[action]
   const [done, failed] = action === 'env'
-    ? [`The user filled in the values you asked for with knecht-env: they are env variables of the project now, and Knecht ${past} the preview with them.`, `The user filled in the values you asked for with knecht-env, but the preview did not ${verb} with them`]
+    ? [`The user filled in the values you asked for with knecht-ask: they are env variables of the project now, and Knecht ${past} the preview with them.`, `The user filled in the values you asked for with knecht-ask, but the preview did not ${verb} with them`]
     : [`Knecht ${past} the preview you asked for with knecht-preview.`, `The preview you asked for with \`knecht-preview ${action}\` did not ${verb}`]
   const outcome = result.ok
     ? `${done} ${result.pageProblem ? `But the site does not work: ${result.pageProblem} Unless that is what you are working on, find the cause first. ` : ''}Continue the task you were working on.`

@@ -21,6 +21,7 @@ export const followupColumns = {
   attachments: schema.followups.attachments,
   requestedBy: schema.followups.requestedBy,
   origin: schema.followups.origin,
+  previewAction: schema.followups.previewAction,
   via: sql<IntegrationId | null>`(select ${schema.sessionObjects.integration} from ${schema.sessionObjects} where ${schema.sessionObjects.id} = ${schema.followups.objectId} and ${schema.followups.origin} = 'mention')`,
   freshContext: schema.followups.freshContext,
   status: schema.followups.status,
@@ -105,6 +106,11 @@ export function createFollowup(values: NewFollowup): Followup {
 
 export function setQueuedPreviewAction(id: number, previewAction: PreviewAction): void {
   db.update(schema.followups).set({ previewAction }).where(and(eq(schema.followups.id, id), eq(schema.followups.status, 'queued'))).run()
+}
+
+export function clearPreviewAction(id: number): void {
+  db.update(schema.followups).set({ previewAction: null }).where(eq(schema.followups.id, id)).run()
+  followupsChanged([id])
 }
 
 // Continues a turn that has ended, so a mention's run is in work again.

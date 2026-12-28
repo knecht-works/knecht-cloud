@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import type * as Workspace from '#server/daemon/workspace'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import { registerFake } from './registry'
 
-type Pure = 'WORKSPACE_LABEL' | 'workspaceContainerName' | 'readWebEnvironment'
+type Pure = 'WORKSPACE_LABEL' | 'workspaceContainerName' | 'readWebEnvironment' | 'MAX_COMMITTED_FILE_BYTES'
 
 export type WorkspaceEvent
   = | { op: 'up' | 'remove', sessionId: number }
@@ -42,6 +43,9 @@ const fakes = {
   runOnCheckout: (sessionId: number, command: string[], input?: string) => effect({ op: 'run', sessionId, command: command.join(' ') }, () => {
     return execFileSync(command[0]!, command.slice(1), { cwd: sessionCheckoutDir(sessionId), input, encoding: 'utf8' })
   }),
+  copyCommittedFile: async (sessionId: number, path: string, to: string) => {
+    writeFileSync(to, execFileSync('git', ['cat-file', 'blob', `HEAD:${path}`], { cwd: sessionCheckoutDir(sessionId) }))
+  },
 } satisfies Omit<typeof Workspace, Pure>
 
 export async function module(importOriginal: () => Promise<typeof Workspace>): Promise<typeof Workspace> {

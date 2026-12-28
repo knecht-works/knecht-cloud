@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Ask the user for something only they have or may decide. The dashboard shows it
+# in a card, and the Knecht host continues the session in a new turn once
+# everything is answered (server/routes/agent-bridge.post.ts).
+# See sandbox/opencode/AGENTS.md.
+set -euo pipefail
+
+LIB=/usr/local/lib/knecht-bridge-lib
+[ -f "$LIB" ] || { echo "knecht-ask is not available: bridge lib not mounted" >&2; exit 1; }
+. "$LIB"
+
+usage() {
+  cat >&2 <<'EOF2'
+usage: knecht-ask env [--suggest <value>] <KEY> "<why it is needed>"
+       knecht-ask withdraw <KEY>
+       knecht-ask question [--option "<answer>"]... "<question>"
+       knecht-ask dump [--option "<other answer>"]... "<what is missing without it>"
+       knecht-ask database [--file <path in the repository>] "<what it holds>"
+  env       the value of an env variable. It goes to the project, you never see it. <KEY> is only its name.
+            --suggest fills the field with a value you made. It counts only once the user saves it.
+  withdraw  takes back a value you asked for by mistake.
+  question  anything else, while the project is set up. The user picks an option or writes an answer of their own.
+  dump      a database dump, while the project is set up. An option is what the user can choose instead.
+  database  proposes the database of this running environment, or a committed dump with --file, as the one every
+            new session starts with, while the project is set up. Knecht saves it once the user accepts.
+The user reads it in a small card: a reason has at most 80 characters, a question 100, an option 20.
+Asking the same again replaces it. Every call shows up for the user right away, so never call it to try it out.
+EOF2
+  exit 2
+}
+
+kind="${1:-}"
+[ $# -eq 0 ] || shift
+suggested=""
+file=""
+options=()
+while [ $# -gt 0 ]; do
+  case "$kind $1" in
+    'env --suggest') [ $# -ge 2 ] || usage; suggested="$2"; shift 2 ;;
+    'question --option' | 'dump --option') [ $# -ge 2 ] || usage; options+=("$2"); shift 2 ;;
+    'database --file') [ $# -ge 2 ] || usage; file="$2"; shift 2 ;;
+    *) break ;;
+  esac
+done
+
+case "$kind" in
+  env)
+    [ $# -ge 2 ] || usage
+    key="$1"
+    shift
+    require_bridge knecht-ask
+    bridge_post "{\"op\":\"env\",\"key\":$(json_escape "$key"),\"reason\":$(json_escape "$*")${suggested:+,\"suggested\":$(json_escape "$suggested")}}"
+    ;;
+  withdraw)
+    [ $# -eq 1 ] || usage
+    require_bridge knecht-ask
+    bridge_post "{\"op\":\"withdraw\",\"key\":$(json_escape "$1")}"
+    ;;
+  question | dump)
+    [ $# -ge 1 ] || usage
+    dump=false
+    [ "$kind" = question ] || dump=true
+    require_bridge knecht-ask
+    bridge_post "{\"op\":\"question\",\"text\":$(json_escape "$*"),\"options\":$(json_list ${options[@]+"${options[@]}"}),\"dump\":$dump}"
+    ;;
+  database)
+    [ $# -ge 1 ] || usage
+    require_bridge knecht-ask
+    bridge_post "{\"op\":\"database\",\"text\":$(json_escape "$*")${file:+,\"file\":$(json_escape "$file")}}"
+    ;;
+  *) usage ;;
+esac

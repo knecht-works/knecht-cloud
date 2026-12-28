@@ -489,6 +489,12 @@ function expandEnvRefs(value: string, known: Map<string, string>): string {
     known.get(braced ?? bare!) ?? match)
 }
 
+// Every session has its own addresses, so a value that is saved for all of them refers to them by name.
+export function referToSessionUrls(value: string, sessionId: number, env: ResolvedEnv): string {
+  const { KNECHT_INTERNAL_URL: _, ...urls } = sessionEnv(sessionId, env.hosts.value, devServerFor(env)?.port ?? null)
+  return Object.entries(urls).reduce((text, [key, url]) => text.replaceAll(url, () => `\${${key}}`), value)
+}
+
 export function readDdevConfig(checkoutDir: string): DdevConfigFile | null {
   const text = checkoutReader(checkoutDir)('.ddev/config.yaml')
   return text === null ? null : parseDdevConfig(text)

@@ -3,7 +3,8 @@ import { blob, customType, index, integer, primaryKey, real, sqliteTable, text, 
 import { ENV_STATES, ENV_TRANSITIONS, SESSION_TIERS } from '../../shared/utils/session'
 import type { RunDiagnosis } from '../../shared/utils/run'
 import type { EnvRequest, EnvVar } from '../../shared/utils/env'
-import { DDEV_DATABASES, PACKAGE_MANAGERS, type DetectedEnv, type RepoConfig } from '../../shared/utils/env-spec'
+import type { ProjectSetupState } from '../../shared/utils/setup'
+import { DDEV_DATABASES, PACKAGE_MANAGERS, type DetectedEnv } from '../../shared/utils/env-spec'
 import { INTEGRATION_IDS, OBJECT_KINDS, REPO_PROVIDERS, TRACKER_IDS, TRIGGER_SOURCES } from '../../shared/utils/integrations'
 import type { Step } from '../../shared/utils/workflow'
 import { PREVIEW_ACCESS } from '../../shared/utils/preview-access'
@@ -112,9 +113,8 @@ export const projects = sqliteTable('projects', {
   starterWorkflowId: integer('starter_workflow_id')
     .references(() => workflows.id, { onDelete: 'set null' }),
 
-  // Set until the setup is saved; its session once the first test boot started, and what the agent set there:
-  // its checkout is gone once the session is archived.
-  setup: text('setup', { mode: 'json' }).$type<{ sessionId: number | null, found?: RepoConfig }>(),
+  // Set until the setup is saved. It keeps what the agent found, because the session's checkout is gone once it is archived.
+  setup: text('setup', { mode: 'json' }).$type<ProjectSetupState>(),
 
   createdAt: integer('created_at', { mode: 'timestamp' })
     .notNull()

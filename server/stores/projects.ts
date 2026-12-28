@@ -3,6 +3,7 @@ import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
 import type { DbBuild, NewProject, Project } from '#server/db/schema'
 import { liveTopics } from '#shared/utils/live-topics'
+import type { ProjectSetupState } from '#shared/utils/setup'
 import type { RepoProvider } from '#shared/utils/integrations'
 import { emitTopics } from '#server/utils/live'
 import { deleteAgentItems } from '#server/stores/agent-items'
@@ -60,6 +61,21 @@ export function updateProjectConfig(id: number, patch: Partial<NewProject>): Pro
     .get()
   projectChanged(id)
   return project
+}
+
+export function updateProjectSetup(id: number, patch: Partial<ProjectSetupState>): void {
+  const { setup } = requireProject(id)
+  if (setup) updateProjectConfig(id, { setup: { ...setup, ...patch } })
+}
+
+export function setupQuestions({ setup }: Pick<Project, 'setup'>, sessionId: number) {
+  const questions = setup?.sessionId === sessionId ? setup.questions ?? [] : []
+  return { open: questions.filter(q => q.answer === undefined), answered: questions.filter(q => q.answer !== undefined) }
+}
+
+// What the user said in this round is up to the agent. A saved database or value only needs the next boot.
+export function hasUnheardAnswer(project: Pick<Project, 'setup'>, sessionId: number, round: number | null): boolean {
+  return setupQuestions(project, sessionId).answered.some(q => q.askedIn === round && !q.databaseSaved)
 }
 
 export function setProjectDump(id: number, dbDumpPath: string | null): Project | undefined {

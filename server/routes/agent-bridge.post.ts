@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import type { H3Event } from 'h3'
 import { z } from 'zod'
 import type { Session } from '#server/db/schema'
+import { checkoutEnv, referToSessionUrls } from '#server/daemon/ddev'
 import { currentBranch, pushBranch } from '#server/daemon/git'
-import { isSetupSession, uncommittedChanges } from '#server/daemon/setup-boot'
+import { bootProblem, configProblem, isSetupSession } from '#server/daemon/setup-boot'
 import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { getIntegration, type Integration } from '#server/integrations'
 import { addressee, applyLabels, moveToStatus } from '#server/integrations/capabilities'
@@ -15,13 +16,14 @@ import { attachPullRequest, describeObject, primaryObject, recordAgentReply, ses
 import { ticketFetched } from '#server/utils/object-freshness'
 import { writeObjectSnapshot } from '#server/utils/object-snapshot'
 import { sessionCheckoutDir } from '#server/utils/storage'
-import { getProject } from '#server/stores/projects'
+import { getProject, setupQuestions } from '#server/stores/projects'
 import { getWorkflowRow } from '#server/stores/workflows'
 import { getSessionRow, isBaseBranch, sessionBase, updateSession } from '#server/stores/sessions'
 import { createFollowup, getExecutingRun, getRunningFollowup, queuedAgentFollowup } from '#server/stores/followups'
 import { latestSessionRun, getRunningWorkflowRun, updateRun, appendRunLog } from '#server/stores/runs'
 import { logLinesSchema, readSessionLogs } from '#server/utils/session-logs'
-import { requestEnvValue } from '#server/stores/env-requests'
+import { dropEnvRequests, openEnvRequests, requestEnvValue } from '#server/stores/env-requests'
+import { askQuestion, proposeDatabase } from '#server/utils/project-setup'
 import { ENV_KEY_PATTERN } from '#shared/utils/env'
 import { PREVIEW_ACTIONS } from '#shared/utils/followup'
 import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody } from 'h3'
@@ -51,8 +53,14 @@ import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody }
 //     restarts or rebuilds the session's preview and then continues the
 //     agent's work. Each replaces the container the agent runs in, so it
 //     cannot happen mid-turn.
-//   - `env` (knecht-env): asks the user for the value of an env variable. The
+//   - `env` (knecht-ask): asks the user for the value of an env variable. The
 //     dashboard shows a field for it; the value goes to the project, never here.
+//   - `withdraw` (knecht-ask): takes such a request back.
+//   - `question` (knecht-ask): asks the user anything else, such as a dump or
+//     their consent. Only for the session that sets up its project, any other
+//     has a chat for that.
+//   - `database` (knecht-ask): proposes a dump of the repo or the session's database
+//     as the one of the project. Nothing is saved before the user accepts it.
 // Outside /api on purpose: the session gate (server/middleware/auth.ts) skips
 // non-API paths, and this route authenticates with its own per-session token
 // (server/utils/agent-bridge.ts) instead. The x-knecht-run-id header carries
@@ -73,7 +81,20 @@ const bodySchema = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('env'),
     key: z.string().regex(ENV_KEY_PATTERN, 'the key is only the name of an env variable, such as STRIPE_KEY, never its value'),
-    reason: z.string().trim().min(1, 'say in one sentence why the value is needed').max(500, 'keep the reason under 500 characters'),
+    reason: z.string().trim().min(1, 'say in a few words what it is for').max(80, 'the user reads this next to a field: say what it is for in at most 80 characters'),
+    suggested: z.string().regex(/^[^\r\n\0]+$/, 'the value has to be on one line').optional(),
+  }),
+  z.object({ op: z.literal('withdraw'), key: z.string().min(1) }),
+  z.object({
+    op: z.literal('question'),
+    text: z.string().trim().min(1, 'ask something').max(100, 'the user reads this in a small card: ask in at most 100 characters, without file names or commands they do not have to know'),
+    options: z.array(z.string().trim().min(1, 'an option needs a text').max(20, 'an option is the label of a button: at most 20 characters')).max(5, 'offer at most 5 options').default([]),
+    dump: z.boolean().default(false),
+  }),
+  z.object({
+    op: z.literal('database'),
+    text: z.string().trim().min(1, 'say in a few words what it holds').max(100, 'the user reads this in a small card: say what it holds in at most 100 characters'),
+    file: z.string().min(1).optional(),
   }),
 ])
 
@@ -176,6 +197,7 @@ export default defineEventHandler(async (event) => {
       }
       case 'preview': {
         const setup = isSetupSession(project, sessionId)
+        if (setup && body.action === 'restart') throw new BridgeError('every boot of a setup starts with a fresh database, so a restart would lose what is in this one. Propose it first with `knecht-ask database "<what it holds>"`: Knecht boots with it once the user saved it. If nothing in it matters, run `knecht-preview start`')
         if (!setup && body.action === 'start' && session.tier === 'preview' && session.envState === 'up') return reply(event, 200, 'the preview is already running: `ddev describe` shows it. `knecht-preview restart` or `knecht-preview rebuild` boots it again')
         if (!setup && body.action !== 'start' && session.tier !== 'preview') throw new BridgeError('this session has no preview yet: `knecht-preview start` boots it')
         const followup = getRunningFollowup(sessionId)
@@ -183,11 +205,10 @@ export default defineEventHandler(async (event) => {
         const noun = PREVIEW_ACTIONS[body.action].verb
         const queued = queuedAgentFollowup({ sessionId })
         if (queued) throw new BridgeError(`\`knecht-preview ${queued.previewAction ?? 'start'}\` is already queued: finish your turn now`)
+        if (setupQuestions(project, sessionId).open.length) throw new BridgeError('the user has not answered your question yet: finish your turn now, Knecht continues this session once they did')
         const ownTurn = setup && followup.origin === 'agent'
-        if (setup && !ownTurn) {
-          const changes = await uncommittedChanges(sessionId)
-          if (changes) throw new BridgeError(`this session sets up the project, so a boot starts from your last commit and would lose these changes:\n${changes}\nCommit what you need on a work branch, discard the rest, and run this again`)
-        }
+        const problem = setup ? configProblem(sessionId) ?? await bootProblem(project, sessionId, { onTask: !ownTurn || !!followup.prompt }) : null
+        if (problem) throw new BridgeError(problem)
         createFollowup({
           sessionId,
           runId: followup.runId,
@@ -205,9 +226,30 @@ export default defineEventHandler(async (event) => {
       case 'env': {
         const working = getExecutingRun(sessionId)
         if (!working) throw new BridgeError('nothing is running in this session, so nobody would use the value')
-        requestEnvValue(sessionId, { key: body.key, reason: body.reason, runId: working.id, followupId: getRunningFollowup(sessionId)?.id ?? null })
+        const suggested = body.suggested && referToSessionUrls(body.suggested, sessionId, checkoutEnv(sessionCheckoutDir(sessionId), project))
+        requestEnvValue(sessionId, { key: body.key, reason: body.reason, suggested, runId: working.id, followupId: getRunningFollowup(sessionId)?.id ?? null })
         log(`\nagent-env: asked for ${body.key}\n`)
-        return reply(event, 200, `asked the user for ${body.key}. They fill it in in the Knecht dashboard; you never see it here. Ask for anything else that is missing, then finish your turn with a short note on what you wait for, without knecht-preview: once every value is there, Knecht boots the preview with them and continues this session in a new turn`)
+        return reply(event, 200, `asked the user for ${body.key}. They fill it in in the Knecht dashboard; you never see it here. Ask for anything else that is missing, then finish your turn with a short note on what you wait for, without knecht-preview: once every value is there, Knecht boots the preview with them and continues this session in a new turn. Asked by mistake? \`knecht-ask withdraw ${body.key}\` takes it back`)
+      }
+      case 'withdraw': {
+        if (!openEnvRequests(sessionId).some(r => r.key === body.key)) throw new BridgeError(`the user is not asked for ${body.key}`)
+        dropEnvRequests(sessionId, r => r.key === body.key)
+        log(`\nagent-env: no longer asks for ${body.key}\n`)
+        return reply(event, 200, `the user no longer sees a field for ${body.key}`)
+      }
+      case 'question': {
+        if (!isSetupSession(project, sessionId)) throw new BridgeError('this only works while the project is set up: ask in your reply instead')
+        if (body.dump && project.dbDumpPath) throw new BridgeError('the user has uploaded a dump already, and every boot imports it')
+        askQuestion(project, { text: body.text, options: body.options, dump: body.dump, database: null })
+        log('\nagent-ask: asked the user a question\n')
+        return reply(event, 200, 'asked the user in the Knecht dashboard. Ask for anything else that is missing, then finish your turn without knecht-preview and without repeating the question: once everything is answered, Knecht continues this session in a new turn with the answers')
+      }
+      case 'database': {
+        if (!isSetupSession(project, sessionId)) throw new BridgeError('this only works while the project is set up')
+        const problem = await proposeDatabase(session, body.text, body.file)
+        if (problem) throw new BridgeError(problem)
+        log('\nagent-ask: proposed a database for the project\n')
+        return reply(event, 200, 'proposed it to the user in the Knecht dashboard. Ask for anything else that is missing, then finish your turn without knecht-preview: once they accept, Knecht saves the database and boots with it')
       }
       case 'open-pr': {
         await requireWorkingLinks(session, body.body ?? '')

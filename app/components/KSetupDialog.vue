@@ -181,6 +181,14 @@ const test = () => attempt('Failed to start the preview. Try again.', async () =
   step.value = 'preview'
 })
 
+// The form still holds the settings from before the agent's changes.
+const testAgain = () => attempt('Failed to start the preview. Try again.', async () => {
+  const id = project.value!.id
+  await loadProject(id)
+  takeOver()
+  setup.value = await $fetch<ProjectSetup>(`/api/projects/${id}/setup/test`, { method: 'POST', body: settings() })
+})
+
 async function loadProject(id: number) {
   const [loadedProject, loadedSetup] = await Promise.all([
     $fetch<Project>(`/api/projects/${id}`),
@@ -287,13 +295,13 @@ const title = computed(() => project.value && step.value !== 'input' ? `Setting 
           />
           <button
             type="button"
-            class="flex items-center gap-2 rounded-sm text-xs font-medium transition-colors enabled:cursor-pointer enabled:hover:text-highlighted"
+            class="flex items-center gap-2 rounded-sm text-sm font-medium transition-colors enabled:cursor-pointer enabled:hover:text-highlighted"
             :class="s.key === step ? 'text-default' : 'text-muted'"
             :disabled="s.key === step || busy || !reachable(s.key)"
             @click="goTo(s.key)"
           >
             <span
-              class="grid size-6 flex-none place-items-center rounded-full border tabular-nums"
+              class="grid size-6 flex-none place-items-center rounded-full border text-xs tabular-nums"
               :class="i < stepIndex
                 ? 'border-transparent bg-(--primary-bg) text-primary'
                 : i === stepIndex ? 'border-default bg-elevated text-highlighted' : 'border-muted'"
@@ -368,8 +376,11 @@ const title = computed(() => project.value && step.value !== 'input' ? `Setting 
             />
             <KSetupPreview
               v-if="step === 'preview' && setup"
+              v-model:project="project"
               :setup="setup"
+              :busy="busy"
               @changed="refresh"
+              @boot="testAgain"
             />
           </template>
         </div>

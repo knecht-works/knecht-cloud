@@ -42,7 +42,7 @@ const POSTS: Record<string, { args: string[], json: Record<string, unknown> }> =
   'knecht-object': { args: [AWKWARD], json: { op: 'context', key: AWKWARD } },
   'knecht-preview': { args: ['start', AWKWARD], json: { op: 'preview', action: 'start', task: AWKWARD } },
   'knecht-logs': { args: ['--service', AWKWARD, '--lines', '08'], json: { op: 'logs', source: AWKWARD, lines: 8 } },
-  'knecht-env': { args: ['request', 'STRIPE_KEY', AWKWARD], json: { op: 'env', key: 'STRIPE_KEY', reason: AWKWARD } },
+  'knecht-ask': { args: ['env', 'STRIPE_KEY', AWKWARD], json: { op: 'env', key: 'STRIPE_KEY', reason: AWKWARD } },
 }
 
 describe('bridge CLIs', () => {
@@ -51,7 +51,12 @@ describe('bridge CLIs', () => {
   it.each([
     ['knecht-preview', ['check the footer']],
     ['knecht-logs', ['web', '-n', '-300']],
-    ['knecht-env', ['request', 'STRIPE_KEY']],
+    ['knecht-ask', []],
+    ['knecht-ask', ['which language?']],
+    ['knecht-ask', ['env', 'STRIPE_KEY']],
+    ['knecht-ask', ['env', '--suggest', 'value', 'APP_KEY']],
+    ['knecht-ask', ['question', '--option', 'German']],
+    ['knecht-ask', ['withdraw']],
     ['knecht-label', ['add']],
     ['knecht-reply', []],
     ['knecht-status', []],
@@ -90,7 +95,20 @@ describe('bridge CLIs', () => {
     })
   })
 
-  it.each(['knecht-git', 'knecht-preview', 'knecht-logs', 'knecht-env'])('%s works in a session without a ticket', async (name) => {
+  it.each([
+    ['a value', ['env', '--suggest', AWKWARD, 'APP_KEY', AWKWARD], { op: 'env', key: 'APP_KEY', reason: AWKWARD, suggested: AWKWARD }],
+    ['a question', ['question', AWKWARD], { op: 'question', text: AWKWARD, options: [], dump: false }],
+    ['a choice', ['question', '--option', AWKWARD, '--option', 'No', AWKWARD], { op: 'question', text: AWKWARD, options: [AWKWARD, 'No'], dump: false }],
+    ['a dump', ['dump', '--option', 'Create dump', AWKWARD], { op: 'question', text: AWKWARD, options: ['Create dump'], dump: true }],
+    ['the database of the session', ['database', AWKWARD], { op: 'database', text: AWKWARD }],
+    ['a dump of the repo', ['database', '--file', AWKWARD, AWKWARD], { op: 'database', text: AWKWARD, file: AWKWARD }],
+    ['nothing any more', ['withdraw', 'APP_KEY'], { op: 'withdraw', key: 'APP_KEY' }],
+  ])('asks for %s', async (_what, args, json) => {
+    const { received } = await post('knecht-ask', args)
+    expect(received.map(r => r.json)).toEqual([json])
+  })
+
+  it.each(['knecht-git', 'knecht-preview', 'knecht-logs', 'knecht-ask'])('%s works in a session without a ticket', async (name) => {
     const { received } = await post(name, POSTS[name]!.args, { env: { KNECHT_OBJECT: '' } })
     expect(received).toHaveLength(1)
   })

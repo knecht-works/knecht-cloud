@@ -313,9 +313,14 @@ for (const fixture of selected) {
       runId = setup.runId
       sessionId = setup.sessionId
       const deadline = Date.now() + deadlineMs
-      while (setup.status === 'working' && Date.now() < deadline) {
+      // The first boot decides: with an AI key the agent would go on with a failed one.
+      while (setup.status === 'working' && setup.attempts[0]?.boot?.status !== 'failed' && Date.now() < deadline) {
         await new Promise(r => setTimeout(r, 5000))
         setup = await expectJson<ProjectSetup>(await client.fetch(`/api/projects/${projectId}/setup`))
+      }
+      if (fixture.serves === 'nothing') {
+        expect(setup.attempts[0]?.boot).toMatchObject({ status: 'failed', error: expect.stringContaining('no page to show') })
+        return await expectJson<RunRow>(await client.fetch(`/api/runs/${setup.runId}`))
       }
       if (setup.status !== 'up') {
         throw new Error(`The setup is '${setup.status}': ${JSON.stringify(setup.attempts)}. Log:\n${(await readLog(client, setup.runId)).slice(-4000)}`)
@@ -455,6 +460,10 @@ for (const fixture of selected) {
     it('keeps the tested setup in the project', async (context) => {
       if (!ownProject) return context.skip('the existing project is set up already')
       const save = await client.fetch(`/api/projects/${projectId}/setup/save`, { method: 'POST' })
+      if (fixture.serves === 'nothing') {
+        expect(save.status, await save.text()).toBe(409)
+        return
+      }
       expect(save.ok, await save.text()).toBe(true)
       const project = await expectJson<Record<string, unknown>>(await client.fetch(`/api/projects/${projectId}`))
       expect(project).toMatchObject({ ...settings, setup: null })
