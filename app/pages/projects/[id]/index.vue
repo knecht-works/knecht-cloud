@@ -2,14 +2,14 @@
 import { liveTopics } from '#shared/utils/live-topics'
 import { previewHostname } from '#shared/utils/preview-host'
 import { formatDatabase, projectEnv } from '#shared/utils/env-spec'
-import { useRoute, useRequestURL, navigateTo } from '#imports'
+import { $fetch, useRoute, useRequestURL, navigateTo, useToast } from '#imports'
 import { useProject } from '~/composables/useProjects'
 import { useRunStats, useRunStatsBy } from '~/composables/useRuns'
 import { useSessions } from '~/composables/useSessions'
 import { useProjectSecurity, useSecurityFix } from '~/composables/useProjectSecurity'
 import { computed, ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { sessionObjectMeta, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
+import { errMsg, sessionObjectMeta, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
 import { previewOnline, sessionBranch, sessionOrigin, sessionPrs, sessionRun, sessionStatusLine, sessionStatusMeta, sessionTicket, sessionTitle, type SessionView } from '~/utils/session'
 import { integrationUi } from '~/utils/integrations'
 import { useWorkflows, useTriggers } from '~/composables/useWorkflows'
@@ -48,6 +48,22 @@ const [{ data: project }, { data: sessions }, { data: security }, { data: workfl
 ])
 
 const setupOpen = ref(false)
+const toast = useToast()
+
+const skipping = ref(false)
+async function skipSetup() {
+  skipping.value = true
+  try {
+    await $fetch(`/api/projects/${id}/setup`, { method: 'DELETE' })
+    await invalidate(liveTopics.projects, liveTopics.project(id))
+  }
+  catch (e) {
+    toast.add({ title: errMsg(e, 'Failed to skip the setup. Try again.'), color: 'error' })
+  }
+  finally {
+    skipping.value = false
+  }
+}
 
 const sessionTo = (s: { id: number }) => ({ path: sessionsPath, query: { session: String(s.id) } })
 
@@ -159,6 +175,14 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
       >
         New sessions may fail to boot.
         <template #actions>
+          <UButton
+            label="Skip"
+            color="neutral"
+            variant="subtle"
+            size="sm"
+            :loading="skipping"
+            @click="skipSetup"
+          />
           <UButton
             label="Continue setup"
             color="neutral"

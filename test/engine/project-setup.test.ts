@@ -109,6 +109,7 @@ const bridge = (await import('#server/routes/agent-bridge.post')).default
 const testHandler = await asMember('setup-user', (await import('#server/api/projects/[id]/setup/test.post')).default)
 const valuesHandler = await asMember('value-user', (await import('#server/api/sessions/[id]/env-values.post')).default)
 const viewHandler = (await import('#server/api/projects/[id]/setup/index.get')).default
+const skipHandler = (await import('#server/api/projects/[id]/setup/index.delete')).default
 const patchHandler = (await import('#server/api/projects/[id].patch')).default
 const answerHandler = await asMember('answer-user', (await import('#server/api/projects/[id]/setup/answer.post')).default)
 const databaseHandler = await asMember('database-user', (await import('#server/api/projects/[id]/setup/database.post')).default)
@@ -161,6 +162,7 @@ const test = (id: number, body: object = {}) => callRoute(testHandler, { ...onPr
 const answer = (id: number, question: number, text: string) => callRoute(answerHandler, { ...onProject(id, '/answer'), body: { id: question, answer: text } })
 const accept = (id: number, question: number) => callRoute(databaseHandler, { ...onProject(id, '/database'), body: { id: question } })
 const save = (id: number) => callRoute(saveHandler, onProject(id, '/save'))
+const skip = (id: number) => callRoute(skipHandler, { ...onProject(id, ''), method: 'DELETE' })
 const view = async (id: number) => (await callRoute(viewHandler, { ...onProject(id, ''), method: 'GET' })).json as ProjectSetup
 
 async function settled(id: number): Promise<ProjectSetup> {
@@ -258,7 +260,7 @@ describe('the setup of a project', () => {
     expect(hosting.pullRequests).toEqual([])
   })
 
-  it.each([['finish', save]])('keeps an edit the user saved after the last boot when they %s the setup', async (_, end) => {
+  it.each([['finish', save], ['skip', skip]])('keeps an edit the user saved after the last boot when they %s the setup', async (_, end) => {
     const project = newProject()
     sandbox.failing.add('bash -lc pnpm install')
     agent.turns.push(async (sessionId) => {
@@ -292,7 +294,7 @@ describe('the setup of a project', () => {
     expect(existsSync(archived)).toBe(false)
   })
 
-  it.each([['finish', save]])('saves what the agent found when they %s the setup after its session was archived', async (_, end) => {
+  it.each([['finish', save], ['skip', skip]])('saves what the agent found when they %s the setup after its session was archived', async (_, end) => {
     const { project, setup } = await repairedByAgent()
     await stopEnv(setup.sessionId)
     await archiveEnv(setup.sessionId)
@@ -381,6 +383,23 @@ describe('the setup of a project', () => {
     expect(await settled(project.id)).toMatchObject({ status: 'up', changes: [{ key: 'bootCommands', to: 'npm ci' }] })
     expect((await save(project.id)).status).toBe(200)
     expect(requireProject(project.id).bootCommands).toBe('npm ci')
+  })
+
+  it('is over when the user skips it, also while the agent still works on it', async () => {
+    const project = newProject()
+    site.status = 500
+    agent.turns.push(async (sessionId) => {
+      write(sessionCheckoutDir(sessionId), { 'knecht.yaml': 'bootCommands:\n  - make guess\n' })
+      await callKnecht(sessionId, { op: 'env', key: 'APP_KEY', reason: 'It encrypts the cookies.' })
+      expect((await skip(project.id)).status).toBe(200)
+      return 'This repo has no page.'
+    })
+    const { sessionId } = (await test(project.id, { bootCommands: 'make dev' })).json as ProjectSetup
+    await vi.waitFor(() => expect(sessionHasActiveWork(sessionId) || !agent.messages.length).toBe(false), { timeout: 10_000 })
+    expect(requireProject(project.id)).toMatchObject({ setup: null, bootCommands: 'make dev' })
+    expect(existsSync(join(sessionCheckoutDir(sessionId), 'knecht.yaml'))).toBe(false)
+    expect(openEnvRequests(sessionId)).toEqual([])
+    expect(await view(project.id)).toBeNull()
   })
 
   it('never boots a command it refuses, also when the user answers a question', async () => {

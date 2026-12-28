@@ -178,6 +178,17 @@ export async function saveSetup(project: Project): Promise<void> {
   updateProjectConfig(project.id, { ...project.setup?.tested, setup: null })
 }
 
+// For a repo without a page there is no boot that could pass.
+export async function skipSetup(project: Project): Promise<void> {
+  const session = setupSession(project)
+  if (session) {
+    cancelFollowupWork({ sessionId: session.id })
+    dropEnvRequests(session.id, () => true)
+    await writeAgentSettings(session, {})
+  }
+  updateProjectConfig(project.id, { ...project.setup?.tested, setup: null })
+}
+
 export async function projectSetup(project: Project): Promise<ProjectSetup | null> {
   const session = setupSession(project)
   const run = session && firstSessionRun(session.id)
