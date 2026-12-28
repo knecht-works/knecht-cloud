@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { ddevErrorLine } from '#server/utils/ddev-error'
 
 describe('ddevErrorLine', () => {
+  it('names the reason of a failed start, not the build output after it', () => {
+    const stderr = 'Failed to start knecht-run-1: docker-compose build failed: target web: exit code: 1\nstdout=\'\', stderr=\'#1 [web] RUN false\n#1 ERROR: process did not complete\n\', stderr=\'\''
+    expect(ddevErrorLine(stderr)).toBe('Failed to start knecht-run-1: docker-compose build failed: target web: exit code: 1')
+  })
+
   it('names the statement the database rejected in a failed import', () => {
     const stderr = [
       '--------------',
