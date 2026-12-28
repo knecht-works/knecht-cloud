@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNull, like } from 'drizzle-orm'
 import { db, schema, type Executor } from '#server/db'
 import { liveTopics } from '#shared/utils/live-topics'
 import { emitTopics } from '#server/utils/live'
@@ -172,4 +172,20 @@ export function replaceWorkflowStepsFrom(runId: number, fromRowId: number): void
 export function deleteRunSteps(runIds: number[], tx: Executor = db): void {
   if (!runIds.length) return
   tx.delete(schema.runSteps).where(inArray(schema.runSteps.runId, runIds)).run()
+}
+
+// What Knecht did with the preview before a turn of the agent.
+export function lastTurnBoot(followupId: number) {
+  return db.select().from(schema.runSteps)
+    .where(and(eq(schema.runSteps.origin, 'followup'), like(schema.runSteps.stepId, `agent-%-${followupId}`)))
+    .orderBy(desc(schema.runSteps.id))
+    .get()
+}
+
+export function lastSessionBoot(sessionId: number) {
+  return db.select({ stepId: schema.runSteps.stepId, status: schema.runSteps.status, outputs: schema.runSteps.outputs }).from(schema.runSteps)
+    .innerJoin(schema.runs, eq(schema.runSteps.runId, schema.runs.id))
+    .where(and(eq(schema.runs.sessionId, sessionId), eq(schema.runSteps.origin, 'followup'), eq(schema.runSteps.type, 'ddev-start')))
+    .orderBy(desc(schema.runSteps.id))
+    .get()
 }

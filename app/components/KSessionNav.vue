@@ -26,7 +26,7 @@ const rows = computed(() => props.sessions.map((s) => {
   const ticket = sessionTicket(s)
   const pr = sessionPrs(s)[0]
   // The list is where a session needing attention has to stand out, so a failed run outranks the environment.
-  const status = sessionRun(s).status === 'failed' && !s.envTransition ? RUN_STATUS_META.failed : sessionStatusMeta(s)
+  const status = sessionRun(s).status === 'failed' && !s.envTransition && !s.needsAnswer ? RUN_STATUS_META.failed : sessionStatusMeta(s)
   const at = s.lastActivityAt
   return {
     session: s,

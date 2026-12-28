@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
 import { db, schema, type Executor } from '#server/db'
 import type { Followup, NewFollowup, Run } from '#server/db/schema'
 import type { IntegrationId } from '#shared/utils/integrations'
+import { PREVIEW_ACTIONS, type PreviewAction } from '#shared/utils/followup'
 import { ACTIVE_STATUSES } from '#shared/utils/run'
 import { emitLive, sessionChanged } from '#server/utils/live'
 import { deleteAgentItems } from '#server/stores/agent-items'
@@ -37,6 +38,10 @@ function scoped(scope: Scope) {
 
 export function getFollowup(id: number): Followup | undefined {
   return db.select().from(schema.followups).where(eq(schema.followups.id, id)).get()
+}
+
+export function listSessionFollowups(sessionId: number): Followup[] {
+  return db.select().from(schema.followups).where(eq(schema.followups.sessionId, sessionId)).orderBy(asc(schema.followups.id)).all()
 }
 
 export function getFollowupView(id: number) {
@@ -100,6 +105,21 @@ export function createFollowup(values: NewFollowup): Followup {
   const followup = db.insert(schema.followups).values(values).returning().get()
   followupsChanged([followup.id])
   return followup
+}
+
+const ACTION_ORDER = Object.keys(PREVIEW_ACTIONS) as PreviewAction[]
+
+// Continues a turn that has ended. One that already waits takes it over, unless it answers a thread.
+export function continueFollowup(values: NewFollowup): void {
+  const queued = queuedAgentFollowup({ sessionId: values.sessionId })
+  if (!queued || answersThread(queued)) {
+    createFollowup(values)
+    return
+  }
+  const previewAction = ACTION_ORDER.findLast(a => a === queued.previewAction || a === values.previewAction) ?? null
+  const prompt = [queued.prompt, values.prompt].filter(Boolean).join('\n\n')
+  db.update(schema.followups).set({ previewAction, prompt }).where(eq(schema.followups.id, queued.id)).run()
+  followupsChanged([queued.id])
 }
 
 function followupsChanged(ids: number[]): void {

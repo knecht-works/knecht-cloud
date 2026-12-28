@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `agent_requests` text DEFAULT '[]' NOT NULL;

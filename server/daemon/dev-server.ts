@@ -57,21 +57,20 @@ export async function waitForDevServer(sessionId: number, port: number, signal?:
 const START_PAGE_MAX_BYTES = 2_000_000
 
 // Only for a repo's own ddev config: in a generated environment the dev server serves the page itself.
-export async function noteDevServerUse(sessionId: number, log: (text: string) => void): Promise<void> {
+export async function devServerNote(sessionId: number): Promise<string | null> {
   try {
     const session = getSessionRow(sessionId)
     const primary = session?.previewHosts[0]
-    if (!session || session.previewPort == null || !primary) return
+    if (!session || session.previewPort == null || !primary) return null
     const addr = await resolvePreview(sessionId)
-    if (!addr) return
+    if (!addr) return null
     const page = await fetchFrom(addr, previewTargetPort(session), primary, '/', START_PAGE_MAX_BYTES)
-    if (!page || !/text\/html/i.test(page.contentType ?? '')) return
+    if (!page || !/text\/html/i.test(page.contentType ?? '')) return null
     const devOrigin = devServerOrigin(sessionId)
     const dev = { port: session.previewPort, hosts: session.previewHosts }
-    const note = devServerUseNote(page.body.toString('utf8'), dev, devOrigin && new URL(devOrigin).host)
-    if (note) log(`\n${note}\n`)
+    return devServerUseNote(page.body.toString('utf8'), dev, devOrigin && new URL(devOrigin).host)
   }
   catch {
-    // Best-effort.
+    return null
   }
 }

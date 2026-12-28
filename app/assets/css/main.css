@@ -301,7 +301,7 @@ html {
   & [data-disabled] {
     opacity: 1;
 
-    & * {
+    & *:not(.text-dimmed) {
       color: var(--text-muted) !important;
       resize: none !important;
     }

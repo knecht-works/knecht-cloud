@@ -131,6 +131,21 @@ export async function pushBranch(sandbox: Sandbox, branch: string, credentials: 
   }
 }
 
+async function remoteCommit(sandbox: Sandbox, branch: string, credentials: GitCredentials): Promise<string | null> {
+  try {
+    return (await sandbox.exec(['git', 'ls-remote', 'origin', `refs/heads/${branch}`], { env: authEnv(credentials) })).split(/\s/)[0] || null
+  }
+  catch (e) {
+    throw new Error(redact(String((e as Error).message), credentials), { cause: e })
+  }
+}
+
+// Asks the remote: a session's clone tracks one branch only, so git does not note there what was pushed.
+export async function isPushed(sandbox: Sandbox, credentials: GitCredentials): Promise<boolean> {
+  const head = (await sandbox.exec(['git', 'rev-parse', 'HEAD'])).trim()
+  return await remoteCommit(sandbox, await currentBranch(sandbox), credentials) === head
+}
+
 // Returns the commit the checkout now starts from. Commits made after the attempt ended belong to later work and stay.
 export async function discardAttempt(sandbox: Sandbox, startSha: string | null, endSha: string | null, credentials: GitCredentials, log: (text: string) => void): Promise<string> {
   const head = (await sandbox.exec(['git', 'rev-parse', 'HEAD'])).trim()
@@ -152,12 +167,12 @@ async function attemptStart(sandbox: Sandbox, start: string, head: string, crede
     return head
   }
   const branch = await currentBranch(sandbox)
-  let pushed: string
+  let pushed: string | null
   try {
-    pushed = (await sandbox.exec(['git', 'ls-remote', 'origin', `refs/heads/${branch}`], { env: authEnv(credentials) })).split(/\s/)[0] ?? ''
+    pushed = await remoteCommit(sandbox, branch, credentials)
   }
   catch (e) {
-    log(`Could not check what the previous attempt pushed, keeping its commits: ${redact(String((e as Error).message), credentials)}\n`)
+    log(`Could not check what the previous attempt pushed, keeping its commits: ${(e as Error).message}\n`)
     return head
   }
   if (pushed && pushed !== start && await isAncestor(sandbox, start, pushed) && await isAncestor(sandbox, pushed, head)) {
