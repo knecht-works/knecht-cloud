@@ -80,9 +80,7 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, visitor
   }
 
   const sandboxAddr = await resolvePreview(sessionId)
-  if (!sandboxAddr) {
-    throw createError({ statusCode: 503, statusMessage: 'Environment is not running' })
-  }
+  if (!sandboxAddr) return appSilent(event)
 
   touchSessionPreview(sessionId)
 
@@ -202,9 +200,7 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, visitor
     req.pipe(upstream)
   }).catch((e: NodeJS.ErrnoException) => {
     if (gone.aborted) return
-    if (e?.code === 'ECONNREFUSED' || e?.code === 'EHOSTUNREACH' || e?.code === 'ETIMEDOUT') {
-      throw createError({ statusCode: 503, statusMessage: 'Environment is starting or failed to boot' })
-    }
+    if (!res.headersSent && SILENT.has(e?.code ?? '')) return appSilent(event)
     throw e
   })
   // Unanswered, h3 would pass the request on to the dashboard's own routes.
@@ -259,7 +255,18 @@ const WAKE_SCRIPT = `<script>(function wait() {
 const STOPPED_TEXT = 'This preview was stopped. Start it again from its session in Knecht.'
 const WAKING_PAGE = statusPage('Starting preview', 'This preview was asleep and is starting now. The page reloads by itself once it is ready, which can take a few minutes.', WAKE_SCRIPT)
 const STOPPED_PAGE = statusPage('Preview stopped', STOPPED_TEXT)
+const SILENT_PAGE = injectBridge(statusPage('The app does not answer', 'The app does not answer yet. It may still be starting, or it failed to start. Reload the page in a moment.'))
 const GONE_PAGE = statusPage('Preview no longer available', 'This preview is no longer available.')
+
+// knecht-forward accepts a connection while the dev server is down and closes it right away: ECONNRESET.
+const SILENT = new Set(['ECONNREFUSED', 'EHOSTUNREACH', 'ETIMEDOUT', 'ECONNRESET'])
+
+function appSilent(event: H3Event): Promise<void> {
+  if (!showsPage(event)) throw createError({ statusCode: 503, statusMessage: 'Environment is starting or failed to boot' })
+  setResponseStatus(event, 503)
+  setResponseHeaders(event, { 'cache-control': 'no-store' })
+  return send(event, SILENT_PAGE, 'text/html; charset=utf-8')
+}
 
 function previewGone(event: H3Event): Promise<void> {
   if (!String(getRequestHeader(event, 'accept') ?? '').includes('text/html')) {
@@ -273,8 +280,12 @@ function previewGone(event: H3Event): Promise<void> {
 // Only a person opening the page wakes it: the HMR ping, polling and assets of a tab left open
 // on a stopped preview would otherwise undo every Stop.
 function opensPage(event: H3Event): boolean {
+  return showsPage(event) && getRequestHeader(event, 'sec-fetch-dest') !== 'iframe'
+}
+
+function showsPage(event: H3Event): boolean {
   const dest = getRequestHeader(event, 'sec-fetch-dest')
-  return dest ? dest === 'document' : String(getRequestHeader(event, 'accept') ?? '').includes('text/html')
+  return dest ? dest === 'document' || dest === 'iframe' : String(getRequestHeader(event, 'accept') ?? '').includes('text/html')
 }
 
 // A wake queued behind other work has no operation to show yet.
