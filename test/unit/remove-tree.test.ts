@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -43,15 +43,36 @@ describe('removeTree', () => {
     expect(readFileSync(join(target, 'sub', 'file'), 'utf8')).toBe('x')
   })
 
-  it.skipIf(process.getuid?.() === 0)('rejects with one line when files cannot be removed', async () => {
-    const dir = tree('locked')
-    writeFileSync(join(dir, 'sub', 'second'), 'x')
-    chmodSync(join(dir, 'sub'), 0o555)
+  it('removes write-protected folders, and leaves the ones they link to as they are', async () => {
+    const target = tree('target')
+    chmodSync(join(target, 'sub'), 0o555)
+    const dir = tree('drupal')
+    const settings = join(dir, 'web', 'sites', 'default')
+    mkdirSync(join(settings, 'closed'), { recursive: true })
+    writeFileSync(join(settings, 'closed', 'file'), 'x')
+    writeFileSync(join(settings, 'settings.php'), 'x', { mode: 0o444 })
+    symlinkSync(join(target, 'sub'), join(settings, 'link'))
+    chmodSync(join(settings, 'closed'), 0o000)
+    chmodSync(settings, 0o555)
     try {
-      await expect(removeTree(dir)).rejects.toThrow(/^rm: .*sub.*$/)
+      await removeTree(dir)
+      expect(existsSync(dir)).toBe(false)
+      expect(statSync(join(target, 'sub')).mode & 0o777).toBe(0o555)
+      expect(readdirSync(join(target, 'sub'))).toEqual(['file'])
     }
     finally {
-      chmodSync(join(dir, 'sub'), 0o755)
+      chmodSync(join(target, 'sub'), 0o755)
+    }
+  })
+
+  it.skipIf(process.getuid?.() === 0)('rejects with one line when the folder cannot be removed', async () => {
+    const parent = tree('parent')
+    chmodSync(parent, 0o555)
+    try {
+      await expect(removeTree(join(parent, 'sub'))).rejects.toThrow(/^rm: .*sub.*$/)
+    }
+    finally {
+      chmodSync(parent, 0o755)
     }
   })
 })

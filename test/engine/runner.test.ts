@@ -477,6 +477,22 @@ describe('runner', () => {
     expect(getSteps(again.id)[0]!.outputs).toMatchObject({ stdout: 'kept' })
   })
 
+  it('runs again on a checkout whose failed attempt write-protected a folder, as Drupal does', async () => {
+    const project = makeProject()
+    const failed = makeRun(project, [
+      { type: 'bash', id: 'work', command: 'mkdir default && echo kept > default/tracked && git add default && git -c user.name=t -c user.email=t@t commit -qm init && echo half > default/tracked && touch default/settings.php && chmod 555 default && exit 1' },
+    ])
+    await startRun(failed.id, project)
+
+    const again = makeRun(project, [
+      { type: 'bash', id: 'check', command: 'cat default/tracked && test ! -e default/settings.php' },
+    ], { sessionId: failed.sessionId, resetCheckout: true })
+    await startRun(again.id, project)
+
+    expect(getRun(again.id).status).toBe('success')
+    expect(getSteps(again.id)[0]!.outputs).toMatchObject({ stdout: 'kept' })
+  })
+
   describe('run again on a failed attempt that committed', () => {
     const commit = (message: string) => `git -c user.name=t -c user.email=t@t commit -qam ${message}`
 
