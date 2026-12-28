@@ -13,6 +13,7 @@ const SESSION = { id: 42, tier: 'code' as const, urlMode: null }
 
 const project = (overrides: Partial<SessionEnvProject> = {}): SessionEnvProject => ({
   id: 5,
+  name: 'shop',
   envVars: [],
   sharedFolders: [],
   phpVersion: null,

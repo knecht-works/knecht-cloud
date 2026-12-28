@@ -40,7 +40,7 @@ describe.each(TYPES.map((type, i) => ({ type, sessionId: FIRST_SESSION + i })))(
 
     await ensurePackageCache()
     await ensureSharedWebImage()
-    await writeDdevConfig(dir, { sessionId, env: resolveEnv(detectEnv(checkoutReader(dir)), {}), envVars: [], urlMode: 'env' })
+    await writeDdevConfig(dir, { sessionId, env: resolveEnv(detectEnv(checkoutReader(dir), 'shop'), {}), envVars: [], urlMode: 'env' })
     const config = parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8')) as { name: string, host_webserver_port: string }
     try {
       await execa('ddev', ['start', '-y'], { cwd: dir })

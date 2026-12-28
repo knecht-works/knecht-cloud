@@ -1,5 +1,5 @@
 import { previewLabel } from '#shared/utils/preview-host'
-import { readDdevConfig, readDdevHosts } from '#server/daemon/ddev'
+import { readDdevConfig } from '#server/daemon/ddev'
 import { exposedPorts, type ExposedPort } from '#server/daemon/sandbox'
 import { verifyDevServerLabel } from '#server/utils/dev-origin'
 import { sessionCheckoutDir } from '#server/utils/storage'
@@ -45,11 +45,11 @@ export async function sessionServices(sessionId: number): Promise<SessionService
   const exposed = await exposedPorts(sessionId)
   const cached = known.get(sessionId)
   if (cached?.exposed === exposed) return cached.services
-  const dir = sessionCheckoutDir(sessionId)
+  const session = getSessionRow(sessionId)
   const services = nameServices(exposed, {
-    hosts: readDdevHosts(dir).all,
-    previewPort: getSessionRow(sessionId)?.previewPort ?? null,
-    extraPorts: readDdevConfig(dir)?.extraPorts ?? [],
+    hosts: session?.previewHosts ?? [],
+    previewPort: session?.previewPort ?? null,
+    extraPorts: readDdevConfig(sessionCheckoutDir(sessionId))?.extraPorts ?? [],
   })
   known.set(sessionId, { exposed, services })
   return services
@@ -61,7 +61,7 @@ export async function findSessionService(sessionId: number, label: string): Prom
 
 export async function isPreviewLabel(sessionId: number, label: string): Promise<boolean> {
   if (RESERVED_LABELS.has(label) || verifyDevServerLabel(sessionId, label)) return true
-  if (readDdevHosts(sessionCheckoutDir(sessionId)).all.some(host => previewLabel(host) === label)) return true
+  if (getSessionRow(sessionId)?.previewHosts.some(host => previewLabel(host) === label)) return true
   return !!await findSessionService(sessionId, label)
 }
 
