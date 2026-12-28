@@ -100,7 +100,7 @@ function shieldGeneratedFiles(dir: string, sharedFolders: string[]): void {
   const exclude = join(dir, '.git', 'info', 'exclude')
   const patterns = [
     ...(repoShipsDdevConfig(checkoutReader(dir)('.ddev/config.yaml'))
-      ? [`/.ddev/${KNECHT_CONFIG_FILE}`, `/.ddev/${KNECHT_COMPOSE_FILE}`, '/.ddev/mysql/00-knecht-lowmem.cnf', `/.ddev/web-build/${AGENT_BROWSER_IMAGE_FILE}`, `/.ddev/web-build/${BUN_IMAGE_FILE}`]
+      ? [`/.ddev/${KNECHT_CONFIG_FILE}`, `/.ddev/${KNECHT_COMPOSE_FILE}`, `/.ddev/${KNECHT_ENV_FILE}`, '/.ddev/mysql/00-knecht-lowmem.cnf', `/.ddev/web-build/${AGENT_BROWSER_IMAGE_FILE}`, `/.ddev/web-build/${BUN_IMAGE_FILE}`]
       : ['/.ddev/']),
     '/.knecht/',
     ...sharedFolders.map(normalizeSharedFolder).filter(p => p !== null).map(p => `/${p}/`),
@@ -141,6 +141,8 @@ export interface DdevConfigInput {
 
 const BUN_IMAGE_FILE = 'Dockerfile.knecht'
 export const KNECHT_COMPOSE_FILE = 'docker-compose.zzz-knecht.yaml'
+// ddev applies its env files by name and on top of web_environment, so this one has the last word.
+const KNECHT_ENV_FILE = '.env.web.zzz-knecht'
 // ddev would merge leftover old override files in (list fields get appended), so every write removes them.
 const LEGACY_OVERRIDE_FILES = ['config.knecht.yaml', 'docker-compose.knecht.yaml']
 
@@ -228,6 +230,9 @@ export async function writeDdevConfig(checkoutDir: string, { sessionId, env, env
     volumes: webVolumes(shared),
     extraHosts: loopback?.hosts.map(host => `${host}:127.0.0.1`) ?? [],
   }))) || changed
+  const siteUrls = siteUrlEnv(readDdevConfig(checkoutDir), known, translate)
+  const envFile = join(ddevDir, KNECHT_ENV_FILE)
+  changed = (siteUrls.length ? syncFile(envFile, marker + siteUrls.map(([key, url]) => `${key}='${url}'\n`).join('')) : removeFile(envFile)) || changed
   if (env.hasDb.value && !env.database.value?.startsWith('postgres:')) changed = writeLowmemDbConfig(checkoutDir, marker) || changed
   changed = writeBrowserImageFile(ddevDir, hasPreview && ownWebImage) || changed
   return { injected: envVars.length, devServerPort: devServer?.port ?? null, changed }
@@ -281,6 +286,28 @@ function ddevUrlEnv(hosts: string[], preview: string | undefined, translate: (va
     DDEV_SCHEME: url.protocol.slice(0, -1),
     DDEV_HOSTNAME: hosts.length ? hosts.map(translate).join(',') : url.hostname,
   }
+}
+
+// Without its router, ddev takes the port of the web container for the address of the site, and tells the app under these names.
+const DDEV_SITE_URLS: Record<string, Record<string, string>> = {
+  'asterios': { APP_URL: '' },
+  'cakephp': { APP_FULL_BASE_URL: '' },
+  'craftcms': { PRIMARY_SITE_URL: '' },
+  'laravel': { APP_URL: '' },
+  'shopware6': { APP_URL: '' },
+  'wp-bedrock': { WP_HOME: '', WP_SITEURL: '/wp' },
+}
+
+// What the project sets wins, then what the repository sets.
+function siteUrlEnv(config: DdevConfigFile | null, known: Map<string, string>, translate: (value: string) => string): [string, string][] {
+  const primary = known.get('DDEV_PRIMARY_URL')
+  if (!config || !primary) return []
+  const repo = new Map(config.webEnvironment.map(e => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]))
+  const paths = { DRUSH_OPTIONS_URI: '', ...(config.managesSettings && DDEV_SITE_URLS[config.type ?? '']) }
+  return Object.entries(paths).map(([key, path]) => {
+    const own = repo.get(key)
+    return [key, known.get(key) ?? (own ? translate(expandEnvRefs(own, known)) : `${primary}${path}`)]
+  })
 }
 
 function syncFile(path: string, text: string): boolean {
