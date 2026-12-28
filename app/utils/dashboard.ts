@@ -33,6 +33,21 @@ export const RUN_STATUS_META: Record<RunStatus, RunStatusMeta> = {
   cancelled: { dot: 'neutral', text: 'var(--text-dimmed)', label: 'Cancelled' },
 }
 
+export const SETUP_OPEN_META: RunStatusMeta = { dot: 'amber', text: 'var(--status-amber)', label: 'Setup open' }
+
+export const URL_MODES = [
+  {
+    value: 'env',
+    label: 'From env',
+    description: 'The site builds every URL from its env variables. Previews are fastest and most accurate.',
+  },
+  {
+    value: 'rewrite',
+    label: 'In database',
+    description: 'Absolute URLs live in content, config or templates (e.g. WordPress, imported dumps). Knecht rewrites every response so links keep working.',
+  },
+] as const
+
 const WORKFLOW_STATUS_META: Partial<Record<RunStatus, RunStatusMeta>> = {
   success: RUN_STATUS_META.success,
   failed: RUN_STATUS_META.failed,
