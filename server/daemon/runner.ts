@@ -6,7 +6,7 @@ import { actionFor, type ActionError, type ActionRuntime, type RegisteredAction 
 import { createContext, evalConditions, renderStepParams, resolveLoopItems, type RunContext } from '#server/workflows/context'
 import { formatEnvSummary } from '#shared/utils/env-spec'
 import { runWorkspacePath } from '#shared/utils/routes'
-import { sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
+import { sessionSandboxName } from '#server/utils/storage'
 import { gitProvider } from '#server/git'
 import { dashboardOrigin } from '#server/utils/origin'
 import { agentRepliedSince, describeObject, reopenSession, setObjectlessSessionStatus, stopCancelledEnv, stopEnvIfDone, stopUnattendedEnv, workObject } from '#server/utils/sessions'
@@ -90,7 +90,7 @@ function pinnedSteps(run: Run): Step[] | undefined {
 // An attempt without a step left nothing there.
 async function recordAttemptEnd(run: Pick<Run, 'id' | 'sessionId'>): Promise<void> {
   if (!runHasWorkflowSteps(run.id)) return
-  updateRun(run.id, { endSha: await checkoutHead(sessionCheckoutDir(run.sessionId)) })
+  updateRun(run.id, { endSha: await checkoutHead(run.sessionId) })
 }
 
 // What the end of a workflow run sets off, whoever ended it: its executor, a cancel while it was queued, or a restart.
@@ -156,7 +156,7 @@ async function execRun(run: Run, steps: Step[], session: Session, project: Proje
   const branch = session.branch ?? run.branch ?? base
   const dir = await prepareSessionCheckout(project, sessionId, credentials, log, branch, base)
   await markCheckedOut(sessionId)
-  if (!run.startSha) updateRun(runId, { startSha: await checkoutHead(dir) })
+  if (!run.startSha) updateRun(runId, { startSha: await checkoutHead(sessionId) })
   if (branch === project.defaultBranch) {
     // The run does not depend on it; the next default-branch run retries.
     refreshFramework(project).catch(() => {})

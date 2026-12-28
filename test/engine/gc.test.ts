@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { runLogsDir } from '#server/utils/run-logs'
 
-const { reapOrphanRunLogs, staleBuilders, staleDumpFiles, staleImages, staleReleaseImages, staleSessionVolumes } = await import('#server/daemon/gc')
+const { reapOrphanRunLogs, staleBuilders, staleDumpFiles, staleImages, stalePackageCaches, staleReleaseImages, staleSessionVolumes } = await import('#server/daemon/gc')
 
 const keep = { ddevTag: 'v1.25.5', sharedWebTag: 'v1.25.5-new', sessions: new Set([216]), building: (tag: string) => tag.includes('knecht-base-31-live') }
 
@@ -55,8 +55,23 @@ describe('staleImages', () => {
     ])
   })
 
+  it('drops the images that the services of deleted sessions were built as, and no others', () => {
+    expect(staleImages([
+      'acme/search:1-knecht-run-9-search-built',
+      'acme/search:1-knecht-run-216-search-built',
+      'ddev/session:acme-search-1-knecht-run-216-built',
+      'acme/search:1',
+    ], keep)).toEqual(['acme/search:1-knecht-run-9-search-built'])
+  })
+
   it('leaves the shared web images alone while the current one is unknown', () => {
     expect(staleImages(['knecht-web:v1.25.2-old'], { ...keep, sharedWebTag: null })).toEqual([])
+  })
+})
+
+describe('stalePackageCaches', () => {
+  it('drops the package caches of deleted projects', () => {
+    expect(stalePackageCaches(['knecht-package-cache-3', 'knecht-package-cache-31'], new Set([31]))).toEqual(['knecht-package-cache-3'])
   })
 })
 

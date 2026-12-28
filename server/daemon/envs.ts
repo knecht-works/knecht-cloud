@@ -1,7 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { execa } from 'execa'
-import ignore from 'ignore'
 import type { NewSession, Project, Session } from '#server/db/schema'
 import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/session'
 import { projectEnv, REPO_CONFIG_FILE, type EnvSource, type ResolvedEnv } from '#shared/utils/env-spec'
@@ -15,6 +13,7 @@ import { prepareSessionCheckout } from '#server/daemon/git'
 import { ensureWorkspaceUp, removeWorkspace, runOnCheckout } from '#server/daemon/workspace'
 import { envStackRunning, forgetPreview, removeEnvStack, runTag, startEnvStack, stopEnvStack, streamInSandbox } from '#server/daemon/sandbox'
 import { prepareMountPoints, removeSandboxTree } from '#server/daemon/sandbox-files'
+import { mkdirConfined } from '#server/utils/confined-fs'
 import { warmPreviewCertificates } from '#server/utils/preview-certs'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, sessionHasActiveWork, sessionHasRunningWork, updateSession, touchSessionPreview } from '#server/stores/sessions'
@@ -376,6 +375,8 @@ async function restoreFromArchive(sessionId: number, log: (text: string) => void
   }
 }
 
+const UNPACK = ['tar', '-xzf', '-']
+
 async function restore(sessionId: number, log: (text: string) => void, signal: AbortSignal | undefined): Promise<void> {
   const session = getSessionRow(sessionId)
   const project = session && getProject(session.projectId)
@@ -388,8 +389,8 @@ async function restore(sessionId: number, log: (text: string) => void, signal: A
   if (existsSync(dir)) await unlockTree(dir)
   if (existsSync(checkoutArchive)) {
     // Unpack on every attempt: a crash in between must not look like a finished restore.
-    mkdirSync(dir, { recursive: true })
-    await execa('tar', ['-xzf', checkoutArchive, '-C', dir])
+    mkdirConfined(dir, '.')
+    await runOnCheckout(sessionId, UNPACK, { from: checkoutArchive })
   }
   else if (existsSync(legacyGitArchive)) {
     await restoreLegacyCheckout(sessionId, dir, legacyGitArchive)
@@ -408,7 +409,7 @@ async function restore(sessionId: number, log: (text: string) => void, signal: A
   // Only when the checkout has none yet: a retry must keep the live state.
   const stateArchive = join(sessionArchiveDir(sessionId), 'knecht-state.tar.gz')
   if (existsSync(stateArchive) && !existsSync(join(dir, '.knecht'))) {
-    await execa('tar', ['-xzf', stateArchive, '-C', dir])
+    await runOnCheckout(sessionId, UNPACK, { from: stateArchive })
   }
   const env = await configureEnv(session, project)
   signal?.throwIfAborted()
@@ -428,18 +429,17 @@ async function restore(sessionId: number, log: (text: string) => void, signal: A
   }
 }
 
-// Archives written before checkout.tar.gz: the .git plus the staged diff. The .git came from
-// the sandbox, so git runs in a container, never on the host. Not the workspace: it needs
-// the env config that only the restored tree can produce.
+// Archives written before checkout.tar.gz: the .git plus the staged diff. The workspace needs
+// the env config that only the restored tree can produce, so git runs without it.
 async function restoreLegacyCheckout(sessionId: number, dir: string, gitArchive: string): Promise<void> {
-  mkdirSync(dir, { recursive: true })
-  await execa('tar', ['-xzf', gitArchive, '-C', dir])
+  mkdirConfined(dir, '.')
+  await runOnCheckout(sessionId, UNPACK, { from: gitArchive })
   // Reset and clean first, so a retry applies the patch onto the same tree.
   await runOnCheckout(sessionId, ['git', 'reset', '--hard'])
   await runOnCheckout(sessionId, ['git', 'clean', '-fdq'])
   const patch = join(sessionArchiveDir(sessionId), 'checkout.patch')
   if (existsSync(patch)) {
-    await runOnCheckout(sessionId, ['git', 'apply'], readFileSync(patch, 'utf8'))
+    await runOnCheckout(sessionId, ['git', 'apply'], { from: patch })
   }
 }
 
@@ -716,51 +716,17 @@ async function snapshotSession(sessionId: number): Promise<void> {
 // The restore's boot reinstalls or regenerates these. Other ignored files (uploads, a license key, a .env) can be the only copy.
 const REGENERABLE_DIRS = ['vendor', 'node_modules', 'web/cpresources', 'storage/runtime', 'storage/logs']
 
-// Only when the root .gitignore ignores all of it and git tracks nothing in it: a committed vendor/ must survive the restore.
-function regenerableIgnoredDirs(dir: string): string[] {
-  const gitignore = join(dir, '.gitignore')
-  const tracked = trackedPaths(dir)
-  if (!existsSync(gitignore) || tracked === null) return []
-  const matcher = ignore().add(readFileSync(gitignore, 'utf8'))
-  const ignored = (path: string, isDir: boolean) => matcher.ignores(isDir ? `${path}/` : path)
-  return REGENERABLE_DIRS.filter(name =>
-    existsSync(join(dir, name))
-    && (ignored(name, true) || readdirSync(join(dir, name), { withFileTypes: true }).every(e => ignored(`${name}/${e.name}`, e.isDirectory())))
-    && !tracked.some(path => path.startsWith(`${name}/`)))
-}
-
-// Read from the index file, never with git. Versions 2 and 3 store each path whole; anything else counts as unreadable.
-function trackedPaths(dir: string): string[] | null {
+// Only when git ignores all of it and tracks nothing in it: a committed vendor/ must survive the restore.
+async function regenerableIgnoredDirs(sessionId: number): Promise<string[]> {
   try {
-    const index = readFileSync(join(dir, '.git', 'index'))
-    const version = index.readUInt32BE(4)
-    if (index.toString('latin1', 0, 4) !== 'DIRC' || (version !== 2 && version !== 3)) return null
-    const paths: string[] = []
-    let offset = 12
-    for (let i = index.readUInt32BE(8); i > 0; i--) {
-      const extended = (index.readUInt16BE(offset + 60) & 0x4000) !== 0
-      const start = offset + (extended ? 64 : 62)
-      const end = index.indexOf(0, start)
-      if (end === -1) return null
-      paths.push(index.toString('utf8', start, end))
-      offset += (end - offset + 8) & ~7
-    }
-    return paths
+    const kept = await runOnCheckout(sessionId, ['git', 'ls-files', '--cached', '--others', '--directory', '--no-empty-directory', '--exclude-per-directory=.gitignore', '--', ...REGENERABLE_DIRS])
+    return REGENERABLE_DIRS.filter(dir => !kept.split('\n').some(path => path.startsWith(`${dir}/`)))
   }
   catch {
-    return null
+    return []
   }
 }
 
-let anchorPrefix: Promise<string> | undefined
-
-// GNU tar matches ./vendor only at the root; bsdtar (macOS) also drops web/js/vendor unless the pattern starts with ^.
-function rootAnchor(): Promise<string> {
-  anchorPrefix ??= execa('tar', ['--version']).then(r => r.stdout.includes('bsdtar') ? '^./' : './')
-  return anchorPrefix
-}
-
-// Plain tar, never git: the sandbox can write .git, and host-side git would run its hooks and config.
 // The whole tree keeps unpushed commits and uncommitted work; a branch-tip clone would lose them.
 async function snapshotCheckout(sessionId: number): Promise<void> {
   const dir = sessionCheckoutDir(sessionId)
@@ -768,14 +734,13 @@ async function snapshotCheckout(sessionId: number): Promise<void> {
   const archiveDir = sessionArchiveDir(sessionId)
   mkdirSync(archiveDir, { recursive: true })
   // .knecht is separate so a retried restore keeps the live agent state.
-  const anchor = await rootAnchor()
-  const excludes = ['.knecht', ...regenerableIgnoredDirs(dir)].map(name => `--exclude=${anchor}${name}`)
+  const excludes = ['.knecht', ...await regenerableIgnoredDirs(sessionId)].map(name => `--exclude=./${name}`)
   const partial = partialArchive(archiveDir, 'checkout.tar.gz')
-  await execa('tar', ['-czf', partial, ...excludes, '-C', dir, '.'])
+  await runOnCheckout(sessionId, ['tar', '-czf', '-', ...excludes, '.'], { to: partial })
   replaceFile(partial, join(archiveDir, 'checkout.tar.gz'))
   if (existsSync(join(dir, '.knecht'))) {
     const statePartial = partialArchive(archiveDir, 'knecht-state.tar.gz')
-    await execa('tar', ['-czf', statePartial, '-C', dir, '.knecht'])
+    await runOnCheckout(sessionId, ['tar', '-czf', '-', '.knecht'], { to: statePartial })
     replaceFile(statePartial, join(archiveDir, 'knecht-state.tar.gz'))
   }
 }
@@ -844,7 +809,7 @@ export async function deleteEnv(sessionId: number): Promise<void> {
 
 export async function teardownSession(sessionId: number): Promise<void> {
   await closeSessionOpencodeServer(sessionId).catch(() => {})
-  await removeEnvStack(sessionId)
   await removeWorkspace(sessionId)
+  await removeEnvStack(sessionId)
   await removeSandboxTree(sessionCheckoutDir(sessionId))
 }

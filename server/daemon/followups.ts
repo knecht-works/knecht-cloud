@@ -13,6 +13,7 @@ import { continueOnceAnswered, dropRequests } from '#server/stores/agent-request
 import { transcriptSink } from '#server/utils/agent-items'
 import { notice } from '#server/daemon/agent'
 import { currentBranch } from '#server/daemon/git'
+import { leftOutOfEnv } from '#server/daemon/sandbox'
 import { dropPreview, rebootEnv, releaseWorkspace, reviveEnv, reviveWithoutPreview } from '#server/daemon/envs'
 import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { bootFresh, isInSetup, setupIntro, setupOutcome } from '#server/daemon/setup'
@@ -173,7 +174,7 @@ async function postMentionReply(followup: Followup, text: string): Promise<void>
   }
 }
 
-type PreviewResult = { ok: true, page?: PageFacts | null } | { ok: false, failure: string }
+type PreviewResult = { leftOut: string[] } & ({ ok: true, page?: PageFacts | null } | { ok: false, failure: string })
 
 const FAILURE_LOG_LINES = 60
 
@@ -198,6 +199,7 @@ async function runPreviewAction(rt: ActionRuntime, sink: ReturnType<typeof trans
   const status = (text: string, state: 'in_progress' | 'completed' | 'failed', output: string | null = null) =>
     sink.item({ key: 'boot-preview', type: 'tool', kind: 'preview', text, status: state, output })
   const log = (text: string) => appendRunLog(logRun.id, text)
+  const leftOut = () => leftOutOfEnv(readRunLog(logRun.id, logStart).text)
   const bootRt = { ...rt, log }
   // While the project is set up, the agent runs the boot commands itself and needs the containers for that.
   const boot = () => bootPreview(bootRt, inSetup ? { bare: true, keepRunning: true } : { stepCommands: commands })
@@ -223,7 +225,7 @@ async function runPreviewAction(rt: ActionRuntime, sink: ReturnType<typeof trans
     }
     updateRunStep(rowId, { status: 'success', outputs, finishedAt: new Date() })
     status(done, 'completed')
-    return { ok: true, page: fresh?.page }
+    return { ok: true, page: fresh?.page, leftOut: leftOut() }
   }
   catch (e) {
     const message = (e as Error).message
@@ -231,8 +233,14 @@ async function runPreviewAction(rt: ActionRuntime, sink: ReturnType<typeof trans
     status(`The preview did not ${verb}`, 'failed', message)
     if (rt.signal.aborted) throw e
     const tail = readRunLog(logRun.id, logStart).text.trim().split('\n').slice(-FAILURE_LOG_LINES).join('\n')
-    return { ok: false, failure: tail ? `${message}\n\nThe end of its log:\n${tail}` : message }
+    return { ok: false, failure: tail ? `${message}\n\nThe end of its log:\n${tail}` : message, leftOut: leftOut() }
   }
+}
+
+function leftOutText(leftOut: string[]): string {
+  return leftOut.length
+    ? `The environment started without some of what \`.ddev\` asks for:\n${leftOut.map(line => `- ${line}`).join('\n')}\nIf something needs one of these, solve it another way.`
+    : ''
 }
 
 function bootReport(project: Project, session: Session, { action, result, inWorkspace }: { action: PreviewAction, result: PreviewResult, inWorkspace: boolean }): string {
@@ -249,6 +257,7 @@ function bootReport(project: Project, session: Session, { action, result, inWork
         : 'If you can fix the cause, fix it and run knecht-preview again. Otherwise continue without the preview and say that it is missing.',
     )
   }
+  parts.push(leftOutText(result.leftOut))
   if (inSetup && session.agentSessionId) parts.push(setupOutcome(requireProject(project.id), action, result))
   return `${parts.filter(Boolean).join('\n\n')}\n\n`
 }

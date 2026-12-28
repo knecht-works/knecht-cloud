@@ -4,7 +4,7 @@ import { execa } from 'execa'
 import type { Project } from '#server/db/schema'
 import type { GitCredentials } from '#server/git/types'
 import type { ActionRuntime } from '#server/workflows/actions/types'
-import { writeBridgeCredentialHelper } from '#server/utils/agent-bridge'
+import { runOnCheckout } from '#server/daemon/workspace'
 import { getBotIdentity } from '#server/utils/github-app'
 import { sessionCheckoutDir, unlockCommand } from '#server/utils/storage'
 
@@ -39,27 +39,23 @@ export async function prepareSessionCheckout(
       else {
         onLog(`${branch} is not on origin, starting it fresh from ${base}\n`)
       }
-      await git(['-c', auth, 'clone', '--depth', '1', '--branch', branchOnOrigin ? branch : base, credentials.cloneUrl, dir])
+      const identity = (await getBotIdentity()) ?? FALLBACK_IDENTITY
+      await git([
+        '-c', auth, 'clone', '--depth', '1', '--branch', branchOnOrigin ? branch : base,
+        '-c', `user.name=${identity.name}`, '-c', `user.email=${identity.email}`, '-c', 'push.autoSetupRemote=true',
+        credentials.cloneUrl, dir,
+      ])
       if (!branchOnOrigin) await git(['-C', dir, 'checkout', '-q', '-b', branch])
       // DDEV rewrites this file on every start. Git refuses when the repo does not commit it, and then it is ignored.
       await git(['-C', dir, 'update-index', '--skip-worktree', '.ddev/.env.web']).catch(() => {})
     }
 
-    await configureCheckout(dir, sessionId)
     return dir
   }
   catch (e) {
     // The run log is UI-visible.
     throw new Error(redact(String((e as Error).message), credentials), { cause: e })
   }
-}
-
-async function configureCheckout(dir: string, sessionId: number): Promise<void> {
-  const identity = (await getBotIdentity()) ?? FALLBACK_IDENTITY
-  await git(['-C', dir, 'config', 'user.name', identity.name])
-  await git(['-C', dir, 'config', 'user.email', identity.email])
-  await git(['-C', dir, 'config', 'push.autoSetupRemote', 'true'])
-  await writeBridgeCredentialHelper(dir, sessionId)
 }
 
 function basicAuth(credentials: GitCredentials): string {
@@ -73,10 +69,9 @@ function authHeader(credentials: GitCredentials): { key: string, value: string }
   }
 }
 
-// rev-parse runs no hooks, filters or fsmonitor, so reading HEAD on the host is safe.
-export async function checkoutHead(dir: string): Promise<string | null> {
-  const { stdout, exitCode } = await execa('git', ['-C', dir, 'rev-parse', '--verify', '-q', 'HEAD'], { reject: false })
-  return exitCode === 0 ? stdout.trim() : null
+export async function checkoutHead(sessionId: number): Promise<string | null> {
+  const sha = await runOnCheckout(sessionId, ['git', 'rev-parse', '--verify', '-q', 'HEAD']).catch(() => '')
+  return sha.trim() || null
 }
 
 // Everything below runs inside the sandbox: the sandbox can write .git, and git

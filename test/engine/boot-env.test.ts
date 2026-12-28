@@ -637,7 +637,7 @@ describe('archive and restore', () => {
     return { session, dir }
   }
 
-  it('restores the checkout byte for byte without running anything the sandbox planted in .git', async () => {
+  it('restores the checkout byte for byte and runs nothing the sandbox planted in .git outside of a container', async () => {
     const { session, dir } = stoppedCheckout('/vendor\n')
     const head = git(dir, 'rev-parse', 'HEAD')
     writeFileSync(join(dir, 'tracked.txt'), 'v2 uncommitted\n')
@@ -646,11 +646,11 @@ describe('archive and restore', () => {
     writeFileSync(join(dir, '.knecht', 'state.json'), '{}')
 
     const marker = join(dir, '..', `planted-${session.id}`)
-    const plant = `#!/bin/sh\necho ran >> ${marker}\n`
+    const plant = `#!/bin/sh\n[ -n "$IN_CONTAINER" ] || echo ran >> ${marker}\n`
     writeFileSync(join(dir, '.git', 'hooks', 'pre-commit'), plant, { mode: 0o755 })
     writeFileSync(join(dir, '.git', 'fsmonitor'), plant, { mode: 0o755 })
     git(dir, 'config', 'core.fsmonitor', join(dir, '.git', 'fsmonitor'))
-    git(dir, 'config', 'filter.planted.clean', `sh -c 'echo ran >> ${marker}; cat'`)
+    git(dir, 'config', 'filter.planted.clean', `sh -c '[ -n "$IN_CONTAINER" ] || echo ran >> ${marker}; cat'`)
     writeFileSync(join(dir, '.gitattributes'), '* filter=planted\n')
     rmSync(marker, { force: true })
 
@@ -738,14 +738,6 @@ describe('archive and restore', () => {
     await rehydrateEnv(session.id)
     expect(readFileSync(join(dir, 'vendor', 'lib.php'), 'utf8')).toBe('lib\n')
     expect(existsSync(join(dir, 'node_modules'))).toBe(false)
-  })
-
-  it('keeps an ignored vendor folder when it cannot read which files git tracks', async () => {
-    const { session, dir } = stoppedCheckout('/vendor\n')
-    git(dir, 'update-index', '--index-version', '4')
-    await archiveEnv(session.id)
-    await rehydrateEnv(session.id)
-    expect(readFileSync(join(dir, 'vendor', 'lib.php'), 'utf8')).toBe('lib\n')
   })
 
   it('wakes an archived session on a visit unless it was archived by hand', async () => {
@@ -857,8 +849,9 @@ describe('archive and restore', () => {
     await archiveEnv(session.id)
     expect(existsSync(dir)).toBe(false)
 
-    workspace.around = async () => {
-      throw new Error('no workspace')
+    workspace.around = async (event, apply) => {
+      if (event.op === 'up') throw new Error('no workspace')
+      return apply()
     }
     await expect(rehydrateEnv(session.id)).rejects.toThrow('no workspace')
     workspace.around = null

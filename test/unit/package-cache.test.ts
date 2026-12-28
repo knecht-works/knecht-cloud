@@ -26,10 +26,10 @@ describe('ensurePackageCache', () => {
   it('opens an existing root-owned volume after a failed chmod', async () => {
     const ensurePackageCache = await freshEnsure()
     failChmod = true
-    await expect(ensurePackageCache()).rejects.toThrow('pull failed')
+    await expect(ensurePackageCache(3)).rejects.toThrow('pull failed')
     failChmod = false
     calls.length = 0
-    await ensurePackageCache()
+    await ensurePackageCache(3)
     expect(calls.filter(c => c.includes('chmod'))).toHaveLength(1)
   })
 })

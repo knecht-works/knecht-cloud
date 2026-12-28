@@ -14,16 +14,18 @@ vi.hoisted(() => {
 const { writeDdevConfig } = await import('#server/daemon/ddev')
 const { ensurePackageCache, ensureSharedWebImage } = await import('#server/daemon/sandbox')
 const { checkoutReader, detectEnv } = await import('#server/utils/env-detect')
-const { dataDir } = await import('#server/utils/storage')
+const { dataDir, packageCacheVolume } = await import('#server/utils/storage')
 
 const TYPES = ['craftcms', 'laravel', 'shopware6', 'wp-bedrock', 'drupal11', 'typo3', 'cakephp', 'asterios']
 const ENV_FILES = ['.env', '.env.local', 'config/.env']
 const FIRST_SESSION = 990_000_000
+const shared = { projectId: 990_000_000, folders: [] }
 
 // Docker mounts the checkouts, so they lie where it can see them.
 mkdirSync(join(dataDir(), 'e2e'), { recursive: true })
 const root = mkdtempSync(join(dataDir(), 'e2e', 'site-address-'))
-afterAll(() => {
+afterAll(async () => {
+  await execa('docker', ['volume', 'rm', '-f', packageCacheVolume(shared.projectId)], { reject: false })
   rmSync(root, { recursive: true, force: true })
   rmSync(join(tmpdir(), `knecht-site-address-${process.pid}.db`), { force: true })
 })
@@ -38,15 +40,15 @@ describe.each(TYPES.map((type, i) => ({ type, sessionId: FIRST_SESSION + i })))(
     writeFileSync(join(dir, 'config', 'bootstrap.php'), '<?php')
     for (const example of ['.env.example', 'config/.env.example']) writeFileSync(join(dir, example), 'APP_NAME=demo\n')
 
-    await ensurePackageCache()
+    await ensurePackageCache(shared.projectId)
     await ensureSharedWebImage()
-    await writeDdevConfig(dir, { sessionId, env: resolveEnv(detectEnv(checkoutReader(dir), 'shop'), {}), envVars: [], urlMode: 'env' })
-    const config = parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8')) as { name: string, host_webserver_port: string }
+    await writeDdevConfig(dir, { sessionId, env: resolveEnv(detectEnv(checkoutReader(dir), 'shop'), {}), envVars: [], urlMode: 'env', shared })
+    const config = parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8')) as { name: string }
     try {
       await execa('ddev', ['start', '-y'], { cwd: dir })
       const { stdout } = await execa('docker', ['exec', `ddev-${config.name}-web`, 'curl', '-s', 'http://localhost/index.php'])
       const seen = JSON.parse(stdout) as Record<string, string>
-      const isDdevs = (value: string) => value.includes(`:${config.host_webserver_port}`)
+      const isDdevs = (value: string) => /https?:\/\/127\.0\.0\.1/.test(value)
 
       expect(Object.entries(seen).filter(([, value]) => isDdevs(value))).toEqual([])
       const written = ENV_FILES.filter(file => existsSync(join(dir, file))).flatMap(file => parseEnvText(readFileSync(join(dir, file), 'utf8')))

@@ -5,8 +5,8 @@ import semver from 'semver'
 import { listProjects } from '#server/stores/projects'
 import type { DbBase } from '#server/db/schema'
 import { GC_AUTO_CATEGORIES, type GcCategory } from '#shared/utils/gc'
-import { dataDir, PACKAGE_CACHE_VOLUME, projectsDir, removeFile, removeTree } from '#server/utils/storage'
-import { DDEV_ENV, ddevWebImage, ensurePackageCache, removeEnvStack, SHARED_WEB_IMAGE_REPO, sharedWebImage } from '#server/daemon/sandbox'
+import { dataDir, PACKAGE_CACHE_PREFIX, projectsDir, removeFile, removeTree } from '#server/utils/storage'
+import { DDEV_ENV, ddevWebImage, removeEnvStack, SHARED_WEB_IMAGE_REPO, sharedWebImage } from '#server/daemon/sandbox'
 import { removeSandboxTree } from '#server/daemon/sandbox-files'
 import { DB_BASE_PREFIX, dbBaseBuilding } from '#server/daemon/db-base'
 import { envTransition, stopStrayStacks } from '#server/daemon/envs'
@@ -62,12 +62,13 @@ export async function collectGarbage(categories: readonly GcCategory[] = GC_AUTO
     result.dbBases = [...await reapStaleBuilders(), ...await reapOrphanDbBases(projects)]
     result.sharedDirs = await reapOrphanSharedDirs(liveProjects)
     result.memoryDirs = await reapOrphanMemoryDirs(liveProjects)
+    result.packageCache = await reapOrphanPackageCaches(liveProjects)
   }
   if (categories.includes('images')) {
     result.images = await reapStaleImages()
     result.dockerPruned = await pruneHostDocker()
   }
-  if (categories.includes('packageCache')) result.packageCache = await reapOldPackageCache()
+  if (categories.includes('packageCache')) result.packageCache.push(...await reapOldPackageFiles())
   if (categories.includes('appCache')) result.appCache = await clearAppCache()
   deleteToolCallsBefore(new Date(Date.now() - TOOL_CALL_RETENTION_MS))
 
@@ -304,12 +305,13 @@ export interface ImageKeep {
 export function staleImages(images: string[], keep: ImageKeep): string[] {
   return images.filter((image) => {
     const [repo = '', tag = ''] = image.split(':')
+    const session = /-knecht-run-(\d+)(?:-.+)?-built$/.exec(tag)
+    if (session && !keep.sessions.has(Number(session[1]))) return true
     if (!repo.startsWith('ddev/') && repo !== 'postgres' && repo !== 'knecht-workspace' && repo !== SHARED_WEB_IMAGE_REPO) return false
     // ddev builds on the official postgres image, whose tag names no ddev version.
     const current = repo === 'postgres' ? null : repo === SHARED_WEB_IMAGE_REPO ? keep.sharedWebTag : keep.ddevTag
-    const session = /-knecht-run-(\d+)-built$/.exec(tag)
     // The next start builds the session's image for the current version anyway.
-    if (session) return !keep.sessions.has(Number(session[1])) || (!!current && !tag.startsWith(`${current}-`))
+    if (session) return !!current && /^v\d/.test(tag) && !tag.startsWith(`${current}-`)
     if (/-knecht-base-.+-built$/.test(tag)) return !keep.building(tag)
     if (!current || !/^v\d/.test(tag)) return false
     return tag !== current && !tag.startsWith(`${current}-`)
@@ -354,15 +356,35 @@ async function reapStaleImages(): Promise<string[]> {
   return removed
 }
 
-async function reapOldPackageCache(): Promise<string[]> {
+async function packageCaches(): Promise<string[]> {
+  const { stdout } = await execa('docker', ['volume', 'ls', '-q', '--filter', `name=${PACKAGE_CACHE_PREFIX}`], { reject: false })
+  return stdout.split('\n').filter(volume => volume.startsWith(PACKAGE_CACHE_PREFIX))
+}
+
+// The one without a project is from when all of them shared it.
+export function stalePackageCaches(volumes: string[], liveProjects: Set<number>): string[] {
+  return volumes.filter(volume => !liveProjects.has(Number(volume.slice(PACKAGE_CACHE_PREFIX.length + 1))))
+}
+
+async function reapOrphanPackageCaches(liveProjects: Set<number>): Promise<string[]> {
+  const removed: string[] = []
+  for (const volume of stalePackageCaches(await packageCaches(), liveProjects)) {
+    // One in use stays until the next run.
+    const { failed } = await execa('docker', ['volume', 'rm', volume], { reject: false })
+    if (!failed) removed.push(volume)
+  }
+  return removed
+}
+
+async function reapOldPackageFiles(): Promise<string[]> {
   try {
-    const dirs = PACKAGE_CACHE_DIRS.map(dir => `/cache/${dir}`).join(' ')
-    await ensurePackageCache()
+    const volumes = await packageCaches()
+    if (!volumes.length) return []
     const { stdout } = await execa('docker', [
       'run', '--rm', '--user', '0:0', '--entrypoint', 'sh',
-      '-v', `${PACKAGE_CACHE_VOLUME}:/cache`,
+      ...volumes.flatMap(volume => ['-v', `${volume}:/cache/${volume}`]),
       await ddevWebImage(),
-      '-c', `find ${dirs} -type f -atime +${PACKAGE_CACHE_MAX_AGE_DAYS} -print -delete 2>/dev/null | wc -l`,
+      '-c', `find ${PACKAGE_CACHE_DIRS.map(dir => `/cache/*/${dir}`).join(' ')} -type f -atime +${PACKAGE_CACHE_MAX_AGE_DAYS} -print -delete 2>/dev/null | wc -l`,
     ])
     const files = Number(stdout.trim())
     return files > 0 ? [`${files} files unused for ${PACKAGE_CACHE_MAX_AGE_DAYS} days`] : []

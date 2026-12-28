@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { closeSync, openSync } from 'node:fs'
 import type * as Workspace from '#server/daemon/workspace'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import { registerFake } from './registry'
@@ -29,6 +30,9 @@ async function effect<T>(event: WorkspaceEvent, apply: () => T): Promise<T> {
   return workspace.around ? workspace.around(event, apply) : apply()
 }
 
+// The tar of a Mac takes ./vendor for any folder of that name, unless told that it starts there.
+const hostArg = (arg: string) => process.platform === 'darwin' ? arg.replace(/^--exclude=\.\//, '--exclude=^./') : arg
+
 const fakes = {
   ensureWorkspaceUp: (sessionId: number, log?: (text: string) => void) => effect({ op: 'up', sessionId }, () => {
     log?.('Workspace starts\n')
@@ -38,9 +42,15 @@ const fakes = {
     workspace.running.delete(sessionId)
   }),
   workspaceRunning: async (sessionId: number) => workspace.running.has(sessionId),
-  // Runs on the host against the checkout the container would mount.
-  runOnCheckout: (sessionId: number, command: string[], input?: string) => effect({ op: 'run', sessionId, command: command.join(' ') }, () => {
-    return execFileSync(command[0]!, command.slice(1), { cwd: sessionCheckoutDir(sessionId), input, encoding: 'utf8' })
+  // Runs on the host against the checkout the container would mount. What it starts can tell by IN_CONTAINER.
+  runOnCheckout: (sessionId: number, [command, ...args]: string[], { from, to }: { from?: string, to?: string } = {}) => effect({ op: 'run', sessionId, command: [command, ...args].join(' ') }, () => {
+    const files = [from ? openSync(from, 'r') : 'ignore', to ? openSync(to, 'w') : 'pipe'] as const
+    try {
+      return execFileSync(command!, args.map(hostArg), { cwd: sessionCheckoutDir(sessionId), env: { ...process.env, IN_CONTAINER: '1' }, stdio: [...files, 'pipe'], encoding: 'utf8' }) ?? ''
+    }
+    finally {
+      for (const file of files) if (typeof file === 'number') closeSync(file)
+    }
   }),
 } satisfies Omit<typeof Workspace, Pure>
 

@@ -50,28 +50,28 @@ describe('readAgentImage', () => {
     rmSync(projects, { recursive: true, force: true })
   })
 
-  it('reads a screenshot from the session checkout', async () => {
+  it('reads a screenshot from the session checkout', () => {
     writeFileSync(join(browser, 'page-1.png'), 'png')
-    expect((await readAgentImage(7, 'page-1.png'))?.toString()).toBe('png')
-    expect(await readAgentImage(8, 'page-1.png')).toBeNull()
+    expect(readAgentImage(7, 'page-1.png')?.toString()).toBe('png')
+    expect(readAgentImage(8, 'page-1.png')).toBeNull()
   })
 
-  it('never follows a symlink the sandbox planted, on the file or a directory', async () => {
+  it('never follows a symlink the sandbox planted, on the file or a directory', () => {
     const secret = join(projects, 'secret.png')
     writeFileSync(secret, 'secret')
     symlinkSync(secret, join(browser, 'page-1.png'))
-    expect(await readAgentImage(7, 'page-1.png')).toBeNull()
+    expect(readAgentImage(7, 'page-1.png')).toBeNull()
 
     rmSync(browser, { recursive: true })
     mkdirSync(join(projects, 'elsewhere'))
     writeFileSync(join(projects, 'elsewhere', 'page-2.png'), 'secret')
     symlinkSync(join(projects, 'elsewhere'), browser)
-    expect(await readAgentImage(7, 'page-2.png')).toBeNull()
+    expect(readAgentImage(7, 'page-2.png')).toBeNull()
   })
 
-  it('serves only image names', async () => {
+  it('serves only image names', () => {
     writeFileSync(join(browser, 'console-1.log'), 'log')
-    expect(await readAgentImage(7, 'console-1.log')).toBeNull()
-    expect(await readAgentImage(7, '../page-1.png')).toBeNull()
+    expect(readAgentImage(7, 'console-1.log')).toBeNull()
+    expect(readAgentImage(7, '../page-1.png')).toBeNull()
   })
 })
