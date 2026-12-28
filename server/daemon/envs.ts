@@ -8,13 +8,13 @@ import { projectEnv, REPO_CONFIG_FILE, type EnvSource, type ResolvedEnv } from '
 import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
 import { partialArchive, removePartialArchives, removeTree, replaceFile, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName, unlockTree } from '#server/utils/storage'
-import { configureSessionEnv } from '#server/daemon/ddev'
+import { checkoutEnv, configureSessionEnv } from '#server/daemon/ddev'
 import { archiveDbVolume, archivedDbVolume, cloneDbBase, removeArchivedDb, removeDbVolumes, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
 import { devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
 import { prepareSessionCheckout } from '#server/daemon/git'
 import { ensureWorkspaceUp, removeWorkspace, runOnCheckout } from '#server/daemon/workspace'
 import { envStackRunning, forgetPreview, removeEnvStack, runTag, startEnvStack, stopEnvStack, streamInSandbox } from '#server/daemon/sandbox'
-import { removeSandboxTree } from '#server/daemon/sandbox-files'
+import { prepareMountPoints, removeSandboxTree } from '#server/daemon/sandbox-files'
 import { warmPreviewCertificates } from '#server/utils/preview-certs'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, sessionHasActiveWork, sessionHasRunningWork, updateSession, touchSessionPreview } from '#server/stores/sessions'
@@ -196,7 +196,7 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
       await cloneDbBase(sessionId, plan.dbBase)
     }
     plan.signal?.throwIfAborted()
-    await startEnvStack(sessionId, log, plan.signal)
+    await startStack(sessionId, log, plan.signal)
     started = true
     const port = getSessionRow(sessionId)?.previewPort
     if (port != null) await stopDevServer(silentExec)
@@ -320,9 +320,17 @@ export function dropPreview(sessionId: number, log: (text: string) => void, sign
   })
 }
 
+async function startStack(sessionId: number, log?: (text: string) => void, signal?: AbortSignal): Promise<void> {
+  const dir = sessionCheckoutDir(sessionId)
+  const session = getSessionRow(sessionId)
+  const project = session && getProject(session.projectId)
+  if (project) await prepareMountPoints(dir, checkoutEnv(dir, project).sharedFolders.value)
+  await startEnvStack(sessionId, log, signal)
+}
+
 async function startSandbox(sessionId: number, tier: SessionTier, fresh: boolean, log?: (text: string) => void, signal?: AbortSignal): Promise<void> {
   if (tier === 'preview') {
-    if (fresh || !await envStackRunning(sessionId)) await withBootSlot(sessionId, log ?? (() => {}), signal, () => startEnvStack(sessionId, log, signal))
+    if (fresh || !await envStackRunning(sessionId)) await withBootSlot(sessionId, log ?? (() => {}), signal, () => startStack(sessionId, log, signal))
     return
   }
   if (fresh) await removeWorkspace(sessionId)
@@ -488,7 +496,7 @@ export function applyEnvDefinition(sessionId: number, log: (text: string) => voi
   return inMailbox(sessionId, null, async () => {
     const session = getSessionRow(sessionId)
     if (session?.envState !== 'up') return
-    await (session.tier === 'preview' ? withBootSlot(sessionId, log, undefined, () => startEnvStack(sessionId, log)) : removeWorkspace(sessionId))
+    await (session.tier === 'preview' ? withBootSlot(sessionId, log, undefined, () => startStack(sessionId, log)) : removeWorkspace(sessionId))
   })
 }
 
@@ -549,7 +557,7 @@ async function reconcileSession(sessionId: number, overCap: boolean): Promise<vo
     }
     // Its last activity stays as it was, or the restart would decide which preview is stopped first.
     else if (session.tier === 'preview') {
-      await withBootSlot(sessionId, () => {}, undefined, () => startEnvStack(sessionId))
+      await withBootSlot(sessionId, () => {}, undefined, () => startStack(sessionId))
     }
     // A code session owns no ddev stack; one still running was started without its boot.
     else if (await envStackRunning(sessionId)) {
