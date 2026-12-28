@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { makeProject, makeSession } from '../helpers/db'
 import { credentialsFor, git, remoteWithMain } from '../helpers/git-remote'
@@ -24,6 +27,24 @@ describe('prepareSessionCheckout', () => {
     expect(git(dir, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('never-pushed')
     expect(git(dir, 'show', 'HEAD:README.md')).toBe('main')
     expect(log.join('')).toContain('never-pushed is not on origin')
+  })
+
+  it('keeps what DDEV writes into a committed .env.web out of the changes', async () => {
+    const remote = remoteWithMain()
+    const work = mkdtempSync(join(tmpdir(), 'knecht-work-'))
+    git(work, 'clone', '-q', '-b', 'main', remote, '.')
+    mkdirSync(join(work, '.ddev'))
+    writeFileSync(join(work, '.ddev/.env.web'), 'PRIMARY_SITE_URL=https://shop.ddev.site\n')
+    git(work, 'add', '-A')
+    git(work, '-c', 'user.name=test', '-c', 'user.email=test@knecht.test', 'commit', '-qm', 'env')
+    git(work, 'push', '-q')
+    const project = makeProject()
+    const dir = await prepareSessionCheckout(project, makeSession(project).id, credentialsFor(remote), () => {})
+
+    writeFileSync(join(dir, '.ddev/.env.web'), 'PRIMARY_SITE_URL=http://127.0.0.1:46577\n')
+    writeFileSync(join(dir, 'README.md'), 'changed\n')
+    git(dir, 'add', '-A')
+    expect(git(dir, 'diff', '--cached', '--name-only')).toBe('README.md')
   })
 
   it('fails when the base branch is not on origin', async () => {
