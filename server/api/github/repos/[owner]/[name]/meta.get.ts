@@ -9,9 +9,8 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'Invalid repo' })
   }
 
-  const { framework, frameworkVersion, ddevEnv } = await GIT_PROVIDERS.github.projectMeta(
+  return GIT_PROVIDERS.github.projectMeta(
     { repoProvider: 'github', owner, name, fullName: `${owner}/${name}` },
     typeof branch === 'string' && branch ? branch : undefined,
   )
-  return { framework, frameworkVersion, ddevEnv }
 })
