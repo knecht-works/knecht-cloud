@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { execa } from 'execa'
-import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
+import { PREVIEW_FORWARD_PORT, stripPreviewPrefix } from '#shared/utils/preview-host'
 import { DEV_DAEMON, previewTargetPort } from '#server/daemon/ddev'
 import { resolvePreview, webContainerName } from '#server/daemon/sandbox'
 import { devServerOrigin, devServerUseNote } from '#server/utils/dev-origin'
@@ -67,8 +67,9 @@ export async function devServerNote(sessionId: number): Promise<string | null> {
     const page = await fetchFrom(addr, previewTargetPort(session), primary, '/', START_PAGE_MAX_BYTES)
     if (!page || !/text\/html/i.test(page.contentType ?? '')) return null
     const devOrigin = devServerOrigin(sessionId)
-    const dev = { port: session.previewPort, hosts: session.previewHosts }
-    return devServerUseNote(page.body.toString('utf8'), dev, devOrigin && new URL(devOrigin).host)
+    const devHost = devOrigin && new URL(devOrigin).host
+    const dev = { port: session.previewPort, hosts: session.previewHosts, sessionId, baseHost: devHost && stripPreviewPrefix(devHost) }
+    return devServerUseNote(page.body.toString('utf8'), dev, devHost)
   }
   catch {
     return null
