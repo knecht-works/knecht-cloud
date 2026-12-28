@@ -10,6 +10,7 @@ function octokitWith(files: Record<string, string>, fail?: number): Octokit {
       repos: {
         getContent: async ({ path }: { path: string }) => {
           if (fail) throw Object.assign(new Error('boom'), { status: fail })
+          if (path === '') return { data: Object.keys(files).map(file => ({ name: file.split('/')[0] })) }
           const file = files[path]
           if (file === undefined) throw Object.assign(new Error('Not Found'), { status: 404 })
           return { data: { type: 'file', content: Buffer.from(file).toString('base64') } }
