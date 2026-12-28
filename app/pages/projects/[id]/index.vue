@@ -189,7 +189,7 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
             <NuxtLink
               :to="sessionTo(latest)"
               :aria-label="`Open session ${sessionTitle(latest)}`"
-              class="relative block aspect-3/2 sm:aspect-auto sm:h-full overflow-hidden rounded-md border border-default bg-base transition-colors hover:border-accented"
+              class="relative block aspect-video overflow-hidden rounded-md border border-default bg-base transition-colors hover:border-accented"
             >
               <iframe
                 v-if="previewUrl"
