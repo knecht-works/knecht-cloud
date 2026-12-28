@@ -12,7 +12,6 @@ vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/san
 vi.mock('#server/daemon/ddev', async importOriginal => ({
   ...await importOriginal<typeof import('#server/daemon/ddev')>(),
   previewTargetPort: () => upstream.port,
-  readDdevHosts: () => ({ primary: 'rotax.ddev.site', all: ['rotax.ddev.site'] }),
 }))
 
 const { proxyRunPreview } = await import('#server/utils/preview-proxy')

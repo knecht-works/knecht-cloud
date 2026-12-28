@@ -19,7 +19,6 @@ vi.mock('#server/daemon/sandbox', async importOriginal => ({
 vi.mock('#server/daemon/ddev', async importOriginal => ({
   ...await importOriginal<typeof import('#server/daemon/ddev')>(),
   previewTargetPort: () => tool.port,
-  readDdevHosts: () => ({ primary: 'site.ddev.site', all: ['site.ddev.site'] }),
 }))
 
 const auth = (await import('#server/middleware/auth')).default

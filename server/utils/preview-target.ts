@@ -4,7 +4,7 @@ import { previewOrigin } from '#server/utils/origin'
 import { getProject } from '#server/stores/projects'
 
 // A repo with its own ddev config serves its site even with an empty pinned host
-// list: ddev defaults the name when config.yaml omits it or fails to parse.
+// list: config.yaml may fail to parse.
 export function hasPreviewTarget(
   session: Pick<Session, 'previewHosts' | 'previewPort' | 'tier'>,
   project: Pick<Project, 'ddevEnv' | 'devServer' | 'previewPort'>,

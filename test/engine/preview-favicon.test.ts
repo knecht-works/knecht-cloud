@@ -8,7 +8,6 @@ vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/san
 vi.mock('#server/utils/preview-target', () => ({ sessionPreviewUrl: () => 'http://1.preview.knecht.test/' }))
 vi.mock('#server/daemon/ddev', () => ({
   previewTargetPort: () => ports.preview,
-  readDdevHosts: () => ({ primary: 'site.ddev.site', all: ['site.ddev.site'] }),
   readDdevConfig: () => ({ extraPorts: ports.extra.map(port => ({ name: 'nuxt', port })) }),
 }))
 
@@ -49,7 +48,7 @@ describe('detectPreviewFavicon', () => {
     ports.preview = await serve(backend)
     ports.extra = [await serve(frontend)]
     const project = makeProject({ favicon: '' })
-    const session = makeSession(project, { tier: 'preview' })
+    const session = makeSession(project, { tier: 'preview', previewHosts: ['site.ddev.site'] })
 
     await detectPreviewFavicon(session.id, project)
 
