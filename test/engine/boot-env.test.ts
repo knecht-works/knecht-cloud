@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -844,6 +844,25 @@ describe('archive and restore', () => {
     for (const path of ['storage/backups/db.sql', 'web/uploads/logo.png', 'config/license.key', '.env']) {
       expect(readFileSync(join(dir, path), 'utf8')).toBe('x\n')
     }
+  })
+
+  it('restores again over a write-protected folder that a failed restore unpacked', async () => {
+    const { session, dir } = stoppedCheckout('')
+    const settings = join(dir, 'web', 'sites', 'default')
+    mkdirSync(settings, { recursive: true })
+    writeFileSync(join(settings, 'settings.php'), 'x\n', { mode: 0o444 })
+    chmodSync(settings, 0o555)
+    await archiveEnv(session.id)
+    expect(existsSync(dir)).toBe(false)
+
+    workspace.around = async () => {
+      throw new Error('no workspace')
+    }
+    await expect(rehydrateEnv(session.id)).rejects.toThrow('no workspace')
+    workspace.around = null
+    await rehydrateEnv(session.id)
+    expect(getSessionRow(session.id).envState).toBe('up')
+    expect(readFileSync(join(settings, 'settings.php'), 'utf8')).toBe('x\n')
   })
 
   it('restores an archive in the earlier .git-plus-patch format inside the workspace', async () => {

@@ -7,6 +7,7 @@ import type { DbBase } from '#server/db/schema'
 import { GC_AUTO_CATEGORIES, type GcCategory } from '#shared/utils/gc'
 import { dataDir, PACKAGE_CACHE_VOLUME, projectsDir, removeFile, removeTree } from '#server/utils/storage'
 import { DDEV_ENV, ddevWebImage, ensurePackageCache, removeEnvStack, SHARED_WEB_IMAGE_REPO, sharedWebImage } from '#server/daemon/sandbox'
+import { removeSandboxTree } from '#server/daemon/sandbox-files'
 import { DB_BASE_PREFIX, dbBaseBuilding } from '#server/daemon/db-base'
 import { envTransition, stopStrayStacks } from '#server/daemon/envs'
 import { removeWorkspace, WORKSPACE_LABEL, workspaceContainerName } from '#server/daemon/workspace'
@@ -222,9 +223,17 @@ function orphansIn(dir: string, pattern: RegExp, isOrphan: (id: number) => boole
 }
 
 async function removeOrphanDirs(dir: string, pattern: RegExp, isOrphan: (id: number) => boolean): Promise<string[]> {
-  const orphans = orphansIn(dir, pattern, isOrphan)
-  for (const name of orphans) await removeTree(join(dir, name))
-  return orphans
+  const removed: string[] = []
+  for (const name of orphansIn(dir, pattern, isOrphan)) {
+    try {
+      await removeSandboxTree(join(dir, name))
+      removed.push(name)
+    }
+    catch (e) {
+      console.error(`[gc] removing ${join(dir, name)} failed, retried on the next run:`, (e as Error).message)
+    }
+  }
+  return removed
 }
 
 export function staleBuilders(containers: string[], building: (name: string) => boolean): string[] {

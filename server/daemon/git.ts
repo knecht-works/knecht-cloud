@@ -6,7 +6,7 @@ import type { GitCredentials } from '#server/git/types'
 import type { ActionRuntime } from '#server/workflows/actions/types'
 import { writeBridgeCredentialHelper } from '#server/utils/agent-bridge'
 import { getBotIdentity } from '#server/utils/github-app'
-import { sessionCheckoutDir } from '#server/utils/storage'
+import { sessionCheckoutDir, unlockCommand } from '#server/utils/storage'
 
 // A clone, not a worktree: a worktree's .git pointer would dangle inside the
 // bind-mounted web container. The token travels as a per-operation header,
@@ -139,6 +139,7 @@ export async function discardAttempt(sandbox: Sandbox, startSha: string | null, 
     if (endSha === head) target = await attemptStart(sandbox, startSha, head, credentials, log)
     else log(`The checkout changed after the previous attempt ended: keeping its commits\n`)
   }
+  await sandbox.exec(unlockCommand('.')).catch(() => {})
   await sandbox.exec(['git', 'reset', '--hard', target])
   await sandbox.exec(['git', 'clean', '-fdq'])
   return target
