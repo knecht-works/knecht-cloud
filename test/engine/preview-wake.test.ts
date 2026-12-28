@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { createServer, request, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { createServer as createTcpServer, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -118,6 +118,31 @@ describe('the page a sleeping preview shows while it starts', () => {
     expect(tab).toMatchObject({ loads: 1, polls: polled })
     expect(starts(id)).toBe(1)
     expect(getSessionRow(id).envState).toBe('stopped')
+  })
+
+  it.each([
+    { app: 'is not listening', behind: () => app },
+    { app: 'is behind a forwarder that closes the connection', behind: () => createTcpServer(socket => socket.destroy()) },
+  ])('says so in a tab and in the preview window when the app $app, and keeps their reload working', async ({ behind }) => {
+    const id = makeSession(makeProject({ previewAccess: 'public' }), { envState: 'up', tier: 'preview' }).id
+    knecht = createServer(toNodeListener(createApp().use(event => proxyRunPreview(event, id, { internal: false }))))
+    const port = await listen(knecht)
+    const upstream = behind()
+    if (upstream !== app) await listen(upstream as Server, site.port)
+    try {
+      for (const dest of ['document', 'iframe']) {
+        const page = await get(port, id, '/', { 'accept': 'text/html', 'sec-fetch-dest': dest })
+        expect(page.status).toBe(503)
+        expect(page.body).toContain('does not answer')
+        expect(page.body).toContain('location.reload()')
+      }
+      const asset = await get(port, id, '/app.js', { 'accept': '*/*', 'sec-fetch-dest': 'script' })
+      expect(asset.status).toBe(503)
+      expect(asset.body).not.toContain('<html')
+    }
+    finally {
+      upstream.close()
+    }
   })
 
   it('ends when the start fails', async () => {
