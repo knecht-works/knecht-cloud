@@ -50,8 +50,8 @@ jobs:
       - name: Start the dev container
         run: bash scripts/ci-dev-server.sh
 
-      # The boot and dump import e2e need the ddev substrate and run in their own jobs below.
-      - run: bash scripts/dev-compose.sh exec -T -e KNECHT_E2E_BASE_URL=http://lvh.me:3333 knecht npm run test:e2e -- --exclude test/e2e/boot.test.ts --exclude test/e2e/dump-import.test.ts
+      # The boot, dump import and site address e2e need the ddev substrate and run in their own jobs below.
+      - run: bash scripts/dev-compose.sh exec -T -e KNECHT_E2E_BASE_URL=http://lvh.me:3333 knecht npm run test:e2e -- --exclude test/e2e/boot.test.ts --exclude test/e2e/dump-import.test.ts --exclude test/e2e/site-address.test.ts
 
       # failure() alone would skip this when the job dies of timeout-minutes
       # (that surfaces as a cancellation), the case that needs the log most.
@@ -68,6 +68,7 @@ jobs:
   # The dump import e2e (test/e2e/dump-import.test.ts) needs the same substrate and
   # rides along as one more job: real dumps through the upload into real databases,
   # so a ddev bump (DDEV_VERSION in the Dockerfile) is checked against them too.
+  # So does test/e2e/site-address.test.ts, which starts each project type with ddev.
   boot-fixture:
     name: ${{ matrix.test }} (${{ matrix.fixture }})
     if: github.event_name == 'workflow_dispatch' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository)
@@ -79,6 +80,8 @@ jobs:
         test: [boot]
         include:
           - test: dump-import
+            fixture: no-ddev
+          - test: site-address
             fixture: no-ddev
     # Provisioning plus one boot (composer install and a vite build for the
     # CMS fixtures) fits comfortably; a wedged boot still dies.
