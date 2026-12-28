@@ -5,6 +5,7 @@ import { parse } from 'yaml'
 import { describe, expect, it, vi } from 'vitest'
 import { devServerIsPreview, previewTargetPort, readDdevHosts, reservedHostPortsIn, writeDdevConfig } from '#server/daemon/ddev'
 import { normalizeSharedFolder } from '#server/utils/storage'
+import { parseEnvText } from '#shared/utils/env'
 import { resolveEnv, type ResolvedEnv } from '#shared/utils/env-spec'
 import { stageSandboxScripts } from '../helpers/sandbox-tools'
 
@@ -203,6 +204,29 @@ describe('ddev URL variables', () => {
       'DDEV_SCHEME=https',
       'DDEV_HOSTNAME=demo.ddev.site,alpha.ddev.site',
     ])
+  })
+})
+
+describe('the site address', () => {
+  const siteUrls = async (config: string, envVars: { key: string, value: string }[] = []) => {
+    const dir = checkout(`name: demo\n${config}`)
+    await writeDdevConfig(dir, { sessionId: 7, env: tracked(['demo.ddev.site', 'alpha.ddev.site']), envVars, urlMode: 'env' })
+    return Object.fromEntries(parseEnvText(readFileSync(join(dir, '.ddev', '.env.web.zzz-knecht'), 'utf8')).map(v => [v.key, v.value]))
+  }
+
+  it('is the preview under the name the project type uses', async () => {
+    expect(await siteUrls('type: craftcms')).toMatchObject({ PRIMARY_SITE_URL: 'http://7.preview.knecht.test' })
+    expect(await siteUrls('type: wp-bedrock')).toMatchObject({ WP_HOME: 'http://7.preview.knecht.test', WP_SITEURL: 'http://7.preview.knecht.test/wp' })
+  })
+
+  it('is what the project says, then what the repository says', async () => {
+    const repo = 'type: laravel\nweb_environment:\n  - APP_URL=https://alpha.ddev.site/shop'
+    expect(await siteUrls(repo)).toMatchObject({ APP_URL: 'http://alpha--7.preview.knecht.test/shop' })
+    expect(await siteUrls(repo, [{ key: 'APP_URL', value: 'https://demo.ddev.site/own' }])).toMatchObject({ APP_URL: 'http://7.preview.knecht.test/own' })
+  })
+
+  it('is left to a project that keeps ddev out of its settings', async () => {
+    expect(await siteUrls('type: craftcms\ndisable_settings_management: true')).not.toHaveProperty('PRIMARY_SITE_URL')
   })
 })
 
