@@ -65,7 +65,7 @@ describe('credentialDevServerTags', () => {
 })
 
 describe('pointTagsAtDevServer', () => {
-  const dev = { port: 3000, hosts: ['rotax.ddev.site', 'cp.rotax.ddev.site'] }
+  const dev = { port: 3000, hosts: ['rotax.ddev.site', 'cp.rotax.ddev.site'], sessionId: 7, baseHost: 'knecht.test' }
   const target = 'https://dev--7.preview.knecht.test'
   const point = (html: string) => pointTagsAtDevServer(html, dev, target)
 
@@ -82,11 +82,35 @@ describe('pointTagsAtDevServer', () => {
       .toBe(`<link rel="modulepreload" href="${target}/src/app.js">`)
   })
 
+  it('points the address of any of the session\'s previews plus the dev port at the dev origin', () => {
+    expect(point(`<script type="module" src="https://7.preview.knecht.test:3000/@vite/client"></script>`))
+      .toBe(`<script type="module" src="${target}/@vite/client"></script>`)
+    expect(point(`<link rel="stylesheet" href="//cp-rotax--7.preview.knecht.test:3000/src/app.css">`))
+      .toBe(`<link rel="stylesheet" href="${target}/src/app.css">`)
+  })
+
+  it('recognizes the dev port in place of the port Knecht is served on', () => {
+    const html = `<script type="module" src="http://7.preview.lvh.me:3000/@vite/client"></script>`
+    const local = { ...dev, baseHost: 'lvh.me:3333' }
+    expect(pointTagsAtDevServer(html, local, target)).toBe(`<script type="module" src="${target}/@vite/client"></script>`)
+    expect(devServerUseNote(html.replace('/@vite/client', '/src/app.js'), local, null)).toBeNull()
+  })
+
+  it('leaves a preview alone that Knecht itself serves on the dev port', () => {
+    const html = `<script src="http://7.preview.lvh.me:3000/dist/app.js"></script>`
+    expect(pointTagsAtDevServer(html, { ...dev, baseHost: 'lvh.me:3000' }, target)).toBe(html)
+  })
+
   it('leaves URLs alone that are not the dev server', () => {
     const untouched = [
       `<script type="module" src="https://rotax.ddev.site/dist/app.js"></script>`,
       `<script type="module" src="https://localhost:5173/app.ts"></script>`,
       `<script type="module" src="https://other.ddev.site:3000/app.ts"></script>`,
+      `<script type="module" src="https://7.preview.knecht.test/dist/app.js"></script>`,
+      `<script type="module" src="https://7.preview.knecht.test:5173/app.ts"></script>`,
+      `<script type="module" src="https://8.preview.knecht.test:3000/app.ts"></script>`,
+      `<script type="module" src="https://cp-rotax--8.preview.knecht.test:3000/app.ts"></script>`,
+      `<script type="module" src="https://7.preview.other.test:3000/app.ts"></script>`,
       `<script type="module" src="/assets/js/app.ts"></script>`,
       `<script type="module" data-src="https://localhost:3000/app.ts"></script>`,
       `<a href="https://localhost:3000/">dev</a>`,
@@ -97,7 +121,7 @@ describe('pointTagsAtDevServer', () => {
 })
 
 describe('devServerUseNote', () => {
-  const dev = { port: 3000, hosts: ['rotax.ddev.site'] }
+  const dev = { port: 3000, hosts: ['rotax.ddev.site'], sessionId: 7, baseHost: 'knecht.test' }
   const devHost = 'dev--7.preview.knecht.test'
   const note = (html: string) => devServerUseNote(html, dev, devHost)
 

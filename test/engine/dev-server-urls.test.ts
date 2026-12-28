@@ -10,7 +10,7 @@ vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/san
 vi.mock('#server/daemon/ddev', async importOriginal => ({
   ...await importOriginal<typeof import('#server/daemon/ddev')>(),
   previewTargetPort: () => upstream.port,
-  readDdevHosts: () => ({ primary: 'rotax.ddev.site', all: ['rotax.ddev.site'] }),
+  readDdevHosts: () => ({ primary: 'rotax.ddev.site', all: ['rotax.ddev.site', 'cp.rotax.ddev.site'] }),
 }))
 
 const { proxyRunPreview } = await import('#server/utils/preview-proxy')
@@ -67,13 +67,33 @@ describe('preview proxy and the local dev server URL', () => {
       expect(body).toContain(`<script crossorigin="use-credentials" type="module" src="http://${dev}/assets/js/app.ts"></script>`)
       expect(body).toContain(`<script crossorigin="use-credentials" type="module" src="http://${dev}/@vite/client"></script>`)
     })
+
+    it(`points the session's own preview address on the dev port at the dev origin in ${urlMode} mode`, async () => {
+      const session = devSession(urlMode)
+      const dev = `${devServerLabel(session.id)}--${session.id}.preview.knecht.test`
+      const own = `${session.id}.preview.knecht.test`
+      const other = `<script type="module" src="http://${session.id + 1}.preview.knecht.test:3000/app.ts"></script>`
+      const built = `<script type="module" src="http://${own}/dist/app.js"></script>`
+      const body = await page(session.id, [
+        '<html><head>',
+        `<script type="module" src="http://${own}:3000/@vite/client"></script>`,
+        `<script type="module" src="http://cp-rotax--${own}:3000/src/cp.ts"></script>`,
+        other,
+        built,
+        '</head></html>',
+      ].join(''))
+      expect(body).toContain(`<script crossorigin="use-credentials" type="module" src="http://${dev}/@vite/client"></script>`)
+      expect(body).toContain(`<script crossorigin="use-credentials" type="module" src="http://${dev}/src/cp.ts"></script>`)
+      expect(body).toContain(other)
+      expect(body).toContain(built)
+    })
   }
 })
 
 describe('devServerNote', () => {
-  async function note(html: string, previewHosts = ['rotax.ddev.site']): Promise<string | null> {
-    upstream.html = html
+  async function note(html: string | ((sessionId: number) => string), previewHosts = ['rotax.ddev.site']): Promise<string | null> {
     const session = makeSession(makeProject(), { envState: 'up', tier: 'preview', previewHosts, previewPort: 3000 })
+    upstream.html = typeof html === 'string' ? html : html(session.id)
     return devServerNote(session.id)
   }
 
@@ -83,5 +103,11 @@ describe('devServerNote', () => {
 
   it('has nothing to say about an address of a developer\'s machine, since previews lead it to the dev server', async () => {
     expect(await note('<script type="module" src="https://localhost:3000/assets/js/app.ts"></script>')).toBeNull()
+  })
+
+  it('has nothing to say about the preview\'s own address on the dev port, but does about another session\'s', async () => {
+    const script = (id: number) => `<script type="module" src="http://${id}.preview.knecht.test:3000/src/app.ts"></script>`
+    expect(await note(script)).toBeNull()
+    expect(await note(id => script(id + 1))).toContain('loads nothing from it')
   })
 })

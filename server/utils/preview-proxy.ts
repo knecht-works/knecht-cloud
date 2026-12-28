@@ -170,7 +170,7 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, visitor
           // Before rewriteUrls: it ignores ports and would turn host:3000 into the preview host on :3000.
           if (isHtml && !devOrigin && env.previewPort != null) {
             const devHost = previewHostname(sessionId, baseHost, devServerIsPreview(env) ? undefined : devServerLabel(sessionId))
-            body = pointTagsAtDevServer(body, { port: env.previewPort, hosts: hosts.all }, `${url.protocol}//${devHost}`)
+            body = pointTagsAtDevServer(body, { port: env.previewPort, hosts: hosts.all, sessionId, baseHost }, `${url.protocol}//${devHost}`)
           }
           if (rewrite) body = rewriteUrls(body, mappings, url.protocol)
           if (isHtml && !devOrigin) body = credentialDevServerTags(body, sessionId, baseHost)
