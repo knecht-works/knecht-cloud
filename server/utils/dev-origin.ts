@@ -49,8 +49,11 @@ export function devServerCorsOrigin(origin: string | undefined, sessionId: numbe
   catch {
     return null
   }
-  const ref = parsePreviewHost(host)
-  return ref?.sessionId === sessionId && stripPreviewPrefix(host) === baseHost ? origin : null
+  return isSessionHost(host, sessionId, baseHost) ? origin : null
+}
+
+function isSessionHost(host: string, sessionId: number, baseHost: string): boolean {
+  return parsePreviewHost(host)?.sessionId === sessionId && stripPreviewPrefix(host) === baseHost
 }
 
 // Module scripts and modulepreloads load in CORS mode, which sends cookies only
@@ -70,14 +73,16 @@ export function credentialDevServerTags(html: string, sessionId: number, baseHos
 export interface LocalDevServer {
   port: number
   hosts: string[]
+  sessionId: number
+  baseHost: string | null
 }
 
 const RESOURCE_TAG_RE = /<(?:script|link)\b[^>]*>/gi
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '0.0.0.0', '[::1]']
 const URL_ORIGIN_RE = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]+/i
 
-// Framework plugins render the dev server URL of a developer's machine
-// (localhost, or the ddev router on the dev port), which no preview visitor reaches.
+// Framework plugins render the dev server as localhost or as the site's own address
+// plus the dev port, which no preview visitor reaches.
 export function pointTagsAtDevServer(html: string, dev: LocalDevServer, origin: string): string {
   return html.replace(RESOURCE_TAG_RE, (tag) => {
     const name = urlAttr(tag)
@@ -113,6 +118,9 @@ function localUrlKind(url: string, dev: LocalDevServer): 'dev-port' | 'loopback'
   const loopback = LOOPBACK_HOSTS.includes(parsed.hostname)
   const projectHost = dev.hosts.some(h => h.toLowerCase() === parsed.hostname)
   if (parsed.port === String(dev.port) && (loopback || projectHost)) return 'dev-port'
+  // When Knecht itself is served on the dev port, that address is the site and not the dev server.
+  const devBase = dev.baseHost?.replace(/(:\d+)?$/, `:${dev.port}`)
+  if (devBase && devBase !== dev.baseHost && isSessionHost(parsed.host, dev.sessionId, devBase)) return 'dev-port'
   return loopback ? 'loopback' : null
 }
 
