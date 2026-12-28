@@ -52,7 +52,7 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
   const project = session && getProject(session.projectId)
   const projectKeys = new Set(project?.envVars?.map(e => e.key))
   const { lines, multiline } = splitEnvironment(readWebEnvironment(dir, projectKeys), projectKeys)
-  const env = project && checkoutEnv(dir, project)
+  const env = project && checkoutEnv(dir, project, sessionId)
   const volumes = webVolumes(env ? { projectId: project.id, folders: env.sharedFolders.value } : undefined)
   const image = env ? await stackImage(env, log) : await workspaceImage()
   await execa('docker', ['rm', '-f', name]).catch(() => {})
@@ -101,9 +101,9 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
 }
 
 // A one-off, offline container on the workspace image with only the checkout mounted.
-export async function runOnCheckout(sessionId: number, command: string[], input?: string): Promise<void> {
+export async function runOnCheckout(sessionId: number, command: string[], input?: string): Promise<string> {
   const [entrypoint, ...args] = command
-  await execa('docker', [
+  const { stdout } = await execa('docker', [
     'run', '--rm', ...(input === undefined ? [] : ['-i']),
     '--network', 'none',
     '--user', `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
@@ -113,6 +113,7 @@ export async function runOnCheckout(sessionId: number, command: string[], input?
     await workspaceImage(),
     ...args,
   ], { input })
+  return stdout
 }
 
 async function createNetwork(sessionId: number, name: string): Promise<void> {

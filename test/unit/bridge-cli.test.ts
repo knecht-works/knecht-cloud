@@ -42,6 +42,8 @@ const POSTS: Record<string, { args: string[], json: Record<string, unknown> }> =
   'knecht-object': { args: [AWKWARD], json: { op: 'context', key: AWKWARD } },
   'knecht-preview': { args: ['start', AWKWARD], json: { op: 'preview', action: 'start', task: AWKWARD } },
   'knecht-logs': { args: ['--service', AWKWARD, '--lines', '08'], json: { op: 'logs', source: AWKWARD, lines: 8 } },
+  'knecht-ask': { args: ['env', '--suggest', AWKWARD, 'STRIPE_KEY', AWKWARD], json: { op: 'ask-env', key: 'STRIPE_KEY', reason: AWKWARD, suggested: AWKWARD } },
+  'knecht-setup': { args: ['check', '--without-dev-server', '--empty-database'], json: { op: 'setup-check', withoutDevServer: true, emptyDatabase: true } },
 }
 
 describe('bridge CLIs', () => {
@@ -50,6 +52,12 @@ describe('bridge CLIs', () => {
   it.each([
     ['knecht-preview', ['check the footer']],
     ['knecht-logs', ['web', '-n', '-300']],
+    ['knecht-ask', ['env', 'STRIPE_KEY']],
+    ['knecht-ask', ['question', '--help']],
+    ['knecht-ask', ['env', 'STRIPE_KEY', 'the checkout needs it', '--suggest']],
+    ['knecht-ask', ['env', 'STRIPE_KEY', '--value', 'abc', 'the checkout needs it']],
+    ['knecht-ask', []],
+    ['knecht-setup', ['check', 'now']],
     ['knecht-label', ['add']],
     ['knecht-reply', []],
     ['knecht-status', []],
@@ -88,7 +96,22 @@ describe('bridge CLIs', () => {
     })
   })
 
-  it.each(['knecht-git', 'knecht-preview', 'knecht-logs'])('%s works in a session without a ticket', async (name) => {
+  it.each([
+    [['env', '--suggest', 'abc', 'APP_SECRET', 'the shop needs it']],
+    [['env', 'APP_SECRET', '--suggest', 'abc', 'the shop needs it']],
+    [['env', 'APP_SECRET', 'the shop needs it', '--suggest', 'abc']],
+  ])('knecht-ask takes the suggested value out of %j, never into the text', async (args) => {
+    const { received } = await post('knecht-ask', args)
+    expect(received.map(r => r.json)).toEqual([{ op: 'ask-env', key: 'APP_SECRET', reason: 'the shop needs it', suggested: 'abc' }])
+  })
+
+  it('knecht-ask can suggest an empty value, which is not the same as none', async () => {
+    const empty = await post('knecht-ask', ['env', 'TABLE_PREFIX', 'the tables have no prefix', '--suggest', ''])
+    const none = await post('knecht-ask', ['env', 'TABLE_PREFIX', 'the tables have no prefix'], { env: { suggested: 'inherited' } })
+    expect([...empty.received, ...none.received].map(r => (r.json as { suggested?: string }).suggested)).toEqual(['', undefined])
+  })
+
+  it.each(['knecht-git', 'knecht-preview', 'knecht-logs', 'knecht-ask', 'knecht-setup'])('%s works in a session without a ticket', async (name) => {
     const { received } = await post(name, POSTS[name]!.args, { env: { KNECHT_OBJECT: '' } })
     expect(received).toHaveLength(1)
   })

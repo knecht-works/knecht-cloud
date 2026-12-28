@@ -57,10 +57,7 @@ const diffCounts = computed(() => ({
           class="size-3.5 text-dimmed"
         />
       </span>
-      <span
-        class="min-w-0 flex-1 truncate"
-        :class="running ? 'text-default' : 'text-muted'"
-      >{{ item.text }}</span>
+      <span class="min-w-0 flex-1 truncate text-muted">{{ item.text }}</span>
       <span
         v-if="item.diff"
         class="flex-none tabular-nums"

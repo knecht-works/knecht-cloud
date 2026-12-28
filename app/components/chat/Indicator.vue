@@ -57,9 +57,9 @@ watch(() => props.text, (to, from) => scramble(from, to))
 </script>
 
 <template>
-  <div class="flex h-6 items-center overflow-hidden text-sm text-muted">
+  <div class="flex h-6 items-center gap-2 overflow-hidden px-1 text-sm text-muted">
     <svg
-      class="mr-2 size-3.5 shrink-0"
+      class="mx-px size-3.5 shrink-0"
       viewBox="0 0 14 14"
       fill="currentColor"
       aria-hidden="true"

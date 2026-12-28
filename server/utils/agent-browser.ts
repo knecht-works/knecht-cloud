@@ -7,7 +7,10 @@ import { AGENT_IMAGE_DIR } from '#shared/utils/agent-images'
 
 export const AGENT_BROWSER_CONFIG_FILE = 'browser.json'
 const CONFIG_PATH = `/var/www/html/.knecht/opencode/${AGENT_BROWSER_CONFIG_FILE}`
-const OUTPUT_DIR = `/var/www/html/${AGENT_IMAGE_DIR}`
+export const AGENT_BROWSER_OUTPUT_DIR = `/var/www/html/${AGENT_IMAGE_DIR}`
+// ddev swaps the image's node for the project's version, and Playwright does not start on an old one.
+const NODE_COPY = '/opt/ms-playwright/node'
+const withBrowserNode = (script: string) => `cli=$(readlink -f "$(command -v playwright-mcp)"); node=$(command -v ${NODE_COPY} || command -v node); ${script}`
 
 export const AGENT_BROWSER_IMAGE_FILE = 'Dockerfile.knecht-browser'
 // Its own playwright-core installs the browser build it looks for. Its apt-get update sees only
@@ -17,41 +20,47 @@ RUN npm install -g @playwright/mcp@0.0.84 \\
  && mkdir /tmp/knecht-apt && cp /etc/apt/sources.list.d/debian.sources /tmp/knecht-apt/ \\
  && echo 'Dir::Etc::sourceparts "/tmp/knecht-apt";' > /tmp/knecht-apt.conf \\
  && APT_CONFIG=/tmp/knecht-apt.conf "$(npm root -g)/@playwright/mcp/node_modules/.bin/playwright-core" install --with-deps --only-shell chromium \\
+ && cp "$(command -v node)" ${NODE_COPY} \\
  && rm -rf /tmp/knecht-apt /tmp/knecht-apt.conf /var/lib/apt/lists/* /root/.npm
 `
 
 // playwright-mcp writes a file the agent names relative to its working directory: started in the
 // output dir, every screenshot lands there and none clutters the checkout.
 export function agentBrowserMcp(): OpencodeMcpServer {
-  return { type: 'local', command: ['sh', '-c', `mkdir -p ${OUTPUT_DIR} && cd ${OUTPUT_DIR} && exec playwright-mcp --config ${CONFIG_PATH}`], enabled: true }
+  return { type: 'local', command: ['sh', '-c', withBrowserNode(`mkdir -p ${AGENT_BROWSER_OUTPUT_DIR} && cd ${AGENT_BROWSER_OUTPUT_DIR} && exec "$node" "$cli" --config ${CONFIG_PATH}`)], enabled: true }
 }
 
+// The script comes over stdin and finds the browser's own playwright-core next to the CLI.
+export const BROWSER_SCRIPT_COMMAND = ['sh', '-c', withBrowserNode(`mkdir -p ${AGENT_BROWSER_OUTPUT_DIR} && PLAYWRIGHT_CLI="$cli" exec "$node" -`)]
+
 // The browser logs in like a share guest, with a cookie that opens only this session's preview.
-export function agentBrowserConfig(sessionId: number): string {
+export function browserOptions(sessionId: number) {
   const origin = new URL(dashboardOrigin())
-  return JSON.stringify({
-    browser: {
-      browserName: 'chromium',
-      isolated: true,
-      launchOptions: { headless: true, args: hostResolverRules(origin) },
-      contextOptions: {
-        viewport: { width: 1280, height: 800 },
-        storageState: {
-          cookies: [{
-            name: agentCookieName(sessionId),
-            value: previewAuthToken(sessionId),
-            domain: `.preview.${origin.hostname}`,
-            path: '/',
-            expires: -1,
-            httpOnly: true,
-            secure: origin.protocol === 'https:',
-            sameSite: 'Lax',
-          }],
-          origins: [],
-        },
+  return {
+    launchOptions: { headless: true, args: hostResolverRules(origin) },
+    contextOptions: {
+      viewport: { width: 1280, height: 800 },
+      storageState: {
+        cookies: [{
+          name: agentCookieName(sessionId),
+          value: previewAuthToken(sessionId),
+          domain: `.preview.${origin.hostname}`,
+          path: '/',
+          expires: -1,
+          httpOnly: true,
+          secure: origin.protocol === 'https:',
+          sameSite: 'Lax',
+        }],
+        origins: [],
       },
     },
-    outputDir: OUTPUT_DIR,
+  }
+}
+
+export function agentBrowserConfig(sessionId: number): string {
+  return JSON.stringify({
+    browser: { browserName: 'chromium', isolated: true, ...browserOptions(sessionId) },
+    outputDir: AGENT_BROWSER_OUTPUT_DIR,
     ignoreRoots: true,
     filePaths: 'absolute',
     imageResponses: 'allow',

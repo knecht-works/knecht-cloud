@@ -80,7 +80,7 @@ describe('the project variables of a workspace', () => {
     const dir = sessionCheckoutDir(sessionId)
     mkdirSync(join(dir, '.ddev'), { recursive: true })
     writeFileSync(join(dir, '.ddev', 'config.yaml'), stringify({ name: 'demo', type: 'php', web_environment: repoVars }))
-    const env = checkoutEnv(dir, { id: 3, envVars: [], sharedFolders: [] } as unknown as SessionEnvProject)
+    const env = checkoutEnv(dir, { id: 3, envVars: [], sharedFolders: [] } as unknown as SessionEnvProject, sessionId)
     projectVars.splice(0, projectVars.length, ...envVars)
     await writeDdevConfig(dir, { sessionId, env, urlMode: 'rewrite', envVars })
     await ensureWorkspaceUp(sessionId)
@@ -132,7 +132,7 @@ describe('the PHP and Node version of a workspace', () => {
       mkdirSync(dirname(join(dir, path)), { recursive: true })
       writeFileSync(join(dir, path), text)
     }
-    const env = checkoutEnv(dir, { id: 3, envVars: [], sharedFolders: [] } as unknown as SessionEnvProject)
+    const env = checkoutEnv(dir, { id: 3, envVars: [], sharedFolders: [] } as unknown as SessionEnvProject, sessionId)
     await writeDdevConfig(dir, { sessionId, env, urlMode: 'rewrite', envVars: [] })
     let log = ''
     await ensureWorkspaceUp(sessionId, text => log += text)

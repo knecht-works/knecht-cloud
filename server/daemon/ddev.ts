@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { parse, stringify } from 'yaml'
 import type { Session } from '#server/db/schema'
 import { ENV_VARS_UNREADABLE, type EnvVar } from '#shared/utils/env'
-import { resolveEnv, type DdevDatabase, type EnvOverrides, type PackageManager, type ResolvedEnv, type UrlMode } from '#shared/utils/env-spec'
+import { REPO_CONFIG_FILE, resolveEnv, type DdevDatabase, type DetectedEnv, type EnvOverrides, type PackageManager, type ResolvedEnv, type UrlMode } from '#shared/utils/env-spec'
+import type { ProjectSetupState } from '#shared/utils/setup'
 import { PREVIEW_FORWARD_PORT, previewHostname, previewLabel } from '#shared/utils/preview-host'
 import { checkoutReader, detectEnv, GENERATED_MARKER, parseDdevConfig, repoShipsDdevConfig, type DdevConfigFile } from '#server/utils/env-detect'
 import { sessionEnv } from '#server/utils/knecht-env'
@@ -62,6 +63,7 @@ const PNPM_LEGACY_STORE_ENV = `npm_config_store_dir=${PACKAGE_CACHE}/pnpm-store`
 export interface SessionEnvProject extends EnvOverrides {
   id: number
   envVars: EnvVar[] | null
+  setup?: ProjectSetupState | null
 }
 
 export interface SessionEnvResult {
@@ -78,7 +80,7 @@ export interface SessionEnvResult {
 export async function configureSessionEnv(checkoutDir: string, project: SessionEnvProject, session: Pick<Session, 'id' | 'tier' | 'urlMode'>): Promise<SessionEnvResult> {
   if (!project.envVars) throw new Error(ENV_VARS_UNREADABLE)
   const detected = detectEnv(checkoutReader(checkoutDir))
-  const env = resolveEnv(detected, project)
+  const env = resolveCheckout(detected, project, session.id)
   // Baked into the environment on the first boot. A preview without one is from before the setting existed.
   const urlMode = session.tier === 'preview' ? session.urlMode ?? 'rewrite' : env.urlMode.value
   const written = await writeDdevConfig(checkoutDir, {
@@ -88,19 +90,21 @@ export async function configureSessionEnv(checkoutDir: string, project: SessionE
     urlMode,
     shared: { projectId: project.id, folders: env.sharedFolders.value },
   })
-  shieldGeneratedFiles(checkoutDir, env.sharedFolders.value)
+  shieldGeneratedFiles(checkoutDir, env.sharedFolders.value, project.setup?.sessionId === session.id)
   return { env, urlMode, warnings: detected.warnings, configError: detected.configError, ...written }
 }
 
 // The generated ddev config carries secrets and the git actions run `git add -A`,
 // so these go into info/exclude. ddev drops more files into a generated .ddev/ on start.
-function shieldGeneratedFiles(dir: string, sharedFolders: string[]): void {
+function shieldGeneratedFiles(dir: string, sharedFolders: string[], inSetup: boolean): void {
   const exclude = join(dir, '.git', 'info', 'exclude')
   const patterns = [
     ...(repoShipsDdevConfig(checkoutReader(dir)('.ddev/config.yaml'))
-      ? [`/.ddev/${KNECHT_CONFIG_FILE}`, `/.ddev/${KNECHT_COMPOSE_FILE}`, '/.ddev/mysql/00-knecht-lowmem.cnf', `/.ddev/web-build/${AGENT_BROWSER_IMAGE_FILE}`, `/.ddev/web-build/${BUN_IMAGE_FILE}`]
+      ? ['/.ddev/.env.web', `/.ddev/${KNECHT_CONFIG_FILE}`, `/.ddev/${KNECHT_COMPOSE_FILE}`, '/.ddev/mysql/00-knecht-lowmem.cnf', `/.ddev/web-build/${AGENT_BROWSER_IMAGE_FILE}`, `/.ddev/web-build/${BUN_IMAGE_FILE}`]
       : ['/.ddev/']),
     '/.knecht/',
+    // The agent only drafts it there: committed, it would lock the settings in the dashboard.
+    ...(inSetup ? [`/${REPO_CONFIG_FILE}`] : []),
     ...sharedFolders.map(normalizeSharedFolder).filter(p => p !== null).map(p => `/${p}/`),
   ]
   try {
@@ -115,8 +119,13 @@ function shieldGeneratedFiles(dir: string, sharedFolders: string[]): void {
   }
 }
 
-export function checkoutEnv(checkoutDir: string, project: SessionEnvProject): ResolvedEnv {
-  return resolveEnv(detectEnv(checkoutReader(checkoutDir)), project)
+export function checkoutEnv(checkoutDir: string, project: SessionEnvProject, sessionId: number): ResolvedEnv {
+  return resolveCheckout(detectEnv(checkoutReader(checkoutDir)), project, sessionId)
+}
+
+// In the session of the setup knecht.yaml counts alone, so what the agent leaves out is off, and not as the user had it.
+function resolveCheckout(detected: DetectedEnv, project: SessionEnvProject, sessionId: number): ResolvedEnv {
+  return resolveEnv(detected, project.setup?.sessionId === sessionId && detected.repoConfig ? {} : project)
 }
 
 export interface SharedFolderConfig {
@@ -487,6 +496,12 @@ function envUrlTranslator(hosts: string[], sessionId: number): (value: string) =
 function expandEnvRefs(value: string, known: Map<string, string>): string {
   return value.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (match, braced: string | undefined, bare: string | undefined) =>
     known.get(braced ?? bare!) ?? match)
+}
+
+// Every session has its own addresses, so a value that is saved for all of them refers to them by name.
+export function referToSessionUrls(value: string, sessionId: number, env: ResolvedEnv): string {
+  const { KNECHT_INTERNAL_URL: _, ...urls } = sessionEnv(sessionId, env.hosts.value, devServerFor(env)?.port ?? null)
+  return Object.entries(urls).reduce((text, [key, url]) => text.replaceAll(url, () => `\${${key}}`), value)
 }
 
 export function readDdevConfig(checkoutDir: string): DdevConfigFile | null {

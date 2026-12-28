@@ -19,6 +19,8 @@ export const SANDBOX_TOOLS: SandboxTool[] = [
   { name: 'knecht-object', from: 'asset', dest: '/usr/local/bin/knecht-object' },
   { name: 'knecht-preview', from: 'asset', dest: '/usr/local/bin/knecht-preview' },
   { name: 'knecht-logs', from: 'asset', dest: '/usr/local/bin/knecht-logs' },
+  { name: 'knecht-ask', from: 'asset', dest: '/usr/local/bin/knecht-ask' },
+  { name: 'knecht-setup', from: 'asset', dest: '/usr/local/bin/knecht-setup' },
   { name: 'knecht-bridge-lib', from: 'asset', dest: '/usr/local/lib/knecht-bridge-lib' },
   // Shadows the stock in-container ddev shim, which silently no-ops.
   { name: 'ddev-shim', from: 'asset', dest: '/usr/local/bin/ddev' },

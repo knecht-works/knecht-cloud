@@ -42,6 +42,7 @@ function repeat() {
 </script>
 
 <template>
+  <!-- The files have an empty strip above the head, which would push Knecht off centre. -->
   <video
     ref="video"
     :loop="loopFrom === undefined"
@@ -49,12 +50,12 @@ function repeat() {
     playsinline
     aria-hidden="true"
     :poster="`/mascot/${name}.png`"
-    class="aspect-818/768 h-[var(--mascot-h,24rem)] w-auto motion-reduce:hidden"
+    class="aspect-818/644 w-[calc(var(--mascot-h,20rem)*818/644)] object-cover object-bottom motion-reduce:hidden"
     @ended="repeat"
   />
   <img
     :src="`/mascot/${name}.png`"
     alt=""
-    class="hidden aspect-818/768 h-[var(--mascot-h,24rem)] w-auto motion-reduce:block"
+    class="hidden aspect-818/644 w-[calc(var(--mascot-h,20rem)*818/644)] object-cover object-bottom motion-reduce:block"
   >
 </template>

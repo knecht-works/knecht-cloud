@@ -16,8 +16,7 @@ import KSaveStatus from '~/components/KSaveStatus.vue'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KPanel from '~/components/KPanel.vue'
 import KDevServerFields from '~/components/KDevServerFields.vue'
-import KDumpFile from '~/components/KDumpFile.vue'
-import KDumpProgress from '~/components/KDumpProgress.vue'
+import KDumpField from '~/components/KDumpField.vue'
 import KDumpModal from '~/components/KDumpModal.vue'
 import KUploadButton from '~/components/KUploadButton.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
@@ -113,17 +112,14 @@ async function setUrlMode(mode: 'env' | 'rewrite') {
   }
 }
 
-const { dumpName, settingsPath, upload: dumpUpload, uploadError: dumpUploadError, progress: dumpProgress, failure: dumpFailure, uploaded: dumpUploaded, remove: removeDump, rebuildBase, cancel: cancelDump } = useProjectDump(project)
+const { dumpName, settingsPath, progress: dumpProgress, failure: dumpFailure, rebuildBase } = useProjectDump(project)
+const dumpModalOpen = ref(false)
 const startingBase = ref(false)
 async function startBase() {
   startingBase.value = true
   await rebuildBase()
   startingBase.value = false
 }
-// The bar replaces the upload buttons, so nothing else takes the new project from the finished upload.
-watch(dumpUpload, (started) => {
-  started?.promise.then(dumpUploaded, () => {})
-})
 const dumpState = computed(() => {
   const build = project.value?.dbBuild
   const base = project.value?.dbBase
@@ -133,15 +129,6 @@ const dumpState = computed(() => {
   if (session !== undefined || emptyingFailed(build)) return { text: dumpFailure.value, failed: true, session, action: base ? undefined : 'Import' }
   return { text: dumpFailure.value, failed: true, action: 'Retry' }
 })
-const dumpModalOpen = ref(false)
-const confirmRemoveDump = ref(false)
-const removingDump = ref(false)
-async function confirmDumpRemoval() {
-  removingDump.value = true
-  await removeDump()
-  removingDump.value = false
-  confirmRemoveDump.value = false
-}
 
 const sharedFolders = computed(() => resolvedEnv.value.sharedFolders.value)
 const newFolder = ref('')
@@ -238,36 +225,13 @@ watch(bootCommands, () => {
           label="Database dump"
           hint="Imported into every new environment."
         >
-          <div
-            v-if="dumpProgress || dumpName"
-            class="w-full"
-          >
-            <KDumpProgress
-              v-if="dumpProgress"
-              :progress="dumpProgress"
-              :uploading="!!dumpUpload"
-              @cancel="cancelDump"
-            />
-            <KDumpFile
-              v-else
-              :name="dumpName!"
-              :size="project?.dbDumpSize"
-            >
-              <KIconButton
-                size="xs"
-                icon="i-lucide-pencil"
-                label="Edit dump"
-                @click="dumpModalOpen = true"
-              />
-              <KIconButton
-                size="xs"
-                icon="i-lucide-trash-2"
-                label="Remove dump"
-                @click="confirmRemoveDump = true"
-              />
-            </KDumpFile>
+          <KDumpField
+            v-model:project="project"
+            @edit="dumpModalOpen = true"
+          />
+          <template v-if="dumpName && !dumpProgress">
             <p
-              v-if="!dumpProgress && project?.dbDumpSession"
+              v-if="project?.dbDumpSession"
               class="mt-1 text-sm text-muted"
             >
               Copied from the database of
@@ -282,7 +246,7 @@ watch(bootCommands, () => {
               </template>
             </p>
             <div
-              v-if="!dumpProgress && dumpState"
+              v-if="dumpState"
               class="mt-1 flex min-h-6 items-start gap-2"
             >
               <span
@@ -307,19 +271,7 @@ watch(bootCommands, () => {
                 @click="startBase"
               />
             </div>
-          </div>
-          <div
-            v-else
-            class="flex @2xl:justify-end"
-          >
-            <UButton
-              label="Upload dump"
-              variant="subtle"
-              color="neutral"
-              size="sm"
-              @click="dumpModalOpen = true"
-            />
-          </div>
+          </template>
           <p
             v-if="!dumpName && !dumpProgress && dumpState?.session"
             class="mt-1 wrap-break-word text-sm"
@@ -329,13 +281,6 @@ watch(bootCommands, () => {
             <KLink :to="sessionWorkspacePath(id, dumpState.session)">
               Open session
             </KLink>
-          </p>
-          <p
-            v-if="dumpUploadError && !dumpModalOpen"
-            class="mt-1 wrap-break-word text-sm"
-            :style="{ color: 'var(--status-error)' }"
-          >
-            {{ dumpUploadError }}
           </p>
         </KSettingRow>
         <KSettingRow
@@ -487,16 +432,6 @@ watch(bootCommands, () => {
     <KDumpModal
       v-model:open="dumpModalOpen"
       v-model:project="project"
-    />
-
-    <KConfirmModal
-      v-model:open="confirmRemoveDump"
-      title="Remove database dump"
-      description="New environments start without its data."
-      :detail="`Removes ${dumpName}. New environments no longer import a dump until you upload another one.`"
-      confirm-label="Remove"
-      :loading="removingDump"
-      @confirm="confirmDumpRemoval"
     />
 
     <KConfirmModal
