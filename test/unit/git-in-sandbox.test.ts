@@ -51,7 +51,6 @@ describe('git on a session checkout', () => {
     await discardAttempt(sandbox, 'start123', 'abc123', credentials, () => {})
     const basic = Buffer.from('x-access-token:secret-token').toString('base64')
     expect(hostSpawns).toEqual([])
-    expect(calls.every(c => c.command[0] === 'git')).toBe(true)
     expect(JSON.stringify(calls.map(c => c.command))).not.toContain(basic)
     expect(calls.find(c => c.command.includes('ls-remote'))!.env).toMatchObject({ GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}` })
   })

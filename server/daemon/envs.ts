@@ -7,13 +7,14 @@ import type { EnvState, EnvTransition, SessionTier } from '#shared/utils/session
 import { projectEnv, REPO_CONFIG_FILE, type EnvSource, type ResolvedEnv } from '#shared/utils/env-spec'
 import { capacityLimits, getSettings } from '#server/utils/settings'
 import { gitProvider } from '#server/git'
-import { partialArchive, removePartialArchives, removeTree, replaceFile, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
+import { partialArchive, removePartialArchives, removeTree, replaceFile, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName, unlockTree } from '#server/utils/storage'
 import { configureSessionEnv } from '#server/daemon/ddev'
 import { archiveDbVolume, archivedDbVolume, cloneDbBase, removeArchivedDb, removeDbVolumes, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
 import { devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
 import { prepareSessionCheckout } from '#server/daemon/git'
 import { ensureWorkspaceUp, removeWorkspace, runOnCheckout } from '#server/daemon/workspace'
 import { envStackRunning, forgetPreview, removeEnvStack, runTag, startEnvStack, stopEnvStack, streamInSandbox } from '#server/daemon/sandbox'
+import { removeSandboxTree } from '#server/daemon/sandbox-files'
 import { warmPreviewCertificates } from '#server/utils/preview-certs'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, sessionHasActiveWork, sessionHasRunningWork, updateSession, touchSessionPreview } from '#server/stores/sessions'
@@ -363,6 +364,8 @@ async function restore(sessionId: number, log: (text: string) => void, signal: A
   const dir = sessionCheckoutDir(sessionId)
   const checkoutArchive = join(sessionArchiveDir(sessionId), 'checkout.tar.gz')
   const legacyGitArchive = join(sessionArchiveDir(sessionId), 'git.tar.gz')
+  // What an earlier attempt unpacked is replaced in place.
+  if (existsSync(dir)) await unlockTree(dir)
   if (existsSync(checkoutArchive)) {
     // Unpack on every attempt: a crash in between must not look like a finished restore.
     mkdirSync(dir, { recursive: true })
@@ -811,13 +814,17 @@ async function dbSource(sessionId: number, project: Project, log: (text: string)
 export async function deleteEnv(sessionId: number): Promise<void> {
   abortOperation(sessionId)
   await mailboxDrained(sessionId)
-  await teardownSession(sessionId)
-  await removeTree(sessionArchiveDir(sessionId))
+  try {
+    await teardownSession(sessionId)
+  }
+  finally {
+    await removeTree(sessionArchiveDir(sessionId))
+  }
 }
 
 export async function teardownSession(sessionId: number): Promise<void> {
   await closeSessionOpencodeServer(sessionId).catch(() => {})
   await removeEnvStack(sessionId)
   await removeWorkspace(sessionId)
-  await removeTree(sessionCheckoutDir(sessionId))
+  await removeSandboxTree(sessionCheckoutDir(sessionId))
 }

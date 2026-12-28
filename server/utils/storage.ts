@@ -47,9 +47,25 @@ export function removePartialArchives(dir: string): void {
 
 // A child process: node's own removal of tens of thousands of files keeps every other request waiting.
 export async function removeTree(path: string): Promise<void> {
-  const result = await execa('rm', ['-rf', '--', path], { reject: false })
+  const remove = () => execa('rm', ['-rf', '--', path], { reject: false })
+  let result = await remove()
+  if (result.failed) {
+    await unlockTree(path)
+    result = await remove()
+  }
   // rm names every file it could not remove, which can be thousands of lines.
   if (result.failed) throw new Error(result.stderr.split('\n')[0] || result.shortMessage)
+}
+
+// Drupal write-protects its settings folder, and then not even the owner can remove or replace a file in it.
+// Folders only and never through a link: one in a checkout can point anywhere.
+export function unlockCommand(path: string): string[] {
+  return ['find', path, '-type', 'd', '!', '-perm', '-u=rwx', '-exec', 'chmod', 'u+rwx', '{}', ';']
+}
+
+export async function unlockTree(path: string): Promise<void> {
+  const [find, ...args] = unlockCommand(path)
+  await execa(find!, args, { reject: false })
 }
 
 export function removeFile(path: string): void {
