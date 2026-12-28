@@ -350,7 +350,7 @@ describe('agent bridge preview', () => {
     const res = await call(sessionId, { op: 'preview', task: ' check the footer ' })
     expect(res.status).toBe(200)
     expect(res.text).toContain('queued a preview boot')
-    expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', previewAction: 'start', runId: run.id, prompt: 'check the footer', objectId: object.id, replyTo, requestedBy: 'ann', model: 'anthropic/claude-opus-5-5' }])
+    expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', previewAction: 'start', runId: run.id, prompt: expect.stringContaining('check the footer'), objectId: object.id, replyTo, requestedBy: 'ann', model: 'anthropic/claude-opus-5-5' }])
     expect(db.select().from(schema.runs).where(eq(schema.runs.sessionId, sessionId)).all()).toHaveLength(1)
   })
 
@@ -359,7 +359,7 @@ describe('agent bridge preview', () => {
     runningTurn(sessionId, run.id, { origin: 'agent', previewAction: 'start' })
     const res = await call(sessionId, { op: 'preview', action: 'start', task: 'try again' })
     expect(res.status).toBe(200)
-    expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', previewAction: 'start', prompt: 'try again' }])
+    expect(queuedTurns(sessionId)).toMatchObject([{ origin: 'agent', previewAction: 'start', prompt: expect.stringContaining('try again') }])
   })
 
   it('starts a stopped preview again', async () => {
@@ -393,7 +393,7 @@ describe('agent bridge preview', () => {
     expect((await call(twice.sessionId, { op: 'preview' })).status).toBe(200)
     const second = await call(twice.sessionId, { op: 'preview', action: 'start' })
     expect(second.status).toBe(400)
-    expect(second.text).toContain('is already queued')
+    expect(second.text).toContain('finish your turn now')
 
     const code = codeSession()
     runningTurn(code.sessionId, code.run.id)

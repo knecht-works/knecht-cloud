@@ -2,22 +2,24 @@
 import { liveTopics } from '#shared/utils/live-topics'
 import { previewHostname } from '#shared/utils/preview-host'
 import { formatDatabase, projectEnv } from '#shared/utils/env-spec'
-import { useRoute, useRequestURL, navigateTo } from '#imports'
+import { $fetch, useRoute, useRequestURL, navigateTo, useToast } from '#imports'
 import { useProject } from '~/composables/useProjects'
 import { useRunStats, useRunStatsBy } from '~/composables/useRuns'
 import { useSessions } from '~/composables/useSessions'
 import { useProjectSecurity, useSecurityFix } from '~/composables/useProjectSecurity'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { sessionObjectMeta, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
+import { errMsg, sessionObjectMeta, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
 import { previewOnline, sessionBranch, sessionOrigin, sessionPrs, sessionRun, sessionStatusLine, sessionStatusMeta, sessionTicket, sessionTitle, type SessionView } from '~/utils/session'
 import { integrationUi } from '~/utils/integrations'
 import { useWorkflows, useTriggers } from '~/composables/useWorkflows'
 import { useStartRun } from '~/composables/useStartRun'
 import { invalidate } from '~/composables/useLiveTopics'
+import KAlertBanner from '~/components/KAlertBanner.vue'
 import KEmptyState from '~/components/KEmptyState.vue'
 import KPanel from '~/components/KPanel.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
+import KProjectSetupModal from '~/components/KProjectSetupModal.vue'
 import KSecurityTeaser from '~/components/KSecurityTeaser.vue'
 import KRunSparkline from '~/components/KRunSparkline.vue'
 import KRunStatsText from '~/components/KRunStatsText.vue'
@@ -44,6 +46,24 @@ const [{ data: project }, { data: sessions }, { data: security }, { data: workfl
   useTriggers(),
   useRunStats(),
 ])
+
+const setupOpen = ref(false)
+const toast = useToast()
+
+const skipping = ref(false)
+async function skipSetup() {
+  skipping.value = true
+  try {
+    await $fetch(`/api/projects/${id}/setup`, { method: 'DELETE' })
+    await invalidate(liveTopics.projects, liveTopics.project(id))
+  }
+  catch (e) {
+    toast.add({ title: errMsg(e, 'Failed to skip the setup. Try again.'), color: 'error' })
+  }
+  finally {
+    skipping.value = false
+  }
+}
 
 const sessionTo = (s: { id: number }) => ({ path: sessionsPath, query: { session: String(s.id) } })
 
@@ -147,6 +167,30 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
   >
     <!-- Sidebar sizing matches workflows/[id].vue, keep them in sync. -->
     <div class="flex min-w-0 flex-col gap-4.5">
+      <KAlertBanner
+        v-if="project.setup"
+        tone="warning"
+        icon="i-lucide-triangle-alert"
+        title="The setup is not finished"
+      >
+        New sessions may fail to boot.
+        <template #actions>
+          <UButton
+            label="Skip"
+            color="neutral"
+            variant="subtle"
+            size="sm"
+            :loading="skipping"
+            @click="skipSetup"
+          />
+          <UButton
+            label="Continue setup"
+            color="neutral"
+            size="sm"
+            @click="() => { setupOpen = true }"
+          />
+        </template>
+      </KAlertBanner>
       <KSecurityTeaser
         :project-id="id"
         :security="security"
@@ -443,5 +487,9 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
         </div>
       </KPanel>
     </div>
+    <KProjectSetupModal
+      v-model:open="setupOpen"
+      :project-id="id"
+    />
   </div>
 </template>

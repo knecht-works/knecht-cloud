@@ -102,8 +102,8 @@ describe('an agent turn after knecht-preview', () => {
     expect(items(turn!.id).map(i => i.text)).toContain('Booted the preview')
     expect(readRunLog(setup.id, 0).text).toContain('▶ ddev-start')
     expect(db.select().from(schema.runSteps).where(eq(schema.runSteps.runId, setup.id)).all()).toMatchObject([{ type: 'ddev-start', origin: 'followup', status: 'success' }])
-    expect(agent.messages.at(-1)).toContain('Knecht booted the preview you asked for with knecht-preview.')
-    expect(agent.messages.at(-1)).toContain('What you wanted to do with it: look at the footer')
+    expect(agent.messages.at(-1)).toContain('Knecht booted the preview.')
+    expect(agent.messages.at(-1)).toContain('look at the footer')
     expect(github.comments).toMatchObject([{ issue: 5, body: 'The footer links work.' }])
     expect(db.select().from(schema.runs).where(eq(schema.runs.id, run.id)).get()!.status).toBe('success')
   })
@@ -150,7 +150,7 @@ describe('an agent turn after knecht-preview', () => {
     expect(dbVolumes.removed).toEqual([])
     expect(dbVolumes.cloned).toEqual([])
     expect(getSessionRow(session.id)).toMatchObject({ tier: 'preview', envState: 'up' })
-    expect(agent.messages.at(-1)).toContain('Knecht restarted the preview you asked for')
+    expect(agent.messages.at(-1)).toContain('Knecht restarted the preview')
   })
 
   it('starts a stopped preview again with its database', async () => {
@@ -160,7 +160,7 @@ describe('an agent turn after knecht-preview', () => {
     expect(dbVolumes.cloned).toEqual([])
     expect(sandbox.isRunning(session.id)).toBe(true)
     expect(getSessionRow(session.id)).toMatchObject({ tier: 'preview', envState: 'up' })
-    expect(agent.messages.at(-1)).toContain('Knecht booted the preview you asked for')
+    expect(agent.messages.at(-1)).toContain('Knecht booted the preview')
   })
 
   it('stops a restart, or the start of a stopped preview, when the user cancels the turn', async () => {
@@ -218,7 +218,7 @@ describe('an agent turn after knecht-preview', () => {
     expect(bootCommands(session.id)).toEqual(['bash -lc composer install', 'bash -lc npm ci'])
     expect(getSessionRow(session.id)).toMatchObject({ tier: 'preview', envState: 'up' })
     expect(db.select().from(schema.runSteps).where(eq(schema.runSteps.stepId, `agent-rebuild-${turn.id}`)).get()).toMatchObject({ status: 'success', params: { commands: 'npm ci' } })
-    expect(agent.messages.at(-1)).toContain('Knecht rebuilt the preview you asked for')
+    expect(agent.messages.at(-1)).toContain('Knecht rebuilt the preview')
   })
 
   it('lets the agent fix a failed rebuild in a workspace, and the next start boots the lost preview fully', async () => {

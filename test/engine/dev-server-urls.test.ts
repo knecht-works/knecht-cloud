@@ -15,7 +15,7 @@ vi.mock('#server/daemon/ddev', async importOriginal => ({
 
 const { proxyRunPreview } = await import('#server/utils/preview-proxy')
 const { devServerLabel } = await import('#server/utils/dev-origin')
-const { noteDevServerUse } = await import('#server/daemon/dev-server')
+const { devServerNote } = await import('#server/daemon/dev-server')
 
 let site: Server
 beforeAll(async () => {
@@ -70,16 +70,18 @@ describe('preview proxy and the local dev server URL', () => {
   }
 })
 
-describe('noteDevServerUse', () => {
-  async function bootLog(html: string, previewHosts = ['rotax.ddev.site']): Promise<string> {
+describe('devServerNote', () => {
+  async function note(html: string, previewHosts = ['rotax.ddev.site']): Promise<string | null> {
     upstream.html = html
     const session = makeSession(makeProject(), { envState: 'up', tier: 'preview', previewHosts, previewPort: 3000 })
-    const lines: string[] = []
-    await noteDevServerUse(session.id, text => lines.push(text))
-    return lines.join('')
+    return devServerNote(session.id)
   }
 
-  it('logs that the start page loads nothing from the dev server', async () => {
-    expect(await bootLog('<script type="module" src="/dist/app-abc.js"></script>')).toContain('loads nothing from it')
+  it('says that the start page loads nothing from the dev server', async () => {
+    expect(await note('<script type="module" src="/dist/app-abc.js"></script>')).toContain('loads nothing from it')
+  })
+
+  it('has nothing to say about an address of a developer\'s machine, since previews lead it to the dev server', async () => {
+    expect(await note('<script type="module" src="https://localhost:3000/assets/js/app.ts"></script>')).toBeNull()
   })
 })

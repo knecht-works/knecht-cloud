@@ -1,6 +1,7 @@
 import { createError } from 'h3'
 import type { SessionObjectRow } from '#server/db/schema'
 import { archiveExpiresAt, envTransition } from '#server/daemon/envs'
+import { needsAnswer, openRequests } from '#server/stores/agent-requests'
 import { listRunsOfSessions } from '#server/stores/runs'
 import { listObjectRowsOfSessions } from '#server/stores/session-objects'
 import { getSessionViewRow, listSessionViewRows, type SessionViewRow } from '#server/stores/sessions'
@@ -30,6 +31,7 @@ function baseView({ session, project, lastActivityAt }: SessionViewRow, runs: Ru
     projectId: session.projectId,
     project: project.fullName,
     status: session.status,
+    needsAnswer: needsAnswer(session),
     envState: session.envState,
     envTransition: envTransition(session.id),
     preview,
@@ -68,6 +70,7 @@ export function requireSessionView(id: number) {
   return {
     ...baseView(row, runs, current, facts.preview, listObjectRowsOfSessions([id])),
     ...sessionActions(facts),
+    requests: openRequests(id),
     archiveExpiresAt: archiveExpiresAt(id),
   }
 }

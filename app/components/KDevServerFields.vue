@@ -4,7 +4,7 @@ import { fromRepoConfig } from '#shared/utils/env-spec'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import { UInput } from '#components'
 
-defineProps<{ resolved: ResolvedEnv }>()
+defineProps<{ resolved: ResolvedEnv, disabled?: boolean }>()
 const command = defineModel<string>('command', { required: true })
 const port = defineModel<string>('port', { required: true })
 </script>
@@ -14,7 +14,7 @@ const port = defineModel<string>('port', { required: true })
     <div class="k-code-box">
       <WorkflowCodeEditor
         :model-value="fromRepoConfig(resolved.devServer) ? resolved.devServer.value ?? '' : command"
-        :disabled="fromRepoConfig(resolved.devServer)"
+        :disabled="disabled || fromRepoConfig(resolved.devServer)"
         lang="bash"
         :rows="1"
         placeholder="npm run dev"
@@ -23,7 +23,7 @@ const port = defineModel<string>('port', { required: true })
     </div>
     <UInput
       :model-value="fromRepoConfig(resolved.previewPort) ? String(resolved.previewPort.value) : port"
-      :disabled="fromRepoConfig(resolved.previewPort)"
+      :disabled="disabled || fromRepoConfig(resolved.previewPort)"
       placeholder="Port"
       aria-label="Port"
       inputmode="numeric"

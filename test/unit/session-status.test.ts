@@ -3,7 +3,7 @@ import { projectBadgeMeta, sessionStatusMeta, sessionTitle, type SessionView } f
 
 function session(status: SessionView['runs'][number]['status'], overrides: Partial<SessionView> = {}): SessionView {
   return {
-    id: 1, projectId: 1, project: 'acme/site', status: 'open', envState: 'up', envTransition: null, preview: 'ready', hasPreviewTarget: true,
+    id: 1, projectId: 1, project: 'acme/site', status: 'open', needsAnswer: false, envState: 'up', envTransition: null, preview: 'ready', hasPreviewTarget: true,
     previewHosts: [], objects: [], lastActivityAt: null, currentRunId: 1,
     runs: [{
       id: 1, kind: 'workflow', workflow: 'Update', workflowId: 1, title: null, status, startedAt: null, finishedAt: null, createdAt: null,
@@ -23,6 +23,14 @@ describe('the session badge', () => {
   it('calls a running environment live only when it serves a preview', () => {
     expect(sessionStatusMeta(session('success', { hasPreviewTarget: false })).label).toBe('Up')
     expect(sessionStatusMeta(session('success', { preview: 'lost' })).label).toBe('Up')
+  })
+})
+
+describe('a question of the agent', () => {
+  it.each(['running', 'success', 'failed'] as const)('shows on the session and its project over everything else, with the last run %s', (status) => {
+    const asking = session(status, { needsAnswer: true, envState: 'stopped' })
+    expect(sessionStatusMeta(asking).label).toBe('Needs answer')
+    expect(projectBadgeMeta([session('running'), asking])?.label).toBe('Needs answer')
   })
 })
 

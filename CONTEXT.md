@@ -64,6 +64,15 @@ _Avoid_: Environment (that is the ddev stack of a preview session)
 **Follow-up**:
 An additional prompt appended to a finished run's session. Comes from the dashboard or from a mention.
 
+**Request**:
+What the agent asks the user for, because only a person has or may decide it: the value of an env variable, a question, a database dump, or whether to save the session's database. Belongs to a session and stays open until it is answered, or the work that asked is cancelled or done. An env value goes to the project, never to the agent's conversation.
+
+**Setup**:
+The first work on a new project: the agent gets it to boot in a session of its own, until a check passes and the user saves the result. Ends as well when the user skips it.
+
+**Check**:
+A boot in the setup's session from a fresh checkout with the agent's changes, followed by a look at the start page in a browser. Shows what a new session would show.
+
 **Agent**:
 The AI that works inside a run's sandbox on the checkout, through the ai step or a follow-up.
 

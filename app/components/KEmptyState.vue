@@ -24,7 +24,8 @@ defineEmits<{ action: [] }>()
   </p>
   <div
     v-else
-    class="flex flex-col items-center gap-3 px-6 py-14 text-center"
+    class="flex flex-col items-center px-6 py-14 text-center"
+    :class="knecht ? 'gap-6' : 'gap-3'"
   >
     <KMascotVideo
       v-if="knecht"

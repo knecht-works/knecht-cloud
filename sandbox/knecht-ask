@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Ask the user for something only they have or may decide. The dashboard shows it
+# in a card, and the Knecht host continues the session in a new turn once
+# everything is answered (server/routes/agent-bridge.post.ts).
+# Only messages from the dashboard tell the agent about it (server/daemon/followups.ts).
+set -euo pipefail
+
+LIB=/usr/local/lib/knecht-bridge-lib
+[ -f "$LIB" ] || { echo "knecht-ask is not available: bridge lib not mounted" >&2; exit 1; }
+. "$LIB"
+
+usage() {
+  cat >&2 <<'EOF2'
+usage: knecht-ask env [--suggest <value>] <KEY> "<why it is needed>"
+       knecht-ask withdraw <KEY>
+       knecht-ask question [--option "<answer>"]... "<question>"
+       knecht-ask dump "<what is missing, and the login a new site would get>"
+       knecht-ask database "<what it holds>"
+  env       ask for an env variable. It is stored encrypted and set in the preview; the answer does not repeat it. --suggest prefills a value for the user to confirm.
+  withdraw  take back an env variable you asked for by mistake.
+  question  ask the user to decide something. --option adds a button.
+  dump      (project setup) the user uploads a database dump, or lets you create a new site.
+  database  (project setup) the user saves the database of this preview as the one every new session starts with.
+The user reads it in a small card: a reason has at most 80 characters, a question 100, an option 20.
+Every call shows up for the user right away, so never call it to try it out.
+EOF2
+  exit 2
+}
+
+kind="${1:-}"
+[ $# -eq 0 ] || shift
+suggested=""
+options=()
+words=()
+# Options count wherever they stand: agents write them behind the key as well.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --suggest | --option)
+      [ $# -ge 2 ] || usage
+      case "$kind $1" in
+        'env --suggest') suggested="$2" ;;
+        'question --option') options+=("$2") ;;
+        *) usage ;;
+      esac
+      shift 2
+      ;;
+    -[!\ ]*) usage ;;
+    *)
+      words+=("$1")
+      shift
+      ;;
+  esac
+done
+set -- ${words[@]+"${words[@]}"}
+
+case "$kind" in
+  env) [ $# -ge 2 ] || usage ;;
+  withdraw) [ $# -eq 1 ] || usage ;;
+  question | dump | database) [ $# -ge 1 ] || usage ;;
+  *) usage ;;
+esac
+require_bridge knecht-ask
+
+case "$kind" in
+  env)
+    key="$1"
+    shift
+    bridge_post "{\"op\":\"ask-env\",\"key\":$(json_escape "$key"),\"reason\":$(json_escape "$*")${suggested:+,\"suggested\":$(json_escape "$suggested")}}"
+    ;;
+  withdraw) bridge_post "{\"op\":\"withdraw\",\"key\":$(json_escape "$1")}" ;;
+  question) bridge_post "{\"op\":\"ask\",\"kind\":\"question\",\"text\":$(json_escape "$*"),\"options\":$(json_list ${options[@]+"${options[@]}"})}" ;;
+  *) bridge_post "{\"op\":\"ask\",\"kind\":\"$kind\",\"text\":$(json_escape "$*")}" ;;
+esac

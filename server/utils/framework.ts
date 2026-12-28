@@ -2,10 +2,12 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Octokit } from 'octokit'
 import semver from 'semver'
 import { FRAMEWORKS } from '#shared/utils/frameworks'
+import type { EnvVar } from '#shared/utils/env'
 import type { DdevEnv, Project } from '#server/db/schema'
 import { getProject, setProjectMeta } from '#server/stores/projects'
 import { detectEnv, parseDdevConfig, repoShipsDdevConfig, type ReadFile } from '#server/utils/env-detect'
 import { suggestBootCommands, suggestDevServer, type SuggestedDevServer } from '#server/utils/boot-commands'
+import { suggestEnvVars } from '#server/utils/env-example'
 import { fetchFrameworkVersion, repoReader } from '#server/utils/github'
 import { gitProvider } from '#server/git'
 
@@ -13,6 +15,7 @@ export interface ProjectMeta {
   framework: string | null
   frameworkVersion: string | null
   ddevEnv: DdevEnv
+  suggestedEnvVars?: EnvVar[]
   suggestedBootCommands?: string
   suggestedDevServer?: SuggestedDevServer | null
 }
@@ -88,6 +91,7 @@ export async function resolveProjectMeta(
       packageManager: packageManagerField(read),
       detected,
     },
+    suggestedEnvVars: suggestEnvVars(read),
     suggestedBootCommands: suggestBootCommands(read, detected, detectedFramework),
     suggestedDevServer: suggestDevServer(read, detected, cfg),
   }

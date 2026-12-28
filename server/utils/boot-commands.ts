@@ -18,6 +18,8 @@ export const STACK_BOOT_COMMANDS: Record<string, (tool: (ddev: string, bin: stri
   shopware6: tool => `if ${tool('console', 'bin/console')} system:is-installed; then touch install.lock && ${tool('console', 'bin/console')} system:update:finish; fi`,
 }
 
+export const VITE_CONFIG_FILES = ['vite.config.js', 'vite.config.ts', 'vite.config.mjs', 'vite.config.mts']
+
 const BUILD_SCRIPTS = ['build', 'production', 'prod'] as const
 const DEV_SCRIPTS = ['dev', 'start', 'serve'] as const
 
@@ -65,7 +67,7 @@ export function suggestDevServer(read: ReadFile, detected: DetectedEnv, ddev: Dd
     if (!tool) continue
     // Without ddev, the dev server is what the preview shows, and there Vite only serves the assets of a PHP app.
     if (tool.name === 'vite' && detected.source === 'generated' && installsComposer(composer)) break
-    const port = scriptPort(script) ?? ddevPort(ddev, tool.name) ?? tool.defaultPort
+    const port = scriptPort(script) ?? (tool.name === 'vite' ? viteConfigPort(read) : null) ?? ddevPort(ddev, tool.name) ?? tool.defaultPort
     if (port < 1 || port > 65535 || port === PREVIEW_FORWARD_PORT) return null
     const pm = resolveEnv(detected, {}).packageManager.value.name
     return { command: `${pm} run ${scriptName}`, port }
@@ -79,6 +81,14 @@ const runsDevServer = (command: string) => /\b(?:(?:npm|pnpm|yarn|bun)\s+(?:run\
 function scriptPort(script: string): number | null {
   const match = /(?:--port|-p)(?:=|\s+)(\d{2,5})\b/.exec(script)
   return match ? Number(match[1]) : null
+}
+
+function viteConfigPort(read: ReadFile): number | null {
+  const config = (VITE_CONFIG_FILES.map(read).find(text => text !== null) ?? '').replace(/^\s*\/\/.*$/gm, '')
+  // A second port, such as the one of hot reloading or of the preview, makes it a guess.
+  const ports = config.match(/\b(?:\w*Port|port)\s*:/g) ?? []
+  const match = /\bserver\s*:\s*\{(?:(?!\bpreview\b)[\s\S])*?\bport\s*:\s*(\d{2,5})\b/.exec(config)
+  return match && ports.length === 1 ? Number(match[1]) : null
 }
 
 function ddevPort(ddev: DdevConfigFile | null, tool: string): number | null {

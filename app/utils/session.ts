@@ -1,7 +1,8 @@
+import type { AgentRequest } from '#shared/utils/agent-requests'
 import { isActiveStatus, type RunDiagnosis } from '#shared/utils/run'
 import type { EnvState, EnvTransition, PreviewState, PrimaryAction, SessionAction } from '#shared/utils/session'
 import type { IntegrationId, ObjectKind } from '#shared/utils/integrations'
-import { RUN_STATUS_META, sessionObjectMeta, type RunStatus, type RunStatusMeta } from '~/utils/dashboard'
+import { NEEDS_ANSWER_META, RUN_STATUS_META, sessionObjectMeta, type RunStatus, type RunStatusMeta } from '~/utils/dashboard'
 
 type TimeValue = string | number | Date | null
 
@@ -37,6 +38,7 @@ export interface SessionView {
   projectId: number
   project: string
   status: 'open' | 'closed'
+  needsAnswer: boolean
   envState: EnvState
   envTransition: EnvTransition | null
   preview: PreviewState
@@ -52,6 +54,7 @@ export interface SessionView {
 export interface SessionDetail extends SessionView {
   actions: SessionAction[]
   primaryAction: PrimaryAction | null
+  requests: AgentRequest[]
   archiveExpiresAt: string | null
 }
 
@@ -80,8 +83,9 @@ const TRANSITION_LABEL: Record<EnvTransition, string> = {
   expiring: 'Expiring',
 }
 
-// The session's own state: what it is doing, else its environment. How its runs ended shows on the runs.
+// The session's own state: a question to the user, else what it is doing, else its environment. How its runs ended shows on the runs.
 export function sessionStatusMeta(s: SessionView): RunStatusMeta {
+  if (s.needsAnswer) return NEEDS_ANSWER_META
   const { status } = sessionRun(s)
   if (isActiveStatus(status)) return RUN_STATUS_META[status]
   if (s.envTransition) return { dot: 'orange', text: 'var(--status-orange)', label: TRANSITION_LABEL[s.envTransition] }
@@ -90,7 +94,7 @@ export function sessionStatusMeta(s: SessionView): RunStatusMeta {
   return ENV_META[s.envState]
 }
 
-const PROJECT_BADGE_ORDER = ['Running', 'Queued', ...Object.values(TRANSITION_LABEL), 'Live']
+const PROJECT_BADGE_ORDER = [NEEDS_ANSWER_META.label, 'Running', 'Queued', ...Object.values(TRANSITION_LABEL), 'Live']
 
 // A project has no state of its own: a calm "Stopped" would read as the project being stopped, so only activity earns a badge.
 export function projectBadgeMeta(sessions: SessionView[]): RunStatusMeta | null {
@@ -155,6 +159,7 @@ const TRANSITION_LINE: Partial<Record<EnvTransition, string>> = {
 }
 
 export function sessionStatusLine(s: SessionView): string {
+  if (s.needsAnswer) return 'Knecht has a question for you. Open the session to answer it.'
   const run = sessionRun(s)
   if (s.envTransition === 'waiting') return 'The server is at its limit. This preview starts as soon as there is room for it.'
   if (run.status === 'queued') return `${run.workflow} is queued and starts once the runs ahead of it finish.`
