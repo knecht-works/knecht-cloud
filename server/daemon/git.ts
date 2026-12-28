@@ -41,6 +41,8 @@ export async function prepareSessionCheckout(
       }
       await git(['-c', auth, 'clone', '--depth', '1', '--branch', branchOnOrigin ? branch : base, credentials.cloneUrl, dir])
       if (!branchOnOrigin) await git(['-C', dir, 'checkout', '-q', '-b', branch])
+      // DDEV rewrites this file on every start. Git refuses when the repo does not commit it, and then it is ignored.
+      await git(['-C', dir, 'update-index', '--skip-worktree', '.ddev/.env.web']).catch(() => {})
     }
 
     await configureCheckout(dir, sessionId)
