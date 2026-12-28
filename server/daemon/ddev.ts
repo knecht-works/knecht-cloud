@@ -62,6 +62,7 @@ const PNPM_LEGACY_STORE_ENV = `npm_config_store_dir=${PACKAGE_CACHE}/pnpm-store`
 
 export interface SessionEnvProject extends EnvOverrides {
   id: number
+  name: string
   envVars: EnvVar[] | null
   setup?: ProjectSetupState | null
 }
@@ -79,7 +80,7 @@ export interface SessionEnvResult {
 // The caller must pin urlMode and devServerPort on the session right away: the preview proxy reads both live.
 export async function configureSessionEnv(checkoutDir: string, project: SessionEnvProject, session: Pick<Session, 'id' | 'tier' | 'urlMode'>): Promise<SessionEnvResult> {
   if (!project.envVars) throw new Error(ENV_VARS_UNREADABLE)
-  const detected = detectEnv(checkoutReader(checkoutDir))
+  const detected = detectEnv(checkoutReader(checkoutDir), project.name)
   const env = resolveCheckout(detected, project, session.id)
   // Baked into the environment on the first boot. A preview without one is from before the setting existed.
   const urlMode = session.tier === 'preview' ? session.urlMode ?? 'rewrite' : env.urlMode.value
@@ -120,7 +121,7 @@ function shieldGeneratedFiles(dir: string, sharedFolders: string[], inSetup: boo
 }
 
 export function checkoutEnv(checkoutDir: string, project: SessionEnvProject, sessionId: number): ResolvedEnv {
-  return resolveCheckout(detectEnv(checkoutReader(checkoutDir)), project, sessionId)
+  return resolveCheckout(detectEnv(checkoutReader(checkoutDir), project.name), project, sessionId)
 }
 
 // In the session of the setup knecht.yaml counts alone, so what the agent leaves out is off, and not as the user had it.
@@ -534,16 +535,4 @@ export function referToSessionUrls(value: string, sessionId: number, env: Resolv
 export function readDdevConfig(checkoutDir: string): DdevConfigFile | null {
   const text = checkoutReader(checkoutDir)('.ddev/config.yaml')
   return text === null ? null : parseDdevConfig(text)
-}
-
-// The repo's tracked config, not Knecht's override.
-export interface DdevHosts {
-  primary: string | null
-  all: string[]
-}
-
-export function readDdevHosts(checkoutDir: string): DdevHosts {
-  const cfg = readDdevConfig(checkoutDir)
-  if (!cfg || cfg.generated) return { primary: null, all: [] }
-  return { primary: cfg.hosts[0] ?? null, all: cfg.hosts }
 }

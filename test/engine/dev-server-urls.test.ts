@@ -10,7 +10,6 @@ vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/san
 vi.mock('#server/daemon/ddev', async importOriginal => ({
   ...await importOriginal<typeof import('#server/daemon/ddev')>(),
   previewTargetPort: () => upstream.port,
-  readDdevHosts: () => ({ primary: 'rotax.ddev.site', all: ['rotax.ddev.site', 'cp.rotax.ddev.site'] }),
 }))
 
 const { proxyRunPreview } = await import('#server/utils/preview-proxy')
@@ -50,7 +49,7 @@ async function page(sessionId: number, html: string): Promise<string> {
 
 function devSession(urlMode: 'env' | 'rewrite', previewPort: number | null = 3000) {
   const project = makeProject({ previewAccess: 'public' })
-  return makeSession(project, { envState: 'up', tier: 'preview', previewHosts: ['rotax.ddev.site'], previewPort, urlMode })
+  return makeSession(project, { envState: 'up', tier: 'preview', previewHosts: ['rotax.ddev.site', 'cp.rotax.ddev.site'], previewPort, urlMode })
 }
 
 describe('preview proxy and the local dev server URL', () => {

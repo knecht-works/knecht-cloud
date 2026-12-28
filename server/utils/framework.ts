@@ -71,7 +71,7 @@ export async function resolveProjectMeta(
   ref?: string,
 ): Promise<ProjectMeta> {
   const read = await repoReader(octokit, owner, name, ref)
-  const detected = detectEnv(read)
+  const detected = detectEnv(read, name)
   const ddevText = read('.ddev/config.yaml')
   const cfg = repoShipsDdevConfig(ddevText) ? parseDdevConfig(ddevText) : null
   const framework = detectFramework(read)

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { request } from 'node:http'
 import type { Project } from '#server/db/schema'
 import { setProjectMeta } from '#server/stores/projects'
-import { previewTargetPort, readDdevConfig, readDdevHosts } from '#server/daemon/ddev'
+import { previewTargetPort, readDdevConfig } from '#server/daemon/ddev'
 import { resolvePreview } from '#server/daemon/sandbox'
 import { sessionPreviewUrl } from '#server/utils/preview-target'
 import { sessionCheckoutDir } from '#server/utils/storage'
@@ -47,12 +47,11 @@ export async function detectPreviewFavicon(sessionId: number, project: Project):
     const session = getSessionRow(sessionId)
     const preview = session && sessionPreviewUrl(session)
     if (!addr || !preview) return
-    const dir = sessionCheckoutDir(sessionId)
     // The app sees the host the preview proxy sends, and a dev server may refuse any other.
-    const host = session.urlMode === 'env' ? new URL(preview).host : readDdevHosts(dir).primary ?? new URL(preview).host
+    const host = session.urlMode === 'env' ? new URL(preview).host : session.previewHosts[0] ?? new URL(preview).host
     // A headless CMS serves only the backend on the preview port; its frontend
     // and the favicon it declares live on one of the extra exposed ports.
-    const ports = new Set([previewTargetPort(session), ...(readDdevConfig(dir)?.extraPorts ?? []).map(p => p.port)])
+    const ports = new Set([previewTargetPort(session), ...(readDdevConfig(sessionCheckoutDir(sessionId))?.extraPorts ?? []).map(p => p.port)])
     for (const port of ports) {
       const favicon = await faviconFrom(addr, port, host)
       if (favicon) return save(project.id, favicon)

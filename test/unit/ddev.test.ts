@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parse } from 'yaml'
 import { describe, expect, it, vi } from 'vitest'
-import { devServerIsPreview, previewTargetPort, readDdevHosts, reservedHostPortsIn, writeDdevConfig } from '#server/daemon/ddev'
+import { devServerIsPreview, previewTargetPort, reservedHostPortsIn, writeDdevConfig } from '#server/daemon/ddev'
 import { normalizeSharedFolder } from '#server/utils/storage'
 import { parseEnvText } from '#shared/utils/env'
 import { resolveEnv, type ResolvedEnv } from '#shared/utils/env-spec'
@@ -132,13 +132,6 @@ describe('normalizeSharedFolder', () => {
     for (const bad of ['', '  ', '/etc', 'C:/x', 'a/../../b', '..', '.git/hooks', '.ddev/x', '.knecht', 'web:ro', 'web/${SECRET}', 'web\nx']) {
       expect(normalizeSharedFolder(bad)).toBeNull()
     }
-  })
-})
-
-describe('readDdevHosts', () => {
-  it('degrades to nulls on a missing or nameless config', () => {
-    expect(readDdevHosts(checkout())).toEqual({ primary: null, all: [] })
-    expect(readDdevHosts(checkout('webserver_type: nginx-fpm'))).toEqual({ primary: null, all: [] })
   })
 })
 

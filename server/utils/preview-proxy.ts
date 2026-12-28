@@ -1,14 +1,13 @@
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
 import { connect } from 'node:net'
 import type { H3Event } from 'h3'
-import { devServerIsPreview, previewTargetPort, readDdevHosts, type DdevHosts } from '#server/daemon/ddev'
+import { devServerIsPreview, previewTargetPort } from '#server/daemon/ddev'
 import { DEV_SERVER_TIMEOUT_MS } from '#server/daemon/dev-server'
 import { resolvePreview, forgetPreview } from '#server/daemon/sandbox'
 import { shareCookieName } from '#server/utils/cookies'
 import { credentialDevServerTags, devServerCorsOrigin, devServerLabel, looksLikeDevServerLabel, pointTagsAtDevServer, verifyDevServerLabel } from '#server/utils/dev-origin'
 import { clientGone } from '#server/utils/http'
 import { askForLogin, mayOpenApp, type PreviewVisitor } from '#server/utils/preview-gate'
-import { sessionCheckoutDir } from '#server/utils/storage'
 import { getSessionRow, touchSessionPreview, updateSession } from '#server/stores/sessions'
 import { envTransition, wakeEnv } from '#server/daemon/envs'
 import { shareTokenValid } from '#server/utils/preview-share'
@@ -69,12 +68,12 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, visitor
   }
 
   const url = getRequestURL(event)
-  const hosts = sessionHosts(sessionId)
+  const hosts = env.previewHosts
   const appHost = devOrigin
     ? url.host
     : label
-      ? hosts.all.find(h => previewLabel(h) === label)
-      : hosts.primary ?? url.host
+      ? hosts.find(h => previewLabel(h) === label)
+      : hosts[0] ?? url.host
   if (!appHost) {
     throw createError({ statusCode: 404, statusMessage: 'Unknown preview host' })
   }
@@ -87,11 +86,11 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, visitor
   const baseHost = stripPreviewPrefix(url.host)
   const rewriteMode = (env.urlMode ?? 'rewrite') === 'rewrite'
   // Longest first so a host that has another as a suffix is never half-rewritten.
-  const mappings = hosts.all
-    .sort((a, b) => b.length - a.length)
+  const mappings = hosts
+    .toSorted((a, b) => b.length - a.length)
     .map(h => ({
       host: h,
-      previewHost: previewHostname(sessionId, baseHost, h === hosts.primary ? undefined : previewLabel(h)),
+      previewHost: previewHostname(sessionId, baseHost, h === hosts[0] ? undefined : previewLabel(h)),
     }))
   const req = event.node.req
   const res = event.node.res
@@ -170,7 +169,7 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, visitor
           // Before rewriteUrls: it ignores ports and would turn host:3000 into the preview host on :3000.
           if (isHtml && !devOrigin && env.previewPort != null) {
             const devHost = previewHostname(sessionId, baseHost, devServerIsPreview(env) ? undefined : devServerLabel(sessionId))
-            body = pointTagsAtDevServer(body, { port: env.previewPort, hosts: hosts.all, sessionId, baseHost }, `${url.protocol}//${devHost}`)
+            body = pointTagsAtDevServer(body, { port: env.previewPort, hosts, sessionId, baseHost }, `${url.protocol}//${devHost}`)
           }
           if (rewrite) body = rewriteUrls(body, mappings, url.protocol)
           if (isHtml && !devOrigin) body = credentialDevServerTags(body, sessionId, baseHost)
@@ -400,8 +399,6 @@ function rewriteUrls(
   return text
 }
 
-const hostsCache = new Map<number, DdevHosts>()
-
 function answerDevServerPreflight(event: H3Event, sessionId: number): void {
   const corsOrigin = devServerCorsOrigin(getRequestHeader(event, 'origin'), sessionId, stripPreviewPrefix(getRequestURL(event).host))
   if (!corsOrigin) throw createError({ statusCode: 403, statusMessage: 'Cross-origin request refused' })
@@ -414,13 +411,4 @@ function answerDevServerPreflight(event: H3Event, sessionId: number): void {
   })
   setResponseStatus(event, 204)
   event.node.res.end()
-}
-
-function sessionHosts(sessionId: number): DdevHosts {
-  let hosts = hostsCache.get(sessionId)
-  if (!hosts || !hosts.all.length) {
-    hosts = readDdevHosts(sessionCheckoutDir(sessionId))
-    hostsCache.set(sessionId, hosts)
-  }
-  return hosts
 }

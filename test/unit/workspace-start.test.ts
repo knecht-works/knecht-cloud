@@ -30,7 +30,7 @@ vi.mock('execa', () => ({
   },
 }))
 vi.mock('#server/stores/sessions', () => ({ getSessionRow: (id: number) => ({ id, projectId: 3 }) }))
-vi.mock('#server/stores/projects', () => ({ getProject: () => ({ id: 3, envVars: projectVars, sharedFolders: [] }) }))
+vi.mock('#server/stores/projects', () => ({ getProject: () => ({ id: 3, name: 'shop', envVars: projectVars, sharedFolders: [] }) }))
 vi.mock('#server/utils/agent-bridge', () => ({ writeBridgeCredentialHelper: async () => {} }))
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
@@ -80,7 +80,7 @@ describe('the project variables of a workspace', () => {
     const dir = sessionCheckoutDir(sessionId)
     mkdirSync(join(dir, '.ddev'), { recursive: true })
     writeFileSync(join(dir, '.ddev', 'config.yaml'), stringify({ name: 'demo', type: 'php', web_environment: repoVars }))
-    const env = checkoutEnv(dir, { id: 3, envVars: [], sharedFolders: [] } as unknown as SessionEnvProject, sessionId)
+    const env = checkoutEnv(dir, { id: 3, name: 'shop', envVars: [], sharedFolders: [] } as unknown as SessionEnvProject, sessionId)
     projectVars.splice(0, projectVars.length, ...envVars)
     await writeDdevConfig(dir, { sessionId, env, urlMode: 'rewrite', envVars })
     await ensureWorkspaceUp(sessionId)
@@ -132,7 +132,7 @@ describe('the PHP and Node version of a workspace', () => {
       mkdirSync(dirname(join(dir, path)), { recursive: true })
       writeFileSync(join(dir, path), text)
     }
-    const env = checkoutEnv(dir, { id: 3, envVars: [], sharedFolders: [] } as unknown as SessionEnvProject, sessionId)
+    const env = checkoutEnv(dir, { id: 3, name: 'shop', envVars: [], sharedFolders: [] } as unknown as SessionEnvProject, sessionId)
     await writeDdevConfig(dir, { sessionId, env, urlMode: 'rewrite', envVars: [] })
     let log = ''
     await ensureWorkspaceUp(sessionId, text => log += text)

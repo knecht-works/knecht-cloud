@@ -48,8 +48,8 @@ export function checkoutReader(dir: string): ReadFile {
   }
 }
 
-export function detectEnv(readFile: ReadFile): DetectedEnv {
-  const detected = detectRepoFiles(readFile)
+export function detectEnv(readFile: ReadFile, repoName: string): DetectedEnv {
+  const detected = detectRepoFiles(readFile, repoName)
   const { repoConfig, configError } = readRepoConfig(readFile)
   const warnings = [...detected.warnings]
   if (configError) warnings.push(`${REPO_CONFIG_FILE} is ignored: ${configError}`)
@@ -59,7 +59,7 @@ export function detectEnv(readFile: ReadFile): DetectedEnv {
   return { ...detected, repoConfig, configError, warnings }
 }
 
-function detectRepoFiles(readFile: ReadFile): DetectedEnv {
+function detectRepoFiles(readFile: ReadFile, repoName: string): DetectedEnv {
   const warnings: string[] = []
   const fields: Partial<ResolvedFields> = {}
 
@@ -75,7 +75,9 @@ function detectRepoFiles(readFile: ReadFile): DetectedEnv {
       return { source: 'ddev', fields, warnings }
     }
     fields.hasDb = { value: cfg.hasDb, source: '.ddev/config.yaml' }
-    fields.hosts = { value: cfg.hosts, source: '.ddev/config.yaml' }
+    // Like ddev, which names a project after its folder when the config does not.
+    const name = cfg.name ?? repoName.replaceAll('_', '-')
+    fields.hosts = { value: [`${name}.${cfg.tld}`, ...cfg.extraHosts].map(h => h.toLowerCase()), source: '.ddev/config.yaml' }
     if (cfg.phpVersion) fields.phpVersion = { value: cfg.phpVersion, source: '.ddev/config.yaml' }
     // DDEV's "auto" takes the version from .nvmrc.
     const nvmrc = cfg.nodeVersion === 'auto' ? normalizeNodeVersion(readFile('.nvmrc') ?? '') : null
@@ -95,7 +97,9 @@ export interface DdevConfigFile {
   generated: boolean
   type: string | null
   webserver: string
-  hosts: string[] // primary first, then additional_hostnames and additional_fqdns
+  name: string | null
+  tld: string
+  extraHosts: string[]
   hasDb: boolean
   dbType: string | null
   dbVersion: string | null
@@ -132,18 +136,16 @@ export function parseDdevConfig(text: string): DdevConfigFile | null {
   }
   if (!cfg || typeof cfg !== 'object') return null
   const tld = cfg.project_tld || 'ddev.site'
-  const hosts = cfg.name
-    ? [
-        `${cfg.name}.${tld}`,
-        ...(Array.isArray(cfg.additional_hostnames) ? cfg.additional_hostnames : []).map(h => `${h}.${tld}`),
-        ...(Array.isArray(cfg.additional_fqdns) ? cfg.additional_fqdns : []),
-      ].map(h => String(h).toLowerCase())
-    : []
   return {
     generated: text.startsWith(GENERATED_MARKER),
     type: cfg.type ?? null,
     webserver: cfg.webserver_type ?? 'nginx-fpm',
-    hosts,
+    name: cfg.name ? String(cfg.name) : null,
+    tld,
+    extraHosts: [
+      ...(Array.isArray(cfg.additional_hostnames) ? cfg.additional_hostnames : []).map(h => `${h}.${tld}`),
+      ...(Array.isArray(cfg.additional_fqdns) ? cfg.additional_fqdns : []).map(String),
+    ],
     hasDb: !(Array.isArray(cfg.omit_containers) && cfg.omit_containers.includes('db')),
     dbType: cfg.database?.type ?? null,
     dbVersion: str(cfg.database?.version),

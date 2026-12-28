@@ -154,7 +154,7 @@ function chosenSettings(env: ResolvedEnv): RepoConfig {
 const block = (language: string, text: string) => `\`\`\`${language}\n${text.trim()}\n\`\`\``
 
 function settingsSoFar(project: Project, session: Session): string {
-  const env = resolveEnv(detectEnv(checkoutReader(sessionCheckoutDir(session.id))), project)
+  const env = resolveEnv(detectEnv(checkoutReader(sessionCheckoutDir(session.id)), project.name), project)
   return `The settings so far, in the format of \`${REPO_CONFIG_FILE}\`${env.source === 'generated' ? `. Knecht generated the environment: PHP ${env.phpVersion.value}, Node ${env.nodeVersion.value}, ${env.database.value ?? 'no database'}` : '. The repository brings its own .ddev config'}:
 ${block('yaml', repoConfigText(chosenSettings(env)))}`
 }

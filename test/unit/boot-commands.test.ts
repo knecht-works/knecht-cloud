@@ -14,7 +14,7 @@ function reader(files: Files): ReadFile {
 
 function suggest(files: Files): string[] {
   const read = reader(files)
-  const detected = detectEnv(read)
+  const detected = detectEnv(read, 'shop')
   const framework = detectFramework(read)?.id ?? null
   const result = suggestBootCommands(read, detected, framework)
   return result ? result.split('\n') : []
@@ -24,7 +24,7 @@ function devServer(files: Files) {
   const read = reader(files)
   const ddevText = read('.ddev/config.yaml')
   const ddev = repoShipsDdevConfig(ddevText) ? parseDdevConfig(ddevText) : null
-  return suggestDevServer(read, detectEnv(read), ddev)
+  return suggestDevServer(read, detectEnv(read, 'shop'), ddev)
 }
 
 describe('suggestBootCommands', () => {
