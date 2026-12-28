@@ -747,7 +747,7 @@ const pr = computed(() => {
               title="Test run in the real project"
               class="rounded-none border-0"
             >
-              Step {{ startedSteps }} of {{ steps.length }} · executing…
+              Step {{ startedSteps }} of {{ steps.length }} is running.
             </KAlertBanner>
             <div class="h-0.5 bg-accented">
               <div
@@ -763,9 +763,9 @@ const pr = computed(() => {
             title="Test succeeded"
             class="mb-4.5"
           >
-            All {{ steps.length }} steps green<template v-if="pr">
-              · Pull Request #{{ pr.number }} created
-            </template> · runtime {{ runDuration(activeRun!.startedAt, activeRun!.finishedAt, now) }}
+            All {{ steps.length }} steps passed in {{ runDuration(activeRun!.startedAt, activeRun!.finishedAt, now) }}.<template v-if="pr">
+              Pull request #{{ pr.number }} was created.
+            </template>
           </KAlertBanner>
           <KAlertBanner
             v-else-if="mode === 'failed' && failedStep"
