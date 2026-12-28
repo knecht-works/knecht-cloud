@@ -62,6 +62,20 @@ export const projectConfigSchema = z.object({
   }).optional(),
 })
 
+// What the setup dialog sends, with the start of the preview and at the end.
+export const setupSettingsSchema = projectConfigSchema.pick({
+  envVars: true,
+  bootCommands: true,
+  phpVersion: true,
+  nodeVersion: true,
+  packageManager: true,
+  database: true,
+  devServer: true,
+  previewPort: true,
+  sharedFolders: true,
+  urlMode: true,
+})
+
 export function assertDevServerConfig(config: { devServer?: string | null, previewPort?: number | null }): void {
   if (config.devServer && config.previewPort == null) {
     throw createError({ statusCode: 400, statusMessage: 'A dev server needs a preview port' })

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# The last steps of a project setup, as Knecht: boot the project from a fresh
+# checkout, and hand the result to the user (server/daemon/setup.ts).
+# See sandbox/opencode/AGENTS.md.
+set -euo pipefail
+
+LIB=/usr/local/lib/knecht-bridge-lib
+[ -f "$LIB" ] || { echo "knecht-setup is not available: bridge lib not mounted" >&2; exit 1; }
+. "$LIB"
+
+usage() {
+  cat >&2 <<'EOF2'
+usage: knecht-setup check [--empty-database] [--without-dev-server]
+       knecht-setup done
+  check  boot like a new session: your changes, without ignored files such as vendor or node_modules, and with the database saved in the project.
+         Knecht runs it after your turn and continues this session in a new turn with what a browser saw on the start page.
+         --empty-database      the site shows the right page with an empty database.
+         --without-dev-server  the site cannot use the dev server of the settings.
+  done   the check passed and the start page is right: Knecht shows the result to the user.
+EOF2
+  exit 2
+}
+
+case "${1:-}" in
+  check)
+    options=''
+    for option in "${@:2}"; do
+      case "$option" in
+        --empty-database) options+=',"emptyDatabase":true' ;;
+        --without-dev-server) options+=',"withoutDevServer":true' ;;
+        *) usage ;;
+      esac
+    done
+    payload="{\"op\":\"setup-check\"$options}"
+    ;;
+  'done')
+    [ $# -eq 1 ] || usage
+    payload='{"op":"setup-done"}'
+    ;;
+  *) usage ;;
+esac
+
+require_bridge knecht-setup
+
+bridge_post "$payload"

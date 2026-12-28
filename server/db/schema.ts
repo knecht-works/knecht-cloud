@@ -3,6 +3,8 @@ import { blob, customType, index, integer, primaryKey, real, sqliteTable, text, 
 import { ENV_STATES, ENV_TRANSITIONS, SESSION_TIERS } from '../../shared/utils/session'
 import type { RunDiagnosis } from '../../shared/utils/run'
 import type { EnvVar } from '../../shared/utils/env'
+import type { AgentRequest } from '../../shared/utils/agent-requests'
+import type { ProjectSetupState } from '../../shared/utils/setup'
 import { DDEV_DATABASES, PACKAGE_MANAGERS, type DetectedEnv } from '../../shared/utils/env-spec'
 import { INTEGRATION_IDS, OBJECT_KINDS, REPO_PROVIDERS, TRACKER_IDS, TRIGGER_SOURCES } from '../../shared/utils/integrations'
 import type { Step } from '../../shared/utils/workflow'
@@ -106,6 +108,9 @@ export const projects = sqliteTable('projects', {
   securityNpm: integer('security_npm', { mode: 'boolean' }),
   securityNpmDir: text('security_npm_dir').notNull().default(''),
 
+  // Null once the setup is saved or skipped.
+  setup: text('setup', { mode: 'json' }).$type<ProjectSetupState>(),
+
   mentionsEnabled: integer('mentions_enabled', { mode: 'boolean' }).notNull().default(true),
   mentionPreview: integer('mention_preview', { mode: 'boolean' }).notNull().default(true),
   // PRAGMA foreign_keys is off, so onDelete is declarative; the delete route nulls this.
@@ -144,6 +149,15 @@ export const projectLinks = sqliteTable('project_links', {
 ])
 
 export type ProjectLink = typeof projectLinks.$inferSelect
+
+// With the work that asked: a cancel of it drops the request, and the answer continues it.
+export type StoredAgentRequest = AgentRequest & {
+  runId: number
+  // null: a step of the run itself asked.
+  followupId: number | null
+  // Kept until nothing is open any more. For an env variable only that there is one.
+  answer?: string
+}
 
 // Env paths keep the `run-<id>` prefix with the SESSION id: the migration seeded one session per run.
 export const sessions = sqliteTable('sessions', {
@@ -190,6 +204,10 @@ export const sessions = sqliteTable('sessions', {
   agentHandover: text('agent_handover'),
   // What fresh-context runs found, handed to the main conversation on its next turn.
   agentNotes: text('agent_notes'),
+  agentRequests: text('agent_requests', { mode: 'json' })
+    .$type<StoredAgentRequest[]>()
+    .notNull()
+    .default(sql`'[]'`),
 
   createdAt: integer('created_at', { mode: 'timestamp' })
     .notNull()
@@ -351,7 +369,7 @@ export const followups = sqliteTable('followups', {
     .notNull()
     .default('dashboard'),
   freshContext: integer('fresh_context', { mode: 'boolean' }).notNull().default(false),
-  previewAction: text('preview_action', { enum: ['start', 'restart', 'rebuild'] }),
+  previewAction: text('preview_action', { enum: ['start', 'restart', 'rebuild', 'check', 'save'] }),
   status: text('status', { enum: ['queued', 'running', 'success', 'failed'] })
     .notNull()
     .default('queued'),

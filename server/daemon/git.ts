@@ -125,6 +125,8 @@ function authEnv(credentials: GitCredentials): Record<string, string> {
 export async function pushBranch(sandbox: Sandbox, branch: string, credentials: GitCredentials): Promise<void> {
   try {
     await sandbox.exec(['git', 'push', 'origin', `HEAD:refs/heads/${branch}`], { env: authEnv(credentials) })
+    // The clone fetches one branch only, so git does not note the push itself.
+    await sandbox.exec(['git', 'update-ref', `refs/remotes/origin/${branch}`, 'HEAD'])
   }
   catch (e) {
     throw new Error(redact(String((e as Error).message), credentials), { cause: e })

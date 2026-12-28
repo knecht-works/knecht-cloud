@@ -1,11 +1,13 @@
 import { parseSlashCommand, referencedSkills } from './agent-config'
 import { formatBytes } from './bytes'
 
-// What an agent's knecht-preview asks Knecht to do between two of its turns.
+// What Knecht does with the preview between two turns of the agent. A later one covers those before it.
 export const PREVIEW_ACTIONS = {
   start: { verb: 'boot', past: 'booted', running: 'Booting the preview', done: 'Booted the preview' },
   restart: { verb: 'restart', past: 'restarted', running: 'Restarting the preview', done: 'Restarted the preview' },
   rebuild: { verb: 'rebuild', past: 'rebuilt', running: 'Rebuilding the preview', done: 'Rebuilt the preview' },
+  check: { verb: 'boot from a fresh checkout', past: 'booted from a fresh checkout', running: 'Booting from a fresh checkout', done: 'Booted from a fresh checkout' },
+  save: { verb: 'save the database and boot from a fresh checkout', past: 'saved the database and booted from a fresh checkout', running: 'Saving the database and booting', done: 'Saved the database and booted' },
 } as const
 
 export type PreviewAction = keyof typeof PREVIEW_ACTIONS

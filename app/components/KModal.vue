@@ -7,7 +7,7 @@ const open = defineModel<boolean>('open', { required: true })
 withDefaults(defineProps<{
   title?: string
   description?: string
-  size?: 'sm' | 'md' | 'lg'
+  size?: 'sm' | 'md' | 'lg' | 'xl'
   minHeight?: number
   fixedHeight?: boolean
 }>(), {
@@ -16,7 +16,7 @@ withDefaults(defineProps<{
 
 const slots = useSlots()
 
-const WIDTH = { sm: 'max-w-lg', md: 'max-w-2xl', lg: 'max-w-4xl' }
+const WIDTH = { sm: 'max-w-lg', md: 'max-w-2xl', lg: 'max-w-4xl', xl: 'max-w-6xl' }
 </script>
 
 <template>

@@ -673,6 +673,20 @@
       "when": 1797807856784,
       "tag": "0095_agent-preview-action",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "6",
+      "when": 1798467728210,
+      "tag": "0096_agent-requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "6",
+      "when": 1798468030243,
+      "tag": "0097_project-setup",
+      "breakpoints": true
     }
   ]
 }

@@ -158,6 +158,8 @@ export default withNuxt(
       'app/components/KRunLog.vue',
       'app/components/KPreviewBrowser.vue',
       'app/components/KSessionChat.vue',
+      'app/components/KSetupPreview.vue',
+      'app/components/KSetupResult.vue',
       'app/components/chat/ToolRow.vue',
       'app/components/workflow/CodeEditor.vue',
       'app/components/workflow/VarField.vue',

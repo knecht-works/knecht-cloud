@@ -44,6 +44,13 @@ your turn right after with one sentence, without `knecht-reply`: Knecht runs it
 and continues in a new turn, with the end of its log if it failed. Never start
 a server or a database yourself.
 
+What only the user has or may decide, ask with `knecht-ask`, not in the chat:
+`knecht-ask env <KEY> "<why>"` for an env variable such as an API key, and
+`knecht-ask question [--option "<answer>"]... "<question>"` for a decision.
+Knecht shows the user a card. Ask everything at once, then end your turn:
+Knecht restarts the preview with new values and continues in a new turn.
+Never invent such a value or print it.
+
 ## Project memory
 
 `.knecht/opencode/memory/` survives across runs: `MEMORY.md` indexes short

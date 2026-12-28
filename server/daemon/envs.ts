@@ -10,7 +10,7 @@ import { gitProvider } from '#server/git'
 import { partialArchive, removePartialArchives, removeTree, replaceFile, sessionArchiveDir, sessionCheckoutDir, sessionSandboxName, unlockTree } from '#server/utils/storage'
 import { checkoutEnv, configureSessionEnv } from '#server/daemon/ddev'
 import { archiveDbVolume, archivedDbVolume, cloneDbBase, removeArchivedDb, removeDbVolumes, restoreDbVolume, sessionDbBase, type ReadyDbBase } from '#server/daemon/db-base'
-import { devServerOutput, noteDevServerUse, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
+import { devServerNote, devServerOutput, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
 import { prepareSessionCheckout } from '#server/daemon/git'
 import { ensureWorkspaceUp, removeWorkspace, runOnCheckout } from '#server/daemon/workspace'
 import { envStackRunning, forgetPreview, removeEnvStack, runTag, startEnvStack, stopEnvStack, streamInSandbox } from '#server/daemon/sandbox'
@@ -43,8 +43,8 @@ const EVENTS: Record<EnvEvent, { from: EnvState[], to: Partial<NewSession> & { e
   stop: { from: ['up'], to: { envState: 'stopped' } },
   archive: { from: ['stopped'], to: { envState: 'archived' } },
   restore: { from: ['archived'], to: { envState: 'up' } },
-  // Or the boot step treats the session as already booted.
-  expire: { from: ['archived'], to: { envState: 'down', tier: 'code' } },
+  // Or the boot step treats the session as already booted. Without a checkout, no turn can use an answer.
+  expire: { from: ['archived'], to: { envState: 'down', tier: 'code', agentRequests: [] } },
 }
 
 // Read inside the transition: the listing that picked the session may be stale by now.
@@ -158,6 +158,10 @@ export interface BootPlan {
   log?: (text: string) => void
   signal?: AbortSignal
   runId?: number
+  // False leaves the dev server stopped, for whoever runs the boot commands by hand.
+  startDevServer?: boolean
+  // After a failed command the containers stay up, for the agent to look for the cause in them.
+  keepRunning?: boolean
 }
 
 // The plan is made inside the operation: waiting for the project's base database already counts as booting.
@@ -186,6 +190,11 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
   plan.signal?.addEventListener('abort', showStopping, { once: true })
   const since = new Date()
   let started = false
+  const enterPreview = async () => {
+    await closeSessionOpencodeServer(sessionId).catch(() => {})
+    await removeWorkspace(sessionId)
+    envEvent(sessionId, 'boot')
+  }
   try {
     if (plan.dbArchive) {
       log(`\n▶ Restoring the archived database\n`)
@@ -204,7 +213,7 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
     await runSetupCommands(plan.projectCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
     if (plan.stepCommands?.trim()) log(`\nAdditional setup commands (this workflow's boot step):\n`)
     await runSetupCommands(plan.stepCommands, c => runExec(['bash', '-lc', c]), log, plan.signal)
-    if (port != null) {
+    if (port != null && plan.startDevServer !== false) {
       log(`\n▶ Starting the dev server on port ${port}\n`)
       const devServerSince = new Date()
       try {
@@ -216,14 +225,17 @@ export async function bootEnv(sessionId: number, bootPlan: BootPlan): Promise<vo
         if (output.trim()) log(`\n▶ Dev server output (last lines)\n${output.trimEnd()}\n`)
         throw e
       }
-      await noteDevServerUse(sessionId, log)
+      const note = await devServerNote(sessionId)
+      if (note) log(`\n${note}\n`)
     }
     plan.signal?.throwIfAborted()
-    await closeSessionOpencodeServer(sessionId).catch(() => {})
-    await removeWorkspace(sessionId)
-    envEvent(sessionId, 'boot')
+    await enterPreview()
   }
   catch (e) {
+    if (started && plan.keepRunning && !plan.signal?.aborted) {
+      await enterPreview()
+      throw e
+    }
     const byCancel = cancelled(plan.signal) && !!getSessionRow(sessionId)
     if (!byCancel) log(await webContainerFailure(sessionId, since, { startFailed: !started }).catch(() => ''))
     // Back to before its first boot, a code session has no database to keep, and a retry must not start on half of one.
@@ -324,7 +336,7 @@ async function startStack(sessionId: number, log?: (text: string) => void, signa
   const dir = sessionCheckoutDir(sessionId)
   const session = getSessionRow(sessionId)
   const project = session && getProject(session.projectId)
-  if (project) await prepareMountPoints(dir, checkoutEnv(dir, project).sharedFolders.value)
+  if (project) await prepareMountPoints(dir, checkoutEnv(dir, project, sessionId).sharedFolders.value)
   await startEnvStack(sessionId, log, signal)
 }
 
