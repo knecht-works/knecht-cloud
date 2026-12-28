@@ -11,6 +11,7 @@ import { getSessionRow } from '#server/stores/sessions'
 import { checkoutEnv, LOG_DRIVER, LOG_OPTIONS, PACKAGE_CACHE_MOUNT, unescapeDdevCompose, WEB_MEM_LIMIT, WEB_PIDS_LIMIT, webVolumes } from '#server/daemon/ddev'
 import { DDEV_DEFAULT_NODE, DDEV_DEFAULT_PHP, type ResolvedEnv } from '#shared/utils/env-spec'
 import { attachKnecht, ddevWebImage, ensurePackageCache, forgetPreview, KNECHT_CONFIG_FILE, knechtContainer, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
+import { prepareMountPoints } from '#server/daemon/sandbox-files'
 
 export const WORKSPACE_LABEL = 'works.knecht.workspace'
 
@@ -55,6 +56,7 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
   await execa('docker', ['rm', '-f', name]).catch(() => {})
   await ensurePackageCache()
   await createNetwork(sessionId, name)
+  if (env) await prepareMountPoints(dir, env.sharedFolders.value)
   const envDir = await mkdtemp(join(tmpdir(), 'knecht-workspace-'))
   try {
     // A file, not `-e`: the project's env vars hold secrets.
