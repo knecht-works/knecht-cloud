@@ -37,9 +37,7 @@ const TONE = {
       >
         <span class="block max-w-[80ch]">
           <template v-if="title">
-            <span class="font-medium">{{ title }}</span><template v-if="$slots.default">
-              · <slot />
-            </template>
+            <span class="font-medium">{{ title }}</span><template v-if="$slots.default">. <slot /></template>
           </template>
           <slot v-else />
         </span>

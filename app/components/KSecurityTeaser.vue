@@ -20,7 +20,7 @@ const fixable = computed(() => {
 const counts = computed(() => {
   const by = new Map<Severity, number>()
   for (const i of alerts.value) by.set(i.severity, (by.get(i.severity) ?? 0) + 1)
-  return [...by].map(([severity, count]) => `${count} ${severityMeta(severity).label}`)
+  return [...by].map(([severity, count]) => `${count} ${severityMeta(severity).label.toLowerCase()}`).join(', ')
 })
 </script>
 
@@ -31,7 +31,7 @@ const counts = computed(() => {
     :title="`${alerts.length} security ${alerts.length === 1 ? 'issue' : 'issues'}`"
     :to="`/projects/${projectId}/health`"
   >
-    {{ [...counts, fixable === alerts.length ? 'all fixable by updating' : `${fixable} fixable by updating`].join(' · ') }}
+    {{ counts }}. {{ fixable === alerts.length ? 'All' : fixable || 'None' }} can be fixed by updating.
     <template
       v-if="fixable"
       #actions
