@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { configureSessionEnv, readDdevConfig, type SessionEnvProject } from '#server/daemon/ddev'
 import { projectConfigSchema } from '#server/utils/project-config'
-import { readRepoConfig } from '#server/utils/repo-config'
+import { readRepoConfig, repoConfigText } from '#server/utils/repo-config'
 import { PREVIEW_FORWARD_PORT } from '#shared/utils/preview-host'
 
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
@@ -103,6 +103,14 @@ describe('knecht.yaml in a checkout', () => {
     expect(urlMode).toBe('env')
   })
 
+  it('counts alone in the session that sets up the project', async () => {
+    const dir = repo({ '.ddev/config.yaml': 'type: php\n', 'knecht.yaml': 'bootCommands:\n  - composer install\n' })
+    const project = settings({ devServer: 'npm run dev', previewPort: 5173 })
+    expect((await configureSessionEnv(dir, project, SESSION)).env.devServer.value).toBe('npm run dev')
+    expect((await configureSessionEnv(dir, { ...project, setup: { sessionId: SESSION.id } }, SESSION)).env.devServer.value).toBeNull()
+    expect((await configureSessionEnv(dir, { ...project, setup: { sessionId: SESSION.id + 1 } }, SESSION)).env.devServer.value).toBe('npm run dev')
+  })
+
   it('can take the boot commands away from a project that has some', async () => {
     const dir = repo({ 'knecht.yaml': 'bootCommands: []\n' })
     const { env } = await configureSessionEnv(dir, settings({ bootCommands: 'npm ci' }), SESSION)
@@ -179,4 +187,20 @@ it('takes the same values in knecht.yaml as the project API saves', () => {
   const file = 'stack:\n  node: 22.10\n  database: mariadb:11.8\npersistentFolders:\n  - ./web/uploads/\ndevServer:\n  command: " npm run dev "\n  port: 5173\n'
   const api = projectConfigSchema.parse({ nodeVersion: '22.10', database: 'mariadb:11.8', sharedFolders: ['./web/uploads/'], devServer: ' npm run dev ', previewPort: 5173 })
   expect(readRepoConfig(() => file).repoConfig).toEqual(api)
+})
+
+it('writes a knecht.yaml that reads back as the same settings', () => {
+  const config = {
+    phpVersion: '8.0',
+    nodeVersion: '22',
+    packageManager: 'pnpm',
+    database: 'mariadb:10.11',
+    bootCommands: 'composer install\nnpm run build -- --mode "dev: #1"',
+    devServer: 'npm run dev',
+    previewPort: 5173,
+    sharedFolders: ['web/uploads'],
+    urlMode: 'rewrite',
+  } as const
+  const text = repoConfigText({ ...config, sharedFolders: [...config.sharedFolders] })
+  expect(readRepoConfig(() => text)).toEqual({ repoConfig: config })
 })

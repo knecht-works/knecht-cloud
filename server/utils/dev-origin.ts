@@ -91,10 +91,8 @@ export function devServerUseNote(html: string, dev: LocalDevServer, devHost: str
   const urls = [...html.matchAll(RESOURCE_TAG_RE)]
     .map(([tag]) => attr(tag, urlAttr(tag)))
     .filter((url): url is string => !!url)
-  const local = urls.find(url => localUrlKind(url, dev) === 'dev-port')
-  if (local) {
-    return `Note: the start page loads the dev server from ${local}, which only works on a developer's machine. Previews point it at the dev server's own origin; to fix it in the project, build that URL from KNECHT_DEV_SERVER_URL.`
-  }
+  // Previews point these at the dev server's own origin.
+  if (urls.some(url => localUrlKind(url, dev) === 'dev-port')) return null
   const loopback = urls.find(url => localUrlKind(url, dev) === 'loopback')
   if (loopback) {
     return `Warning: the start page loads ${loopback}, but the dev server runs on port ${dev.port}. Build that URL from KNECHT_DEV_SERVER_URL, or check the preview port.`

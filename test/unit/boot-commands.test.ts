@@ -104,6 +104,15 @@ describe('suggestDevServer', () => {
     })).toEqual({ command: 'npm run dev', port: 3000 })
   })
 
+  it('reads the port from the Vite config', () => {
+    const files = { '.ddev/config.yaml': 'name: craft\ntype: craftcms\n', 'package.json': { scripts: { dev: 'vite' } } }
+    expect(devServer({ ...files, 'vite.config.js': 'export default {\n  // server: { port: 4000 },\n  server: {\n    fs: { strict: false },\n    https: true,\n    port: 3000,\n  },\n}' }))
+      .toEqual({ command: 'npm run dev', port: 3000 })
+    for (const unclear of ['{ preview: { port: 4000 } }', '{ server: { host: true }, preview: { port: 4000 } }', '{ server: { hmr: { clientPort: 443 }, port: 4000 } }', '{ server: { port } }']) {
+      expect(devServer({ ...files, 'vite.config.ts': `export default ${unclear}` }), unclear).toEqual({ command: 'npm run dev', port: 5173 })
+    }
+  })
+
   it('uses default port 5173 for Vite / Vite+ and respects the package manager', () => {
     expect(devServer({
       'package.json': { scripts: { dev: 'vp dev' } },

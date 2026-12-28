@@ -18,6 +18,7 @@ async function run() {
   <KModal
     v-model:open="open"
     title="Database dump"
+    description="A .sql, .sql.gz or .zip file."
     size="md"
     :min-height="576"
     fixed-height
@@ -26,12 +27,9 @@ async function run() {
       ref="flow"
       v-model:project="project"
       :active="open"
+      expanded
     />
     <template #footer>
-      <span
-        v-if="flow?.canEmpty && flow.selected.length"
-        class="me-auto text-sm tabular-nums text-muted"
-      >{{ flow.summary }}</span>
       <UButton
         v-if="flow?.importing || (flow?.canEmpty && flow.selected.length)"
         size="lg"

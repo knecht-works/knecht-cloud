@@ -31,7 +31,10 @@ const emit = defineEmits<{ cancel: [] }>()
     class="w-full"
   >
     <div class="flex h-6 items-center gap-2">
-      <span class="text-sm font-medium text-default">{{ progress.step }}</span>
+      <span
+        v-if="progress.step"
+        class="text-sm font-medium text-default"
+      >{{ progress.step }}</span>
       <span class="flex-1 text-left text-sm font-medium text-default">{{ progress.label }}</span>
       <KIconButton
         size="xs"

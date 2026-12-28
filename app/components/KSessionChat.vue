@@ -2,8 +2,10 @@
 import { canSteerPrompt, CHAT_COMMANDS, checkAttachments, CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType } from '#shared/utils/followup'
 import type { AgentCatalog } from '#shared/utils/agent-config'
 import { isActiveStatus } from '#shared/utils/run'
+import { liveTopics } from '#shared/utils/live-topics'
 import type { SessionDetail, SessionRun } from '~/utils/session'
 import type { ChatTurn } from '~/composables/useSessionTranscript'
+import { invalidate } from '~/composables/useLiveTopics'
 import { sessionRun } from '~/utils/session'
 import { CHAT_IMAGES, chatImages, copyToClipboard, PROMPT_TOKEN_NAMES, recallPrompt } from '~/utils/chat'
 import { AGENT_IMAGE_FILE } from '#shared/utils/agent-images'
@@ -16,6 +18,7 @@ import { RUN_STATUS_META, timeAgo } from '~/utils/dashboard'
 import { useProjectAi } from '~/composables/useProjects'
 import { useMembers } from '~/composables/useMembers'
 import { useResizableHeight } from '~/composables/useResizableHeight'
+import KAgentRequests from '~/components/KAgentRequests.vue'
 import KEmptyState from '~/components/KEmptyState.vue'
 import ChatDivider from '~/components/chat/Divider.vue'
 import ChatTurnItem from '~/components/chat/Turn.vue'
@@ -472,16 +475,17 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
     </template>
     <div
       ref="chatBox"
-      class="flex aspect-video min-h-80 w-full flex-col"
+      class="flex aspect-video w-full flex-col"
+      :class="session.requests.length ? 'min-h-130' : 'min-h-80'"
       :style="chatHeight ? { height: `${chatHeight}px`, aspectRatio: 'auto' } : undefined"
     >
       <div
-        v-if="visibleTurns"
-        class="relative min-h-0 flex-1"
+        v-if="visibleTurns || session.requests.length"
+        class="relative min-h-16 flex-1"
       >
         <div
           ref="listEl"
-          class="k-scrollbar-slim mx-auto h-full w-full max-w-6xl overflow-x-hidden overflow-y-auto px-5 pt-3.5 pb-4"
+          class="k-scrollbar-slim mx-auto h-full w-full max-w-6xl overflow-x-hidden overflow-y-auto px-5 pt-3.5 pb-4 [scrollbar-gutter:stable]"
         >
           <UChatMessages
             :messages="chatMessages"
@@ -524,7 +528,15 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
           Nothing here yet. Ask the agent to tweak the result, or type / for commands.
         </KEmptyState>
       </div>
-      <div class="mx-auto w-full max-w-6xl px-5 pb-3.5">
+      <KAgentRequests
+        v-if="session.requests.length"
+        class="k-scrollbar-slim mx-auto mb-4 w-full max-w-6xl overflow-y-auto px-7.5 [scrollbar-gutter:stable]"
+        :session-id="sessionId"
+        :project-id="projectId"
+        :requests="session.requests"
+        @changed="invalidate(liveTopics.session(sessionId))"
+      />
+      <div class="mx-auto w-full max-w-6xl shrink-0 px-5 pb-3.5">
         <KAlertBanner
           v-if="!aiConfigured || followupHint"
           icon="i-lucide-triangle-alert"

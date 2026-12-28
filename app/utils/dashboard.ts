@@ -34,6 +34,7 @@ export const RUN_STATUS_META: Record<RunStatus, RunStatusMeta> = {
 }
 
 export const SETUP_OPEN_META: RunStatusMeta = { dot: 'amber', text: 'var(--status-amber)', label: 'Setup open' }
+export const NEEDS_ANSWER_META: RunStatusMeta = { dot: 'amber', text: 'var(--status-amber)', label: 'Needs answer' }
 
 export const URL_MODES = [
   {

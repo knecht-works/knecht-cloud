@@ -22,6 +22,7 @@ import KAlertBanner from '~/components/KAlertBanner.vue'
 import KModal from '~/components/KModal.vue'
 import KBgField from '~/components/KBgField.vue'
 import KLastUsedBadge from '~/components/KLastUsedBadge.vue'
+import KAgentRequests from '~/components/KAgentRequests.vue'
 import KPanel from '~/components/KPanel.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import KStatusDot from '~/components/KStatusDot.vue'
@@ -1095,6 +1096,16 @@ const dropdownItems = computed(() => [
               <ChatComark :markdown="chatMarkdownSample" />
             </template>
           </UChatMessage>
+          <KAgentRequests
+            :session-id="0"
+            :project-id="0"
+            :requests="[
+              { id: 'license', kind: 'env', key: 'CRAFT_LICENSE_KEY', reason: 'Craft refuses to boot in this environment without a license.' },
+              { id: 'security', kind: 'env', key: 'CRAFT_SECURITY_KEY', reason: 'Signs cookies and encrypts data in Craft.', suggested: 'sample' },
+              { id: 'shop', kind: 'question', text: 'Which site should the preview show?', options: ['Shop', 'Blog'] },
+              { id: 'dump', kind: 'dump', text: 'The site has no content.' },
+            ]"
+          />
         </div>
       </KPanel>
 

@@ -1,5 +1,7 @@
 import type { Octokit } from 'octokit'
 import { ENV_DETECT_FILES, type ReadFile } from '#server/utils/env-detect'
+import { VITE_CONFIG_FILES } from '#server/utils/boot-commands'
+import { ENV_EXAMPLE_FILES } from '#server/utils/env-example'
 
 // A file over 1 MB comes back without inline content and reads as '': it
 // exists, which is all a lockfile has to say.
@@ -67,7 +69,7 @@ export async function repoReader(
     rootNames(octokit, owner, repo, ref),
     ...ENV_DETECT_FILES.filter(path => path.includes('/')).map(load),
   ])
-  const files = new Map([...nested, ...await Promise.all(ENV_DETECT_FILES.filter(path => root.has(path)).map(load))])
+  const files = new Map([...nested, ...await Promise.all([...ENV_DETECT_FILES, ...ENV_EXAMPLE_FILES, ...VITE_CONFIG_FILES].filter(path => root.has(path)).map(load))])
   return path => files.get(path) ?? null
 }
 

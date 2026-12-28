@@ -15,6 +15,8 @@ export const sandbox = registerFake({
   failing: new Set<string>(),
   previewIp: '127.0.0.1' as string | null,
   logs: new Map<number, Record<string, string>>(),
+  // What a command in a container prints: by default nothing.
+  output: null as null | ((command: string[]) => string),
   // Wraps every effect: tests use it to block, fail or interleave an operation.
   around: null as null | (<T>(event: SandboxEvent, apply: () => T) => Promise<T>),
 
@@ -24,6 +26,7 @@ export const sandbox = registerFake({
     this.failing.clear()
     this.previewIp = '127.0.0.1'
     this.logs.clear()
+    this.output = null
     this.around = null
   },
   isRunning(sessionId: number) {
@@ -91,7 +94,7 @@ const fakes = {
   execInSandbox: ((sessionId: number, command: string[], _options?: unknown, env?: Record<string, string>) =>
     effect({ op: 'exec', sessionId, command: command.join(' '), env }, () => ({ stdout: '', stderr: '', exitCode: 0 }))) as unknown as typeof Sandbox.execInSandbox,
   execInContainer: ((container: string, command: string[], _options?: unknown, env?: Record<string, string>) =>
-    effect({ op: 'container-exec', container, command: command.join(' '), env }, () => ({ stdout: '', stderr: '', exitCode: 0 }))) as unknown as typeof Sandbox.execInContainer,
+    effect({ op: 'container-exec', container, command: command.join(' '), env }, () => ({ stdout: sandbox.output?.(command) ?? '', stderr: '', exitCode: 0 }))) as unknown as typeof Sandbox.execInContainer,
   streamInSandbox: (sessionId: number, command: string[], _log: (text: string) => void, env?: Record<string, string>, signal?: AbortSignal) => {
     const line = command.join(' ')
     return effect({ op: 'stream', sessionId, command: line, env }, () => {

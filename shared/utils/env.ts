@@ -7,6 +7,16 @@ export const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 export const ENV_VARS_UNREADABLE = 'The env variables of this project cannot be read because NUXT_SESSION_PASSWORD changed. Set the old password again, or enter the variables again in the project settings.'
 
+// A key keeps its place, a new one goes to the end.
+export function mergeEnvVars(vars: EnvVar[], changed: EnvVar[]): EnvVar[] {
+  const values = new Map(changed.map(v => [v.key, v.value]))
+  const known = new Set(vars.map(v => v.key))
+  return [
+    ...vars.map(v => ({ key: v.key, value: values.get(v.key) ?? v.value })),
+    ...[...values].filter(([key]) => !known.has(key)).map(([key, value]) => ({ key, value })),
+  ]
+}
+
 export function envVarsToText(vars: EnvVar[]): string {
   return vars.map(v => `${v.key}=${quoteEnvValue(v.value)}`).join('\n')
 }

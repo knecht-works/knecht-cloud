@@ -37,12 +37,12 @@ vi.mock('#server/daemon/db-base', async importOriginal => ({
   },
 }))
 const waitForDevServer = vi.fn(async (_sessionId: number, _port: number, _signal?: AbortSignal) => {})
-const noteDevServerUse = vi.fn(async (_sessionId: number, _log: (text: string) => void) => {})
+const devServerNote = vi.fn(async (_sessionId: number): Promise<string | null> => null)
 const devServerOutput = vi.fn(async (_sessionId: number, _since: Date) => '')
 vi.mock('#server/daemon/dev-server', async importOriginal => ({
   ...await importOriginal<typeof import('#server/daemon/dev-server')>(),
   devServerOutput: (sessionId: number, since: Date) => devServerOutput(sessionId, since),
-  noteDevServerUse: (sessionId: number, log: (text: string) => void) => noteDevServerUse(sessionId, log),
+  devServerNote: (sessionId: number) => devServerNote(sessionId),
   waitForDevServer: (sessionId: number, port: number, signal?: AbortSignal) => waitForDevServer(sessionId, port, signal),
 }))
 const webContainerFailure = vi.fn(async (_sessionId: number, _since: Date, _opts: { startFailed: boolean }) => '')
@@ -173,14 +173,14 @@ describe('bootEnv', () => {
   it('removes the stack when the run is cancelled while the dev server starts', async () => {
     const session = freshSession(makeProject())
     const cancel = new AbortController()
-    noteDevServerUse.mockClear()
+    devServerNote.mockClear()
     waitForDevServer.mockImplementationOnce(async (_sessionId, _port, signal) => {
       cancel.abort()
       signal?.throwIfAborted()
     })
     await expect(bootEnv(session.id, { projectCommands: '', signal: cancel.signal })).rejects.toThrow()
     expect(sandbox.stacks.has(session.id)).toBe(false)
-    expect(noteDevServerUse).not.toHaveBeenCalled()
+    expect(devServerNote).not.toHaveBeenCalled()
   })
 
   it('stops the stack when the dev server never answers', async () => {

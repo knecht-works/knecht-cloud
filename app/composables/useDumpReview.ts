@@ -38,10 +38,10 @@ export function useDumpReview(
   const hasTables = computed(() => all.value.length > 0)
   const summary = computed(() => {
     const picked = new Set(selected.value)
-    if (!picked.size) return 'Nothing will be emptied'
+    if (!picked.size) return null
     const bytes = all.value.reduce((sum, table) => picked.has(table.name) ? sum + table.bytes : sum, 0)
     const count = picked.size === 1 ? '1 table' : `${picked.size} tables`
-    return `${count}, ${formatRowBytes(bytes)} will be emptied`
+    return `${count} (${formatRowBytes(bytes)})`
   })
 
   /** The project as the server answers it, or null when emptying did not start: emptyError says why. */

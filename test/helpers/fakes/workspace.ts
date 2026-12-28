@@ -40,7 +40,7 @@ const fakes = {
   workspaceRunning: async (sessionId: number) => workspace.running.has(sessionId),
   // Runs on the host against the checkout the container would mount.
   runOnCheckout: (sessionId: number, command: string[], input?: string) => effect({ op: 'run', sessionId, command: command.join(' ') }, () => {
-    execFileSync(command[0]!, command.slice(1), { cwd: sessionCheckoutDir(sessionId), input })
+    return execFileSync(command[0]!, command.slice(1), { cwd: sessionCheckoutDir(sessionId), input, encoding: 'utf8' })
   }),
 } satisfies Omit<typeof Workspace, Pure>
 
