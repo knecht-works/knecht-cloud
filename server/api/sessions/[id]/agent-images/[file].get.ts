@@ -6,7 +6,7 @@ import { readAgentImage } from '#server/utils/agent-images'
 export default defineEventHandler(async (event) => {
   const session = requireSession(requireIntParam(event))
   const file = getRouterParam(event, 'file') ?? ''
-  const image = await readAgentImage(session.id, file)
+  const image = readAgentImage(session.id, file)
   if (!image) throw createError({ statusCode: 404, statusMessage: 'No such image.' })
   setResponseHeader(event, 'content-type', file.endsWith('.png') ? 'image/png' : 'image/jpeg')
   setResponseHeader(event, 'x-content-type-options', 'nosniff')

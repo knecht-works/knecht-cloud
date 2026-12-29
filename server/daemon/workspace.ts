@@ -1,17 +1,18 @@
-import { existsSync, lstatSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execa } from 'execa'
 import { parse } from 'yaml'
-import { writeBridgeCredentialHelper } from '#server/utils/agent-bridge'
+import { bridgeCredentialHelper } from '#server/utils/agent-bridge'
+import { checkoutReader } from '#server/utils/env-detect'
 import { sessionCheckoutDir, sessionSandboxName } from '#server/utils/storage'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow } from '#server/stores/sessions'
-import { checkoutEnv, LOG_DRIVER, LOG_OPTIONS, PACKAGE_CACHE_MOUNT, unescapeDdevCompose, WEB_MEM_LIMIT, WEB_PIDS_LIMIT, webVolumes } from '#server/daemon/ddev'
+import { checkoutEnv, LOG_DRIVER, LOG_OPTIONS, unescapeDdevCompose, WEB_MEM_LIMIT, WEB_PIDS_LIMIT, webVolumes } from '#server/daemon/ddev'
 import { ENV_KEY_PATTERN } from '#shared/utils/env'
 import { DDEV_DEFAULT_NODE, DDEV_DEFAULT_PHP, type ResolvedEnv } from '#shared/utils/env-spec'
-import { attachKnecht, ddevWebImage, ensurePackageCache, forgetPreview, KNECHT_CONFIG_FILE, knechtContainer, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
+import { attachKnecht, ddevWebImage, ensurePackageCache, execInContainer, forgetPreview, KNECHT_CONFIG_FILE, knechtContainer, WEB_PROJECT_DIR, withDockerGuard } from '#server/daemon/sandbox'
 import { prepareMountPoints } from '#server/daemon/sandbox-files'
 
 export const WORKSPACE_LABEL = 'works.knecht.workspace'
@@ -50,21 +51,22 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
   const dir = sessionCheckoutDir(sessionId)
   const session = getSessionRow(sessionId)
   const project = session && getProject(session.projectId)
-  const projectKeys = new Set(project?.envVars?.map(e => e.key))
+  if (!project) throw new Error('Session or project not found')
+  const projectKeys = new Set(project.envVars?.map(e => e.key))
   const { lines, multiline } = splitEnvironment(readWebEnvironment(dir, projectKeys), projectKeys)
-  const env = project && checkoutEnv(dir, project, sessionId)
-  const volumes = webVolumes(env ? { projectId: project.id, folders: env.sharedFolders.value } : undefined)
-  const image = env ? await stackImage(env, log) : await workspaceImage()
+  const env = checkoutEnv(dir, project, sessionId)
+  const volumes = webVolumes({ projectId: project.id, folders: env.sharedFolders.value })
+  const image = await stackImage(env, log)
   await execa('docker', ['rm', '-f', name]).catch(() => {})
-  await ensurePackageCache()
+  await ensurePackageCache(project.id)
   await createNetwork(sessionId, name)
-  if (env) await prepareMountPoints(dir, env.sharedFolders.value)
+  await prepareMountPoints(dir, env.sharedFolders.value)
   const envDir = await mkdtemp(join(tmpdir(), 'knecht-workspace-'))
   try {
     // A file, not `-e`: the project's env vars hold secrets.
     const envFile = join(envDir, 'env')
     await writeFile(envFile, lines.map(e => `${e}\n`).join(''), { mode: 0o600 })
-    await execa('docker', [
+    await withDockerGuard(sessionId, log, socket => execa('docker', [
       // An init, as in ddev's containers: `sleep` never reaps what a closed terminal or a killed step leaves behind.
       'run', '-d', '--rm', '--init',
       '--name', name,
@@ -83,12 +85,11 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
       '-v', `${dir}:${WEB_PROJECT_DIR}`,
       // Where the ddev shim looks up the project's own web commands.
       '-v', `${join(dir, '.ddev')}:/mnt/ddev_config:ro`,
-      '-v', PACKAGE_CACHE_MOUNT,
       ...volumes.flatMap(v => ['-v', v]),
       '--entrypoint', 'sleep',
       image,
       'infinity',
-    ], { env: multiline })
+    ], { env: { ...multiline, DOCKER_HOST: `unix://${socket}` } }))
   }
   finally {
     await rm(envDir, { recursive: true, force: true })
@@ -97,23 +98,30 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
   const globalCommands = join(homedir(), '.ddev', 'commands')
   if (existsSync(globalCommands)) await execa('docker', ['cp', globalCommands, `${name}:/usr/local/lib/ddev/global-commands`])
   await attachKnecht(name)
-  await writeBridgeCredentialHelper(dir, sessionId).catch(() => {})
+  await execInContainer(name, bridgeCredentialHelper(sessionId), { reject: false })
 }
 
-// A one-off, offline container on the workspace image with only the checkout mounted.
-export async function runOnCheckout(sessionId: number, command: string[], input?: string): Promise<string> {
+interface CheckoutStreams {
+  /** Files that the command reads its input from and writes its output to. */
+  from?: string
+  to?: string
+}
+
+// A one-off, offline container on the workspace image with only the checkout mounted. Knecht itself runs no program
+// on the files of a session.
+export async function runOnCheckout(sessionId: number, command: string[], { from, to }: CheckoutStreams = {}): Promise<string> {
   const [entrypoint, ...args] = command
   const { stdout } = await execa('docker', [
-    'run', '--rm', ...(input === undefined ? [] : ['-i']),
-    '--network', 'none',
+    'run', '--rm', ...(from ? ['-i'] : []),
+    '--network', 'none', '--log-driver', 'none', '--memory', WEB_MEM_LIMIT, '--pids-limit', String(WEB_PIDS_LIMIT),
     '--user', `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
     '--workdir', WEB_PROJECT_DIR,
-    '-v', `${sessionCheckoutDir(sessionId)}:${WEB_PROJECT_DIR}`,
+    '--mount', `type=bind,src=${sessionCheckoutDir(sessionId)},dst=${WEB_PROJECT_DIR}`,
     '--entrypoint', entrypoint!,
     await workspaceImage(),
     ...args,
-  ], { input })
-  return stdout
+  ], { ...(from && { stdin: { file: from } }), ...(to && { stdout: { file: to } }) })
+  return typeof stdout === 'string' ? stdout : ''
 }
 
 async function createNetwork(sessionId: number, name: string): Promise<void> {
@@ -246,16 +254,7 @@ function ddevProjectEnv(cfg: DdevProjectConfig): string[] {
   return Object.entries(entries).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${v}`)
 }
 
-// No session code runs while its workspace starts, so lstat cannot be raced here. A link
-// could point at another session's Knecht config and hand this sandbox that project's secrets.
 function readCheckoutYaml(checkoutDir: string, name: string): unknown {
-  const ddevDir = join(checkoutDir, '.ddev')
-  const path = join(ddevDir, name)
-  const dirStat = lstatSync(ddevDir, { throwIfNoEntry: false })
-  if (!dirStat) return null
-  if (!dirStat.isDirectory()) throw new Error(`${ddevDir} is not a directory`)
-  const stat = lstatSync(path, { throwIfNoEntry: false })
-  if (!stat) return null
-  if (!stat.isFile()) throw new Error(`${path} is not a regular file`)
-  return parse(readFileSync(path, 'utf8'))
+  const text = checkoutReader(checkoutDir)(`.ddev/${name}`)
+  return text === null ? null : parse(text)
 }

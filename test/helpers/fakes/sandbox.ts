@@ -1,7 +1,7 @@
 import type * as Sandbox from '#server/daemon/sandbox'
 import { notFaked, registerFake } from './registry'
 
-type Pure = 'WEB_PROJECT_DIR' | 'KNECHT_CONFIG_FILE' | 'SHARED_WEB_IMAGE_REPO' | 'DDEV_ENV' | 'STOP_TAGGED_SCRIPT' | 'webContainerName' | 'serviceContainerName' | 'runTag' | 'parseExposeEnv'
+type Pure = 'WEB_PROJECT_DIR' | 'KNECHT_CONFIG_FILE' | 'SHARED_WEB_IMAGE_REPO' | 'DDEV_ENV' | 'STOP_TAGGED_SCRIPT' | 'webContainerName' | 'serviceContainerName' | 'runTag' | 'parseExposeEnv' | 'leftOutOfEnv'
 
 export type SandboxEvent
   = | { op: 'start' | 'stop' | 'remove' | 'forget-preview', sessionId: number }
@@ -13,6 +13,8 @@ export const sandbox = registerFake({
   stacks: new Map<number, 'running' | 'stopped'>(),
   events: [] as SandboxEvent[],
   failing: new Set<string>(),
+  /** What a start prints. */
+  startLog: '',
   previewIp: '127.0.0.1' as string | null,
   logs: new Map<number, Record<string, string>>(),
   // Wraps every effect: tests use it to block, fail or interleave an operation.
@@ -22,6 +24,7 @@ export const sandbox = registerFake({
     this.stacks.clear()
     this.events = []
     this.failing.clear()
+    this.startLog = ''
     this.previewIp = '127.0.0.1'
     this.logs.clear()
     this.around = null
@@ -67,12 +70,14 @@ const fakes = {
   ensureSharedWebImage: async () => {},
   ddevDefaultDatabase: async () => 'mariadb:11.8',
   ensurePackageCache: async () => {},
+  withDockerGuard: (_sessionId, _log, use) => use('/tmp/docker.sock'),
   mountPresent: async () => true,
   attachKnecht: async () => {},
   exposedPorts: async () => [],
 
-  startEnvStack: (sessionId: number, _log?: (text: string) => void, signal?: AbortSignal) => effect({ op: 'start', sessionId }, () => {
+  startEnvStack: (sessionId: number, log?: (text: string) => void, signal?: AbortSignal) => effect({ op: 'start', sessionId }, () => {
     signal?.throwIfAborted()
+    log?.(sandbox.startLog)
     sandbox.stacks.set(sessionId, 'running')
   }),
   stopEnvStack: (sessionId: number) => effect({ op: 'stop', sessionId }, () => {

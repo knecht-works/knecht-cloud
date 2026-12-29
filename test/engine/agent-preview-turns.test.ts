@@ -83,6 +83,15 @@ function bootedBefore(project: Project, sessionId: number, commands: string) {
 }
 
 describe('an agent turn after knecht-preview', () => {
+  it.each(['start', 'restart', 'rebuild'] as const)('says what the environment had to start without after a %s that worked', async (action) => {
+    const { session, agentTurn } = mentionSession(makeProject(), { tier: action === 'start' ? 'code' : 'preview' })
+    sandbox.startLog = 'Building project images...\nLeft out the mount of /srv at /srv: only folders of the repo can be mounted\nStarted\n'
+    await startFollowup(agentTurn(action).id)
+    expect(getSessionRow(session.id)).toMatchObject({ tier: 'preview', envState: 'up' })
+    expect(agent.messages.at(-1)).toContain('- Left out the mount of /srv at /srv: only folders of the repo can be mounted\n')
+    expect(agent.messages.at(-1)).not.toContain('Building project images')
+  })
+
   it('boots the preview, then answers the thread once and finishes the mention run', async () => {
     const project = makeProject()
     const { session, run, mention, agentTurn } = mentionSession(project)

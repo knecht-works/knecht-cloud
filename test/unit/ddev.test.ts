@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parse } from 'yaml'
 import { describe, expect, it, vi } from 'vitest'
-import { devServerIsPreview, previewTargetPort, reservedHostPortsIn, writeDdevConfig } from '#server/daemon/ddev'
+import { devServerIsPreview, previewTargetPort, writeDdevConfig } from '#server/daemon/ddev'
 import { normalizeSharedFolder } from '#server/utils/storage'
 import { parseEnvText } from '#shared/utils/env'
 import { resolveEnv, type ResolvedEnv } from '#shared/utils/env-spec'
@@ -29,6 +29,8 @@ function checkout(configYaml?: string): string {
   return dir
 }
 
+const shared = { projectId: 5, folders: [] }
+
 const cacheEnv = [
   'COMPOSER_CACHE_DIR=/mnt/knecht-package-cache/composer',
   'npm_config_cache=/mnt/knecht-package-cache/npm',
@@ -53,6 +55,7 @@ describe('writeDdevConfig', () => {
     const dir = checkout()
     const written = await writeDdevConfig(dir, {
       sessionId: 7,
+      shared,
       env: tracked(),
       urlMode: 'rewrite',
       envVars: [
@@ -80,12 +83,12 @@ describe('writeDdevConfig', () => {
     const dir = checkout()
     writeFileSync(join(dir, '.ddev', 'config.knecht.yaml'), 'web_environment:\n  - STALE=1\n')
     writeFileSync(join(dir, '.ddev', 'docker-compose.knecht.yaml'), 'services: {}\n')
-    await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env' })
+    await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env', shared })
     expect(existsSync(join(dir, '.ddev', 'config.knecht.yaml'))).toBe(false)
     expect(existsSync(join(dir, '.ddev', 'docker-compose.knecht.yaml'))).toBe(false)
-    expect((await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env' })).changed).toBe(false)
+    expect((await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env', shared })).changed).toBe(false)
     writeFileSync(join(dir, '.ddev', 'config.knecht.yaml'), 'web_environment:\n  - STALE=1\n')
-    expect((await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env' })).changed).toBe(true)
+    expect((await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env', shared })).changed).toBe(true)
   })
 
   it('starts a preview from the shared web image, and drops the browser layer older checkouts carry', async () => {
@@ -93,16 +96,16 @@ describe('writeDdevConfig', () => {
     const layer = join(dir, '.ddev', 'web-build', 'Dockerfile.knecht-browser')
     mkdirSync(join(dir, '.ddev', 'web-build'))
     writeFileSync(layer, 'RUN npm install -g @playwright/mcp\n')
-    expect((await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env' })).changed).toBe(true)
+    expect((await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env', shared })).changed).toBe(true)
     expect(parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8')).webimage).toBe('knecht-web:test')
     expect(existsSync(layer)).toBe(false)
-    expect((await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env' })).changed).toBe(false)
+    expect((await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env', shared })).changed).toBe(false)
   })
 
   it.each(['config.yaml', 'config.web.yaml', 'config.local.yml'])('keeps the web image a repo sets in %s and adds the browser on top', async (file) => {
     const dir = checkout('name: demo\n')
     writeFileSync(join(dir, '.ddev', file), 'name: demo\nwebimage: registry.example:5000/web:1\n')
-    await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env' })
+    await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: [], urlMode: 'env', shared })
     expect(parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8')).webimage).toBeUndefined()
     expect(readFileSync(join(dir, '.ddev', 'web-build', 'Dockerfile.knecht-browser'), 'utf8')).toContain('@playwright/mcp')
   })
@@ -117,7 +120,7 @@ describe('writeDdevConfig', () => {
       const compose = parse(readFileSync(join(dir, '.ddev', 'docker-compose.zzz-knecht.yaml'), 'utf8'))
       const host = join(data, 'shared', '5', 'web/uploads')
       expect(compose.services.web.volumes).toContain(`${host}:/var/www/html/web/uploads`)
-      expect(compose.services.web.volumes.filter((v: string) => !v.endsWith(':ro') && !v.startsWith('knecht-package-cache:'))).toHaveLength(1)
+      expect(compose.services.web.volumes.filter((v: string) => !v.endsWith(':ro') && !v.startsWith('knecht-package-cache-5:'))).toHaveLength(1)
       // The host dir exists (docker would create a root-owned one otherwise).
       expect(existsSync(host)).toBe(true)
     }
@@ -155,6 +158,7 @@ describe('env value references', () => {
     const dir = checkout()
     await writeDdevConfig(dir, {
       sessionId: 7,
+      shared,
       env: tracked(),
       envVars: [
         { key: 'APP_URL', value: '$KNECHT_PREVIEW_URL' },
@@ -176,7 +180,7 @@ describe('env value references', () => {
   it('escapes quotes, backslashes and newlines so the value survives ddev pasting it between double quotes', async () => {
     const dir = checkout()
     const values = ['{"a": "b", "n": [1, 2]}', 'it\'s "x"', 'C:\\path\\n', 'foo #bar: baz', '-----BEGIN KEY-----\nab"c==\n-----END KEY-----']
-    await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: values.map((value, i) => ({ key: `V${i}`, value })), urlMode: 'env' })
+    await writeDdevConfig(dir, { sessionId: 7, env: tracked(), envVars: values.map((value, i) => ({ key: `V${i}`, value })), urlMode: 'env', shared })
     const entries = parse(readFileSync(join(dir, '.ddev', 'config.zzz-knecht.yaml'), 'utf8')).web_environment.slice(0, values.length) as string[]
     const compose = parse(entries.map(e => `- "${e}"`).join('\n'))
     expect(compose).toEqual(values.map((value, i) => `V${i}=${value}`))
@@ -189,7 +193,7 @@ describe('ddev URL variables', () => {
 
   it('are what ddev writes locally in rewrite mode', async () => {
     const dir = checkout()
-    await writeDdevConfig(dir, { sessionId: 7, env: tracked(['demo.ddev.site', 'alpha.ddev.site']), envVars: [], urlMode: 'rewrite' })
+    await writeDdevConfig(dir, { sessionId: 7, env: tracked(['demo.ddev.site', 'alpha.ddev.site']), envVars: [], urlMode: 'rewrite', shared })
     expect(read(dir)).toEqual([
       'DDEV_PRIMARY_URL=https://demo.ddev.site',
       'DDEV_PRIMARY_URL_WITHOUT_PORT=https://demo.ddev.site',
@@ -203,7 +207,7 @@ describe('ddev URL variables', () => {
 describe('the site address', () => {
   const siteUrls = async (config: string, envVars: { key: string, value: string }[] = []) => {
     const dir = checkout(`name: demo\n${config}`)
-    await writeDdevConfig(dir, { sessionId: 7, env: tracked(['demo.ddev.site', 'alpha.ddev.site']), envVars, urlMode: 'env' })
+    await writeDdevConfig(dir, { sessionId: 7, env: tracked(['demo.ddev.site', 'alpha.ddev.site']), envVars, urlMode: 'env', shared })
     return Object.fromEntries(parseEnvText(readFileSync(join(dir, '.ddev', '.env.web.zzz-knecht'), 'utf8')).map(v => [v.key, v.value]))
   }
 
@@ -220,23 +224,5 @@ describe('the site address', () => {
 
   it('is left to a project that keeps ddev out of its settings', async () => {
     expect(await siteUrls('type: craftcms\ndisable_settings_management: true')).not.toHaveProperty('PRIMARY_SITE_URL')
-  })
-})
-
-describe('freeHostPorts', () => {
-  it('reads every project\'s used_host_ports from ddev\'s registry, and nothing from a broken one', () => {
-    const registry = [
-      'knecht-run-5:',
-      '    approot: /data/knecht/projects/run-5',
-      '    used_host_ports: ["41213", "40939", "42285"]',
-      'knecht-run-6:',
-      '    approot: /data/knecht/projects/run-6',
-      '    used_host_ports: ["36865", "37521", "38293"]',
-      'legacy:',
-      '    approot: /somewhere',
-    ].join('\n')
-    expect([...reservedHostPortsIn(registry)].sort()).toEqual([36865, 37521, 38293, 40939, 41213, 42285].sort())
-    expect(reservedHostPortsIn('')).toEqual(new Set())
-    expect(reservedHostPortsIn('[not: a: map')).toEqual(new Set())
   })
 })

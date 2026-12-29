@@ -22,7 +22,11 @@ export function sessionSandboxName(sessionId: number): string {
   return `knecht-run-${sessionId}`
 }
 
-export const PACKAGE_CACHE_VOLUME = 'knecht-package-cache'
+export const PACKAGE_CACHE_PREFIX = 'knecht-package-cache'
+
+export function packageCacheVolume(projectId: number): string {
+  return `${PACKAGE_CACHE_PREFIX}-${projectId}`
+}
 
 export function toolsDir(): string {
   return join(dataDir(), 'tools')

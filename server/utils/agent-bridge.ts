@@ -1,5 +1,4 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { execa } from 'execa'
 import { deriveKey } from '#server/utils/crypto'
 
 function bridgeKey(): Buffer {
@@ -25,7 +24,8 @@ export function bridgeBaseUrl(): string {
   return `http://${BRIDGE_HOST}:${process.env.NITRO_PORT || process.env.PORT || '3000'}`
 }
 
-export async function writeBridgeCredentialHelper(dir: string, sessionId: number): Promise<void> {
+// Runs in the container of the session, like every program on its checkout.
+export function bridgeCredentialHelper(sessionId: number): string[] {
   const env = `KNECHT_BRIDGE_URL=${bridgeBaseUrl()}/agent-bridge KNECHT_BRIDGE_TOKEN=${bridgeToken(sessionId)} KNECHT_RUN_ID=${sessionId}`
-  await execa('git', ['-C', dir, 'config', 'credential.helper', `!${env} knecht-git credential`])
+  return ['git', 'config', 'credential.helper', `!${env} knecht-git credential`]
 }

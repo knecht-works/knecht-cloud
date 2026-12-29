@@ -6,7 +6,10 @@ import { parse } from 'yaml'
 import { KNECHT_CONFIG_FILE, sharedWebImage, startEnvStack } from '#server/daemon/sandbox'
 import { sessionCheckoutDir } from '#server/utils/storage'
 
+vi.mock('#server/stores/sessions', () => ({ getSessionRow: (id: number) => ({ id, projectId: 3 }) }))
+
 // A docker and a ddev on the PATH that keep their images as files, and refuse to start on one that is missing.
+// ddev runs in a container of its own, so a start is a `docker run` in the checkout.
 const DOCKER = `#!/bin/sh
 case "$1 $2" in
   "image inspect") [ -e "$HOST/images/$3" ] ;;
@@ -15,15 +18,17 @@ case "$1 $2" in
     echo "$3" >> "$HOST/builds"
     while [ -e "$HOST/block" ]; do sleep 0.02; done
     [ ! -e "$HOST/broken" ] && touch "$HOST/images/$3" ;;
+  "run "*)
+    while [ $# -gt 0 ] && [ "$1" != --workdir ]; do shift; done
+    [ $# -gt 0 ] || exit 0
+    image=$(sed -n 's/^webimage: //p' "$2/.ddev/${KNECHT_CONFIG_FILE}")
+    [ -z "$image" ] || [ -e "$HOST/images/$image" ] || { echo "no image $image" >&2; exit 1; }
+    echo "$image" >> "$HOST/started" ;;
 esac
 `
 const DDEV = `#!/bin/sh
 case "$1" in
   version) echo '{"raw":{"web":"ddev/ddev-webserver:v1.25.6"}}' ;;
-  start)
-    image=$(sed -n 's/^webimage: //p' .ddev/${KNECHT_CONFIG_FILE})
-    [ -z "$image" ] || [ -e "$HOST/images/$image" ] || { echo "no image $image" >&2; exit 1; }
-    echo "$image" >> "$HOST/started" ;;
 esac
 `
 
@@ -46,6 +51,7 @@ beforeEach(() => {
     chmodSync(join(host, name), 0o755)
   }
   vi.stubEnv('HOST', host)
+  vi.stubEnv('KNECHT_DATA_DIR', host)
   vi.stubEnv('PATH', `${host}${delimiter}${process.env.PATH}`)
   return () => vi.unstubAllEnvs()
 })

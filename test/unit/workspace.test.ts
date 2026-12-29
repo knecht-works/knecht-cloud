@@ -26,6 +26,7 @@ async function configured(envVars: EnvVar[]): Promise<string> {
     }, { phpVersion: null, nodeVersion: null, packageManager: null, database: null, devServer: null, previewPort: null }),
     urlMode: 'rewrite',
     envVars,
+    shared: { projectId: 3, folders: [] },
   })
   return dir
 }
@@ -46,13 +47,13 @@ describe('readWebEnvironment', () => {
     const own = join(dir, '.ddev', KNECHT_CONFIG_FILE)
     renameSync(own, `${own}.bak`)
     symlinkSync(join(other, '.ddev', KNECHT_CONFIG_FILE), own)
-    expect(() => readWebEnvironment(dir)).toThrow(/not a regular file/)
+    expect(() => readWebEnvironment(dir)).toThrow(/no Knecht environment config/)
   })
 
   it('refuses a .ddev dir that links elsewhere', async () => {
     const other = await configured([])
     const dir = mkdtempSync(join(tmpdir(), 'knecht-workspace-'))
     symlinkSync(join(other, '.ddev'), join(dir, '.ddev'))
-    expect(() => readWebEnvironment(dir)).toThrow(/not a directory/)
+    expect(() => readWebEnvironment(dir)).toThrow(/no Knecht environment config/)
   })
 })

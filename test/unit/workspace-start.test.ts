@@ -8,6 +8,7 @@ import { sessionCheckoutDir } from '#server/utils/storage'
 import { resolveEnv } from '#shared/utils/env-spec'
 
 const SESSION = 1001
+const shared = { projectId: 3, folders: [] }
 const dockerRuns = vi.hoisted(() => [] as string[][])
 const dockerEnvs = vi.hoisted(() => [] as { file: string, passed: Record<string, string> }[])
 const projectVars = vi.hoisted(() => [] as { key: string, value: string }[])
@@ -17,7 +18,8 @@ vi.mock('execa', () => ({
   execa: async (cmd: string, args: string[], options?: { input?: string, env?: Record<string, string> }) => {
     if (cmd === 'docker' && args[0] === 'run') {
       dockerRuns.push(args)
-      dockerEnvs.push({ file: readFileSync(args[args.indexOf('--env-file') + 1]!, 'utf8'), passed: options?.env ?? {} })
+      const { DOCKER_HOST: _, ...variables } = options?.env ?? {}
+      dockerEnvs.push({ file: readFileSync(args[args.indexOf('--env-file') + 1]!, 'utf8'), passed: variables })
     }
     if (cmd === 'docker' && args[0] === 'cp') dockerCps.push(args)
     if (cmd === 'docker' && args[0] === 'inspect') throw new Error('no such container')
@@ -31,7 +33,7 @@ vi.mock('execa', () => ({
 }))
 vi.mock('#server/stores/sessions', () => ({ getSessionRow: (id: number) => ({ id, projectId: 3 }) }))
 vi.mock('#server/stores/projects', () => ({ getProject: () => ({ id: 3, name: 'shop', envVars: projectVars, sharedFolders: [] }) }))
-vi.mock('#server/utils/agent-bridge', () => ({ writeBridgeCredentialHelper: async () => {} }))
+vi.mock('#server/utils/agent-bridge', () => ({ bridgeCredentialHelper: () => ['git', 'config'] }))
 vi.mock('#server/daemon/sandbox', importOriginal => import('../helpers/fakes/sandbox').then(m => m.module(importOriginal)))
 
 const { ensureWorkspaceUp } = await import('#server/daemon/workspace')
@@ -56,6 +58,7 @@ describe('startWorkspace', () => {
       env: resolveEnv({ source: 'ddev', fields: { hasDb: { value: false, source: '.ddev/config.yaml' } }, warnings: [] }, { phpVersion: null, nodeVersion: null, packageManager: null, database: null, devServer: null, previewPort: null }),
       urlMode: 'rewrite',
       envVars: [],
+      shared,
     })
     writeFileSync(join(dir, '.ddev', KNECHT_COMPOSE_FILE), 'services:\n  web:\n    volumes:\n      - /data/knecht/data:/mnt/a:rw\n')
 
@@ -66,7 +69,7 @@ describe('startWorkspace', () => {
     expect(argv).not.toContain('/data/knecht/data')
     expect(argv).toContain('--memory 4g')
     expect(argv).toContain('--pids-limit 2048')
-    expect(argv).toContain('-v knecht-package-cache:/mnt/knecht-package-cache')
+    expect(argv).toContain('-v knecht-package-cache-3:/mnt/knecht-package-cache')
     expect(argv).toContain('--no-healthcheck')
     expect(dockerCps).toEqual([['cp', join(home, '.ddev', 'commands'), 'knecht-run-1001-workspace:/usr/local/lib/ddev/global-commands']])
     vi.unstubAllEnvs()
@@ -82,7 +85,7 @@ describe('the project variables of a workspace', () => {
     writeFileSync(join(dir, '.ddev', 'config.yaml'), stringify({ name: 'demo', type: 'php', web_environment: repoVars }))
     const env = checkoutEnv(dir, { id: 3, name: 'shop', envVars: [], sharedFolders: [] } as unknown as SessionEnvProject, sessionId)
     projectVars.splice(0, projectVars.length, ...envVars)
-    await writeDdevConfig(dir, { sessionId, env, urlMode: 'rewrite', envVars })
+    await writeDdevConfig(dir, { sessionId, env, urlMode: 'rewrite', envVars, shared })
     await ensureWorkspaceUp(sessionId)
     const { file, passed } = dockerEnvs.at(-1)!
     return { lines: file.split('\n'), passed, args: dockerRuns.at(-1)!.join(' ') }
@@ -133,7 +136,7 @@ describe('the PHP and Node version of a workspace', () => {
       writeFileSync(join(dir, path), text)
     }
     const env = checkoutEnv(dir, { id: 3, name: 'shop', envVars: [], sharedFolders: [] } as unknown as SessionEnvProject, sessionId)
-    await writeDdevConfig(dir, { sessionId, env, urlMode: 'rewrite', envVars: [] })
+    await writeDdevConfig(dir, { sessionId, env, urlMode: 'rewrite', envVars: [], shared })
     let log = ''
     await ensureWorkspaceUp(sessionId, text => log += text)
     return { log, installed: installed(dockerRuns.at(-1)!.at(-2)!) }

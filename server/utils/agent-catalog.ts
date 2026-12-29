@@ -1,142 +1,68 @@
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
-import { join, sep } from 'node:path'
 import { AGENT_CONFIG_JSON, extractAgentCatalog, mergeAgentCatalogs, type AgentCatalog } from '#shared/utils/agent-config'
 import { CHAT_COMMANDS } from '#shared/utils/followup'
 import { listAgentConfigFiles } from '#server/stores/agent-config'
+import { listConfined, readConfined } from '#server/utils/confined-fs'
 import { sessionCheckoutDir } from '#server/utils/storage'
 
 const MAX_FILE_BYTES = 64 * 1024
 const MAX_PROJECT_FILES = 200
+const MAX_HASHED_BYTES = 16 * 1024 * 1024
 const RESERVED_COMMANDS = CHAT_COMMANDS.map(c => c.name.slice(1))
 
-function insideRoot(target: string, root: string): boolean {
-  const real = realpathSync(target)
-  return real === root || real.startsWith(`${root}${sep}`)
-}
-
-function readSafeText(filePath: string, root: string): string | null {
+// Not everything a session puts there has to be readable.
+function readOrNull(checkoutDir: string, path: string, maxBytes: number): Buffer | null {
   try {
-    const stat = lstatSync(filePath)
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_FILE_BYTES) return null
-    if (!insideRoot(filePath, root)) return null
-    return readFileSync(filePath, 'utf8')
+    return readConfined(checkoutDir, path, maxBytes)
   }
   catch {
     return null
   }
 }
 
-// Reads only regular files inside the checkout without following symlinks: the checkout is sandbox-writable.
+function* filesUnder(checkoutDir: string, dir: string): Generator<string> {
+  for (const { name, isFile, isDirectory } of listConfined(checkoutDir, dir)) {
+    if (isFile) yield `${dir}/${name}`
+    else if (isDirectory && name !== 'node_modules' && name !== '.git') yield* filesUnder(checkoutDir, `${dir}/${name}`)
+  }
+}
+
+// opencode reads both singular and plural folder names; the plural comes second so it wins on duplicate names.
+// The Claude Code and agents.md folders too: opencode loads their skills as well.
+const OPENCODE_DIRS = [
+  ['.opencode/command', 'commands'],
+  ['.opencode/commands', 'commands'],
+  ['.opencode/agent', 'agents'],
+  ['.opencode/agents', 'agents'],
+  ['.claude/skills', 'skills'],
+  ['.agents/skills', 'skills'],
+  ['.opencode/skill', 'skills'],
+  ['.opencode/skills', 'skills'],
+] as const
+
 export function readProjectOpencodeFiles(checkoutDir: string): [string, string][] {
-  if (!existsSync(checkoutDir)) return []
-  let root: string
-  try {
-    root = realpathSync(checkoutDir)
-  }
-  catch {
-    return []
-  }
-
-  const out: [string, string][] = []
-  const opencodeDir = join(root, '.opencode')
-
-  const rootJson = readSafeText(join(root, AGENT_CONFIG_JSON), root)
-  if (rootJson !== null) out.push([AGENT_CONFIG_JSON, rootJson])
-  const dirJson = readSafeText(join(opencodeDir, AGENT_CONFIG_JSON), root)
-  if (dirJson !== null) out.push([AGENT_CONFIG_JSON, dirJson])
-
-  const walk = (dir: string, prefix: string) => {
-    if (out.length >= MAX_PROJECT_FILES) return
-    let stat
-    try {
-      stat = lstatSync(dir)
-    }
-    catch {
-      return
-    }
-    if (!stat.isDirectory() || stat.isSymbolicLink() || !insideRoot(dir, root)) return
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (out.length >= MAX_PROJECT_FILES) return
-      if (entry.isSymbolicLink()) continue
-      const full = join(dir, entry.name)
-      const rel = `${prefix}/${entry.name}`
-      if (entry.isDirectory()) {
-        walk(full, rel)
-      }
-      else if (entry.isFile() && entry.name.endsWith('.md')) {
-        const text = readSafeText(full, root)
-        if (text !== null) out.push([rel, text])
-      }
-    }
-  }
-
-  // opencode reads both singular and plural folder names; walk plural second so it wins on duplicate names.
-  walk(join(opencodeDir, 'command'), 'commands')
-  walk(join(opencodeDir, 'commands'), 'commands')
-  walk(join(opencodeDir, 'agent'), 'agents')
-  walk(join(opencodeDir, 'agents'), 'agents')
-  // The Claude Code and agents.md folders too: opencode loads their skills as well.
-  for (const dir of [join(root, '.claude/skills'), join(root, '.agents/skills'), join(opencodeDir, 'skill'), join(opencodeDir, 'skills')]) {
-    walk(dir, 'skills')
-  }
-  return out
+  const inDirs = OPENCODE_DIRS.values().flatMap(([dir, as]) => filesUnder(checkoutDir, dir)
+    .filter(path => path.endsWith('.md'))
+    .map(path => [as + path.slice(dir.length), path] as const))
+  return [
+    ...[AGENT_CONFIG_JSON, `.opencode/${AGENT_CONFIG_JSON}`].map(path => [AGENT_CONFIG_JSON, path] as const),
+    ...inDirs.take(MAX_PROJECT_FILES),
+  ].flatMap(([name, path]): [string, string][] => {
+    const content = readOrNull(checkoutDir, path, MAX_FILE_BYTES)
+    return content ? [[name, content.toString('utf8')]] : []
+  })
 }
 
 // Fingerprints root opencode.json(c) plus everything under .opencode/ (commands, agents, skills, plugins, tools)
 // so a warm server reloads after any edit to project opencode files instead of running stale definitions.
 export function hashProjectOpencodeFiles(checkoutDir: string): string {
   const hash = createHash('sha256')
-  if (!existsSync(checkoutDir)) return hash.digest('hex')
-  let root: string
-  try {
-    root = realpathSync(checkoutDir)
-  }
-  catch {
-    return hash.digest('hex')
-  }
-
-  const entries: { key: string, value: string | Buffer }[] = []
-  const addFile = (full: string, key: string) => {
-    try {
-      const stat = lstatSync(full)
-      if (!stat.isFile() || stat.isSymbolicLink() || !insideRoot(full, root)) return
-      const value = stat.size <= MAX_FILE_BYTES ? readFileSync(full) : `${stat.size}:${stat.mtimeMs}`
-      entries.push({ key, value })
-    }
-    catch {
-      // Unreadable or vanished mid-walk.
-    }
-  }
-
-  for (const name of [AGENT_CONFIG_JSON, 'opencode.jsonc']) {
-    addFile(join(root, name), name)
-  }
-
-  const walkAll = (dir: string, prefix: string) => {
-    if (entries.length >= MAX_PROJECT_FILES) return
-    let stat
-    try {
-      stat = lstatSync(dir)
-    }
-    catch {
-      return
-    }
-    if (!stat.isDirectory() || stat.isSymbolicLink() || !insideRoot(dir, root)) return
-    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (entries.length >= MAX_PROJECT_FILES) return
-      if (entry.isSymbolicLink() || entry.name === 'node_modules' || entry.name === '.git') continue
-      const full = join(dir, entry.name)
-      const rel = `${prefix}/${entry.name}`
-      if (entry.isDirectory()) walkAll(full, rel)
-      else if (entry.isFile()) addFile(full, rel)
-    }
-  }
-
-  walkAll(join(root, '.opencode'), '.opencode')
-  entries.sort((a, b) => a.key.localeCompare(b.key))
-  for (const entry of entries) {
-    hash.update(entry.key).update('\0').update(entry.value).update('\0')
+  let budget = MAX_HASHED_BYTES
+  for (const path of [AGENT_CONFIG_JSON, 'opencode.jsonc', ...filesUnder(checkoutDir, '.opencode').take(MAX_PROJECT_FILES)]) {
+    const content = readOrNull(checkoutDir, path, budget)
+    if (!content) continue
+    budget -= content.length
+    hash.update(path).update('\0').update(content).update('\0')
   }
   return hash.digest('hex')
 }

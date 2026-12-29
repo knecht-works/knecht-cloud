@@ -21,7 +21,8 @@ export async function startUpdate(tag: string): Promise<void> {
   await execa('docker', ['rm', '-f', 'knecht-updater']).catch(() => {})
 
   execa('docker', [
-    'run', '-d', '--rm', '--name', 'knecht-updater',
+    // Always the release from the registry, never a local image.
+    'run', '-d', '--rm', '--pull', 'always', '--name', 'knecht-updater',
     // Root: the checkout is root-owned.
     '-u', '0',
     '-v', '/var/run/docker.sock:/var/run/docker.sock',

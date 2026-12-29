@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import withNuxt from './.nuxt/eslint.config.mjs'
 import { buttonClasses, buttonVariant, controlRowSize, defaultControlSize, iconButton, iconOrLabel, labeledControl, themedOnly, helpBelow } from './eslint/form-rules.mjs'
 import { neutralTokens } from './eslint/color-rules.mjs'
+import { sessionFiles } from './eslint/session-file-rules.mjs'
 import { badgeTone, emptyState, hoverFill, inlineLink, inset, noShadow, noDashes, noStatusDotWithText, noUAlert, noUBadge, noUModal, noUppercaseLabel, rareMono, spinner, statusSurface, typeScale } from './eslint/design-rules.mjs'
 
 const knechtDesign = { rules: { 'no-ubadge': noUBadge, 'badge-tone': badgeTone, 'inline-link': inlineLink, 'spinner': spinner, 'inset': inset, 'no-shadow': noShadow, 'no-umodal': noUModal, 'no-ualert': noUAlert, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes, 'hover-fill': hoverFill, 'empty-state': emptyState } }
@@ -82,6 +83,12 @@ export default withNuxt(
     ignores: ['server/utils/member-session.ts'],
     plugins: { 'knecht-auth': { rules: { 'member-sessions': memberSessions } } },
     rules: { 'knecht-auth/member-sessions': 'error' },
+  },
+  {
+    files: ['server/**/*.ts'],
+    ignores: ['server/utils/confined-fs.ts'],
+    plugins: { 'knecht-sessions': { rules: { 'session-files': sessionFiles } } },
+    rules: { 'knecht-sessions/session-files': 'error' },
   },
   {
     files: ['server/**/*.ts', 'shared/**/*.ts'],

@@ -1,15 +1,19 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
-import { hostname } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { join } from 'node:path'
 import { execa, type Options } from 'execa'
+import { SESSION_LABEL, startDockerGuard } from '#server/daemon/docker-guard'
+import { imageNames } from '#server/daemon/docker-guard-build'
 import { toSandboxProcess, type SandboxProcess } from '#server/daemon/sandbox-process'
-import { BRIDGE_HOST, writeBridgeCredentialHelper } from '#server/utils/agent-bridge'
+import { BRIDGE_HOST, bridgeCredentialHelper } from '#server/utils/agent-bridge'
 import { AGENT_BROWSER_DOCKERFILE } from '#server/utils/agent-browser'
+import { readConfined, writeConfined } from '#server/utils/confined-fs'
 import { ddevErrorLine } from '#server/utils/ddev-error'
-import { dataDir, PACKAGE_CACHE_VOLUME, sessionSandboxName, sessionCheckoutDir } from '#server/utils/storage'
+import { dataDir, packageCacheVolume, projectSharedDir, sessionSandboxName, sessionCheckoutDir, toolsDir } from '#server/utils/storage'
+import { getSessionRow } from '#server/stores/sessions'
 
 export const WEB_PROJECT_DIR = '/var/www/html'
 
@@ -17,9 +21,10 @@ export const WEB_PROJECT_DIR = '/var/www/html'
 // overrides after anything the repo commits itself.
 export const KNECHT_CONFIG_FILE = 'config.zzz-knecht.yaml'
 
-const KNECHT_STATE_DIR = `${WEB_PROJECT_DIR}/.knecht`
+const DDEV_PIDS_LIMIT = 1024
+const DDEV_MEM_LIMIT = '4g'
 
-const INGRESS_NETWORK = 'knecht-ingress'
+const KNECHT_STATE_DIR = `${WEB_PROJECT_DIR}/.knecht`
 
 function sessionNetwork(sessionId: number): string {
   return `ddev-${sessionSandboxName(sessionId)}_default`
@@ -156,8 +161,8 @@ const SHARED_WEB_IMAGE_LINE = new RegExp(`^webimage: ${SHARED_WEB_IMAGE_REPO}:.*
 
 // A stack started again after an update still names the previous image, which the cleanup may have removed.
 async function prepareSharedWebImage(sessionId: number, log: (text: string) => void, signal?: AbortSignal): Promise<void> {
-  const path = join(sessionCheckoutDir(sessionId), '.ddev', KNECHT_CONFIG_FILE)
-  const config = existsSync(path) ? readFileSync(path, 'utf8') : ''
+  const path = join('.ddev', KNECHT_CONFIG_FILE)
+  const config = readConfined(sessionCheckoutDir(sessionId), path)?.toString('utf8') ?? ''
   if (!SHARED_WEB_IMAGE_LINE.test(config)) return
   const image = await sharedWebImage()
   if (!await imageExists(image)) log(`\n▶ Building the web image all previews share (only once)\n`)
@@ -166,7 +171,7 @@ async function prepareSharedWebImage(sessionId: number, log: (text: string) => v
   await Promise.race(signal ? [build, once(signal, 'abort')] : [build])
   signal?.throwIfAborted()
   const current = config.replace(SHARED_WEB_IMAGE_LINE, `webimage: ${image}`)
-  if (current !== config) writeFileSync(path, current)
+  if (current !== config) writeConfined(sessionCheckoutDir(sessionId), path, current)
 }
 
 let defaultDatabase: Promise<string> | undefined
@@ -188,39 +193,106 @@ export function ddevDefaultDatabase(): Promise<string> {
   return defaultDatabase
 }
 
-let packageCache: Promise<void> | undefined
+const packageCaches = new Map<string, Promise<void>>()
 
 // Docker creates a volume root-owned, but the web and workspace containers run as the host uid.
-export function ensurePackageCache(): Promise<void> {
-  packageCache ??= (async () => {
-    await execa('docker', ['volume', 'create', PACKAGE_CACHE_VOLUME])
+export function ensurePackageCache(projectId: number): Promise<void> {
+  const volume = packageCacheVolume(projectId)
+  const cache = packageCaches.get(volume) ?? (async () => {
+    await execa('docker', ['volume', 'create', volume])
     await execa('docker', [
       'run', '--rm', '--user', '0:0', '--entrypoint', 'chmod',
-      '-v', `${PACKAGE_CACHE_VOLUME}:/cache`,
+      '-v', `${volume}:/cache`,
       await ddevWebImage(),
       '1777', '/cache',
     ])
   })().catch((e: unknown) => {
-    packageCache = undefined
+    packageCaches.delete(volume)
     throw e
   })
-  return packageCache
+  packageCaches.set(volume, cache)
+  return cache
+}
+
+// What an environment had to start without, from the log of its start.
+export function leftOutOfEnv(log: string): string[] {
+  return [...new Set(log.split('\n').filter(line => line.startsWith('Left out ')))]
+}
+
+// Whatever starts containers for a session does it through the Docker socket this hands out.
+export async function withDockerGuard<T>(sessionId: number, log: (text: string) => void, use: (socket: string) => Promise<T>): Promise<T> {
+  const projectId = getSessionRow(sessionId)?.projectId
+  if (!projectId) throw new Error(`Session ${sessionId} no longer exists`)
+  const socket = join(dataDir(), 'guard', randomBytes(4).toString('hex'))
+  const close = await startDockerGuard({
+    name: sessionSandboxName(sessionId),
+    checkout: sessionCheckoutDir(sessionId),
+    shared: projectSharedDir(projectId),
+    tools: toolsDir(),
+    packageCache: packageCacheVolume(projectId),
+    note: text => log(`\n${text}\n`),
+  }, socket)
+  try {
+    return await use(socket)
+  }
+  finally {
+    close()
+  }
+}
+
+const DDEV_START = `
+mkdir -p "$HOME/.ddev"
+printf '%s' "$DDEV_GLOBAL_CONFIG" > "$HOME/.ddev/global_config.yaml"
+exec ddev start -y`
+
+// ddev reads and writes the paths that the files of the session name, and runs the `exec-host` hooks of the repo. So it
+// gets a container with nothing but the checkout and the guarded Docker.
+async function runDdevStart(sessionId: number, log: (text: string) => void, signal?: AbortSignal): Promise<void> {
+  const self = await knechtContainer()
+  if (!self) throw new Error('Knecht has to run in its container to start environments')
+  const { stdout: image } = await execa('docker', ['inspect', '-f', '{{.Image}}', self])
+  const checkout = sessionCheckoutDir(sessionId)
+  const container = `${sessionSandboxName(sessionId)}-ddev`
+  const globalConfig = join(homedir(), '.ddev', 'global_config.yaml')
+  await execa('docker', ['rm', '-f', container], { reject: false })
+  const { exitCode, stderr } = await withDockerGuard(sessionId, log, async (socket) => {
+    const child = execa('docker', [
+      'run', '--rm', '--init', '--name', container, '--user', execUser(),
+      '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--network', 'none',
+      '--memory', DDEV_MEM_LIMIT, '--pids-limit', String(DDEV_PIDS_LIMIT),
+      '--tmpfs', '/tmp:exec', '--tmpfs', '/home/node:mode=1777',
+      '--mount', `type=bind,src=${socket},dst=/var/run/docker.sock`,
+      '--mount', `type=bind,src=${checkout},dst=${checkout}`, '--workdir', checkout,
+      '-e', 'HOME=/home/node', '-e', 'USER=node', '-e', 'DDEV_NONINTERACTIVE=true', '-e', 'NO_COLOR=1', '-e', 'DDEV_GLOBAL_CONFIG',
+      // Docker signs in to the registry itself then, as this container has no network to do it.
+      '-e', 'BUILDKIT_NO_CLIENT_TOKEN=1',
+      '--entrypoint', 'sh', image.trim(), '-c', DDEV_START,
+    ], {
+      reject: false,
+      cancelSignal: signal,
+      env: { DDEV_GLOBAL_CONFIG: existsSync(globalConfig) ? readFileSync(globalConfig, 'utf8') : '' },
+    })
+    child.stdout.on('data', (d: Buffer) => log(d.toString()))
+    child.stderr.on('data', (d: Buffer) => log(d.toString()))
+    const result = await child
+    if (signal?.aborted) await execa('docker', ['rm', '-f', container], { reject: false })
+    return result
+  })
+  signal?.throwIfAborted()
+  if (exitCode !== 0) throw new Error(`ddev start exited with code ${exitCode}: ${ddevErrorLine(String(stderr))}`)
 }
 
 // A cancelled start leaves a half-built stack: the caller stops it.
 export async function startEnvStack(sessionId: number, log: (text: string) => void = () => {}, signal?: AbortSignal): Promise<void> {
+  const session = getSessionRow(sessionId)
   await ddevWarm
-  await ensurePackageCache()
+  if (session) await ensurePackageCache(session.projectId)
   signal?.throwIfAborted()
   await prepareSharedWebImage(sessionId, log, signal)
   forgetPreview(sessionId)
-  const child = execDdev(sessionId, ['start', '-y'], { reject: false, cancelSignal: signal })
-  child.stdout?.on('data', (d: Buffer) => log(d.toString()))
-  child.stderr?.on('data', (d: Buffer) => log(d.toString()))
-  const { exitCode, stderr } = await child
-  signal?.throwIfAborted()
-  if (exitCode !== 0) throw new Error(`ddev start exited with code ${exitCode}: ${ddevErrorLine(String(stderr))}`)
-  await wireNetworks(sessionId)
+  await runDdevStart(sessionId, log, signal)
+  await attachBridgeHost(sessionId)
+  await execInSandbox(sessionId, bridgeCredentialHelper(sessionId), { reject: false })
 }
 
 export async function mountPresent(container: string, dest: string): Promise<boolean> {
@@ -245,64 +317,47 @@ export async function envStackRunning(sessionId: number): Promise<boolean> {
   }
 }
 
-// ddev's registry can lag reality; removing the labelled containers equals `ddev stop`.
 export async function stopEnvStack(sessionId: number): Promise<void> {
   forgetPreview(sessionId)
   await detachKnecht(sessionId)
-  try {
-    await execa('ddev', ['stop', sessionSandboxName(sessionId)], { env: DDEV_ENV })
-  }
-  catch {
-    await removeLabelledContainers(sessionId)
-  }
+  // A database needs the time to write everything to its files.
+  await removeLabelled(sessionId, ['ps', '-q'], ['stop'])
+  await removeContainers(sessionId)
 }
 
 export async function removeEnvStack(sessionId: number): Promise<void> {
   forgetPreview(sessionId)
   await detachKnecht(sessionId)
-  // Killed first: a database still setting itself up ignores the stop signal, and ddev waits a minute for it.
-  await removeLabelledContainers(sessionId)
-  try {
-    await execa('ddev', ['delete', '--omit-snapshot', '-y', sessionSandboxName(sessionId)], { env: DDEV_ENV })
-  }
-  catch {
-    // Not a registered project.
-  }
-  await removeLabelledContainers(sessionId)
-  try {
-    // The database and cache volumes carry only the compose label.
-    const lists = await Promise.all([`com.ddev.site-name=${sessionSandboxName(sessionId)}`, `com.docker.compose.project=ddev-${sessionSandboxName(sessionId)}`]
-      .map(label => execa('docker', ['volume', 'ls', '-q', '--filter', `label=${label}`])))
-    const volumes = [...new Set(lists.flatMap(l => l.stdout.split('\n')).map(v => v.trim()).filter(Boolean))]
-    if (volumes.length) await execa('docker', ['volume', 'rm', '-f', ...volumes])
-  }
-  catch {
-    // Nothing left.
-  }
+  await removeContainers(sessionId)
+  await removeLabelled(sessionId, ['volume', 'ls', '-q'], ['volume', 'rm', '-f'])
+  const { stdout } = await execa('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}'], { reject: false })
+  const images = (stdout ?? '').split('\n').filter(imageNames(sessionSandboxName(sessionId)).isOwn)
+  if (images.length) await execa('docker', ['rmi', '-f', ...images], { reject: false })
 }
 
-async function removeLabelledContainers(sessionId: number): Promise<void> {
-  try {
-    const { stdout } = await execa('docker', ['ps', '-aq', '--filter', `label=com.ddev.site-name=${sessionSandboxName(sessionId)}`])
-    const ids = stdout.split('\n').map(v => v.trim()).filter(Boolean)
-    if (ids.length) await execa('docker', ['rm', '-f', ...ids])
-  }
-  catch {
-    // Nothing left.
-  }
+// ddev would run the hooks of the repo for this.
+async function removeContainers(sessionId: number): Promise<void> {
+  await removeLabelled(sessionId, ['ps', '-aq'], ['rm', '-fv'])
+  // What a hook started by itself has no label of ddev or Compose. Neither has the workspace, which stays.
+  const name = sessionSandboxName(sessionId)
+  const { stdout } = await execa('docker', ['ps', '-a', '--filter', `label=${SESSION_LABEL}=${name}`, '--format', '{{.Names}}'], { reject: false })
+  const others = (stdout ?? '').split('\n').filter(other => other && other !== `${name}-workspace`)
+  if (others.length) await execa('docker', ['rm', '-fv', ...others], { reject: false })
+  await removeLabelled(sessionId, ['network', 'ls', '-q'], ['network', 'rm'])
+}
+
+// ddev labels what it starts, but the volumes carry only the label of Compose.
+async function removeLabelled(sessionId: number, list: string[], remove: string[]): Promise<void> {
+  const name = sessionSandboxName(sessionId)
+  const lists = await Promise.all([`com.ddev.site-name=${name}`, `com.docker.compose.project=ddev-${name}`]
+    .map(label => execa('docker', [...list, '--filter', `label=${label}`], { reject: false })))
+  const ids = new Set(lists.flatMap(l => l.stdout.split('\n')).filter(Boolean))
+  if (ids.size) await execa('docker', [...remove, ...ids], { reject: false })
 }
 
 // GitHub runners export XDG_CONFIG_HOME and ddev honors it for its global
 // config dir; unsetting it pins every ddev call to ~/.ddev.
 export const DDEV_ENV = { DDEV_NONINTERACTIVE: 'true', NO_COLOR: '1', XDG_CONFIG_HOME: undefined }
-
-function execDdev(sessionId: number, args: string[], options?: Options) {
-  return execa('ddev', args, {
-    cwd: sessionCheckoutDir(sessionId),
-    ...options,
-    env: { ...DDEV_ENV, ...(options?.env as Record<string, string> | undefined) },
-  })
-}
 
 // `docker exec -u <uid>` does no passwd lookup, so HOME/USER are derived here.
 const EXEC_WRAPPER = 'HOME="$(getent passwd "$(id -u)" | cut -d: -f6)"; [ -n "$HOME" ] || HOME=/tmp; '
@@ -310,9 +365,6 @@ const EXEC_WRAPPER = 'HOME="$(getent passwd "$(id -u)" | cut -d: -f6)"; [ -n "$H
 
 // `env` becomes `docker exec -e` so a secret never appears in the command line.
 export function execInSandbox(sessionId: number, command: string[], options?: Options, env?: Record<string, string>) {
-  if (command[0] === 'ddev') {
-    return execDdev(sessionId, command.slice(1), { ...options, env: { ...(options?.env as Record<string, string> | undefined), ...env } })
-  }
   return execInContainer(webContainerName(sessionId), command, options, env)
 }
 
@@ -478,18 +530,6 @@ export function parseExposeEnv(env: string): number[] {
     }
   }
   return [...ports]
-}
-
-// Any network shared between runs lets them reach each other; old overrides still join knecht-ingress.
-async function wireNetworks(sessionId: number): Promise<void> {
-  const name = sessionSandboxName(sessionId)
-  for (const container of [webContainerName(sessionId), `ddev-${name}-db`]) {
-    for (const network of ['ddev_default', INGRESS_NETWORK]) {
-      await execa('docker', ['network', 'disconnect', network, container]).catch(() => {})
-    }
-  }
-  await attachBridgeHost(sessionId)
-  await writeBridgeCredentialHelper(sessionCheckoutDir(sessionId), sessionId).catch(() => {})
 }
 
 async function attachBridgeHost(sessionId: number): Promise<void> {
