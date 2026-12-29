@@ -28,9 +28,11 @@ export function mayOpenApp(env: Session, { member, internal, shareCookie }: Prev
   return internal || !!member || guestAllowed(env, shareCookie)
 }
 
+export const loginRequired = () => createError({ statusCode: 401, statusMessage: 'Login required' })
+
 export function askForLogin(event: H3Event): Promise<void> {
   if (!String(getRequestHeader(event, 'accept') ?? '').includes('text/html')) {
-    throw createError({ statusCode: 401, statusMessage: 'Login required' })
+    throw loginRequired()
   }
   const { protocol, host, pathname, search } = getRequestURL(event)
   setCookie(event, REDIRECT_COOKIE, `${protocol}//${host}${pathname}${search}`, {
