@@ -439,6 +439,30 @@ if (REPO_CONFIG_FIXTURE) {
       expect(finished.status, finished.log.slice(-4000)).toBe('success')
     })
 
+    it.each([
+      ['a code session', []],
+      ['a preview', ['  - ddev-start']],
+    ])('starts with the files of the repository in a persistent folder: %s', { timeout: DEFAULT_BOOT_DEADLINE_MS + 3 * 60_000 }, async (_name, boot) => {
+      if (!ownProject) return
+      const patched = await client.fetch(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sharedFolders: ['public'] }),
+      })
+      expect(patched.ok).toBe(true)
+      const finished = await runWorkflow([
+        'version: 1',
+        'name: e2e-covered-files',
+        'description: Look for files a persistent folder covers.',
+        'steps:',
+        ...boot,
+        '  - bash:',
+        // The next session finds an old version in the folder.
+        '      command: test -s public/favicon.svg && test -z "$(git status --porcelain public)" && echo old > public/favicon.svg',
+      ].join('\n'))
+      expect(finished.status, finished.log.slice(-4000)).toBe('success')
+    })
+
     it('boots on the file the run wrote, database and dev server included', { timeout: DEFAULT_BOOT_DEADLINE_MS + 3 * 60_000 }, async () => {
       const finished = await runWorkflow(writesKnechtYaml('e2e-knecht-yaml', [
         'stack:',

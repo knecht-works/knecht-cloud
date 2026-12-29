@@ -12,7 +12,7 @@ import { checkoutEnv, LOG_DRIVER, LOG_OPTIONS, PACKAGE_CACHE_MOUNT, unescapeDdev
 import { ENV_KEY_PATTERN } from '#shared/utils/env'
 import { DDEV_DEFAULT_NODE, DDEV_DEFAULT_PHP, type ResolvedEnv } from '#shared/utils/env-spec'
 import { attachKnecht, ddevWebImage, ensurePackageCache, forgetPreview, KNECHT_CONFIG_FILE, knechtContainer, WEB_PROJECT_DIR } from '#server/daemon/sandbox'
-import { prepareMountPoints } from '#server/daemon/sandbox-files'
+import { prepareMountPoints, restoreCoveredFiles } from '#server/daemon/sandbox-files'
 
 export const WORKSPACE_LABEL = 'works.knecht.workspace'
 
@@ -97,6 +97,7 @@ async function startWorkspace(sessionId: number, log: (text: string) => void): P
   const globalCommands = join(homedir(), '.ddev', 'commands')
   if (existsSync(globalCommands)) await execa('docker', ['cp', globalCommands, `${name}:/usr/local/lib/ddev/global-commands`])
   await attachKnecht(name)
+  if (env) await restoreCoveredFiles(name, env.sharedFolders.value)
   await writeBridgeCredentialHelper(dir, sessionId).catch(() => {})
 }
 
