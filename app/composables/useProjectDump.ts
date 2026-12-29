@@ -56,12 +56,11 @@ export function useProjectDump<T extends DumpProject>(
     }
     const build = project.value?.dbBuild
     if (build?.state !== 'running') return null
+    if (build.from === 'session') return { label: 'Saving the session database', percent: 0, detail: 'New environments wait for the copy' }
     // Emptying tables of the dump in use starts at the import: nothing is uploaded first.
     const emptying = buildEmpties(project.value)
     if (build.step === 'copying') {
-      return emptying
-        ? { step: '1/3', label: 'Copying the database', percent: 0, detail: 'The checked tables are emptied in a copy' }
-        : { step: '1/2', label: 'Copying the session database', percent: 0, detail: 'New environments wait for the copy' }
+      return { step: '1/3', label: 'Copying the database', percent: 0, detail: 'The checked tables are emptied in a copy' }
     }
     if (build.step === 'emptying') {
       const count = project.value?.dbEmptyTables?.length
@@ -69,9 +68,7 @@ export function useProjectDump<T extends DumpProject>(
       return { step: '2/3', label: `Emptying ${tables}`, percent: 0, detail: 'Removing the rows of the tables you selected' }
     }
     if (build.step === 'exporting') {
-      return emptying
-        ? { step: '3/3', label: 'Saving the cleaned database', percent: 0, detail: 'Replacing the dump with the cleaned copy' }
-        : { step: '2/2', label: 'Exporting the dump', percent: 0, detail: 'Writing the copy as the dump of this project' }
+      return { step: '3/3', label: 'Saving the cleaned database', percent: 0, detail: 'Replacing the dump with the cleaned copy' }
     }
     const importing = emptying ? '1/3' : '2/3'
     if (build.step === 'starting') {
