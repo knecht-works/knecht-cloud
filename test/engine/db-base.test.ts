@@ -428,7 +428,7 @@ describe('replaceDbBaseWithSession', () => {
     await vi.waitFor(() => expect(commands).toContain(`docker volume rm -f ${ready.volume}`))
   })
 
-  it('pauses a running database for the copy and starts it again', async () => {
+  it('exports a running database where it is, then pauses it for the copy and starts it again', async () => {
     const project = projectWithBase()
     const session = makeSession(project, { tier: 'preview', envState: 'up' })
     const db = `ddev-knecht-run-${session.id}-db`
@@ -437,6 +437,26 @@ describe('replaceDbBaseWithSession', () => {
     const copy = commands.findIndex(c => c.includes('--entrypoint cp'))
     expect(commands.indexOf(`docker stop --time 3600 ${db}`)).toBeLessThan(copy)
     expect(commands.indexOf(`docker start ${db}`)).toBeGreaterThan(copy)
+    expect(commands.findIndex(c => c.startsWith(`ddev export-db knecht-run-${session.id} `))).toBeLessThan(commands.indexOf(`docker stop --time 3600 ${db}`))
+    expect(commands).not.toContain('ddev start -y')
+    const after = getProject(project.id)!
+    expect(after).toMatchObject({ dbBase: { database: 'mysql:8.0' }, dbBuild: null, dbDumpSessionId: session.id })
+    expect(readFileSync(after.dbDumpPath!, 'utf8')).toBe('dump')
+  })
+
+  it.each([
+    ['export', 'ddev export-db', 0],
+    ['pause', 'docker stop', 1],
+  ])('leaves the database of the session running when the %s fails', async (_step, command, starts) => {
+    const project = projectWithBase()
+    const session = makeSession(project, { tier: 'preview', envState: 'up' })
+    const db = `ddev-knecht-run-${session.id}-db`
+    runningDbs.add(db)
+    failing.add(command)
+    await expect(replaceDbBaseWithSession(session.id)).rejects.toThrow('boom')
+    expect(commands.filter(c => c === `docker stop --time 3600 ${db}`)).toHaveLength(starts)
+    expect(commands.filter(c => c === `docker start ${db}`)).toHaveLength(starts)
+    expect(getProject(project.id)).toMatchObject({ dbBase: ready, dbDumpPath: '/elsewhere/db.sql.gz' })
   })
 
   it('fails and says so when the database of the session does not start again', async () => {
