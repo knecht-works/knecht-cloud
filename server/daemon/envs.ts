@@ -13,8 +13,8 @@ import { archiveDbVolume, archivedDbVolume, cloneDbBase, removeArchivedDb, remov
 import { devServerNote, devServerOutput, startDevServer, stopDevServer, waitForDevServer } from '#server/daemon/dev-server'
 import { prepareSessionCheckout } from '#server/daemon/git'
 import { ensureWorkspaceUp, removeWorkspace, runOnCheckout } from '#server/daemon/workspace'
-import { envStackRunning, forgetPreview, removeEnvStack, runTag, startEnvStack, stopEnvStack, streamInSandbox } from '#server/daemon/sandbox'
-import { prepareMountPoints, removeSandboxTree } from '#server/daemon/sandbox-files'
+import { envStackRunning, forgetPreview, removeEnvStack, runTag, startEnvStack, stopEnvStack, streamInSandbox, webContainerName } from '#server/daemon/sandbox'
+import { prepareMountPoints, removeSandboxTree, restoreCoveredFiles } from '#server/daemon/sandbox-files'
 import { warmPreviewCertificates } from '#server/utils/preview-certs'
 import { getProject } from '#server/stores/projects'
 import { getSessionRow, listSessionsInEnvState, listSessionsWithEnvOperation, moveSession, sessionBase, sessionHasActiveWork, sessionHasRunningWork, updateSession, touchSessionPreview } from '#server/stores/sessions'
@@ -336,8 +336,10 @@ async function startStack(sessionId: number, log?: (text: string) => void, signa
   const dir = sessionCheckoutDir(sessionId)
   const session = getSessionRow(sessionId)
   const project = session && getProject(session.projectId)
-  if (project) await prepareMountPoints(dir, checkoutEnv(dir, project, sessionId).sharedFolders.value)
+  const folders = project ? checkoutEnv(dir, project, sessionId).sharedFolders.value : []
+  await prepareMountPoints(dir, folders)
   await startEnvStack(sessionId, log, signal)
+  await restoreCoveredFiles(webContainerName(sessionId), folders)
 }
 
 async function startSandbox(sessionId: number, tier: SessionTier, fresh: boolean, log?: (text: string) => void, signal?: AbortSignal): Promise<void> {
