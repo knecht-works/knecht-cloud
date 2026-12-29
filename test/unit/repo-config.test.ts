@@ -59,7 +59,7 @@ const compose = (dir: string) => readFileSync(join(dir, '.ddev', 'docker-compose
 describe('knecht.yaml in a checkout', () => {
   it('defines the environment over the project\'s settings', async () => {
     const dir = repo({ 'knecht.yaml': FULL })
-    const { env, urlMode, devServerPort } = await configureSessionEnv(dir, settings({
+    const { env, devServerPort } = await configureSessionEnv(dir, settings({
       phpVersion: '8.4',
       nodeVersion: '20',
       packageManager: 'npm',
@@ -77,7 +77,6 @@ describe('knecht.yaml in a checkout', () => {
     expect(env.bootCommands).toEqual({ value: 'composer install\npnpm install', source: 'knecht.yaml' })
     expect(env.devServer.value).toBe('pnpm dev')
     expect(devServerPort).toBe(5173)
-    expect(urlMode).toBe('rewrite')
   })
 
   it('keeps a persistent folder named mid-run out of the commits', async () => {
@@ -133,6 +132,18 @@ describe('knecht.yaml in a checkout', () => {
     expect(env.phpVersion).toEqual({ value: '8.3', source: '.ddev/config.yaml' })
     expect(warnings).toEqual(['The stack in knecht.yaml is ignored: .ddev/config.yaml defines it'])
     expect(devServerPort).toBe(5173)
+  })
+
+  it('rewrites addresses only where a ddev config names one, and says so', async () => {
+    const files = { 'knecht.yaml': 'baseUrls: database\n' }
+    const own = await configureSessionEnv(repo({ ...files, '.ddev/config.yaml': 'name: demo\n' }), settings(), SESSION)
+    expect(own).toMatchObject({ urlMode: 'rewrite', warnings: [] })
+
+    const generated = await configureSessionEnv(repo(files), settings({ urlMode: 'rewrite' }), SESSION)
+    expect(generated.urlMode).toBe('env')
+    expect(generated.warnings).toEqual([expect.stringContaining('baseUrls in knecht.yaml is ignored')])
+
+    expect(await configureSessionEnv(repo({}), settings({ urlMode: 'rewrite' }), SESSION)).toMatchObject({ urlMode: 'env', warnings: [] })
   })
 
   it.each([
