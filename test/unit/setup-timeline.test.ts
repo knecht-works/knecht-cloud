@@ -5,7 +5,7 @@ import { setupTimeline } from '~/utils/setup-timeline'
 const booted = (status: 'success' | 'cancelled') => ({ status, error: null, startedAt: new Date(0), finishedAt: new Date(16_000) })
 const turn = (id: number, values: Partial<SetupTurn>): SetupTurn => ({ id, status: 'success', action: 'start', boot: booted('success'), text: null, doing: null, error: null, ...values })
 const events = (...turns: SetupTurn[]) => {
-  const setup: ProjectSetup = { sessionId: 1, runId: 1, status: 'working', error: null, turns, requests: [], preview: { hosts: [], online: true, opened: false, busy: null }, settings: {}, pullRequest: null }
+  const setup: ProjectSetup = { sessionId: 1, runId: 1, status: 'working', error: null, turns, requests: [], preview: { hosts: [], online: true, busy: null }, settings: {}, pullRequest: null }
   return setupTimeline(setup, '')
 }
 const icons = (...turns: SetupTurn[]) => events(...turns).map(event => event.icon)

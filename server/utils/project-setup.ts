@@ -15,7 +15,7 @@ import { firstSessionRun, readRunLog } from '#server/stores/runs'
 import { listSessionObjectRows } from '#server/stores/session-objects'
 import { getSessionRow, sessionBase, sessionHasActiveWork } from '#server/stores/sessions'
 import { isActiveStatus } from '#shared/utils/run'
-import { looksAtPage, setupActivity, type ProjectSetup, type SetupTurn } from '#shared/utils/setup'
+import { looksAtPage, SETUP_RUN_NAME, setupActivity, type ProjectSetup, type SetupTurn } from '#shared/utils/setup'
 
 function setupSession(project: Project): Session | undefined {
   const id = project.setup?.sessionId
@@ -41,7 +41,7 @@ export function startSetup(project: Project, config: Partial<NewProject>, reques
   const reusable = reusableSession(project)
   const session = reusable ?? resolveSession(project, null, null)
   const updated = updateProjectConfig(project.id, { ...config, setup: { sessionId: session.id } })!
-  const run = firstSessionRun(session.id) ?? queueSessionRun(updated, session, false, { name: 'Project setup', steps: [], inputs: emptyInputs('manual') })
+  const run = firstSessionRun(session.id) ?? queueSessionRun(updated, session, false, { name: SETUP_RUN_NAME, steps: [], inputs: emptyInputs('manual') })
   const again = reusable && listSessionFollowups(session.id).length > 0
   createFollowup({
     sessionId: session.id,
@@ -89,6 +89,12 @@ export function projectSetup(project: Project): ProjectSetup | null {
   })
   const requests = openRequests(session.id)
   const settings = project.setup?.settings
+  // Containers alone are no page yet: a check boots it like a new session, and before one the agent brings it up itself.
+  const lastBoot = turns.findLastIndex(turn => turn.boot)
+  const { action, boot } = turns[lastBoot] ?? {}
+  const checked = (action === 'check' || action === 'save') && boot?.status === 'success'
+  const sinceBoot = new Set(turns.slice(lastBoot).map(turn => turn.id))
+  const hasPage = !!settings || checked || items.some(item => sinceBoot.has(item.followupId) && looksAtPage(item))
   const pullRequest = listSessionObjectRows(session.id).findLast(o => o.kind === 'pull_request' && o.url)
   return {
     sessionId: session.id,
@@ -97,7 +103,7 @@ export function projectSetup(project: Project): ProjectSetup | null {
     error: run.status === 'failed' ? readRunLog(run.id, 0).text.split('✗ ').at(-1)!.trim() : null,
     turns,
     requests,
-    preview: { hosts: session.previewHosts, online: session.tier === 'preview' && session.envState === 'up', opened: items.some(looksAtPage), busy: envTransition(session.id) },
+    preview: { hosts: session.previewHosts, online: session.tier === 'preview' && session.envState === 'up' && hasPage, busy: envTransition(session.id) },
     settings: settings ?? agentSettings(session.id),
     pullRequest: pullRequest ? { url: pullRequest.url!, title: pullRequest.title } : null,
   }

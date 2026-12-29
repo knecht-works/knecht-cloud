@@ -4,6 +4,7 @@ import { useToast, navigateTo } from '#imports'
 import { errMsg } from '~/utils/dashboard'
 
 export interface Upload {
+  name: string
   loaded: number
   total: number
   promise: Promise<unknown>
@@ -99,6 +100,7 @@ export function useUploads() {
 
     const promise = run()
     const upload = reactive<Upload>({
+      name: file.name,
       loaded: from,
       total: file.size,
       promise,
