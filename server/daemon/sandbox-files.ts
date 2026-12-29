@@ -1,6 +1,6 @@
 import { execa } from 'execa'
 import { normalizeSharedFolder, removeTree } from '#server/utils/storage'
-import { ddevWebImage } from '#server/daemon/sandbox'
+import { ddevWebImage, execInContainer } from '#server/daemon/sandbox'
 
 const OWNER = `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`
 
@@ -43,4 +43,11 @@ done`
 export async function prepareMountPoints(checkoutDir: string, folders: string[]): Promise<void> {
   const paths = folders.map(normalizeSharedFolder).filter(p => p !== null)
   if (paths.length) await runAsRoot(checkoutDir, OWN_MOUNT_POINTS, paths)
+}
+
+// A persistent folder covers the files the repository has in there: git would call them deleted, or changed once it has newer ones.
+export async function restoreCoveredFiles(container: string, folders: string[]): Promise<void> {
+  const paths = folders.map(normalizeSharedFolder).filter(p => p !== null)
+  const script = 'git ls-files -z -- "$@" | git checkout-index -f -z --stdin'
+  if (paths.length) await execInContainer(container, ['sh', '-c', script, 'knecht', ...paths])
 }
