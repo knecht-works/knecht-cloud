@@ -4,6 +4,19 @@
 # (server/routes/agent-bridge.post.ts). Sourced by the CLIs, never executed;
 # mounted at /usr/local/lib/knecht-bridge-lib (server/daemon/ddev.ts).
 
+# offer_help "$@": prints the CLI's own help() for --help, as in `knecht-label --help`
+# and `knecht-label add --help`. Comes first, or the option would be posted as text.
+offer_help() {
+  case "${1:-}" in -h | --help) help; exit 0 ;; esac
+  case "${2:-}" in -h | --help) help; exit 0 ;; esac
+}
+
+# usage: the same text for a call that makes no sense, where a pipe cannot swallow it.
+usage() {
+  help >&2
+  exit 2
+}
+
 # require_bridge <tool>: the CLI only works in a run with a configured bridge;
 # exits with the agent-facing explanation.
 require_bridge() {

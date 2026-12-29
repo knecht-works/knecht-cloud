@@ -8,23 +8,18 @@ LIB=/usr/local/lib/knecht-bridge-lib
 . "$LIB"
 
 help() {
-  cat <<'EOF2'
+  cat <<'EOF'
 usage: knecht-logs [<source>] [--lines <n>|all]
   <source>  web (default, includes the dev server), db or another service, boot (the last boot)
   --lines   lines from the end, default 200
-EOF2
+EOF
 }
-
-usage() {
-  help >&2
-  exit 2
-}
+offer_help "$@"
 
 source_name=""
 lines=200
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h | --help) help; exit 0 ;;
     # --tail and -s are what `ddev logs` takes: the ddev shim passes its arguments on.
     -n | --lines | --tail)
       [ $# -ge 2 ] || usage
