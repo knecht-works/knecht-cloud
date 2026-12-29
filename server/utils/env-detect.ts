@@ -56,6 +56,9 @@ export function detectEnv(readFile: ReadFile, repoName: string): DetectedEnv {
   if (detected.source === 'ddev' && STACK_SETTINGS.some(key => repoConfig?.[key] !== undefined)) {
     warnings.push(`The stack in ${REPO_CONFIG_FILE} is ignored: .ddev/config.yaml defines it`)
   }
+  if (detected.source === 'generated' && repoConfig?.urlMode === 'rewrite') {
+    warnings.push(`baseUrls in ${REPO_CONFIG_FILE} is ignored: without a .ddev/config.yaml there is no DDEV address to rewrite, the site has to take its address from $KNECHT_PREVIEW_URL`)
+  }
   return { ...detected, repoConfig, configError, warnings }
 }
 

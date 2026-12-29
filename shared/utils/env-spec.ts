@@ -158,7 +158,8 @@ export function resolveEnv(detected: DetectedEnv, settings: Partial<EnvOverrides
     previewPort: chosen('previewPort') ?? detect('previewPort'),
     sharedFolders: chosen('sharedFolders') ?? detect('sharedFolders'),
     bootCommands: chosen('bootCommands') ?? detect('bootCommands'),
-    urlMode: chosen('urlMode') ?? detect('urlMode'),
+    // Without a ddev config there is no address of its own that Knecht could rewrite.
+    urlMode: (detected.source === 'ddev' && chosen('urlMode')) || detect('urlMode'),
   }
 }
 
