@@ -313,6 +313,7 @@ function runBuild(projectId: number, builder: string, source: DbBuildSource, wor
   }
   const build = (async () => {
     try {
+      mkdirSync(dir, { recursive: true })
       const built = await work(b)
       cancel.signal.throwIfAborted()
       adopt(projectId, builder, built)
@@ -374,44 +375,71 @@ function exportPath(b: Builder): string {
 async function buildFromSession(projectId: number, sessionId: number, b: Builder, log: (text: string) => void): Promise<Built> {
   const project = getProject(projectId)
   if (!project) throw new Error('The project no longer exists.')
-  log(`\n▶ Copying the database of the session\n`)
-  const volume = await copySessionDbVolume(sessionId, b.name)
-  b.signal.throwIfAborted()
-  const database = await volumeDatabase(volume)
-  await startBuilder(project, database, b)
-  b.report('exporting')
-  log(`\n▶ Exporting it as the project's dump (${database})\n`)
-  const exported = exportPath(b)
-  await b.ddev(['export-db', `--file=${exported}`])
-  await stopBuilder(database, b)
-  const path = join(projectDumpDir(projectId), `session-${sessionId}-${b.name.split('-').pop()}.sql.gz`)
-  return { base: { volume, database, builtAt: new Date().toISOString() }, dump: { exported, path, sessionId } }
-}
-
-// The files are only whole while the database is down, so a running one pauses for the copy.
-function copySessionDbVolume(sessionId: number, builder: string): Promise<string> {
-  return inMailbox(sessionId, null, async () => {
-    const archive = getSessionRow(sessionId)?.envState === 'archived' ? archivedDbVolume(sessionArchiveDir(sessionId)) : null
-    if (archive) {
-      const volume = await freshDbVolume(builder, archivedKind(archive)!)
-      await unpackVolume(archive, volume)
-      return volume
-    }
-    const name = sessionSandboxName(sessionId)
-    const kind = (await Promise.all(DB_VOLUME_KINDS.map(async k => await volumeExists(`${name}-${k}`) ? k : null))).find(k => !!k)
-    if (!kind) throw new Error('This session has no database.')
-    const volume = await freshDbVolume(builder, kind)
-    const db = `ddev-${name}-db`
-    const up = await execa('docker', ['inspect', '-f', '{{.State.Running}}', db]).then(r => r.stdout.trim() === 'true', () => false)
-    if (up) await execa('docker', ['stop', '--time', '3600', db])
+  const name = sessionSandboxName(sessionId)
+  const exportFrom = (ddevName: string) => {
+    log(`\n▶ Exporting the database as the project's dump\n`)
+    return exportDatabase(b, ddevName)
+  }
+  const copy = () => {
+    log(`\n▶ Copying the database of the session\n`)
+    return copySessionDbVolume(sessionId, b.name)
+  }
+  const built = async (volume: string, exported: string): Promise<Built> => ({
+    base: { volume, database: await volumeDatabase(volume), builtAt: new Date().toISOString() },
+    dump: { exported, path: join(projectDumpDir(projectId), `session-${sessionId}-${b.name.split('-').pop()}.sql.gz`), sessionId },
+  })
+  // A database that runs is exported right there. Any other one first has to run in a builder, which takes much longer.
+  const { volume, exported } = await inMailbox(sessionId, null, async () => {
+    if (!await databaseRuns(name)) return { volume: await copy() }
+    const exported = await exportFrom(name)
+    const database = await volumeDatabase(await sessionDbVolume(name))
     try {
-      await copyVolume(`${name}-${kind}`, volume)
+      // The files are only whole while the database is down.
+      await stopDatabase(name, database)
+      return { volume: await copy(), exported }
     }
     finally {
-      if (up) await startDbContainer(db)
+      await startDbContainer(`ddev-${name}-db`)
     }
-    return volume
   })
+  b.signal.throwIfAborted()
+  if (exported) return built(volume, exported)
+  const database = await volumeDatabase(volume)
+  await startBuilder(project, database, b)
+  const fromBuilder = await exportFrom(b.name)
+  await stopBuilder(database, b)
+  return built(volume, fromBuilder)
+}
+
+async function sessionDbVolume(ddevName: string): Promise<string> {
+  const volumes = await Promise.all(DB_VOLUME_KINDS.map(async kind => await volumeExists(`${ddevName}-${kind}`) ? `${ddevName}-${kind}` : null))
+  const volume = volumes.find(v => !!v)
+  if (!volume) throw new Error('This session has no database.')
+  return volume
+}
+
+async function copySessionDbVolume(sessionId: number, builder: string): Promise<string> {
+  const archive = getSessionRow(sessionId)?.envState === 'archived' ? archivedDbVolume(sessionArchiveDir(sessionId)) : null
+  if (archive) {
+    const volume = await freshDbVolume(builder, archivedKind(archive)!)
+    await unpackVolume(archive, volume)
+    return volume
+  }
+  const from = await sessionDbVolume(sessionSandboxName(sessionId))
+  const volume = await freshDbVolume(builder, DB_VOLUME_KINDS.find(kind => from.endsWith(kind))!)
+  await copyVolume(from, volume)
+  return volume
+}
+
+function databaseRuns(ddevName: string): Promise<boolean> {
+  return execa('docker', ['inspect', '-f', '{{.State.Running}}', `ddev-${ddevName}-db`]).then(r => r.stdout.trim() === 'true', () => false)
+}
+
+async function exportDatabase(b: Builder, ddevName: string): Promise<string> {
+  b.report('exporting')
+  const exported = exportPath(b)
+  await b.ddev(['export-db', ddevName, `--file=${exported}`])
+  return exported
 }
 
 // Back to accepting connections before the session's next command runs against it.
@@ -521,9 +549,13 @@ async function startBuilder(project: Project, database: string, b: Builder): Pro
 }
 
 // ddev stop gives the db 10s, too short to flush a large buffer pool: every clone would then start in crash recovery.
+async function stopDatabase(ddevName: string, database: string): Promise<void> {
+  if (!database.startsWith('postgres:')) await shrinkRedoLog(ddevName)
+  await execa('docker', ['stop', '--time', '3600', `ddev-${ddevName}-db`])
+}
+
 async function stopBuilder(database: string, b: Builder): Promise<void> {
-  if (!database.startsWith('postgres:')) await shrinkRedoLog(b.name)
-  await execa('docker', ['stop', '--time', '3600', `ddev-${b.name}-db`])
+  await stopDatabase(b.name, database)
   await b.ddev(['stop', '--unlist', b.name])
 }
 
@@ -553,10 +585,8 @@ async function emptyChosenTables(projectId: number, database: string, b: Builder
   if (!project || !tables?.length) return undefined
   b.report('emptying')
   await emptyTables(b.name, database, tables, b.signal)
-  b.report('exporting')
   if (!database.startsWith('postgres:')) await analyzeTables(b.name)
-  const exported = exportPath(b)
-  await b.ddev(['export-db', `--file=${exported}`])
+  const exported = await exportDatabase(b, b.name)
   return { exported, path: join(projectDumpDir(projectId), cleanedDumpName(basename(project.dbDumpPath ?? 'dump'))), sessionId: null }
 }
 
@@ -631,9 +661,9 @@ async function analyzeTables(builder: string): Promise<void> {
 // the others cannot shrink it while they run and keep theirs, as does a server that refuses.
 const SHRINK_REDO_LOG = 'SET @shrunk = 1 /*M!100900 , GLOBAL innodb_log_file_size = 16777216 */'
 
-async function shrinkRedoLog(builder: string): Promise<void> {
+async function shrinkRedoLog(ddevName: string): Promise<void> {
   await execa('docker', [
-    'exec', `ddev-${builder}-db`, 'sh', '-c',
+    'exec', `ddev-${ddevName}-db`, 'sh', '-c',
     'exec "$(command -v mariadb || command -v mysql)" -uroot -proot -e "$0"', SHRINK_REDO_LOG,
   ]).catch(() => {})
 }
