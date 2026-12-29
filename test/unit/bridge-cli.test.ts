@@ -53,7 +53,6 @@ describe('bridge CLIs', () => {
     ['knecht-preview', ['check the footer']],
     ['knecht-logs', ['web', '-n', '-300']],
     ['knecht-ask', ['env', 'STRIPE_KEY']],
-    ['knecht-ask', ['question', '--help']],
     ['knecht-ask', ['env', 'STRIPE_KEY', 'the checkout needs it', '--suggest']],
     ['knecht-ask', ['env', 'STRIPE_KEY', '--value', 'abc', 'the checkout needs it']],
     ['knecht-ask', []],
@@ -69,10 +68,12 @@ describe('bridge CLIs', () => {
     expect(result.stderr).toContain('usage:')
   })
 
-  it('prints help that was asked for on stdout', async () => {
-    const result = await cli('knecht-logs', ['--help'])
-    expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('usage: knecht-logs')
+  // Without this, `knecht-reply --help` posts "--help" on the ticket.
+  it.each(Object.keys(POSTS).flatMap(name => [[name, ['--help']], [name, [POSTS[name]!.args[0]!, '--help']]] as const))('%s prints its help for %j and posts nothing', async (name, args) => {
+    const { received, result } = await post(name, [...args], { env: { KNECHT_OBJECT: '' } })
+    expect(received).toEqual([])
+    expect(result).toMatchObject({ exitCode: 0, stderr: '' })
+    expect(result.stdout).toContain(`usage: ${name}`)
   })
 
   it('has every CLI that talks to the bridge in the table below', () => {

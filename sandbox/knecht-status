@@ -8,14 +8,14 @@ LIB=/usr/local/lib/knecht-bridge-lib
 [ -f "$LIB" ] || { echo "knecht-status is not available: bridge lib not mounted" >&2; exit 1; }
 . "$LIB"
 
-usage() {
-  cat >&2 <<'EOF2'
-usage:
-  knecht-status <status name>     move this session's ticket to that status, e.g. knecht-status "In Review"
-  knecht-status --on <KEY> <status name>    move another object of this session
-EOF2
-  exit 2
+help() {
+  cat <<'EOF'
+usage: knecht-status [--on <KEY>] "<status>"
+Moves the ticket of this session to a status, such as "In Review". A refusal lists the ones it can reach. GitHub issues and pull requests have none.
+  --on <KEY>  another ticket of this session, such as PROJ-12
+EOF
 }
+offer_help "$@"
 
 require_object knecht-status
 
