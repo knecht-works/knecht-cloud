@@ -333,6 +333,8 @@ describe('ddev-start action', () => {
     workspace.running.add(session.id)
     const dir = mkdtempSync(join(tmpdir(), 'knecht-checkout-'))
     writeFileSync(join(dir, 'knecht.yaml'), 'bootCommands:\n  - composer install\ndevServer:\n  command: npm run dev\n  port: 5173\nbaseUrls: database\n')
+    mkdirSync(join(dir, '.ddev'))
+    writeFileSync(join(dir, '.ddev', 'config.yaml'), 'name: demo\n')
     const log: string[] = []
 
     await bootStep(project, session.id, new AbortController().signal, text => log.push(text), dir)

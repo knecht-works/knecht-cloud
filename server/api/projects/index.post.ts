@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { createProject, getProjectByRepo } from '#server/stores/projects'
 import { REPO_PROVIDERS } from '#shared/utils/integrations'
+import { projectEnv } from '#shared/utils/env-spec'
 import { frameworkUrlMode } from '#shared/utils/frameworks'
 import type { ProjectMeta } from '#server/utils/framework'
 import { gitProvider } from '#server/git'
@@ -37,7 +38,8 @@ export default defineEventHandler(async (event) => {
     // Connect anyway, the backfill retries.
   }
 
-  const project = createProject({ ...result.data, ...meta, urlMode: frameworkUrlMode(meta?.framework), setup: { sessionId: null } })
+  const { urlMode } = projectEnv({ urlMode: frameworkUrlMode(meta?.framework), ddevEnv: meta?.ddevEnv ?? null })
+  const project = createProject({ ...result.data, ...meta, urlMode: urlMode.value, setup: { sessionId: null } })
   ensureSecurityPlans([project])
   return project
 })
