@@ -9,18 +9,17 @@ LIB=/usr/local/lib/knecht-bridge-lib
 [ -f "$LIB" ] || { echo "knecht-reply is not available: bridge lib not mounted" >&2; exit 1; }
 . "$LIB"
 
-usage() {
-  cat >&2 <<'EOF'
-usage:
-  knecht-reply <text>     post a comment on this session's ticket/issue/PR
-  echo <text> | knecht-reply    same, reading the text from stdin
-  knecht-reply --new-thread <text>    start a new comment instead of
-                                      answering in the mention's thread
-  knecht-reply --on <KEY> <text>      post on another object of this session,
-                                      e.g. --on PROJ-12 or --on 57
+help() {
+  cat <<'EOF'
+usage: knecht-reply [--new-thread] [--on <KEY>] "<text>"
+       echo "<text>" | knecht-reply
+Posts a markdown comment as Knecht on the ticket, issue or pull request your task comes from. An answer to a mention goes into its thread.
+  --new-thread  start a new comment instead, when the person asks for that
+  --on <KEY>    another object of this session, such as PROJ-12 or 57
+Knecht opens every preview link first and refuses a text with one that does not lead to a working page. It adds the link to the pull request itself.
 EOF
-  exit 2
 }
+offer_help "$@"
 
 require_object knecht-reply
 

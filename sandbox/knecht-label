@@ -9,15 +9,14 @@ LIB=/usr/local/lib/knecht-bridge-lib
 [ -f "$LIB" ] || { echo "knecht-label is not available: bridge lib not mounted" >&2; exit 1; }
 . "$LIB"
 
-usage() {
-  cat >&2 <<'EOF'
-usage:
-  knecht-label add <name> [<name> ...]      add labels to this session's ticket/issue/PR
-  knecht-label remove <name> [<name> ...]   remove labels from it
-  knecht-label --on <KEY> add|remove ...    on another object of this session
+help() {
+  cat <<'EOF'
+usage: knecht-label [--on <KEY>] add|remove "<name>" ["<name>" ...]
+Adds or removes labels on the ticket, issue or pull request your task comes from. Only labels that already exist there work.
+  --on <KEY>  another object of this session, such as PROJ-12 or 57
 EOF
-  exit 2
 }
+offer_help "$@"
 
 require_object knecht-label
 

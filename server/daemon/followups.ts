@@ -289,13 +289,10 @@ function carriedOver(session: Session): string {
   return `${session.agentHandover ? handoverPreamble(session.agentHandover) : ''}${session.agentNotes ? notesPreamble(session.agentNotes) : ''}`
 }
 
-// Told only where it works: a mention or a workflow step would waste a turn on it.
-const ASK_HINT = 'What only the user has or decides, ask with `knecht-ask env <KEY> "<why>"` for an env variable or `knecht-ask question [--option "<answer>"]... "<question>"`, not in the chat, and never invent it. Ask everything at once, then end your turn: Knecht continues once the user has answered.\n\n'
-
 function followupPreamble(followup: Followup, session: Session): string {
   const thread = taskBriefing(session.id, followup.objectId, followup.requestedBy, followup.origin === 'dashboard')
   const codeOnly = session.tier === 'code' ? 'This is a code session (no database, no running site).\n\n' : ''
-  return `${carriedOver(session)}${thread}${codeOnly}${followup.origin === 'dashboard' ? ASK_HINT : ''}`
+  return `${carriedOver(session)}${thread}${codeOnly}`
 }
 
 // Sent as synthetic context before a native /command so Knecht's guidance does not pollute $ARGUMENTS.

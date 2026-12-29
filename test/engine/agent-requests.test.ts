@@ -204,16 +204,6 @@ describe('knecht-ask', () => {
     expect(getRun(run.id).status).toBe('success')
   })
 
-  it('is only known to the agent in a task from the dashboard', async () => {
-    const { session, turn } = setup()
-    await turn(async () => {})
-    expect(agent.messages.at(-1)).toContain('knecht-ask')
-    const object = attachTestObject(session.id, { integration: 'github', kind: 'issue', key: '5' })
-    await turn(async () => {}, { origin: 'mention', objectId: object.id, replyTo: { thread: 't1', person: { id: 'gh-1', name: 'ann' } } })
-    expect(agent.messages.at(-1)).not.toContain('knecht-ask')
-    expect(readFileSync('sandbox/opencode/AGENTS.md', 'utf8')).not.toContain('knecht-ask')
-  })
-
   it('is refused in a workflow step', async () => {
     const { project, session, queue } = setup()
     const working = makeRun(project, [], { sessionId: session.id, status: 'running' })

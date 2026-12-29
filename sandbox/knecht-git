@@ -14,14 +14,14 @@ LIB=/usr/local/lib/knecht-bridge-lib
 [ -f "$LIB" ] || { echo "knecht-git is not available: bridge lib not mounted" >&2; exit 1; }
 . "$LIB"
 
-usage() {
-  cat >&2 <<'EOF'
-usage:
-  knecht-git open-pr -t <title> [-b <body>]  push the current branch and open a pull request
-  knecht-git credential <get|store|erase>    git credential helper (wired into the clone's git config)
+help() {
+  cat <<'EOF'
+usage: knecht-git open-pr -t "<title>" [-b "<body>"]
+Pushes the current branch and opens a pull request, or pushes to the one it already has.
+Knecht opens every preview link in the body first and refuses one that does not lead to a working page.
 EOF
-  exit 2
 }
+offer_help "$@"
 
 require_bridge knecht-git
 
