@@ -134,10 +134,11 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, visitor
             continue
           }
           if (buffer && (lower === 'content-length' || lower === 'transfer-encoding')) continue
-          // The site was told https (rewriteModeRequestHeaders), so it marks its
-          // cookies Secure, and a browser drops those on a dashboard served over http.
-          if (rewriteMode && lower === 'set-cookie' && url.protocol === 'http:') {
-            res.setHeader(key, [value].flat().map(withoutSecureFlag))
+          if (lower === 'set-cookie') {
+            const cookies = withoutDdevDomain([value].flat())
+            // The site was told https (rewriteModeRequestHeaders), so it marks its
+            // cookies Secure, and a browser drops those on a dashboard served over http.
+            res.setHeader(key, rewriteMode && url.protocol === 'http:' ? cookies.map(withoutSecureFlag) : cookies)
             continue
           }
           if (rewriteMode && lower === 'location') {
@@ -369,6 +370,14 @@ export function rewriteModeRequestHeaders(
     headers[key] = value
   }
   return headers
+}
+
+// A browser rejects a cookie for the project's ddev.site domain on a preview host, and with it the login.
+// Next to one without a domain it stays as it is: it often only deletes an older cookie, and would then delete the new one.
+export function withoutDdevDomain(cookies: string[]): string[] {
+  const name = (cookie: string) => cookie.slice(0, cookie.indexOf('=')).trim()
+  const hostOnly = new Set(cookies.filter(cookie => !/;\s*domain=/i.test(cookie)).map(name))
+  return cookies.map(cookie => hostOnly.has(name(cookie)) ? cookie : cookie.replace(/;\s*domain=\.?(?:[a-z0-9-]+\.)*ddev\.site(?=\s*(?:;|$))/i, ''))
 }
 
 export function withoutSecureFlag(cookie: string): string {
