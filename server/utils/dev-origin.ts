@@ -4,7 +4,9 @@ import { previewOrigin } from '#server/utils/origin'
 import { parsePreviewHost, previewHostname, stripPreviewPrefix } from '#shared/utils/preview-host'
 
 // The label is public (on-demand certificates land in CT logs), so it only
-// names the dev origin; access still requires the login like every preview host.
+// names the dev origin; access requires the login like every preview host.
+// Only fonts are open to anyone who knows their path: browsers request them
+// without cookies, and every header that could tell them apart can be forged.
 
 const DEV_LABEL_PREFIX = 'dev-'
 const TOKEN_HEX_CHARS = 32
@@ -61,13 +63,26 @@ function isSessionHost(host: string, sessionId: number, baseHost: string): boole
 // Their imports inherit the mode, so marking the entry tags covers the whole graph.
 export function credentialDevServerTags(html: string, sessionId: number, baseHost: string): string {
   const devHost = previewHostname(sessionId, baseHost, devServerLabel(sessionId))
+  // Browsers keep the first of two duplicate attributes, so this wins over an existing crossorigin.
+  const withCredentials = (tag: string) => tag.replace(/^<\w+/, '$& crossorigin="use-credentials"')
   return html.replace(RESOURCE_TAG_RE, (tag) => {
     const isModule = attr(tag, 'type') === 'module' || attr(tag, 'rel') === 'modulepreload'
     const url = attr(tag, 'src') ?? attr(tag, 'href')
     if (!isModule || urlHost(url) !== devHost) return tag
-    // Browsers keep the first of two duplicate attributes, so this wins over an existing crossorigin.
-    return tag.replace(/^<\w+/, '$& crossorigin="use-credentials"')
-  })
+    return withCredentials(tag)
+  }).replace(INLINE_SCRIPT_RE, (tag, code: string) =>
+    attr(tag, 'type') === 'module' && !attr(tag, 'src') && code.includes(devHost) ? withCredentials(tag) : tag)
+}
+
+const FONT_PATH_RE = /^(?:[^%]|%20)+\.(?:woff2?|ttf|otf)$/i
+
+// Any other escape could name a second file to a dev server that decodes it.
+export function isFontPath(pathname: string): boolean {
+  return FONT_PATH_RE.test(pathname)
+}
+
+export function isFontType(contentType: string): boolean {
+  return /^(?:font\/|application\/(?:x-)?font)/i.test(contentType)
 }
 
 export interface LocalDevServer {
@@ -78,6 +93,7 @@ export interface LocalDevServer {
 }
 
 const RESOURCE_TAG_RE = /<(?:script|link)\b[^>]*>/gi
+const INLINE_SCRIPT_RE = /<script\b[^>]*>(?=([\s\S]*?)<\/script>)/gi
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '0.0.0.0', '[::1]']
 const URL_ORIGIN_RE = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]+/i
 

@@ -37,14 +37,16 @@ let knecht: Server
 let upstream: Server
 let port: number
 let sessionId: number
-let seen: { method: string, headers: IncomingHttpHeaders }[]
+let seen: { method: string, url: string, headers: IncomingHttpHeaders }[]
+let contentType: string | undefined
 
 const listen = (server: Server) => new Promise<number>(resolve =>
   server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)))
 
 beforeAll(async () => {
   upstream = createServer((req, res) => {
-    seen.push({ method: req.method!, headers: req.headers })
+    seen.push({ method: req.method!, url: req.url!, headers: req.headers })
+    if (contentType) res.setHeader('content-type', contentType)
     res.setHeader('set-cookie', 'CraftSessionId=a; Path=/')
     res.end('the tool')
   })
@@ -73,6 +75,7 @@ afterAll(() => {
 })
 beforeEach(() => {
   seen = []
+  contentType = undefined
   sessionId = makeSession(makeProject(), { envState: 'up', tier: 'preview', previewHosts: ['site.ddev.site'] }).id
 })
 
@@ -197,6 +200,53 @@ describe('a request without a login', () => {
     const res = await send({ host: host(label) })
     expect(res.status).toBe(401)
     expect(res.headers['set-cookie']).toBeUndefined()
+  })
+})
+
+describe('a font of the dev server, which browsers request without cookies', () => {
+  const FONT = '/src/fonts/Inter[wght].woff2'
+  const devSession = (over: object = {}) => {
+    sessionId = makeSession(makeProject(), { envState: 'up', tier: 'preview', previewHosts: ['site.ddev.site'], previewPort: 5173, ...over }).id
+  }
+  const font = (call: Call = {}) => send({ host: host(devServerLabel(sessionId)), path: FONT, ...call, headers: { origin: `http://${host()}`, ...call.headers } })
+  beforeEach(() => {
+    contentType = 'font/woff2'
+    devSession()
+  })
+
+  it('loads without a login, but only the file itself', async () => {
+    const res = await font({ path: `${FONT}?raw` })
+    expect(res).toMatchObject({ status: 200, body: 'the tool', headers: { 'access-control-allow-origin': `http://${host()}` } })
+    expect(seen.map(r => r.url)).toEqual([FONT])
+  })
+
+  it.each([
+    ['another file', () => font({ path: '/src/app.js' })],
+    ['a name that hides another file', () => font({ path: '/.env%3F.woff2' })],
+    ['a write', () => font({ method: 'POST' })],
+    ['a page of someone else', () => font({ headers: { origin: 'http://evil.example' } })],
+    ['no page at all', () => font({ headers: { origin: undefined } })],
+    ['the site itself', () => font({ host: host() })],
+    ['the dev server of another session', () => font({ host: `${devServerLabel(sessionId + 1)}--${sessionId}.preview.knecht.test` })],
+  ])('does not open %s', async (_, call) => {
+    expect([401, 404]).toContain((await call()).status)
+    expect(seen).toEqual([])
+  })
+
+  it.each([
+    ['no dev server', { previewPort: null }],
+    ['a stopped preview', { envState: 'stopped' }],
+  ])('needs a login with %s', async (_, over) => {
+    devSession(over)
+    expect((await font()).status).toBe(401)
+    expect(seen).toEqual([])
+  })
+
+  it('is not answered with something that is no font', async () => {
+    contentType = 'text/html'
+    const res = await font()
+    expect(res.status).toBe(401)
+    expect(res.body).not.toContain('the tool')
   })
 })
 

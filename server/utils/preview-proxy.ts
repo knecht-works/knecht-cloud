@@ -5,9 +5,9 @@ import { devServerIsPreview, previewTargetPort } from '#server/daemon/ddev'
 import { DEV_SERVER_TIMEOUT_MS } from '#server/daemon/dev-server'
 import { resolvePreview, forgetPreview } from '#server/daemon/sandbox'
 import { shareCookieName } from '#server/utils/cookies'
-import { credentialDevServerTags, devServerCorsOrigin, devServerLabel, looksLikeDevServerLabel, pointTagsAtDevServer, verifyDevServerLabel } from '#server/utils/dev-origin'
+import { credentialDevServerTags, devServerCorsOrigin, devServerLabel, isFontPath, isFontType, looksLikeDevServerLabel, pointTagsAtDevServer, verifyDevServerLabel } from '#server/utils/dev-origin'
 import { clientGone } from '#server/utils/http'
-import { askForLogin, mayOpenApp, type PreviewVisitor } from '#server/utils/preview-gate'
+import { askForLogin, loginRequired, mayOpenApp, type PreviewVisitor } from '#server/utils/preview-gate'
 import { getSessionRow, touchSessionPreview, updateSession } from '#server/stores/sessions'
 import { envTransition, wakeEnv } from '#server/daemon/envs'
 import { shareTokenValid } from '#server/utils/preview-share'
@@ -58,7 +58,14 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, visitor
   if (!env) return previewGone(event)
   const shared = getQuery(event)[SHARE_PARAM]
   if (typeof shared === 'string') return acceptShareLink(event, env, shared, !!visitor.member)
-  if (!mayOpenApp(env, visitor)) return askForLogin(event)
+  const url = getRequestURL(event)
+  const baseHost = stripPreviewPrefix(url.host)
+  const corsOrigin = devOrigin ? devServerCorsOrigin(getRequestHeader(event, 'origin'), sessionId, baseHost) : null
+  const loggedIn = mayOpenApp(env, visitor)
+  // Browsers load the fonts of a stylesheet from another origin without cookies, so no login can come with them.
+  const fontOnly = !loggedIn && corsOrigin !== null && env.envState === 'up' && env.previewPort !== null && !devServerIsPreview(env) && !isWakePoll(event)
+    && (event.method === 'GET' || event.method === 'HEAD') && isFontPath(url.pathname)
+  if (!loggedIn && !fontOnly) return askForLogin(event)
 
   const guest = !visitor.internal && !visitor.member
   if (isWakePoll(event)) return answerWakePoll(event, env, guest, devOrigin)
@@ -67,7 +74,6 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, visitor
     throw createError({ statusCode: 503, statusMessage: 'Environment is not running' })
   }
 
-  const url = getRequestURL(event)
   const hosts = env.previewHosts
   const appHost = devOrigin
     ? url.host
@@ -81,9 +87,8 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, visitor
   const sandboxAddr = await resolvePreview(sessionId)
   if (!sandboxAddr) return appSilent(event)
 
-  touchSessionPreview(sessionId)
+  if (loggedIn) touchSessionPreview(sessionId)
 
-  const baseHost = stripPreviewPrefix(url.host)
   const rewriteMode = (env.urlMode ?? 'rewrite') === 'rewrite'
   // Longest first so a host that has another as a suffix is never half-rewritten.
   const mappings = hosts
@@ -101,8 +106,6 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, visitor
     headers['accept-encoding'] = 'identity'
   }
 
-  const corsOrigin = devOrigin ? devServerCorsOrigin(req.headers.origin, sessionId, baseHost) : null
-
   const gone = clientGone(event)
   await new Promise<void>((resolve, reject) => {
     const send = (fresh: boolean) => httpRequest(
@@ -110,13 +113,19 @@ export async function proxyRunPreview(event: H3Event, sessionId: number, visitor
         host: sandboxAddr,
         port: previewTargetPort(env, devOrigin),
         method: req.method,
-        path: `${url.pathname}${url.search}`,
+        // A query can ask a dev server for something else than the file.
+        path: fontOnly ? url.pathname : `${url.pathname}${url.search}`,
         headers,
         agent: fresh ? false : undefined,
         signal: gone,
       },
       (up) => {
         const type = String(up.headers['content-type'] ?? '')
+        if (fontOnly && up.statusCode !== 304 && !isFontType(type)) {
+          up.destroy()
+          reject(loginRequired())
+          return
+        }
         const isHtml = /text\/html/i.test(type)
         const rewrite = rewriteMode && !up.headers['content-encoding'] && REWRITABLE.test(type)
         const buffer = rewrite || (!rewriteMode && isHtml && !up.headers['content-encoding'])
