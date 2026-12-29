@@ -51,12 +51,19 @@ describe('credentialDevServerTags', () => {
       .toBe(`<script crossorigin="use-credentials" type=module crossorigin src=https://${dev}/src/app.js></script>`)
   })
 
+  it('marks an inline module that imports from the dev origin, like the one React needs', () => {
+    const code = `import RefreshRuntime from 'https://${dev}/@react-refresh'`
+    expect(rewrite(`<script type="module">${code}</script>`)).toBe(`<script crossorigin="use-credentials" type="module">${code}</script>`)
+  })
+
   it('leaves tags alone that do not load modules from the dev origin', () => {
     const untouched = [
       `<script type="module" src="https://cdn.example/lib.js"></script>`,
       `<script type="module" src="/assets/app.js"></script>`,
       `<script type="module" data-src="https://${dev}/x.js">console.log(1)</script>`,
       `<script src="https://${dev}/legacy.js"></script>`,
+      `<script type="module">import 'https://cdn.example/lib.js'</script><p>${dev}</p>`,
+      `<script>window.dev = 'https://${dev}'</script>`,
       `<link rel="stylesheet" href="https://${dev}/src/app.css">`,
       `<link rel="modulepreload" href="https://${devServerLabel(8)}--8.preview.knecht.test/src/app.js">`,
     ]
