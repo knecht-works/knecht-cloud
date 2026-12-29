@@ -14,6 +14,7 @@ const props = defineProps<{
 
 const focused = ref(false)
 const masked = computed(() => !!props.preview && !focused.value && !model.value)
+// A text field that hides what is typed: a browser offers to save a password field, and this is none.
 const revealed = ref(false)
 watch(model, (value) => {
   if (!value) revealed.value = false
@@ -24,13 +25,13 @@ watch(model, (value) => {
   <div class="flex items-center gap-2">
     <UInput
       :model-value="masked ? preview! : model"
-      :type="masked || revealed ? 'text' : 'password'"
+      type="text"
       :readonly="masked"
       :placeholder="preview ? 'Enter a new value to replace it' : placeholder"
       :disabled="disabled"
       :trailing-icon="preview ? 'i-lucide-lock' : undefined"
-      :ui="{ trailingIcon: 'size-3.5 text-dimmed', trailing: model ? 'pe-1' : undefined }"
-      autocomplete="new-password"
+      :ui="{ base: masked || revealed ? undefined : '[-webkit-text-security:disc]', trailingIcon: 'size-3.5 text-dimmed', trailing: model ? 'pe-1' : undefined }"
+      autocomplete="off"
       spellcheck="false"
       :color="invalid ? 'error' : undefined"
       :highlight="invalid"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useProject } from '~/composables/useProjects'
+import { useStartSession } from '~/composables/useStartSession'
 import { frameworkMeta } from '~/utils/dashboard'
 import KPageHeader from '~/components/KPageHeader.vue'
 import KSectionTitle from '~/components/KSectionTitle.vue'
@@ -11,7 +12,7 @@ const props = defineProps<{ projectId: number }>()
 
 const emit = defineEmits<{ sessionStarted: [sessionId: number] }>()
 
-const startOpen = ref(false)
+const startOpen = useStartSession(props.projectId)
 
 const { data: project } = await useProject(props.projectId)
 
