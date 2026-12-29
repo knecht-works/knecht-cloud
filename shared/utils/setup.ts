@@ -3,6 +3,9 @@ import type { EnvOverrides } from './env-spec'
 import type { PreviewAction } from './followup'
 import type { EnvTransition } from './session'
 
+// The name of the run a setup starts with, which tells its session from the others.
+export const SETUP_RUN_NAME = 'Project setup'
+
 // Kept with the project until its setup is saved or skipped.
 export interface ProjectSetupState {
   // Null until the user started the preview.
@@ -34,8 +37,8 @@ export interface ProjectSetup {
   error: string | null
   turns: SetupTurn[]
   requests: AgentRequest[]
-  // opened: the agent has looked at the page in its browser. The containers answer before anything is installed in them.
-  preview: { hosts: string[], online: boolean, opened: boolean, busy: EnvTransition | null }
+  // online: there is a page to see, not only running containers.
+  preview: { hosts: string[], online: boolean, busy: EnvTransition | null }
   // What the agent has written to knecht.yaml, and empty until it has. Saved nowhere yet.
   settings: Partial<EnvOverrides>
   pullRequest: { url: string, title: string | null } | null

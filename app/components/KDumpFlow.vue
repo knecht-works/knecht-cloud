@@ -19,9 +19,9 @@ const props = defineProps<{
   active: boolean
   /** Set by a caller that uploads the picked file itself, once it has saved what the project needs for it. */
   pending?: File | null
-  /** Shows the tables of a dump that was there before. Those of one picked here always show. */
+  /** Shows the tables of a dump that was there before. */
   expanded?: boolean
-  /** The caller shows the import elsewhere: here only the upload has a progress. */
+  /** The caller shows the import elsewhere: here only the upload has a progress, and the tables of a picked dump stay closed. */
   background?: boolean
 }>()
 const emit = defineEmits<{ pick: [file: File], clear: [] }>()
@@ -38,7 +38,7 @@ function pick() {
   const file = input.value?.files?.[0]
   if (input.value) input.value.value = ''
   if (!file) return
-  showTables.value = true
+  showTables.value ||= !props.background
   if (props.pending === undefined) start({ key: uploadKey.value, url: uploadUrl(file), file, to: settingsPath.value, quiet: true })
   else emit('pick', file)
 }
@@ -52,6 +52,13 @@ const visibleProgress = computed(() => {
   if (importing.value || !shownProgress.value) return null
   if (!props.background) return shownProgress.value
   return dump.value && !upload.value && !props.pending ? null : { ...shownProgress.value, step: undefined }
+})
+// In the background the upload shows in the row its dump ends up in, so the form keeps its height.
+const sending = computed(() => {
+  const file = upload.value ? { name: upload.value.name, size: upload.value.total } : props.pending
+  if (!props.background || !visibleProgress.value || !file) return null
+  const { label, percent } = visibleProgress.value
+  return { name: file.name, detail: `${percent}% of ${formatBytes(file.size)}`, progress: { label, percent } }
 })
 function stop() {
   if (props.pending) emit('clear')
@@ -111,8 +118,23 @@ defineExpose({
       accept=".sql,.gz,.zip"
       @change="pick"
     >
+    <KValueField
+      v-if="sending"
+      icon="i-lucide-database"
+      :value="sending.name"
+      :detail="sending.detail"
+      :progress="sending.progress"
+      class="flex-none"
+    >
+      <KIconButton
+        size="xs"
+        icon="i-lucide-x"
+        label="Cancel upload"
+        @click="stop"
+      />
+    </KValueField>
     <KDumpProgress
-      v-if="visibleProgress"
+      v-else-if="visibleProgress"
       :progress="visibleProgress"
       :uploading="!!upload || !!pending"
       @cancel="stop"

@@ -236,6 +236,7 @@ export default defineEventHandler(async (event) => {
       }
       case 'setup-done': {
         requireSetup(project, sessionId)
+        if (openRequests(sessionId).length) throw new BridgeError(ANSWER_FIRST)
         const result = await setupResult(project, session)
         if ('refusal' in result) throw new BridgeError(result.refusal)
         updateProjectConfig(project.id, { setup: { sessionId, settings: result.settings } })

@@ -2,24 +2,26 @@
 import { liveTopics } from '#shared/utils/live-topics'
 import { previewHostname } from '#shared/utils/preview-host'
 import { formatDatabase, projectEnv } from '#shared/utils/env-spec'
-import { $fetch, useNuxtApp, useRoute, useRequestURL, navigateTo, useToast } from '#imports'
+import { useCookie, useNuxtApp, useRoute, useRequestURL, navigateTo } from '#imports'
 import { useProject } from '~/composables/useProjects'
 import { useRunStats, useRunStatsBy } from '~/composables/useRuns'
 import { useSessions } from '~/composables/useSessions'
 import { useProjectSecurity, useSecurityFix } from '~/composables/useProjectSecurity'
 import { computed, ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { errMsg, sessionObjectMeta, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
+import { sessionObjectMeta, frameworkMeta, timeAgo, triggerMeta } from '~/utils/dashboard'
+import { nextSteps } from '~/utils/next-steps'
 import { previewOnline, sessionBranch, sessionOrigin, sessionPrs, sessionRun, sessionStatusLine, sessionStatusMeta, sessionTicket, sessionTitle, type SessionView } from '~/utils/session'
 import { integrationUi } from '~/utils/integrations'
 import { useWorkflows, useTriggers } from '~/composables/useWorkflows'
 import { useStartRun } from '~/composables/useStartRun'
+import { useStartSession } from '~/composables/useStartSession'
 import { invalidate } from '~/composables/useLiveTopics'
-import KAlertBanner from '~/components/KAlertBanner.vue'
 import KEmptyState from '~/components/KEmptyState.vue'
 import KPanel from '~/components/KPanel.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
-import KProjectSetupModal from '~/components/KProjectSetupModal.vue'
+import KProjectNextSteps from '~/components/KProjectNextSteps.vue'
+import KProjectSetup from '~/components/KProjectSetup.vue'
 import KSecurityTeaser from '~/components/KSecurityTeaser.vue'
 import KRunSparkline from '~/components/KRunSparkline.vue'
 import KRunStatsText from '~/components/KRunStatsText.vue'
@@ -47,25 +49,8 @@ const [{ data: project }, { data: sessions }, { data: security }, { data: workfl
   useRunStats(),
 ])
 
-const setupOpen = ref(false)
 // Fades in once it is styled. A page from the server may have loaded it before anything listens.
 const previewLoaded = ref(import.meta.server || !!useNuxtApp().isHydrating)
-const toast = useToast()
-
-const skipping = ref(false)
-async function skipSetup() {
-  skipping.value = true
-  try {
-    await $fetch(`/api/projects/${id}/setup`, { method: 'DELETE' })
-    await invalidate(liveTopics.projects, liveTopics.project(id))
-  }
-  catch (e) {
-    toast.add({ title: errMsg(e, 'Failed to skip the setup. Try again.'), color: 'error' })
-  }
-  finally {
-    skipping.value = false
-  }
-}
 
 const sessionTo = (s: { id: number }) => ({ path: sessionsPath, query: { session: String(s.id) } })
 
@@ -149,11 +134,24 @@ const workflowRows = computed(() => (workflowList.value ?? []).filter(w => !w.is
   return trigger ? [{ id: w.id, name: w.name, trigger, more: own.length - 1, direct, paused }] : []
 }).sort((a, b) => Number(b.direct) - Number(a.direct) || Number(a.paused) - Number(b.paused) || a.name.localeCompare(b.name)))
 
+const steps = computed(() => nextSteps(sessions.value, {
+  tracker: Object.keys(project.value?.links ?? {}).length > 0,
+  securityWorkflow: !!security.value?.automation,
+}))
+// Kept in the browser: whoever closed them does not need them on the next visit.
+const dismissed = useCookie<number[]>('knecht-next-steps-dismissed', { default: () => [], maxAge: 60 * 60 * 24 * 365 })
+const showSteps = computed(() => steps.value.some(step => !step.done) && !dismissed.value.includes(id))
+const startSession = useStartSession(id)
+
 const { starting, start: startRun } = useStartRun(id, async (sessionId) => {
   await invalidate(liveTopics.runs)
   await navigateTo(sessionTo({ id: sessionId }))
 })
 const securityFix = useSecurityFix(id)
+function addSecurityWorkflow() {
+  const shared = security.value?.sharedWorkflow
+  return shared ? securityFix.joinWorkflow(shared.workflowId) : securityFix.createWorkflow()
+}
 // The trigger's branch is the base of its runs, as when the trigger fires on its own.
 function startWorkflow(row: { id: number, trigger: { source: string, branch: string | null } }) {
   if (row.trigger.source === 'security') return securityFix.runWorkflow(row.id)
@@ -163,39 +161,28 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
 </script>
 
 <template>
+  <KProjectSetup
+    v-if="project?.setup"
+    :project="project"
+  />
   <div
-    v-if="project"
+    v-else-if="project"
     class="grid grid-cols-1 items-start gap-4.5 lg:grid-cols-[minmax(0,1fr)_clamp(340px,26vw,560px)]"
   >
     <!-- Sidebar sizing matches workflows/[id].vue, keep them in sync. -->
     <div class="flex min-w-0 flex-col gap-4.5">
-      <KAlertBanner
-        v-if="project.setup"
-        tone="warning"
-        icon="i-lucide-triangle-alert"
-        title="The setup is not finished"
-      >
-        New sessions may fail to boot.
-        <template #actions>
-          <UButton
-            label="Skip"
-            color="neutral"
-            variant="subtle"
-            size="sm"
-            :loading="skipping"
-            @click="skipSetup"
-          />
-          <UButton
-            label="Continue setup"
-            color="neutral"
-            size="sm"
-            @click="() => { setupOpen = true }"
-          />
-        </template>
-      </KAlertBanner>
       <KSecurityTeaser
         :project-id="id"
         :security="security"
+      />
+      <KProjectNextSteps
+        v-if="showSteps"
+        :project-id="id"
+        :steps="steps"
+        :adding-workflow="securityFix.busy.value"
+        @dismiss="dismissed = [...dismissed, id]"
+        @start-session="startSession = true"
+        @add-workflow="addSecurityWorkflow"
       />
       <KPanel
         v-if="!latest || !latestRun"
@@ -206,7 +193,7 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
         <KEmptyState
           icon="i-lucide-messages-square"
         >
-          No runs yet. Start a workflow to boot this project.
+          No sessions yet. Start one and give Knecht its first task.
         </KEmptyState>
       </KPanel>
       <div
@@ -491,9 +478,5 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
         </div>
       </KPanel>
     </div>
-    <KProjectSetupModal
-      v-model:open="setupOpen"
-      :project-id="id"
-    />
   </div>
 </template>

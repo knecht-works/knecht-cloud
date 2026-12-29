@@ -3,7 +3,7 @@ import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
-import { type AiProviderId, type LangdockRegion, langdockAnthropicBaseUrl, langdockBaseUrl, stripLegacyModelPrefix } from '#shared/utils/ai'
+import { AGENT_SETTINGS, type AiProviderId, type LangdockRegion, langdockAnthropicBaseUrl, langdockBaseUrl, stripLegacyModelPrefix } from '#shared/utils/ai'
 import { registryRoute } from '#server/utils/ai-catalog'
 import { decrypt } from '#server/utils/crypto'
 import { langdockProviderKey } from '#server/utils/opencode-config'
@@ -14,11 +14,11 @@ export type ModelRole = 'default' | 'fast'
 export async function languageModel(role: ModelRole, projectId?: number | null): Promise<LanguageModel> {
   const connection = aiConnection(projectId)
   if (!connection.aiKeyEnc) {
-    throw new Error('AI provider API key not configured, add it under Settings → Agent')
+    throw new Error(`AI provider API key not configured, add it under ${AGENT_SETTINGS}`)
   }
   const configured = role === 'fast' ? connection.aiSubtaskModel ?? connection.aiModel : connection.aiModel
   if (!configured) {
-    throw new Error('No default model configured (a provider switch clears it), pick one under Settings → Agent')
+    throw new Error(`No default model configured (a provider switch clears it), pick one under ${AGENT_SETTINGS}`)
   }
   const provider = connection.aiProvider as AiProviderId
   const model = stripLegacyModelPrefix(configured)

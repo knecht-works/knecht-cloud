@@ -7,6 +7,7 @@ import { emptyingFailed } from '#shared/utils/dump-tables'
 
 interface ProjectBase extends DumpProject {
   fullName: string
+  setup?: object | null
 }
 
 const building = new Map<number, { empties: boolean, builtAt: string | null }>()
@@ -60,8 +61,9 @@ export function useDbImportToasts(): void {
           actions: [{ label: 'Retry', onClick: () => void $fetch(`/api/projects/${project.id}/db-base`, { method: 'POST' }).catch(() => {}) }],
         })
       }
-      // A build that ends without a new base was cancelled.
-      else if (project.dbBase && project.dbBase.builtAt !== built.builtAt) {
+      // A build that ends without a new base was cancelled. In a setup the import is one of its
+      // steps, and the setup says when it is done.
+      else if (!project.setup && project.dbBase && project.dbBase.builtAt !== built.builtAt) {
         toast.add({ title: built.empties ? 'Tables emptied' : 'Database imported', description: project.fullName, color: 'success', onClick: () => navigateTo(to) })
       }
     }

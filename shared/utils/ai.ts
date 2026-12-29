@@ -58,3 +58,6 @@ export interface AiModel {
   name: string
   provider: string
 }
+
+// Errors name the page like this, and the dashboard turns it into a link.
+export const AGENT_SETTINGS = 'Settings → Agent'

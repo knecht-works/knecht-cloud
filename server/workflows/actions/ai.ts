@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { AgentTurnBlocked, logSink, notice, openAgent, teeSink, type AgentPromptOptions, type AgentSession, type TranscriptSink } from '#server/daemon/agent'
 import { acquireOpencodeServer, hasWarmOpencodeServer, registerSteerTarget } from '#server/daemon/opencode-server'
 import { type AiOutputField, type AiOutputType, parseAiOutputSpec } from '#shared/utils/workflow'
-import { AI_PROVIDERS, type AiProviderId, MODEL_NAME_RE, aiProviderSpec, stripLegacyModelPrefix } from '#shared/utils/ai'
+import { AGENT_SETTINGS, AI_PROVIDERS, type AiProviderId, MODEL_NAME_RE, aiProviderSpec, stripLegacyModelPrefix } from '#shared/utils/ai'
 import { type AiConnection, resolveAiConnection } from '#server/utils/ai-connection'
 import { decrypt } from '#server/utils/crypto'
 import { tryParseJson } from '#server/utils/json'
@@ -199,10 +199,10 @@ async function resolveAgentEnv(
 ): Promise<{ model: string, bareModel: string, env: Record<string, string>, connection: AiConnection }> {
   const { connection, model: configured } = await resolveAiConnection(rt.project.id, stepModel)
   if (!connection.aiKeyEnc) {
-    throw new Error('AI provider API key not configured, add it under Settings → Agent')
+    throw new Error(`AI provider API key not configured, add it under ${AGENT_SETTINGS}`)
   }
   if (!configured) {
-    throw new Error('No default model configured (a provider switch clears it), pick one under Settings → Agent')
+    throw new Error(`No default model configured (a provider switch clears it), pick one under ${AGENT_SETTINGS}`)
   }
   const bare = stripLegacyModelPrefix(configured)
   if (!MODEL_NAME_RE.test(bare)) {

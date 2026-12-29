@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { UIcon } from '#components'
+import { UIcon, UProgress } from '#components'
 
 defineProps<{
   icon: string
   value: string
   detail?: string
+  /** A line along the lower edge, for a value that is still on its way. */
+  progress?: { label: string, percent: number }
 }>()
 </script>
 
@@ -12,7 +14,7 @@ defineProps<{
   <!-- Looks like a select with a value, but there is nothing to pick from. -->
   <div
     class="rounded-md bg-elevated ring ring-inset ring-accented"
-    :class="$slots.body && 'flex min-h-0 flex-col'"
+    :class="[$slots.body && 'flex min-h-0 flex-col', progress && 'relative overflow-hidden']"
   >
     <div
       class="flex h-9 flex-none items-center gap-2.5 ps-2.5"
@@ -43,5 +45,12 @@ defineProps<{
     >
       <slot name="body" />
     </div>
+    <UProgress
+      v-if="progress"
+      :model-value="progress.percent || null"
+      :aria-label="progress.label"
+      size="xs"
+      class="absolute inset-x-0 bottom-0"
+    />
   </div>
 </template>

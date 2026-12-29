@@ -1,19 +1,35 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { fromRepoConfig, type ResolvedEnv } from '#shared/utils/env-spec'
+import { fromRepoConfig, type DetectedEnv, type ResolvedEnv, type StackOverrides } from '#shared/utils/env-spec'
 import { devServerError } from '~/utils/dev-server'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KDevServerFields from '~/components/KDevServerFields.vue'
 import type { SetupForm } from '~/components/KSetupForm.vue'
 import KSetupStep, { type SetupStepState } from '~/components/KSetupStep.vue'
+import KStackFields from '~/components/KStackFields.vue'
 
 const props = defineProps<{
+  // What Knecht read from the repo; null until then.
+  detected: DetectedEnv | null
   resolved: ResolvedEnv
   disabled?: boolean
   suggestedBootCommands: string
   suggestedDevServer: { command: string, port: number } | null
 }>()
 const form = defineModel<SetupForm>('form', { required: true })
+
+const stack = computed({
+  get: (): StackOverrides => {
+    const { phpVersion, nodeVersion, packageManager, database } = form.value
+    return { phpVersion, nodeVersion, packageManager, database }
+  },
+  set: (versions) => {
+    form.value = { ...form.value, ...versions }
+  },
+})
+const stackLocked = computed(() =>
+  [props.resolved.phpVersion, props.resolved.nodeVersion, props.resolved.packageManager, props.resolved.database].some(fromRepoConfig))
+const stackState = computed((): SetupStepState => Object.values(stack.value).some(Boolean) || stackLocked.value ? 'done' : 'suggested')
 
 const commandsSuggested = computed(() => !!props.suggestedBootCommands && form.value.bootCommands === props.suggestedBootCommands && !fromRepoConfig(props.resolved.bootCommands))
 const serverSuggested = computed(() => {
@@ -28,6 +44,19 @@ const serverError = computed(() => fromRepoConfig(props.resolved.devServer) ? un
 </script>
 
 <template>
+  <KSetupStep
+    v-if="detected?.source === 'generated'"
+    label="Environment"
+    hint="Detected from the repository."
+    :state="stackState"
+    :from-repo="stackLocked"
+  >
+    <KStackFields
+      v-model="stack"
+      :detected="detected"
+      :resolved="resolved"
+    />
+  </KSetupStep>
   <KSetupStep
     label="Boot commands"
     hint="Knecht reads them from the repository. Change them if you know better."

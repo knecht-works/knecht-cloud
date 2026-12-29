@@ -136,8 +136,12 @@ async function inSetup(values: Partial<Project> = {}, repo: Record<string, strin
     if (failed) throw failed
     db.update(schema.sessions).set({ agentSessionId: 'conversation' }).where(eq(schema.sessions.id, sessionId)).run()
   }
+  const opensPage = () => {
+    const { id } = db.select().from(schema.followups).where(eq(schema.followups.sessionId, sessionId)).orderBy(asc(schema.followups.id)).all().at(-1)!
+    db.insert(schema.agentItems).values({ sessionId, followupId: id, seq: 99, type: 'tool', text: 'execute', status: 'completed', input: { code: 'await tools["knecht-browser"].browser_navigate({ url })' } }).run()
+  }
   const check = (options: object = {}) => bridge({ op: 'setup-check', emptyDatabase: true, ...options })
-  return { project, sessionId, dir, write, bridge, queued, turn, check, persist, inContainer }
+  return { project, sessionId, dir, write, bridge, queued, turn, opensPage, check, persist, inContainer }
 }
 
 // Until a check of what the agent wrote passed.
@@ -171,13 +175,24 @@ describe('the first turn', () => {
     expect(await view(project)).toMatchObject({ status: 'stopped', turns: [{ boot: { status: 'success' }, status: 'success' }] })
   })
 
-  it('says when the agent has opened the page, since the containers answer long before', async () => {
-    const { project, sessionId, turn } = await inSetup()
-    await turn()
-    expect((await view(project)).preview).toMatchObject({ online: true, opened: false })
-    const { id } = db.select().from(schema.followups).where(eq(schema.followups.sessionId, sessionId)).get()!
-    db.insert(schema.agentItems).values({ sessionId, followupId: id, seq: 99, type: 'tool', text: 'execute', status: 'completed', input: { code: 'await tools["knecht-browser"].browser_navigate({ url })' } }).run()
-    expect((await view(project)).preview.opened).toBe(true)
+  it('shows the page once the agent has opened it, since the containers run long before', async () => {
+    const { project, turn, opensPage } = await inSetup()
+    await turn(async () => {
+      expect((await view(project)).preview.online).toBe(false)
+      opensPage()
+      expect((await view(project)).preview.online).toBe(true)
+    })
+  })
+
+  it('hides the page again after another start, until the agent has opened it there', async () => {
+    const { project, turn, opensPage } = await inSetup()
+    await turn(async () => opensPage())
+    await onId(startRoute, project.id)
+    await turn(async () => {
+      expect((await view(project)).preview.online).toBe(false)
+      opensPage()
+      expect((await view(project)).preview.online).toBe(true)
+    })
   })
 
   it('shows what the agent runs, and drops its request to answer once that is done', async () => {
@@ -211,7 +226,9 @@ describe('the check', () => {
       expect(existsSync(join(s.dir, '.knecht/state'))).toBe(true)
       expect(readFileSync(join(s.dir, 'index.php'), 'utf8')).toBe('new\n')
     })
-    await s.turn()
+    await s.turn(async () => {
+      expect((await view(s.project)).preview.online).toBe(true)
+    })
     expect(sandbox.commands(s.sessionId)).toContain(RAN_INSTALL)
     expect(agent.message).toContain('"title": "Shop"')
   })
@@ -224,6 +241,7 @@ describe('the check', () => {
     fail()
     await s.turn(async () => {
       expect(sandbox.isRunning(s.sessionId)).toBe(true)
+      expect((await view(s.project)).preview.online).toBe(false)
       expect((await s.bridge({ op: 'setup-done' })).status).toBe(400)
       // It fixes the cause and tries again from there.
       expect((await s.check()).status).toBe(200)
@@ -430,6 +448,17 @@ describe('the result', () => {
       expect(res.status).toBe(400)
       expect(res.text).toContain('knecht-setup check')
     })
+  })
+
+  it('waits for the answer to what the agent asked after the check', async () => {
+    const s = await checked({ 'knecht.yaml': `${CONFIG}stack:\n  database: mysql:8.0\n` })
+    await s.turn(async () => {
+      expect((await s.bridge({ op: 'ask', kind: 'database', text: 'New site' })).status).toBe(200)
+      const res = await s.bridge({ op: 'setup-done' })
+      expect(res.status).toBe(400)
+      expect(res.text).toContain('the user still has to answer')
+    })
+    expect(await view(s.project)).toMatchObject({ status: 'waiting' })
   })
 
   it('turns off what the user had and the agent left out', async () => {
