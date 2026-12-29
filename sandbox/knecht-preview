@@ -9,16 +9,16 @@ LIB=/usr/local/lib/knecht-bridge-lib
 [ -f "$LIB" ] || { echo "knecht-preview is not available: bridge lib not mounted" >&2; exit 1; }
 . "$LIB"
 
-usage() {
-  cat >&2 <<'EOF2'
-usage:
-  knecht-preview start ["<what to do once it is up>"]     boot this session's preview, or start it again when it is stopped
-  knecht-preview restart ["<what to do once it is up>"]   restart its containers with the current .ddev config, the database stays
-  knecht-preview rebuild ["<what to do once it is up>"]   boot it from scratch: a fresh database from the project's dump, the boot commands again
-Knecht runs it after your turn and continues this session in a new turn.
-EOF2
-  exit 2
+help() {
+  cat <<'EOF'
+usage: knecht-preview start|restart|rebuild ["<what to do once it is up>"]
+  start    boot this session's preview, or start it again when it is stopped
+  restart  restart its containers with the current .ddev config, knecht.yaml and env variables, the database stays
+  rebuild  boot it from scratch: a fresh database from the project's dump, the boot commands again
+Knecht runs it after your turn, because it replaces this sandbox, and continues this session in a new turn.
+EOF
 }
+offer_help "$@"
 
 action="${1:-}"
 case "$action" in
