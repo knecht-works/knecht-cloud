@@ -31,3 +31,6 @@ public/__audit
 
 # ui-review skill output
 .ui-review
+
+# feature-video skill output
+.feature-video
