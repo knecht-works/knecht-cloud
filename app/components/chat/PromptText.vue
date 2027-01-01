@@ -6,13 +6,14 @@ import ChatToken from '~/components/chat/Token.vue'
 
 const props = defineProps<{
   text: string
-  noCommands?: boolean
+  // Text from further inside a prompt: a command only counts at the prompt's very start.
+  inner?: boolean
 }>()
 
 const names = inject(PROMPT_TOKEN_NAMES, null)
 const segments = computed(() => {
   const { commands = [], skills = [], agents = [] } = names?.value ?? {}
-  return splitPromptTokens(props.text, { commands: props.noCommands ? [] : commands, skills, agents })
+  return splitPromptTokens(props.text, { commands: props.inner ? [] : commands, skills, agents })
 })
 </script>
 

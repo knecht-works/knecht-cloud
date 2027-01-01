@@ -6,7 +6,7 @@ vi.mock('~/components/chat/Image.vue', () => ({ default: { render: () => null } 
 vi.mock('~/components/chat/Code', () => ({ default: { render: () => null } }))
 
 vi.mock('~/components/chat/PromptText.vue', () => ({
-  default: { props: ['text', 'noCommands'], setup: (props: { text: string }) => () => h('mark', props.text) },
+  default: { props: ['text', 'inner'], setup: (props: { text: string, inner: boolean }) => () => h(props.inner ? 'mark' : 'mark-start', props.text) },
 }))
 
 const ChatComark = (await import('~/components/chat/Comark')).default
@@ -34,11 +34,16 @@ describe('ChatComark', () => {
 })
 
 describe('ChatPromptMarkdown', () => {
-  it('looks for agents and skills in the text of a workflow prompt, but not in its code', async () => {
-    const out = await render('**Ask** @docs\n\nUse /changelog\n\n- then *@explore*\n- not `@docs`', ChatPromptMarkdown)
-    expect(out).toContain('<strong>Ask</strong><mark> @docs</mark>')
-    expect(out).toContain('<mark>Use /changelog</mark>')
+  it('hands the text of a workflow prompt over for its names, but not the code', async () => {
+    const out = await render('**Ask** @docs\n\n- then *@explore*\n- not `@docs`', ChatPromptMarkdown)
+    expect(out).toContain('<strong><mark>Ask</mark></strong><mark> @docs</mark>')
     expect(out).toContain('<em><mark>@explore</mark></em>')
     expect(out).toContain('<code>@docs</code>')
+  })
+
+  it('lets a command only stand at the very start of the prompt', async () => {
+    expect(await render('/review the *footer*\n\n/review', ChatPromptMarkdown))
+      .toContain('<p><mark-start>/review the </mark-start><em><mark>footer</mark></em></p><p><mark>/review</mark></p>')
+    expect(await render('# /review', ChatPromptMarkdown)).not.toContain('mark-start')
   })
 })
