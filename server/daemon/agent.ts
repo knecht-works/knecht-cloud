@@ -440,8 +440,8 @@ class RunningTurn {
 }
 
 async function isSessionActive(server: OpencodeServerHandle, sessionId: string): Promise<boolean> {
-  const res = await server.request<Record<string, unknown>>('GET', '/api/session/active')
-  const activeMap = isRecord(res?.data) ? res.data : res
+  const res = await server.request('GET', '/api/session/active')
+  const activeMap = isRecord(res) && isRecord(res.data) ? res.data : res
   return isRecord(activeMap) && sessionId in activeMap
 }
 

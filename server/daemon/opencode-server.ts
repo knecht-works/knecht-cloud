@@ -1,17 +1,20 @@
 import { randomBytes } from 'node:crypto'
+import { z } from 'zod'
 import type { SandboxProcess } from '#server/daemon/sandbox-process'
 import { ModelListResponseSchema } from '#server/daemon/opencode-protocol'
+import { tryParseJson } from '#server/utils/json'
 
 const STDERR_TAIL = 4 * 1024
 // Long enough to read an answer and type the next message. A run closes its server itself when it ends.
 const IDLE_TTL_MS = process.env.VITEST ? 2_000 : 5 * 60_000
 const RECONNECT_DELAYS_MS = [200, 500, 1_000]
 
-export interface ServerEvent {
-  type: string
-  created?: number
-  data?: Record<string, unknown>
-}
+// Only the type is checked here: every event counts as a sign of life, whatever else it carries.
+const ServerEventSchema = z.looseObject({ type: z.string() })
+export type ServerEvent = z.infer<typeof ServerEventSchema>
+
+const ServerUrlSchema = z.looseObject({ url: z.string().min(1) })
+const ErrorBodySchema = z.looseObject({ message: z.unknown().optional() })
 
 export interface ServerEventListener {
   onEvent: (event: ServerEvent) => void
@@ -33,7 +36,7 @@ export interface OpencodeServerHandle {
   readonly reused: boolean
   exitError: () => Error
   untilExit: <T>(p: Promise<T>) => Promise<T>
-  request: <T = unknown>(method: string, path: string, body?: unknown) => Promise<T>
+  request: (method: string, path: string, body?: unknown) => Promise<unknown>
   ensureEvents: () => Promise<void>
   setEventListener: (listener: ServerEventListener | null) => void
   kill: () => void
@@ -282,7 +285,7 @@ class ManagedServer {
     }
   }
 
-  request = async <T = unknown>(method: string, path: string, body?: unknown): Promise<T> => {
+  request = async (method: string, path: string, body?: unknown): Promise<unknown> => {
     const res = await fetch(`${this.baseUrl}${path}`, {
       method,
       headers: {
@@ -291,20 +294,15 @@ class ManagedServer {
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
-    if (res.status === 204) return undefined as T
+    if (res.status === 204) return undefined
     const text = await res.text()
     if (!res.ok) {
-      let message = `HTTP ${res.status}`
-      try {
-        const parsed = JSON.parse(text) as { message?: unknown }
-        if (typeof parsed.message === 'string' && parsed.message) message = parsed.message
-      }
-      catch {
-        if (text.trim()) message = text.trim()
-      }
-      throw new Error(message)
+      const error = tryParseJson(text, ErrorBodySchema)
+      if (!error) throw new Error(text.trim() || `HTTP ${res.status}`)
+      throw new Error(typeof error.message === 'string' && error.message ? error.message : `HTTP ${res.status}`)
     }
-    return text ? JSON.parse(text) as T : undefined as T
+    const answer: unknown = text ? JSON.parse(text) : undefined
+    return answer
   }
 
   setEventListener = (listener: ServerEventListener | null): void => {
@@ -368,14 +366,8 @@ class ManagedServer {
               }
               continue
             }
-            let event: ServerEvent
-            try {
-              event = JSON.parse(dataLines.join('\n')) as ServerEvent
-            }
-            catch {
-              continue
-            }
-            if (!event || typeof event.type !== 'string') continue
+            const event = tryParseJson(dataLines.join('\n'), ServerEventSchema)
+            if (!event) continue
             if (event.type === 'server.connected') {
               if (!connected) {
                 connected = true
@@ -509,20 +501,14 @@ function readServerUrl(stdout: NodeJS.ReadableStream, host: string): Promise<str
       while ((nl = buffer.indexOf('\n')) !== -1) {
         const line = buffer.slice(0, nl).trim()
         buffer = buffer.slice(nl + 1)
-        if (!line) continue
-        try {
-          const parsed = JSON.parse(line) as { url?: unknown }
-          if (typeof parsed.url === 'string' && parsed.url) {
-            const url = new URL(parsed.url)
-            url.hostname = host
-            cleanup()
-            resolve(url.origin)
-            return
-          }
-        }
-        catch {
-          // Ignore non-JSON startup output before the handshake line.
-        }
+        // Other startup output comes before the handshake line.
+        const announced = tryParseJson(line, ServerUrlSchema)
+        if (!announced || !URL.canParse(announced.url)) continue
+        const url = new URL(announced.url)
+        url.hostname = host
+        cleanup()
+        resolve(url.origin)
+        return
       }
     }
     const onEnd = () => {
