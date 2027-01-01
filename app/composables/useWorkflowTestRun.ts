@@ -1,4 +1,4 @@
-import type { RunStatus } from '~/utils/dashboard'
+import type { RunStatus, RunStepStatus } from '#shared/utils/status'
 import { liveTopics } from '#shared/utils/live-topics'
 import { useToastError } from '~/composables/useToastError'
 import { ref, watch, reactive } from 'vue'
@@ -24,7 +24,7 @@ export interface TestRunStepRow {
   type: string
   origin: 'workflow' | 'followup'
   params: Record<string, unknown> | null
-  status: 'running' | 'success' | 'failed' | 'cancelled'
+  status: RunStepStatus
   error: string | null
   attempt: number
   parentStepId: string | null

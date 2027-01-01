@@ -1,5 +1,7 @@
+import type { RunStatus } from './status'
+
 export interface StatsRun {
-  status: string
+  status: RunStatus
   trigger: string | null
   startedAt: string | number | Date | null
   finishedAt: string | number | Date | null

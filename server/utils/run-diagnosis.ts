@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { RunStepStatus } from '#shared/utils/status'
 
 const MAX_PARAMS_CHARS = 2_000
 
@@ -18,7 +19,7 @@ export interface DiagnosisStep {
   id: number
   stepId: string
   type: string
-  status: string
+  status: RunStepStatus
   error: string | null
   params: Record<string, unknown> | null
   iteration: number | null

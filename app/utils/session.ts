@@ -2,7 +2,8 @@ import type { AgentRequest } from '#shared/utils/agent-requests'
 import { isActiveStatus, type RunDiagnosis } from '#shared/utils/run'
 import type { EnvState, EnvTransition, PreviewState, PrimaryAction, SessionAction } from '#shared/utils/session'
 import type { IntegrationId, ObjectKind } from '#shared/utils/integrations'
-import { NEEDS_ANSWER_META, RUN_STATUS_META, sessionObjectMeta, type RunStatus, type RunStatusMeta } from '~/utils/dashboard'
+import type { RunStatus } from '#shared/utils/status'
+import { NEEDS_ANSWER_META, RUN_STATUS_META, sessionObjectMeta, type RunStatusMeta } from '~/utils/dashboard'
 
 type TimeValue = string | number | Date | null
 

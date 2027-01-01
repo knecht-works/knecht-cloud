@@ -1,18 +1,17 @@
 import { COMPACT_COMMAND } from '#shared/utils/followup'
 import { isActiveStatus } from '#shared/utils/run'
-
-type Status = 'pending' | 'in_progress' | 'completed' | 'failed' | null
+import type { ItemStatus, TurnStatus } from '#shared/utils/status'
 
 export interface ActivityItem {
   id: number
   type: string
   kind: string | null
-  status: Status
+  status: ItemStatus | null
   text: string
 }
 
 export interface ActivityTurn<I extends ActivityItem = ActivityItem> {
-  status: 'queued' | 'running' | 'success' | 'failed'
+  status: TurnStatus
   origin: string
   prompt: string
   items: I[]
