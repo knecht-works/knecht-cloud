@@ -9,6 +9,7 @@ import { DDEV_DATABASES, PACKAGE_MANAGERS, type DetectedEnv } from '../../shared
 import { INTEGRATION_IDS, OBJECT_KINDS, REPO_PROVIDERS, TRACKER_IDS, TRIGGER_SOURCES } from '../../shared/utils/integrations'
 import type { Step } from '../../shared/utils/workflow'
 import { PREVIEW_ACCESS } from '../../shared/utils/preview-access'
+import { ITEM_STATUSES, RUN_STATUSES, RUN_STEP_STATUSES, TURN_STATUSES } from '../../shared/utils/status'
 import { MCP_AUTH_MODES } from '../../shared/utils/mcp'
 import type { ProjectPlan } from '@knecht-works/bote'
 import { ALERT_SEVERITIES } from '../../shared/utils/security'
@@ -260,7 +261,7 @@ export const runs = sqliteTable('runs', {
   // FK actions are declarative only; the delete route nulls this explicitly.
   workflowId: integer('workflow_id')
     .references(() => workflows.id, { onDelete: 'set null' }),
-  status: text('status', { enum: ['queued', 'running', 'success', 'failed', 'cancelled'] })
+  status: text('status', { enum: RUN_STATUSES })
     .notNull()
     .default('queued'),
   // 'mention' rows are executed by their follow-up, never handed to the runner by the dispatcher.
@@ -318,7 +319,7 @@ export const runSteps = sqliteTable('run_steps', {
   origin: text('origin', { enum: ['workflow', 'followup'] })
     .notNull()
     .default('workflow'),
-  status: text('status', { enum: ['running', 'success', 'failed', 'cancelled'] })
+  status: text('status', { enum: RUN_STEP_STATUSES })
     .notNull()
     .default('running'),
   params: text('params', { mode: 'json' }).$type<Record<string, unknown>>(),
@@ -368,7 +369,7 @@ export const followups = sqliteTable('followups', {
     .default('dashboard'),
   freshContext: integer('fresh_context', { mode: 'boolean' }).notNull().default(false),
   previewAction: text('preview_action', { enum: ['start', 'restart', 'rebuild', 'check', 'save'] }),
-  status: text('status', { enum: ['queued', 'running', 'success', 'failed'] })
+  status: text('status', { enum: TURN_STATUSES })
     .notNull()
     .default('queued'),
   error: text('error'),
@@ -403,7 +404,7 @@ export const agentItems = sqliteTable('agent_items', {
   // The message text, the tool title, the notice, or the divider label.
   text: text('text').notNull().default(''),
   kind: text('kind'),
-  status: text('status', { enum: ['pending', 'in_progress', 'completed', 'failed'] }),
+  status: text('status', { enum: ITEM_STATUSES }),
   subagentId: text('subagent_id'),
   parentSubagentId: text('parent_subagent_id'),
   input: text('input', { mode: 'json' }).$type<unknown>(),

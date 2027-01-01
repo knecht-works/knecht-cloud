@@ -1,7 +1,6 @@
 import { z } from 'zod'
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'switch_mode' | 'other'
-export type ToolCallStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 export type StopReason = 'end_turn' | 'max_tokens' | 'refusal' | 'cancelled'
 
 const RecordSchema = z.record(z.string(), z.unknown())

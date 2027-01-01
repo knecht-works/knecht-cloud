@@ -3,11 +3,11 @@ import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
 import type { NewRun, Project, Run } from '#server/db/schema'
 import { ACTIVE_STATUSES, currentRun, type RunDiagnosis } from '#shared/utils/run'
+import type { RunStatus } from '#shared/utils/status'
 import { emitRunLog, sessionChanged, type RunLogChunk } from '#server/utils/live'
 import { appendRunLogFile, readRunLogBytes, readRunLogSlice, removeRunLogs } from '#server/utils/run-logs'
 import { primaryObjectId } from '#server/stores/session-objects'
 
-type RunStatus = Run['status']
 type FinalStatus = 'success' | 'failed' | 'cancelled'
 
 const ENDED: RunStatus[] = ['success', 'failed', 'cancelled']

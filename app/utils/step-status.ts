@@ -1,3 +1,4 @@
+import type { RunStatus, RunStepStatus } from '#shared/utils/status'
 import type { Step } from '#shared/utils/workflow'
 import type { RunStatusMeta, WorkflowStep } from '~/utils/dashboard'
 import { RUN_STATUS_META } from '~/utils/dashboard'
@@ -10,13 +11,13 @@ export interface NodeStatus { status: StepStatus, runs?: number }
 
 export interface RunStepRowLike {
   stepId: string
-  status: 'running' | 'success' | 'failed' | 'cancelled'
+  status: RunStepStatus
   replacedByRetry?: boolean
 }
 
 export function buildStatusMap(
   steps: Step[],
-  run: { status: string } | null,
+  run: { status: RunStatus } | null,
   rows: RunStepRowLike[],
 ): Map<string, NodeStatus> {
   const map = new Map<string, NodeStatus>()

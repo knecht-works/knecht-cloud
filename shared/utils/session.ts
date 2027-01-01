@@ -1,4 +1,5 @@
 import { isActiveStatus, isEndedEarly } from './run'
+import type { RunStatus } from './status'
 
 export const ENV_STATES = ['down', 'up', 'stopped', 'archived'] as const
 export type EnvState = (typeof ENV_STATES)[number]
@@ -36,7 +37,7 @@ function isRunAction(action: SessionAction): action is RunAction {
 }
 
 export interface RunFacts {
-  status: string
+  status: RunStatus
   kind: 'workflow' | 'mention'
   workflowId: number | null
   hasSteps: boolean

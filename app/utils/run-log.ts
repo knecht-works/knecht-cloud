@@ -1,4 +1,5 @@
-import type { RunStatus, WorkflowStep } from '~/utils/dashboard'
+import type { RunStatus, RunStepStatus } from '#shared/utils/status'
+import type { WorkflowStep } from '~/utils/dashboard'
 import type { StepMeta } from '~/utils/workflow-steps'
 import { stepDefFor, workflowStepMeta } from '~/utils/workflow-steps'
 import { STEP_KIND_COLOR, RUN_STATUS_META } from '~/utils/dashboard'
@@ -8,7 +9,7 @@ interface TimelineSource {
   parentStepId: string | null
   type: string
   origin: 'workflow' | 'followup'
-  status: 'running' | 'success' | 'failed' | 'cancelled'
+  status: RunStepStatus
   params: Record<string, unknown> | null
   finishedAt: string | number | Date | null
 }

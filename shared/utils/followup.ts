@@ -1,5 +1,6 @@
 import { parseSlashCommand, referencedSkills } from './agent-config'
 import { formatBytes } from './bytes'
+import type { TurnStatus } from './status'
 
 // What Knecht does with the preview between two turns of the agent. A later one covers those before it.
 export const PREVIEW_ACTIONS = {
@@ -89,7 +90,7 @@ export function canSteerPrompt(opts: SteerPromptCheck): boolean {
 }
 
 // Null when the turn itself can start over.
-export function turnRetryRefusal(turn: { status: string, origin: string }): string | null {
+export function turnRetryRefusal(turn: { status: TurnStatus, origin: string }): string | null {
   if (turn.status !== 'failed') return 'Only a failed turn can be retried.'
   return turn.origin === 'workflow' ? 'A workflow step is retried with its run.' : null
 }

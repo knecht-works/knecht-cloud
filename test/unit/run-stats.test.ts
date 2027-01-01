@@ -3,7 +3,7 @@ import { computeRunStats, type StatsRun } from '#shared/utils/run-stats'
 
 const now = new Date(2026, 9, 14, 15, 0)
 
-function run(daysAgo: number, status: string, opts: { trigger?: string, seconds?: number } = {}): StatsRun {
+function run(daysAgo: number, status: StatsRun['status'], opts: { trigger?: string, seconds?: number } = {}): StatsRun {
   const createdAt = new Date(2026, 9, 14 - daysAgo, 10, 0)
   const startedAt = createdAt
   const finishedAt = new Date(createdAt.getTime() + (opts.seconds ?? 60) * 1000)

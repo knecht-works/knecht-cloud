@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { RunStatus, RunStatusMeta } from '~/utils/dashboard'
+import type { RunStatusMeta } from '~/utils/dashboard'
+import type { RunStatus, RunStepStatus } from '#shared/utils/status'
 import { stripAnsi } from '#shared/utils/ansi'
 import { computed, ref, watch, nextTick } from 'vue'
 import { RUN_STATUS_META, runDuration, timeAgo } from '~/utils/dashboard'
@@ -18,7 +19,7 @@ export interface RunLogRow {
   icon: string
   color: string
   error: string | null
-  status: 'running' | 'success' | 'failed' | 'cancelled'
+  status: RunStepStatus
   statusMeta: RunStatusMeta
   depth: number
   iteration: number | null
