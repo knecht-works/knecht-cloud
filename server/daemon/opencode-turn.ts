@@ -5,9 +5,9 @@ import {
   type OpencodeEvent,
   type StopReason,
   type TokenCounts,
-  type ToolCallStatus,
   type ToolKind,
 } from '#server/daemon/opencode-protocol'
+import type { ItemStatus } from '#shared/utils/status'
 
 const OUTPUT_CAP = 4 * 1024
 const MCP_CALL_RE = /tools(?:\.([\w$]+)|\[(["'])(.+?)\2\])(?:\.([\w$]+)|\[(["'])(.+?)\5\])\s*\(/g
@@ -17,7 +17,7 @@ export interface TranscriptItem {
   type: 'message' | 'tool' | 'usage' | 'notice' | 'divider' | 'steer'
   text: string
   kind?: ToolKind | 'preview' | 'subagent' | null
-  status?: ToolCallStatus | null
+  status?: ItemStatus | null
   subagentId?: string | null
   parentSubagentId?: string | null
   /** In-memory label for logSink; stripped before persisting to agent_items. */
@@ -48,7 +48,7 @@ interface ToolState {
   sessionId: string
   name: string
   kind: ToolKind
-  status: ToolCallStatus
+  status: ItemStatus
   title?: string
   subagentId?: string
   input?: Record<string, unknown>

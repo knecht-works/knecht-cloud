@@ -1,10 +1,9 @@
 import type { Step } from '#shared/utils/workflow'
 import { INTEGRATION_IDS, type IntegrationId, type ObjectKind } from '#shared/utils/integrations'
 import { FRAMEWORKS } from '#shared/utils/frameworks'
+import type { RunStatus } from '#shared/utils/status'
 import { INTEGRATION_UI, integrationUi, type SessionObjectMeta } from '~/utils/integrations'
 import type { Severity } from '@knecht-works/bote'
-
-export type RunStatus = 'queued' | 'running' | 'success' | 'failed' | 'cancelled'
 
 type DotColor = 'primary' | 'orange' | 'amber' | 'neutral' | 'error'
 

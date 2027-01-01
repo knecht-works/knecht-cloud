@@ -1,12 +1,11 @@
 import { CLEAR_COMMAND, COMPACT_COMMAND, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
 import type { IntegrationId } from '#shared/utils/integrations'
 import { isActiveStatus } from '#shared/utils/run'
+import type { ItemStatus, TurnStatus } from '#shared/utils/status'
 import { ref, computed, watch } from 'vue'
 import { useFetch, $fetch } from '#imports'
 import { useEventSource } from '~/composables/useEventSource'
 import { errMsg } from '~/utils/dashboard'
-
-export type ChatItemStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 
 export interface ChatItem {
   id: number
@@ -15,7 +14,7 @@ export interface ChatItem {
   type: 'message' | 'tool' | 'usage' | 'notice' | 'divider' | 'steer'
   text: string
   kind: string | null
-  status: ChatItemStatus | null
+  status: ItemStatus | null
   subagentId?: string | null
   parentSubagentId?: string | null
   input?: unknown
@@ -33,8 +32,6 @@ export interface ChatAttachment {
   type: string
 }
 
-export type FollowupStatus = 'queued' | 'running' | 'success' | 'failed'
-
 export interface ChatTurn {
   id: number
   // Unknown until the server took the message.
@@ -46,7 +43,7 @@ export interface ChatTurn {
   origin: 'dashboard' | 'mention' | 'agent' | 'workflow'
   via?: IntegrationId | null
   freshContext: boolean
-  status: FollowupStatus
+  status: TurnStatus
   error: string | null
   createdAt: string
   startedAt: string | null
@@ -62,7 +59,7 @@ interface TranscriptResponse {
   followups: ChatTurn[]
 }
 
-const STATUS_RANK: Record<FollowupStatus, number> = { queued: 0, running: 1, success: 2, failed: 2 }
+const STATUS_RANK: Record<TurnStatus, number> = { queued: 0, running: 1, success: 2, failed: 2 }
 
 // The chat's state for one Knecht session: loaded once, then patched from the session's event stream.
 export function useSessionTranscript(sessionId: number) {

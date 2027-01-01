@@ -28,7 +28,7 @@ import {
   type TurnState,
 } from '#server/daemon/opencode-turn'
 
-export type { StopReason, ToolCallStatus, ToolKind } from '#server/daemon/opencode-protocol'
+export type { StopReason, ToolKind } from '#server/daemon/opencode-protocol'
 export type { TranscriptItem } from '#server/daemon/opencode-turn'
 
 export interface AgentTurn {

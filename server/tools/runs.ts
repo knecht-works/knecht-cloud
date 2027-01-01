@@ -1,13 +1,12 @@
 import { createError } from 'h3'
 import { z } from 'zod'
 import { stripAnsi } from '#shared/utils/ansi'
+import { RUN_STATUSES } from '#shared/utils/status'
 import { getRunView, listRunViews, readRunLog, runLogBytes } from '#server/stores/runs'
 import { listRunSteps, readStepLog } from '#server/stores/run-steps'
 import { maskSecrets } from '#server/tools/redact'
 import { logLinesSchema, readSessionLogs } from '#server/utils/session-logs'
 import { defineTool } from '#server/tools/registry'
-
-const RUN_STATUSES = ['queued', 'running', 'success', 'failed', 'cancelled'] as const
 
 export const listRunsTool = defineTool({
   name: 'list_runs',

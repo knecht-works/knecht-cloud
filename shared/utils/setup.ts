@@ -2,6 +2,7 @@ import type { AgentRequest } from './agent-requests'
 import type { EnvOverrides } from './env-spec'
 import type { PreviewAction } from './followup'
 import type { EnvTransition } from './session'
+import type { ItemStatus, RunStepStatus, TurnStatus } from './status'
 
 // The name of the run a setup starts with, which tells its session from the others.
 export const SETUP_RUN_NAME = 'Project setup'
@@ -17,9 +18,9 @@ export interface ProjectSetupState {
 // One turn of the agent, with what Knecht did for it before.
 export interface SetupTurn {
   id: number
-  status: 'queued' | 'running' | 'success' | 'failed'
+  status: TurnStatus
   action: PreviewAction | null
-  boot: { status: 'running' | 'success' | 'failed' | 'cancelled', error: string | null, startedAt: Date | null, finishedAt: Date | null } | null
+  boot: { status: RunStepStatus, error: string | null, startedAt: Date | null, finishedAt: Date | null } | null
   // What the agent said last.
   text: string | null
   // The last command it started.
@@ -53,6 +54,6 @@ export function setupActivity({ kind, text, input }: { kind: string | null, text
   return usesBrowser(text, input) ? 'Looking at the page' : null
 }
 
-export function looksAtPage({ status, text, input }: { status: string | null, text: string, input: unknown }): boolean {
+export function looksAtPage({ status, text, input }: { status: ItemStatus | null, text: string, input: unknown }): boolean {
   return status === 'completed' && /browser_(?:navigate|take_screenshot)/.test(`${text} ${JSON.stringify(input)}`)
 }
