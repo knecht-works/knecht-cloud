@@ -18,8 +18,7 @@ import { sessionSandbox } from '#server/daemon/session-sandbox'
 import { bootFresh, isInSetup, setupIntro, setupOutcome } from '#server/daemon/setup'
 import type { PageFacts } from '#server/daemon/page-check'
 import { COMPACT_COMMAND, PREVIEW_ACTIONS, type PreviewAction } from '#shared/utils/followup'
-import { sessionAgentCatalog } from '#server/utils/agent-catalog'
-import { matchCommand, referencedSkills, skillHint } from '#shared/utils/agent-config'
+import { promptCalls } from '#server/utils/agent-catalog'
 import { followupAttachmentsDir, SANDBOX_ATTACHMENTS_DIR, removeAttachments, sandboxAttachmentPath } from '#server/utils/attachments'
 import { getProject, requireProject } from '#server/stores/projects'
 import { getSessionRow, isBaseBranch, requireSession, touchSessionPreview, updateSession } from '#server/stores/sessions'
@@ -132,12 +131,11 @@ async function execFollowup(followup: Followup, session: Session, run: Run, proj
   try {
     // A boot replaces the container the files are copied into.
     if (followup.attachments.length) await stageAttachments(rt, followup)
-    const catalog = sessionAgentCatalog(session.id)
-    const hint = skillHint(referencedSkills(followup.prompt, catalog.skills.map(s => s.name)))
+    const { command: named, hint } = promptCalls(session.id, followup.prompt)
     const boot = action && result ? bootReport(project, booted, { action, result, inWorkspace }) : ''
     // Someone wrote it, also when their message had to boot the preview first.
     const written = !followup.previewAction && followup.origin !== 'agent'
-    const command = written ? matchCommand(catalog, followup.prompt) : null
+    const command = written ? named : null
     const reply = command
       ? await runFollowupPrompt(rt, followup.prompt, sink, followup.model, { command, syntheticContext: `${boot}${followupContext(followup, booted, hint)}` })
       : await runFollowupPrompt(rt, written ? `${boot}${followupMessage(followup, booted, hint)}` : continueMessage(followup, booted, boot), sink, followup.model)

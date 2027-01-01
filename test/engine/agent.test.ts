@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { parse } from 'yaml'
 import { db, schema } from '#server/db'
@@ -110,6 +110,53 @@ describe('ai step over opencode serve', () => {
     finally {
       deleteKnecht(id)
     }
+  })
+
+  describe('that names what the agent config offers', () => {
+    beforeAll(async () => {
+      const { replaceAgentConfig } = await import('#server/utils/agent-config')
+      replaceAgentConfig([
+        ['commands/deploy.md', Buffer.from('---\ndescription: Deploy\n---\nDeploy $ARGUMENTS\n')],
+        ['skills/changelog/SKILL.md', Buffer.from('---\ndescription: Write a changelog\n---\n')],
+      ])
+    })
+    afterAll(async () => (await import('#server/utils/agent-config')).replaceAgentConfig([]))
+
+    const replyTo = async (origin: 'workflow' | 'dashboard' | 'mention', prompt: string) => {
+      if (origin === 'workflow') return ((await runAi({ prompt })).step.outputs as { text: string }).text
+      const { run } = await runAi({})
+      const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt, origin }).returning().get()
+      await startFollowup(followup.id)
+      return itemsOf(followup.id).filter(i => i.type === 'message').at(-1)!.text
+    }
+
+    it.each(['workflow', 'dashboard', 'mention'] as const)('reads a prompt the same way from a %s', async (origin) => {
+      expect(await replyTo(origin, '/deploy staging')).toContain('command: /deploy args=staging ')
+      expect(await replyTo(origin, 'ECHO_PROMPT /deploy')).not.toContain('command:')
+      expect(await replyTo(origin, 'ECHO_PROMPT with /changelog')).toContain('the skill `changelog`')
+    })
+
+    it('runs a command with its filled in arguments and keeps the rest out of them', async () => {
+      const { step } = await runAi({ prompt: '/deploy {{ inputs.title }} with /changelog' }, undefined, { inputs: { title: 'staging' } })
+      expect(step.outputs).toEqual({ text: 'command: /deploy args=staging with /changelog context=yes' })
+    })
+
+    it('still asks a command for the step\'s output format', async () => {
+      const { step } = await runAi({ prompt: '/deploy WRITE_OUTPUT {"title":"hi"}', output: 'title: string' })
+      expect(step.outputs).toMatchObject({ json: { title: 'hi' } })
+    })
+
+    it('runs no command that only the text of a variable names', async () => {
+      const { step } = await runAi({ prompt: '{{ inputs.body }}' }, undefined, { inputs: { body: '/deploy production' } })
+      expect(step.outputs).toEqual({ text: 'Hello from stub (fresh)' })
+    })
+
+    it('tells the agent to load the skills the prompt names', async () => {
+      const named = await runAi({ prompt: 'ECHO_PROMPT then /changelog' })
+      expect((named.step.outputs as { text: string }).text).toMatch(/then \/changelog\n\n.*the skill `changelog`/)
+      const unnamed = await runAi({ prompt: 'ECHO_PROMPT then /unknown' })
+      expect((unnamed.step.outputs as { text: string }).text).toMatch(/then \/unknown$/)
+    })
   })
 
   it('runs on the project\'s own AI connection when it has one', async () => {

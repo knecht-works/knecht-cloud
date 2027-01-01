@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, sep } from 'node:path'
-import { AGENT_CONFIG_JSON, extractAgentCatalog, mergeAgentCatalogs, type AgentCatalog } from '#shared/utils/agent-config'
+import { AGENT_CONFIG_JSON, extractAgentCatalog, matchCommand, mergeAgentCatalogs, referencedSkills, skillHint, type AgentCatalog } from '#shared/utils/agent-config'
 import { CHAT_COMMANDS } from '#shared/utils/followup'
 import { listAgentConfigFiles } from '#server/stores/agent-config'
 import { knechtAgentFiles } from '#server/utils/knechte'
@@ -157,4 +157,13 @@ export function sessionAgentCatalog(sessionId: number): AgentCatalog {
   const knechtCatalog = extractAgentCatalog(Object.entries(knechtAgentFiles()), 'knecht')
   const projectCatalog = extractAgentCatalog(readProjectOpencodeFiles(sessionCheckoutDir(sessionId)), 'project')
   return mergeAgentCatalogs(mergeAgentCatalogs(globalCatalog, knechtCatalog), projectCatalog, RESERVED_COMMANDS)
+}
+
+// What a prompt calls by name, read the same way for a follow-up and for a workflow step.
+export function promptCalls(sessionId: number, prompt: string) {
+  const catalog = sessionAgentCatalog(sessionId)
+  return {
+    command: matchCommand(catalog, prompt),
+    hint: skillHint(referencedSkills(prompt, catalog.skills.map(s => s.name))),
+  }
 }

@@ -12,13 +12,15 @@ import { agentMemoryFiles, installAgentFiles, persistAgentMemory } from '#server
 import { AGENT_KEY_ENV, agentModelRef, buildAgentRules, buildOpencodeConfig } from '#server/utils/opencode-config'
 import { readSandboxAsset } from '#server/utils/sandbox-assets'
 import { agentConfigRules, sandboxAgentConfig } from '#server/utils/agent-config'
-import { hashProjectOpencodeFiles } from '#server/utils/agent-catalog'
+import { hashProjectOpencodeFiles, promptCalls } from '#server/utils/agent-catalog'
 import { knechtAgentFiles } from '#server/utils/knechte'
 import { prepareMcp } from '#server/utils/mcp'
 import { AGENT_BROWSER_CONFIG_FILE, agentBrowserConfig, agentBrowserMcp } from '#server/utils/agent-browser'
 import { AGENT_BROWSER_MCP } from '#shared/utils/mcp'
 import { sessionPreviewUrl } from '#server/utils/preview-target'
 import { defineAction, ActionError, requiredText } from '#server/workflows/actions/types'
+import { render } from '#server/workflows/context'
+import { parseSlashCommand } from '#shared/utils/agent-config'
 import type { ActionRuntime } from '#server/workflows/actions/types'
 import { getSessionRow, updateSession } from '#server/stores/sessions'
 import { getRun } from '#server/stores/runs'
@@ -47,13 +49,15 @@ export const aiAction = defineAction({
     }),
     freshContext: z.boolean().optional(),
   },
-  async run(step, rt) {
+  templateParams: ['prompt'],
+  async run({ prompt: template, ...step }, rt) {
+    const prompt = render(template, rt.ctx)
     const agentEnv = await resolveAgentEnv(rt, step.model)
-    rt.log(`\n▶ ai (${agentEnv.model}): ${oneLine(step.prompt, 100)}\n`)
+    rt.log(`\n▶ ai (${agentEnv.model}): ${oneLine(prompt, 100)}\n`)
     const fresh = !!step.freshContext
-    const turn = startWorkflowTurn(rt, step.prompt, step.model ?? null, fresh)
+    const turn = startWorkflowTurn(rt, prompt, step.model ?? null, fresh)
     try {
-      const result = await runAiStep(rt, step, agentEnv, turn.sink, fresh)
+      const result = await runAiStep(rt, { ...step, prompt, template }, agentEnv, turn.sink, fresh)
       turn.finish('success')
       return result
     }
@@ -70,7 +74,7 @@ export const aiAction = defineAction({
   },
 })
 
-type AiStep = { prompt: string, output?: string }
+type AiStep = { prompt: string, template: string, output?: string }
 
 async function runAiStep(
   rt: ActionRuntime,
@@ -87,7 +91,11 @@ async function runAiStep(
   const notes = fresh ? null : session?.agentNotes
   const run = getRun(rt.runId)
   const briefing = taskBriefing(rt.sessionId, run?.objectId, run?.actor?.name)
-  const prompt = `${handover ? handoverPreamble(handover) : ''}${notes ? notesPreamble(notes) : ''}${briefing}${await refreshTicket(rt)}${step.prompt}`
+  const before = `${handover ? handoverPreamble(handover) : ''}${notes ? notesPreamble(notes) : ''}${briefing}${await refreshTicket(rt)}`
+  const { command: named, hint } = promptCalls(rt.sessionId, step.prompt)
+  // Text a variable brought in, like a ticket's, never runs a command.
+  const command = parseSlashCommand(step.template)?.name === named?.name ? named : null
+  const ask = (instruction = '') => sendPrompt(agent, step.prompt, { command, before, after: [hint, instruction] })
   const agent = fresh
     ? await startAgent(rt, { ...env, ...mcpEnv }, null, sink, configHash, model, rt.runId)
     : await startSessionAgent(rt, { ...env, ...mcpEnv }, sink, configHash, model, rt.runId)
@@ -96,7 +104,7 @@ async function runAiStep(
     ? () => {}
     : registerSteerTarget(rt.sessionId, { model: bareModel, defaultModel, steer: (text, by) => agent.steer(text, by) })
   try {
-    const result = step.output?.trim() ? await runWithOutput(rt, agent, prompt, step.output, sink) : await promptText(agent, prompt)
+    const result = step.output?.trim() ? await runWithOutput(rt, agent, ask, step.output, sink) : textResult(await ask())
     if (fresh) addAgentNote(rt.sessionId, `The workflow "${run?.workflow}" (run #${rt.runId}) worked in this session in a conversation of its own. Its final message:\n\n${result.text}`)
     return result
   }
@@ -127,8 +135,14 @@ function startWorkflowTurn(rt: ActionRuntime, prompt: string, model: string | nu
   }
 }
 
-async function promptText(agent: AgentSession, prompt: string): Promise<{ text: string, json?: unknown }> {
-  const { text } = await agent.prompt(prompt)
+// A command takes all of its text as arguments, so what Knecht adds goes ahead of it as context.
+function sendPrompt(agent: AgentSession, prompt: string, { command, before, after }: { command?: AgentPromptOptions['command'] | null, before: string, after: string[] }) {
+  return command
+    ? agent.prompt(prompt, { command, syntheticContext: [before.trim(), ...after].filter(Boolean).join('\n\n') })
+    : agent.prompt([`${before}${prompt}`, ...after].filter(Boolean).join('\n\n'))
+}
+
+function textResult({ text }: { text: string }): { text: string, json?: unknown } {
   if (!text) throw new Error('the agent produced no output')
   const json = tryParseJson(stripFences(text))
   return json === undefined ? { text } : { text, json }
@@ -238,12 +252,7 @@ export async function runFollowupPrompt(
   const defaultModel = connection.aiModel ? stripLegacyModelPrefix(connection.aiModel) : null
   const unregisterSteer = registerSteerTarget(rt.sessionId, { model: bareModel, defaultModel, steer: (text, by) => agent.steer(text, by) })
   try {
-    const result = promptOpts?.command
-      ? await agent.prompt(prompt, {
-          command: promptOpts.command,
-          syntheticContext: [ticket.trim(), promptOpts.syntheticContext?.trim()].filter(Boolean).join('\n\n') || undefined,
-        })
-      : await agent.prompt(`${ticket}${prompt}`)
+    const result = await sendPrompt(agent, prompt, { command: promptOpts?.command, before: ticket, after: [promptOpts?.syntheticContext ?? ''] })
     if (!result.text) throw new Error('the agent produced no output')
     return result.text
   }
@@ -338,7 +347,7 @@ async function startSessionAgent(
 async function runWithOutput(
   rt: ActionRuntime,
   agent: AgentSession,
-  prompt: string,
+  ask: (instruction: string) => Promise<{ text: string }>,
   spec: string,
   sink: TranscriptSink,
 ): Promise<{ text: string, json: unknown }> {
@@ -347,23 +356,22 @@ async function runWithOutput(
   const outPath = `/tmp/knecht-ai-out-${rt.runId}.json`
   const shape = describeShape(fields)
 
-  let message = `${prompt}\n\n${outputInstruction(shape, outPath)}`
-  let lastError = ''
-  for (let attempt = 1; attempt <= MAX_OUTPUT_ATTEMPTS; attempt++) {
-    const { text } = await agent.prompt(message)
+  let reply = await ask(outputInstruction(shape, outPath))
+  for (let attempt = 1; ; attempt++) {
+    let lastError: string
     const read = await readOutputFile(rt, outPath)
     if (read.ok) {
       const parsed = schema.safeParse(read.value)
-      if (parsed.success) return { text, json: parsed.data }
+      if (parsed.success) return { text: reply.text, json: parsed.data }
       lastError = formatZodError(parsed.error)
     }
     else {
       lastError = read.error
     }
     sink.item(notice(`ai output attempt ${attempt}/${MAX_OUTPUT_ATTEMPTS} did not match the schema: ${lastError}`))
-    message = correctionInstruction(shape, outPath, lastError)
+    if (attempt === MAX_OUTPUT_ATTEMPTS) throw new ActionError(`ai output did not match the schema after ${MAX_OUTPUT_ATTEMPTS} attempts: ${lastError}`)
+    reply = await agent.prompt(correctionInstruction(shape, outPath, lastError))
   }
-  throw new ActionError(`ai output did not match the schema after ${MAX_OUTPUT_ATTEMPTS} attempts: ${lastError}`)
 }
 
 async function readOutputFile(
