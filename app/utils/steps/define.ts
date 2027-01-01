@@ -11,6 +11,7 @@ export interface StepField {
   required?: boolean
   rows?: number
   vars?: boolean
+  knechte?: boolean
   width?: 25 | 50 | 75
 }
 

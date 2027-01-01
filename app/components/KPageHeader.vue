@@ -14,8 +14,12 @@ defineProps<{
       class="flex min-w-0 flex-[1_1_16rem] gap-4"
       :class="$slots.sub ? 'items-start sm:items-center' : 'items-center'"
     >
+      <slot
+        v-if="$slots.icon"
+        name="icon"
+      />
       <span
-        v-if="favicon"
+        v-else-if="favicon"
         class="grid size-12 flex-none place-items-center rounded-[10px] border border-default bg-accented"
       >
         <img

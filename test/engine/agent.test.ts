@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
+import { parse } from 'yaml'
 import { db, schema } from '#server/db'
 import { readRunLog } from '#server/stores/runs'
 import type { Step } from '#shared/utils/workflow'
@@ -93,6 +94,21 @@ describe('ai step over opencode serve', () => {
     }
     finally {
       replaceAgentConfig([])
+    }
+  })
+
+  it('hands every Knecht to the agent as a subagent with its instructions', async () => {
+    const { createKnecht, deleteKnecht } = await import('#server/stores/knechte')
+    const { id } = createKnecht({ name: 'auditor', description: 'Audits: risky changes', instructions: 'Read the diff first.' })
+    try {
+      const { run } = await runAi({})
+      const file = readFileSync(`${checkoutDirOf(run.id)}/.knecht/opencode/agents/auditor.md`, 'utf8')
+      const [, frontmatter, body] = /^---\n([\s\S]+?)\n---\n([\s\S]*)$/.exec(file)!
+      expect(parse(frontmatter!)).toEqual({ description: 'Audits: risky changes', mode: 'subagent' })
+      expect(body!.trim()).toBe('Read the diff first.')
+    }
+    finally {
+      deleteKnecht(id)
     }
   })
 

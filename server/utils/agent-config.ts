@@ -300,3 +300,12 @@ export function sandboxAgentConfig(): SandboxAgentConfig {
   }
   return result
 }
+
+export function globalAgentNames(): Set<string> {
+  const { files, config } = sandboxAgentConfig()
+  const names = Object.keys(files).flatMap(path => /^agents\/(.+)\.md$/.exec(path)?.[1] ?? [])
+  for (const agents of [config.agent, config.agents]) {
+    if (isRecord(agents)) names.push(...Object.keys(agents))
+  }
+  return new Set(names)
+}
