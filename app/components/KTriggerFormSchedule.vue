@@ -2,9 +2,9 @@
 import { ref, computed, watch } from 'vue'
 import KCodeInput from '~/components/KCodeInput.vue'
 import { UFormField } from '#components'
-import { scheduleFormState } from '#shared/utils/trigger-form'
+import { scheduleFormState, type TriggerDraft } from '#shared/utils/trigger-form'
 
-const config = defineModel<Record<string, unknown>>('config', { required: true })
+const config = defineModel<TriggerDraft>('config', { required: true })
 const valid = defineModel<boolean>('valid', { default: false })
 
 const CRON_PRESETS = [

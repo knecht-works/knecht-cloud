@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { affects, type Ecosystem, type Notice, type ProjectPlan, type Release } from '@knecht-works/bote'
 import { db, schema } from '#server/db'
 import { makeProject as makeUnknownProject } from '../helpers/db'
+import type { TriggerCondition } from '#shared/utils/trigger-form'
 
 let files: Record<string, string> = {}
 const readFile = vi.fn(async (_: unknown, path: string) => files[path] ?? null)
@@ -82,7 +83,7 @@ function craftProject() {
 }
 
 let workflows = 0
-function securityTrigger(projectIds: number[], conditions: unknown[] = []) {
+function securityTrigger(projectIds: number[], conditions: TriggerCondition[] = []) {
   const workflow = db.insert(schema.workflows).values({ name: `security-${++workflows}`, steps: [{ type: 'bash', command: 'true', id: 'run' }], publishedAt: new Date() }).returning().get()
   db.insert(schema.triggers).values({ source: 'security', workflowId: workflow.id, projectIds, config: { kind: 'advisory', event: { type: 'published' }, conditions } }).run()
   return workflow
@@ -321,6 +322,30 @@ describe('project security', () => {
     const [run] = runsOf(workflow.id)
     expect(run!.objectVersion).toBe('TWIG-1')
     expect(run!.inputs).toMatchObject({ identifier: 'TWIG-1', title: 'Issue in twig/twig', status: 'critical' })
+  })
+
+  it('holds back the advisories the fix, package and is-not conditions of a stored config exclude', async () => {
+    const project = craftProject()
+    notices.push(notice('TWIG-1', 'twig/twig', '3.31.1'), notice('PSR7-1', 'guzzlehttp/psr7', '2.7.1', 'Packagist', 'low'))
+    const plan = await planSecurity(project)
+    const refreshes = securityTrigger([project.id], [{ field: 'fix', op: 'is', values: ['refresh'] }])
+    const craft = securityTrigger([project.id], [{ field: 'package', op: 'is', values: ['craftcms/*'] }])
+    const notCraft = securityTrigger([project.id], [{ field: 'package', op: 'is-not', values: ['craftcms/*'] }])
+    const updatesBelowHigh = securityTrigger([project.id], [{ field: 'fix', op: 'is', values: ['update'] }, { field: 'severity', op: 'is-not', values: ['high'] }])
+    const belowHigh = securityTrigger([project.id], [{ field: 'severity', op: 'is-not', values: ['high'] }])
+    const updates = securityTrigger([project.id], [{ field: 'fix', op: 'is', values: ['update'] }])
+    const otherEvent = db.insert(schema.workflows).values({ name: `security-${++workflows}`, steps: [{ type: 'bash', command: 'true', id: 'run' }], publishedAt: new Date() }).returning().get()
+    db.insert(schema.triggers).values({ source: 'security', workflowId: otherEvent.id, projectIds: [project.id], config: { kind: 'advisory', event: { type: 'withdrawn' }, conditions: [] } }).run()
+
+    fireSecurityTriggers(project, plan, ['TWIG-1', 'PSR7-1'])
+
+    expect(runsOf(refreshes.id).map(r => r.objectVersion)).toEqual(['PSR7-1'])
+    expect(runsOf(craft.id).map(r => r.objectVersion)).toEqual(['TWIG-1'])
+    expect(runsOf(notCraft.id).map(r => r.objectVersion)).toEqual(['PSR7-1'])
+    expect(runsOf(updatesBelowHigh.id)).toEqual([])
+    expect(runsOf(belowHigh.id).map(r => r.objectVersion)).toEqual(['PSR7-1'])
+    expect(runsOf(updates.id).map(r => r.objectVersion)).toEqual(['TWIG-1'])
+    expect(runsOf(otherEvent.id)).toEqual([])
   })
 
   it('continues in the security session of the project, folding advisories into its one waiting run', async () => {

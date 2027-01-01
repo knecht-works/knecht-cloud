@@ -75,6 +75,16 @@ export interface TriggerConfig {
   scope?: { values: string[] }
 }
 
+export interface ScheduleTriggerConfig {
+  timezone?: string
+}
+
+// A schedule stores its timezone, a manual trigger nothing, every other source a TriggerConfig.
+export type StoredTriggerConfig = TriggerConfig | ScheduleTriggerConfig
+
+// What the trigger dialog edits: the config of the picked source, and the cron of a schedule with it.
+export type TriggerDraft = TriggerConfig | (ScheduleTriggerConfig & { cron?: string })
+
 export function defaultTriggerConfig(form: TriggerFormDef, kind = form[0]!.kind): TriggerConfig {
   const def = form.find(k => k.kind === kind) ?? form[0]!
   const e = def.events.find(e => e.default) ?? def.events[0]!
@@ -86,8 +96,8 @@ export function defaultTriggerConfig(form: TriggerFormDef, kind = form[0]!.kind)
 }
 
 // A pull request run works on the pull request's head branch.
-export function triggerTakesBranch(source: TriggerSource, config: Record<string, unknown>): boolean {
-  return !(source === 'git' && config.kind === 'pull_request')
+export function triggerTakesBranch(source: TriggerSource, config: TriggerDraft): boolean {
+  return !(source === 'git' && 'kind' in config && config.kind === 'pull_request')
 }
 
 // Names the field an issue belongs to, so the dialog shows it there.
@@ -204,8 +214,8 @@ export function triggerEventLabel({ kind, event, scope }: TriggerDescription): s
 }
 
 // A stored cron without a timezone runs in server time; only a new schedule takes the browser's.
-export function scheduleFormState(config: Record<string, unknown>, browserTimeZone: string): { cron: string, timezone: string } {
-  const cron = typeof config.cron === 'string' ? config.cron : null
-  const timezone = typeof config.timezone === 'string' && config.timezone ? config.timezone : cron === null ? browserTimeZone : ''
+export function scheduleFormState(config: TriggerDraft, browserTimeZone: string): { cron: string, timezone: string } {
+  const cron = 'cron' in config && typeof config.cron === 'string' ? config.cron : null
+  const timezone = 'timezone' in config && typeof config.timezone === 'string' && config.timezone ? config.timezone : cron === null ? browserTimeZone : ''
   return { cron: cron ?? '0 9 * * *', timezone }
 }

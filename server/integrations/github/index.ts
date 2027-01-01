@@ -7,7 +7,6 @@ import { tryParseJson } from '#server/utils/json'
 import { hasVerifiedIdentity } from '#server/stores/members'
 import { verifySha256Signature } from '#server/utils/signature'
 import type { Integration, WebhookComment, WebhookDelivery } from '#server/integrations/types'
-import type { TriggerConfig } from '#shared/utils/trigger-form'
 import { withoutLeadingMention } from '#server/integrations/tracker'
 import { githubObject, matchGithubEvent, type GithubPayload } from '#server/integrations/github/webhook'
 import { githubSnapshot } from '#server/integrations/github/snapshot'
@@ -90,7 +89,7 @@ export const github: Integration = {
 
     match(trigger, delivery) {
       if (!delivery.event) return null
-      return matchGithubEvent(trigger.config as unknown as TriggerConfig, delivery.event.name, delivery.event.payload as GithubPayload)
+      return matchGithubEvent(trigger.config, delivery.event.name, delivery.event.payload as GithubPayload)
     },
   },
 

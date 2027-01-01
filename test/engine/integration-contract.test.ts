@@ -31,6 +31,7 @@ const { gitTriggerForm } = await import('#server/integrations/git-trigger-form')
 const { defaultTriggerConfig, triggerEventLabel, triggerSummary } = await import('#shared/utils/trigger-form')
 const { INPUT_KEYS } = await import('#server/utils/inputs')
 const { setProjectLink } = await import('#server/stores/project-links')
+const { listActiveTriggers } = await import('#server/stores/triggers')
 const { saveGithubAppCredentials } = await import('#server/utils/github-credentials')
 const { jiraConnection, jiraCredentials } = await import('#server/integrations/jira/credentials')
 const { planeConnection } = await import('#server/integrations/plane/credentials')
@@ -154,12 +155,15 @@ describe.each(INTEGRATIONS.map(i => [i.id, i] as const))('integration contract: 
   it('matches a trigger with every input key filled', async () => {
     const project = fixture.project()
     const delivery = (await integration.webhook.parse(JSON.stringify(fixture.body(project as never)), headers({})))!
-    const trigger = db.insert(schema.triggers).values({
-      ...triggerSourceOf(id),
+    const { source, integration: tracker } = triggerSourceOf(id)
+    const created = db.insert(schema.triggers).values({
+      source,
+      integration: tracker,
       workflowId: db.insert(schema.workflows).values({ name: `contract-${id}`, steps: [] }).returning().get().id,
       projectIds: [project.id],
       config: { ...fixture.triggerConfig },
     }).returning().get()
+    const trigger = listActiveTriggers(source, tracker).find(t => t.id === created.id)!
     const match = await integration.webhook.match(trigger, delivery)
     expect(match).not.toBeNull()
     expect(Object.keys(match!.inputs).sort()).toEqual([...INPUT_KEYS].sort())

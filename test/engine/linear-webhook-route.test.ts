@@ -176,6 +176,29 @@ describeIntegrationWebhook<ReturnType<typeof makeLinearProject>, object>({
     delivery: project => created(project, { assigneeId: KNECHT_ACCOUNT, priority: 2 }),
     values: { assignee: 'self', label: 'bug', priority: 'high' },
   }],
+  events: [
+    {
+      config: { kind: 'issue', event: { type: 'created' }, conditions: [] },
+      delivery: project => created(project, { labelIds: ['l-bug'] }),
+      run: { trigger: 'linear', inputs: { event: 'created' } },
+    },
+    {
+      config: { kind: 'issue', event: { type: 'assigned' }, conditions: [] },
+      delivery: project => updated(project, { assigneeId: null }, { assigneeId: KNECHT_ACCOUNT }),
+      run: { trigger: 'linear', inputs: { event: 'assigned', assignee: 'Knecht' } },
+    },
+    {
+      config: { kind: 'issue', event: { type: 'labeled', values: ['knecht'] }, conditions: [] },
+      delivery: project => updated(project, { labelIds: ['l-bug'] }, { labelIds: ['l-bug', 'l-knecht'] }),
+      run: { trigger: 'linear', inputs: { event: 'labeled' } },
+    },
+    {
+      config: { kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: ['In Review'] } },
+      delivery: project => updated(project, { stateId: 's-todo' }, { stateId: 's-review' }),
+      others: project => [updated(project, { stateId: 's-todo' }, { stateId: 's-progress' })],
+      run: { trigger: 'linear', inputs: { event: 'entered', status: 'In Review' } },
+    },
+  ],
   closed: project => updated(project, { stateId: 's-todo' }, { stateId: 's-done' }),
   reopened: project => updated(project, { stateId: 's-done' }, { stateId: 's-todo' }),
   comment: {
@@ -191,6 +214,26 @@ describeIntegrationWebhook<ReturnType<typeof makeLinearProject>, object>({
 })
 
 describe('linear webhook route, vendor specifics', () => {
+  it('fires on a move into the configured status type, but not on a move within it', async () => {
+    const project = makeLinearProject()
+    const trigger = makeLinearTrigger(project.id, { kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: ['type:started'] } })
+    await deliver(updated(project, { stateId: 's-done' }, { stateId: 's-todo' }))
+    expect(runsOf(trigger.id)).toHaveLength(0)
+    await deliver(updated(project, { stateId: 's-todo' }, { stateId: 's-progress' }))
+    expect(runsOf(trigger.id)).toHaveLength(1)
+    await deliver(updated(project, { stateId: 's-progress' }, { stateId: 's-review' }))
+    expect(runsOf(trigger.id)).toHaveLength(1)
+  })
+
+  it('fires an assignment with a scope only while the issue is in that status', async () => {
+    const project = makeLinearProject()
+    const trigger = makeLinearTrigger(project.id, { kind: 'issue', event: { type: 'assigned' }, conditions: [], scope: { values: ['type:unstarted'] } })
+    await deliver(updated(project, { assigneeId: null }, { assigneeId: KNECHT_ACCOUNT, stateId: 's-progress' }))
+    expect(runsOf(trigger.id)).toHaveLength(0)
+    await deliver(updated(project, { assigneeId: null }, { assigneeId: KNECHT_ACCOUNT }))
+    expect(runsOf(trigger.id)).toHaveLength(1)
+  })
+
   it('holds back issues its label and priority filters exclude', async () => {
     const project = makeLinearProject()
     const trigger = makeLinearTrigger(project.id, { kind: 'issue', event: { type: 'created' }, conditions: allOf({ label: ['knecht'], priority: ['urgent', 'high'] }) })

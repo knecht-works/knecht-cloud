@@ -9,7 +9,7 @@ const shape = z.object({
   scope: z.object({ values: z.array(z.string().trim()) }).optional(),
 })
 
-export function triggerConfigSchema(form: TriggerFormDef): z.ZodType<Record<string, unknown>> {
+export function triggerConfigSchema(form: TriggerFormDef): z.ZodType<TriggerConfig> {
   return shape.superRefine((config, ctx) => {
     for (const issue of triggerConfigIssues(form, config)) ctx.addIssue({ code: 'custom', message: issue.message })
   })

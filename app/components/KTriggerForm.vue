@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defaultTriggerConfig, triggerConfigIssues, type TriggerCondition, type TriggerConfig, type TriggerFormDef, type TriggerValueInput } from '#shared/utils/trigger-form'
+import { defaultTriggerConfig, triggerConfigIssues, type TriggerCondition, type TriggerConfig, type TriggerDraft, type TriggerFormDef, type TriggerValueInput } from '#shared/utils/trigger-form'
 import { ref, computed, watch } from 'vue'
 import { $fetch } from '#imports'
 import KIconButton from '~/components/KIconButton.vue'
@@ -8,7 +8,7 @@ import KAlertBanner from '~/components/KAlertBanner.vue'
 import { UIcon, UTooltip, URadioGroup, USelectMenu, UFormField, UButton, UDropdownMenu } from '#components'
 
 const props = withDefaults(defineProps<{ form: TriggerFormDef, optionTargets?: { key: string, name: string }[], showIssues?: boolean }>(), { optionTargets: () => [] })
-const config = defineModel<Record<string, unknown>>('config', { required: true })
+const config = defineModel<TriggerDraft>('config', { required: true })
 const valid = defineModel<boolean>('valid', { default: false })
 
 interface SelectItem {
@@ -39,7 +39,7 @@ function load(c: TriggerConfig) {
   scope.value = [...c.scope?.values ?? []]
 }
 
-load(config.value.event ? config.value as unknown as TriggerConfig : defaultTriggerConfig(props.form))
+load('event' in config.value && config.value.event ? config.value : defaultTriggerConfig(props.form))
 
 const event = computed(() => def.value.events.find(e => e.type === eventType.value))
 const eventItems = computed(() => def.value.events.map(e => ({ label: e.label, value: e.type, hint: e.hint })))
