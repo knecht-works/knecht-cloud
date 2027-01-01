@@ -6,10 +6,18 @@ import { defineWebSocketHandler, type H3Error } from 'h3'
 import { isPreviewHost } from '#shared/utils/preview-host'
 import { isForeignOrigin } from '#server/utils/origin'
 import { useNitroApp } from 'nitropack/runtime'
+import { z } from 'zod'
+import { parseJson } from '#server/utils/json'
 
 // The /api auth middleware does not cover the upgrade request: session and membership are checked here.
 // Rejections are Responses: crossws leaves the socket hanging on any other error.
 // Client frames are JSON ({t:'i',d} input, {t:'r',cols,rows} resize, {t:'a',n} n bytes shown), server frames are raw TTY bytes.
+
+const FrameSchema = z.discriminatedUnion('t', [
+  z.looseObject({ t: z.literal('i'), d: z.string() }),
+  z.looseObject({ t: z.literal('r'), cols: z.number(), rows: z.number() }),
+  z.looseObject({ t: z.literal('a'), n: z.number() }),
+])
 
 const terminals = new Map<string, { terminal: RunTerminal, sessionId: number, unshown: number }>()
 const closedEarly = new Set<string>()
@@ -102,15 +110,15 @@ export default defineWebSocketHandler({
     const entry = terminals.get(peer.id)
     if (!entry) return
     try {
-      const frame = JSON.parse(message.text()) as { t?: string, d?: string, cols?: number, rows?: number, n?: number }
-      if (frame.t === 'i' && typeof frame.d === 'string') {
+      const frame = parseJson(message.text(), FrameSchema)
+      if (frame.t === 'i') {
         entry.terminal.stream.write(frame.d)
         bumpPreviewSeen(entry.sessionId)
       }
-      else if (frame.t === 'r' && frame.cols && frame.rows) {
-        entry.terminal.resize(frame.cols, frame.rows)
+      else if (frame.t === 'r') {
+        if (frame.cols && frame.rows) entry.terminal.resize(frame.cols, frame.rows)
       }
-      else if (frame.t === 'a' && typeof frame.n === 'number') {
+      else {
         entry.unshown -= frame.n
         if (entry.unshown <= MAX_UNSHOWN_BYTES) entry.terminal.stream.resume()
       }

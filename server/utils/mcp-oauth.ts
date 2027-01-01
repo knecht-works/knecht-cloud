@@ -1,9 +1,11 @@
+import { z } from 'zod'
 import { auth, type OAuthClientProvider, type OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import type { McpServer } from '#server/db/schema'
 import { getMcpServer, updateMcpServer } from '#server/stores/mcp-servers'
 import { decrypt, encrypt } from '#server/utils/crypto'
 import { mcpServerUrl } from '#server/utils/mcp'
+import { parseJson } from '#server/utils/json'
 
 const REFRESH_MARGIN_MS = 60_000
 
@@ -12,14 +14,31 @@ export interface McpOAuthState {
   client?: OAuthClientInformationMixed
   manualClient?: boolean
   tokens?: OAuthTokens
-  expiresAt?: number
+  // null when the server named a lifetime beyond what a date can hold
+  expiresAt?: number | null
   verifier?: string
   discovery?: OAuthDiscoveryState
   pending?: McpOAuthState
 }
 
+// The SDK wrote these and reads them back: only what Knecht itself reads of them is checked.
+const sdkOwned = <T>(read: z.ZodType) => z.custom<T>(value => read.safeParse(value).success)
+
+const OAuthStateSchema: z.ZodType<McpOAuthState> = z.looseObject({
+  redirectUrl: z.string().optional(),
+  client: sdkOwned<OAuthClientInformationMixed>(z.looseObject({ redirect_uris: z.array(z.string()).optional() })).optional(),
+  manualClient: z.boolean().optional(),
+  tokens: sdkOwned<OAuthTokens>(z.looseObject({ access_token: z.string(), refresh_token: z.string().optional() })).optional(),
+  expiresAt: z.number().nullish(),
+  verifier: z.string().optional(),
+  discovery: sdkOwned<OAuthDiscoveryState>(z.looseObject({})).optional(),
+  get pending() {
+    return OAuthStateSchema.optional()
+  },
+})
+
 export function readOAuthState(row: Pick<McpServer, 'oauthEnc'>): McpOAuthState {
-  return row.oauthEnc ? JSON.parse(decrypt(row.oauthEnc)) as McpOAuthState : {}
+  return row.oauthEnc ? parseJson(decrypt(row.oauthEnc), OAuthStateSchema) : {}
 }
 
 export function encryptOAuthState(state: McpOAuthState): string {
