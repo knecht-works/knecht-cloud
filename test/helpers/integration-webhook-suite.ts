@@ -53,6 +53,14 @@ export interface WebhookFixture<P extends Project, D> {
     delivery(project: P): D
     values: Record<string, string>
   }[]
+  // One stored config per event the form offers, with a delivery that fires that config and none of the others.
+  events: {
+    config: TriggerConfig
+    delivery(project: P): D
+    // The same event with other values: it fires nothing.
+    others?(project: P): D[]
+    run: object
+  }[]
   closed(project: P): D
   reopened(project: P): D
   comment: {
@@ -181,6 +189,22 @@ export function describeIntegrationWebhook<P extends Project, D>(fx: WebhookFixt
         })] as const)
         await deliver(delivery(project))
         for (const [field, trigger] of triggers) expect(runsOf(trigger.id), `${config.kind} ${field}`).toHaveLength(1)
+      }
+    })
+
+    it('fires every event the form offers from its stored config, and only on its own delivery', async () => {
+      const form = fx.integration.trigger?.form ?? gitTriggerForm
+      const name = (config: TriggerConfig) => `${config.kind} ${config.event.type}`
+      expect(fx.events.map(e => name(e.config)).sort()).toEqual(form.flatMap(k => k.events.map(e => `${k.kind} ${e.type}`)).sort())
+      for (const { config, delivery, others, run } of fx.events) {
+        const project = fx.makeProject()
+        const triggers = fx.events.map(e => [name(e.config), makeTrigger(id, [project.id], e.config)] as const)
+        for (const other of others?.(project) ?? []) await deliver(other)
+        expect(triggers.filter(([, trigger]) => runsOf(trigger.id).length), name(config)).toEqual([])
+        await deliver(delivery(project))
+        expect(triggers.filter(([, trigger]) => runsOf(trigger.id).length).map(([fired]) => fired), name(config)).toEqual([name(config)])
+        const own = triggers.find(([fired]) => fired === name(config))![1]
+        expect(runsOf(own.id), name(config)).toMatchObject([run])
       }
     })
 

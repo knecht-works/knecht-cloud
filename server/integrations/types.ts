@@ -1,4 +1,4 @@
-import type { Project, Trigger } from '#server/db/schema'
+import type { FormTrigger, Project } from '#server/db/schema'
 import type { ConnectionFormDef } from '#shared/utils/connection-form'
 import type { IntegrationId, ObjectKind } from '#shared/utils/integrations'
 import type { TriggerFormDef } from '#shared/utils/trigger-form'
@@ -104,7 +104,7 @@ export interface Integration {
     verify(raw: string, headers: WebhookHeaders): boolean
     // null: the delivery belongs to no project of this instance.
     parse(raw: string, headers: WebhookHeaders): Promise<WebhookDelivery | null>
-    match(trigger: Trigger, delivery: WebhookDelivery): TriggerMatch | null | Promise<TriggerMatch | null>
+    match(trigger: FormTrigger, delivery: WebhookDelivery): TriggerMatch | null | Promise<TriggerMatch | null>
   }
 
   objects: {

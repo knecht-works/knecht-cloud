@@ -4,7 +4,7 @@ import { isValidCron, nextRun } from '#server/utils/cron'
 import { getTriggerSource, scheduleTimezone } from '#server/utils/trigger-sources'
 import { triggerTakesBranch } from '#shared/utils/trigger-form'
 
-type TriggerInput = Pick<Trigger, 'source' | 'integration' | 'projectIds' | 'config' | 'branch' | 'active'> & { cron?: string | null }
+type TriggerInput = Pick<Trigger, 'source' | 'integration' | 'projectIds' | 'branch' | 'active'> & { config: unknown, cron?: string | null }
 
 function refuse(statusMessage: string): never {
   throw createError({ statusCode: 400, statusMessage })

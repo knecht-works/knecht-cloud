@@ -135,6 +135,29 @@ describeIntegrationWebhook<JiraProject, object>({
     delivery: project => ({ webhookEvent: 'jira:issue_created', issue: issue(project, { assignee: { accountId: KNECHT_ACCOUNT } }) }),
     values: { assignee: 'self', label: 'bug', issueType: 'Bug' },
   }],
+  events: [
+    {
+      config: { kind: 'issue', event: { type: 'created' }, conditions: [] },
+      delivery: project => ({ webhookEvent: 'jira:issue_created', issue: issue(project, { labels: ['bug'] }) }),
+      run: { trigger: 'jira', inputs: { event: 'created' } },
+    },
+    {
+      config: { kind: 'issue', event: { type: 'assigned' }, conditions: [] },
+      delivery: project => updated(project, [{ field: 'assignee', from: null, to: KNECHT_ACCOUNT }], { assignee: { accountId: KNECHT_ACCOUNT, displayName: 'Knecht' } }),
+      run: { trigger: 'jira', inputs: { event: 'assigned', assignee: 'Knecht' } },
+    },
+    {
+      config: { kind: 'issue', event: { type: 'labeled', values: ['knecht'] }, conditions: [] },
+      delivery: project => updated(project, [{ field: 'labels', fromString: 'bug', toString: 'bug knecht' }]),
+      run: { trigger: 'jira', inputs: { event: 'labeled' } },
+    },
+    {
+      config: { kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: ['In Review'] } },
+      delivery: project => updated(project, [{ field: 'status', from: '1', to: '2', fromString: 'To Do', toString: 'In Review' }], { status: { name: 'In Review', statusCategory: { key: 'indeterminate' } } }),
+      others: project => [updated(project, [{ field: 'status', from: '1', to: '3', fromString: 'To Do', toString: 'In Progress' }], { status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } })],
+      run: { trigger: 'jira', inputs: { event: 'entered', status: 'In Review' } },
+    },
+  ],
   closed: project => updated(project, [{ field: 'status', fromString: 'To Do', toString: 'Done' }], { status: { name: 'Done', statusCategory: { key: 'done' } } }),
   reopened: project => updated(project, [{ field: 'status', fromString: 'Done', toString: 'To Do' }]),
   comment: {

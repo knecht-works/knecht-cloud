@@ -10,6 +10,7 @@ vi.mock('#server/daemon/dispatcher', () => import('../helpers/fakes/dispatcher')
 const { db, schema } = await import('#server/db')
 const { deleteProjectLinks, setProjectLink } = await import('#server/stores/project-links')
 const create = (await import('#server/api/triggers/index.post')).default
+const list = (await import('#server/api/triggers/index.get')).default
 const patch = (await import('#server/api/triggers/[id].patch')).default
 const fireRoute = (await import('#server/api/triggers/[id]/fire.post')).default
 
@@ -37,6 +38,95 @@ function fire(id: number) {
 function row(id: number) {
   return db.select().from(schema.triggers).where(eq(schema.triggers.id, id)).get()!
 }
+
+interface Described {
+  id: number
+  event: string
+  kind: string
+  on: TriggerSegment[]
+  conditions: TriggerSegment[][]
+  scope?: TriggerSegment[]
+  config: unknown
+}
+
+// The config goes into the row as it is, past the checks of the routes: this is about reading it back.
+async function described(source: { source: 'git' | 'security' | 'tracker' | 'schedule' | 'manual', integration?: 'jira' | 'linear' | 'plane' }, config: Record<string, unknown>) {
+  const { id } = db.insert(schema.triggers).values({ ...source, workflowId: makeWorkflow().id, projectIds: [], config }).returning().get()
+  const res = await callRoute(list, { method: 'GET' })
+  const summary = (res.json as Described[]).find(t => t.id === id)!
+  expect(summary.config).toEqual(config)
+  return {
+    event: summary.event,
+    kind: summary.kind,
+    on: segmentsText(summary.on),
+    conditions: summary.conditions.map(segmentsText),
+    ...(summary.scope ? { scope: segmentsText(summary.scope) } : {}),
+  }
+}
+
+describe('GET /api/triggers', () => {
+  it('describes the stored config of a git trigger', async () => {
+    const git = { source: 'git' } as const
+    expect(await described(git, {
+      kind: 'pull_request',
+      event: { type: 'labeled', values: ['knecht', 'bug'] },
+      conditions: [{ field: 'base', op: 'is', values: ['main', 'releases/*'] }, { field: 'draft', op: 'is-not', values: ['draft'] }],
+    })).toEqual({ event: 'On pull request · label knecht, bug', kind: 'Pull request', on: 'label knecht, bug', conditions: ['base branch is main, releases/*', 'pr state is not Draft'] })
+    expect(await described(git, { kind: 'pull_request', event: { type: 'merged' }, conditions: [] }))
+      .toEqual({ event: 'On pull request · merged', kind: 'Pull request', on: 'merged', conditions: [] })
+    expect(await described(git, { kind: 'issue', event: { type: 'assigned', values: ['octocat'] }, conditions: [{ field: 'label', op: 'is', values: ['bug'] }] }))
+      .toEqual({ event: 'On issue · assigned to octocat', kind: 'Issue', on: 'assigned to octocat', conditions: ['label is bug'] })
+  })
+
+  it('names an event its form no longer offers, and says nothing of a config without a known kind', async () => {
+    const git = { source: 'git' } as const
+    expect(await described(git, { kind: 'issue', event: { type: 'renamed' }, conditions: [] }))
+      .toEqual({ event: 'On issue · renamed', kind: 'Issue', on: 'renamed', conditions: [] })
+    expect(await described(git, { kind: 'discussion', event: { type: 'opened' }, conditions: [] })).toEqual({ event: 'On ', kind: '', on: '', conditions: [] })
+    expect(await described(git, {})).toEqual({ event: 'On ', kind: '', on: '', conditions: [] })
+  })
+
+  it('describes the stored config of a security trigger', async () => {
+    expect(await described({ source: 'security' }, {
+      kind: 'advisory',
+      event: { type: 'published' },
+      conditions: [
+        { field: 'severity', op: 'is', values: ['project-minimum', 'critical'] },
+        { field: 'fix', op: 'is-not', values: ['update'] },
+        { field: 'package', op: 'is', values: ['craftcms/*'] },
+      ],
+    })).toEqual({
+      event: 'On new advisory',
+      kind: '',
+      on: 'new advisory',
+      conditions: ['severity is \u2265 Project minimum, critical', 'fix is not Update in the manifest', 'package is craftcms/*'],
+    })
+  })
+
+  it('describes the stored config of a tracker trigger in the words of its tracker', async () => {
+    const trackers = [
+      { integration: 'jira', group: 'category:done', noun: 'ticket', status: 'status', anyDone: 'any Done status' },
+      { integration: 'linear', group: 'type:completed', noun: 'issue', status: 'status', anyDone: 'any Completed status' },
+      { integration: 'plane', group: 'group:completed', noun: 'work item', status: 'state', anyDone: 'any Completed state' },
+    ] as const
+    for (const { integration, group, noun, status, anyDone } of trackers) {
+      const tracker = { source: 'tracker', integration } as const
+      expect(await described(tracker, { kind: 'issue', event: { type: 'created' }, conditions: [] }), integration)
+        .toEqual({ event: `On ${noun} created`, kind: '', on: `${noun} created`, conditions: [] })
+      expect(await described(tracker, { kind: 'issue', event: { type: 'assigned' }, conditions: [{ field: 'assignee', op: 'is-not', values: ['self'] }], scope: { values: ['Todo', group] } }), integration)
+        .toEqual({ event: `On assigned to Knecht · in ${status} Todo, ${anyDone}`, kind: '', on: 'assigned to Knecht', conditions: ['assignee is not Knecht'], scope: `${status} Todo, ${anyDone}` })
+      expect(await described(tracker, { kind: 'issue', event: { type: 'labeled', values: ['knecht'] }, conditions: [{ field: 'label', op: 'is', values: ['bug'] }] }), integration)
+        .toEqual({ event: 'On label knecht', kind: '', on: 'label knecht', conditions: ['label is bug'] })
+      expect(await described(tracker, { kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: ['In Review', group] } }), integration)
+        .toEqual({ event: `On ${status} In Review, ${anyDone}`, kind: '', on: `${status} In Review, ${anyDone}`, conditions: [] })
+    }
+  })
+
+  it('describes a manual and a schedule trigger without an event in their config', async () => {
+    expect(await described({ source: 'manual' }, {})).toEqual({ event: 'Run on demand', kind: '', on: 'Run on demand', conditions: [] })
+    expect(await described({ source: 'schedule' }, { timezone: 'Europe/Vienna' })).toEqual({ event: 'Paused', kind: '', on: 'Paused', conditions: [] })
+  })
+})
 
 describe('POST /api/triggers', () => {
   it('rejects an invalid cron expression', async () => {

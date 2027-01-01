@@ -1,6 +1,5 @@
 import type { ProjectPlan } from '@knecht-works/bote'
 import type { Project, Session, Trigger, WorkflowRow } from '#server/db/schema'
-import type { TriggerConfig } from '#shared/utils/trigger-form'
 import { isAlert, PROJECT_MINIMUM } from '#shared/utils/security'
 import type { Step } from '#shared/utils/workflow'
 import type { TriggerInputs } from '#server/utils/inputs'
@@ -26,12 +25,11 @@ export function fireSecurityTriggers(project: Project, plan: ProjectPlan, notice
   if (!matched.length) return []
   const checks = projectChecks(project)
   const runIds = listActiveTriggers('security', null).flatMap((t) => {
-    const config = t.config as unknown as TriggerConfig
-    if (!t.projectIds.includes(project.id) || !triggerEvent(config, 'published')) return []
+    if (!t.projectIds.includes(project.id) || !triggerEvent(t.config, 'published')) return []
     const passing = matched.filter(({ issue, actions }) => {
       const severity = isAlert(issue.severity, checks.minSeverity) ? [issue.severity, PROJECT_MINIMUM] : [issue.severity]
       const fields = { severity, fix: actions.map(a => a.kind), package: actions.map(a => a.package) }
-      return conditionsPass(config, fields, EXACT)
+      return conditionsPass(t.config, fields, EXACT)
     })
     if (!passing.length) return []
     const ids = [...new Set(passing.map(m => m.issue.id))]

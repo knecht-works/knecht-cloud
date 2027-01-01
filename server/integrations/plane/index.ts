@@ -2,7 +2,6 @@ import { tryParseJson } from '#server/utils/json'
 import { linkedKeys, linkedProject } from '#server/stores/project-links'
 import { verifySha256Signature } from '#server/utils/signature'
 import type { SessionObject } from '#server/utils/sessions'
-import type { TriggerConfig } from '#shared/utils/trigger-form'
 import { integrationLabelsUrl, labelFilter, objectVersion, priorityFilter } from '#server/integrations/trigger-config'
 import { matchTrackerEvent, trackerComment, trackerStatusChange, trackerTriggerForm, type TrackerChange, type TrackerDef, type TrackerIssue } from '#server/integrations/tracker'
 import type { Integration, WebhookComment, WebhookDelivery } from '#server/integrations/types'
@@ -250,7 +249,7 @@ export const plane: Integration = {
 
     match(trigger, delivery) {
       if (!delivery.event) return null
-      return matchTrackerEvent(PLANE_TRACKER, trigger.config as unknown as TriggerConfig, delivery.event.payload as TrackerChange)
+      return matchTrackerEvent(PLANE_TRACKER, trigger.config, delivery.event.payload as TrackerChange)
     },
   },
 

@@ -1,4 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { db, schema } from '#server/db/index'
 import { prependAgentConfigRules } from '#server/utils/agent-config'
 import { writeRunLogFile } from '#server/utils/run-logs'
@@ -191,31 +192,42 @@ function fromLegacyJira(c: LegacyJiraConfig): FilterTriggerConfig {
   return { kind: 'issue', on: [on], filters: c.issueType ? { issueType: [c.issueType] } : {} }
 }
 
+// The trigger migrations read and write configs from before TriggerConfig, so they see the column untyped.
+const legacyTriggers = sqliteTable('triggers', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  source: text('source').notNull(),
+  integration: text('integration'),
+  workflowId: integer('workflow_id').notNull(),
+  projectIds: text('project_ids', { mode: 'json' }).$type<number[]>().notNull(),
+  active: integer('active', { mode: 'boolean' }).notNull(),
+  config: text('config', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+})
+
 function triggerEventConfigs(): void {
-  for (const row of db.select().from(schema.triggers).all()) {
+  for (const row of db.select().from(legacyTriggers).all()) {
     if (row.source === 'schedule' || Array.isArray(row.config.on)) continue
-    const config = (row.source as string) === 'github' ? fromLegacyGithub(row.config) : fromLegacyJira(row.config)
-    db.update(schema.triggers).set({ config: { ...config } }).where(eq(schema.triggers.id, row.id)).run()
+    const config = row.source === 'github' ? fromLegacyGithub(row.config) : fromLegacyJira(row.config)
+    db.update(legacyTriggers).set({ config: { ...config } }).where(eq(legacyTriggers.id, row.id)).run()
   }
 }
 
 function triggerConditions(): void {
-  for (const row of db.select().from(schema.triggers).all()) {
+  for (const row of db.select().from(legacyTriggers).all()) {
     if (row.source === 'schedule' || Array.isArray(row.config.conditions)) continue
     const { filters = {}, ...config } = row.config as Partial<FilterTriggerConfig>
     const group = Object.entries(filters).map(([key, values]): TriggerCondition => (
       key === 'authorNot' ? { field: 'author', op: 'is-not', values } : { field: key, op: 'is', values }
     ))
-    db.update(schema.triggers).set({ config: { ...config, conditions: group.length ? [group] : [] } }).where(eq(schema.triggers.id, row.id)).run()
+    db.update(legacyTriggers).set({ config: { ...config, conditions: group.length ? [group] : [] } }).where(eq(legacyTriggers.id, row.id)).run()
   }
 }
 
 function triggerEventValues(): void {
-  for (const row of db.select().from(schema.triggers).all()) {
+  for (const row of db.select().from(legacyTriggers).all()) {
     const on = row.config.on as SingleValueEvent[] | undefined
     if (row.source === 'schedule' || !on?.some(e => e.value !== undefined)) continue
     const events = on.map(({ value, ...e }) => (value === undefined ? e : { ...e, values: [value] }))
-    db.update(schema.triggers).set({ config: { ...row.config, on: events } }).where(eq(schema.triggers.id, row.id)).run()
+    db.update(legacyTriggers).set({ config: { ...row.config, on: events } }).where(eq(legacyTriggers.id, row.id)).run()
   }
 }
 
@@ -260,7 +272,7 @@ function singleEventConfig(kind: string | undefined, event: LegacyEvent, group: 
 // One event and one list of conditions per trigger: a trigger with several events or condition
 // groups becomes one trigger per combination. Runs keep pointing at the original trigger.
 function singleEventTriggers(): void {
-  for (const row of db.select().from(schema.triggers).all()) {
+  for (const row of db.select().from(legacyTriggers).all()) {
     const { kind, on, conditions } = row.config as { kind?: string, on?: LegacyEvent[], conditions?: LegacyCondition[][] }
     if (row.source === 'schedule' || !Array.isArray(on)) continue
     const statusKey = row.integration ? LEGACY_STATUS_KEYS[row.integration] : undefined
@@ -269,8 +281,8 @@ function singleEventTriggers(): void {
     splits.forEach(({ config, unsupported }, i) => {
       const active = row.active && !unsupported
       const id = i === 0
-        ? db.update(schema.triggers).set({ config, active }).where(eq(schema.triggers.id, row.id)).returning().get()!.id
-        : db.insert(schema.triggers).values({
+        ? db.update(legacyTriggers).set({ config, active }).where(eq(legacyTriggers.id, row.id)).returning().get()!.id
+        : db.insert(legacyTriggers).values({
           source: row.source,
           integration: row.integration,
           workflowId: row.workflowId,

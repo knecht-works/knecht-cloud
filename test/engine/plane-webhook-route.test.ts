@@ -193,6 +193,29 @@ describeIntegrationWebhook<ReturnType<typeof makePlaneProject>, { event: string 
     delivery: project => created(project, { assignee_ids: [KNECHT_ACCOUNT], priority: 'high' }),
     values: { assignee: 'self', label: 'bug', priority: 'high' },
   }],
+  events: [
+    {
+      config: { kind: 'issue', event: { type: 'created' }, conditions: [] },
+      delivery: project => created(project, { label_ids: ['l-bug'] }),
+      run: { trigger: 'plane', inputs: { event: 'created' } },
+    },
+    {
+      config: { kind: 'issue', event: { type: 'assigned' }, conditions: [] },
+      delivery: project => updated(project, { assignee_ids: [] }, { assignee_ids: [KNECHT_ACCOUNT] }),
+      run: { trigger: 'plane', inputs: { event: 'assigned' } },
+    },
+    {
+      config: { kind: 'issue', event: { type: 'labeled', values: ['knecht'] }, conditions: [] },
+      delivery: project => updated(project, { label_ids: ['l-bug'] }, { label_ids: ['l-bug', 'l-knecht'] }),
+      run: { trigger: 'plane', inputs: { event: 'labeled' } },
+    },
+    {
+      config: { kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: ['In Review'] } },
+      delivery: project => updated(project, { state_id: 's-todo' }, { state_id: 's-review' }),
+      others: project => [updated(project, { state_id: 's-todo' }, { state_id: 's-progress' })],
+      run: { trigger: 'plane', inputs: { event: 'entered', status: 'In Review' } },
+    },
+  ],
   closed: project => updated(project, { state_id: 's-todo' }, { state_id: 's-done' }),
   reopened: project => updated(project, { state_id: 's-done' }, { state_id: 's-todo' }),
   comment: {
@@ -213,6 +236,26 @@ describeIntegrationWebhook<ReturnType<typeof makePlaneProject>, { event: string 
 })
 
 describe('plane webhook route, vendor specifics', () => {
+  it('fires on a move into the configured state group, but not on a move within it', async () => {
+    const project = makePlaneProject()
+    const trigger = makePlaneTrigger(project.id, { kind: 'issue', event: { type: 'entered' }, conditions: [], scope: { values: ['group:started'] } })
+    await deliver(updated(project, { state_id: 's-done' }, { state_id: 's-todo' }))
+    expect(runsOf(trigger.id)).toHaveLength(0)
+    await deliver(updated(project, { state_id: 's-todo' }, { state_id: 's-progress' }))
+    expect(runsOf(trigger.id)).toHaveLength(1)
+    await deliver(updated(project, { state_id: 's-progress' }, { state_id: 's-review' }))
+    expect(runsOf(trigger.id)).toHaveLength(1)
+  })
+
+  it('fires an assignment with a scope only while the work item is in that state', async () => {
+    const project = makePlaneProject()
+    const trigger = makePlaneTrigger(project.id, { kind: 'issue', event: { type: 'assigned' }, conditions: [], scope: { values: ['group:unstarted'] } })
+    await deliver(updated(project, { assignee_ids: [] }, { assignee_ids: [KNECHT_ACCOUNT], state_id: 's-progress' }))
+    expect(runsOf(trigger.id)).toHaveLength(0)
+    await deliver(updated(project, { assignee_ids: [] }, { assignee_ids: [KNECHT_ACCOUNT] }))
+    expect(runsOf(trigger.id)).toHaveLength(1)
+  })
+
   it('starts a workflow once when several of its triggers match one change', async () => {
     const project = makePlaneProject()
     const labeled = makePlaneTrigger(project.id, { kind: 'issue', event: { type: 'labeled', values: ['knecht'] }, conditions: [] })
