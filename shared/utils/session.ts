@@ -1,4 +1,4 @@
-import { isActiveStatus, isEndedEarly } from './run'
+import { isActiveStatus, isEndedEarly, type RunKind } from './run'
 import type { RunStatus } from './status'
 
 export const ENV_STATES = ['down', 'up', 'stopped', 'archived'] as const
@@ -38,10 +38,8 @@ function isRunAction(action: SessionAction): action is RunAction {
 
 export interface RunFacts {
   status: RunStatus
-  kind: 'workflow' | 'mention'
-  workflowId: number | null
+  kind: RunKind
   hasSteps: boolean
-  sessionStart: boolean
   // Steps completed before, so a retry goes on with the files they left.
   resumes: boolean
 }
@@ -81,11 +79,11 @@ function runRefusal(action: RunAction, run: RunFacts, session: SessionFacts): st
     case 'runAgain':
       if (!isEndedEarly(run.status)) return 'Only failed or cancelled runs can be run again.'
       if (run.kind === 'mention') return 'A mention run cannot be run again. Mention Knecht on the thread again instead.'
-      return run.workflowId === null ? 'This run has no workflow to run again.' : null
+      return run.kind === 'workflow' ? null : 'This run has no workflow to run again.'
     case 'retry':
       if (!isEndedEarly(run.status)) return 'Only failed or cancelled runs can be retried.'
       if (run.kind === 'mention') return 'A mention run cannot be retried. Mention Knecht on the thread again instead.'
-      if (run.sessionStart) return 'This run only starts the session. Start the environment instead.'
+      if (run.kind === 'session-start') return 'This run only starts the session. Start the environment instead.'
       if (!run.hasSteps) return 'This run has no steps to resume. Run the workflow again.'
       // The run brings an archived checkout back itself.
       if (!run.resumes || session.envState === 'archived') return null
@@ -95,7 +93,7 @@ function runRefusal(action: RunAction, run: RunFacts, session: SessionFacts): st
 
 // The session's own start never got through, so starting the environment means finishing that run.
 export function startUnfinished({ currentRun, preview }: Pick<SessionFacts, 'currentRun' | 'preview'>): boolean {
-  return isEndedEarly(currentRun.status) && currentRun.sessionStart && preview !== 'ready'
+  return isEndedEarly(currentRun.status) && currentRun.kind === 'session-start' && preview !== 'ready'
 }
 
 function envRefusal(action: SessionOnlyAction, session: SessionFacts): string | null {

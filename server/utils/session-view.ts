@@ -7,7 +7,7 @@ import { listObjectRowsOfSessions } from '#server/stores/session-objects'
 import { getSessionViewRow, listSessionViewRows, type SessionViewRow } from '#server/stores/sessions'
 import { hasPreviewTarget } from '#server/utils/preview-target'
 import { previewStates, sessionFacts } from '#server/utils/session-actions'
-import { currentRun } from '#shared/utils/run'
+import { currentRun, runKind } from '#shared/utils/run'
 import { sessionActions, type PreviewState } from '#shared/utils/session'
 import { flattenSteps, type Step } from '#shared/utils/workflow'
 
@@ -17,8 +17,9 @@ function objectView(o: SessionObjectRow) {
   return { integration: o.integration, kind: o.kind, key: o.key, title: o.title, url: o.url, closed: o.status === 'closed' }
 }
 
-function runView({ steps, sessionId: _sessionId, ...run }: RunRow) {
-  return { ...run, freshContext: startsFresh(steps) }
+function runView(row: RunRow) {
+  const { steps, sessionId: _sessionId, ...run } = row
+  return { ...run, kind: runKind(row), freshContext: startsFresh(steps) }
 }
 
 function startsFresh(steps: Step[] | null): boolean {

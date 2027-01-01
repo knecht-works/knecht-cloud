@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, notInArray, sql, t
 import { createError } from 'h3'
 import { db, schema, type Executor } from '#server/db'
 import type { NewRun, Project, Run } from '#server/db/schema'
-import { ACTIVE_STATUSES, currentRun, type RunDiagnosis } from '#shared/utils/run'
+import { ACTIVE_STATUSES, currentRun, runKind, type RunDiagnosis } from '#shared/utils/run'
 import type { RunStatus } from '#shared/utils/status'
 import { emitRunLog, sessionChanged, type RunLogChunk } from '#server/utils/live'
 import { appendRunLogFile, readRunLogBytes, readRunLogSlice, removeRunLogs } from '#server/utils/run-logs'
@@ -175,13 +175,15 @@ export function getRunningWorkflowRun(sessionId: number): Run | undefined {
 
 // A session started without a workflow only says "New Code Session" or "New Preview Session" until its first prompt names it.
 export function unnamedSessionStart(sessionId: number): number | null {
-  const runs = db.select({ id: schema.runs.id, workflowId: schema.runs.workflowId, kind: schema.runs.kind, title: schema.runs.title })
+  const runs = db.select({ id: schema.runs.id, workflowId: schema.runs.workflowId, kind: schema.runs.kind, steps: schema.runs.steps, title: schema.runs.title })
     .from(schema.runs)
     .where(eq(schema.runs.sessionId, sessionId))
     .orderBy(asc(schema.runs.id))
     .all()
   const first = runs[0]
-  return first?.workflowId === null && first.kind === 'workflow' && !runs.some(r => r.title) ? first.id : null
+  if (!first || runs.some(r => r.title)) return null
+  const kind = runKind(first)
+  return kind === 'session-start' || kind === 'task' ? first.id : null
 }
 
 export function sessionHasRuns(sessionId: number): boolean {

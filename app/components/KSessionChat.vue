@@ -94,7 +94,7 @@ function continuationsOf(turn: ChatTurn): ChatTurn[] {
 const entries = computed<Entry[]>(() => {
   const at = (v: string | number | Date | null) => v ? new Date(v).getTime() : 0
   const list: Entry[] = [
-    ...props.session.runs.filter(r => r.kind === 'workflow').map(r => ({ key: `run-${r.id}`, kind: 'run' as const, run: r, at: at(r.createdAt), order: 0 })),
+    ...props.session.runs.filter(r => r.kind !== 'mention').map(r => ({ key: `run-${r.id}`, kind: 'run' as const, run: r, at: at(r.createdAt), order: 0 })),
     ...turns.value.filter(t => t.origin !== 'agent').map(t => ({ key: t.key ?? `turn-${t.id}`, kind: 'turn' as const, turn: t, continued: continuationsOf(t), at: at(t.createdAt), order: 1 })),
   ].sort((a, b) => a.at - b.at || a.order - b.order)
   const cleared = list.findLastIndex(e => e.kind === 'turn' && e.turn.prompt === CLEAR_COMMAND)
