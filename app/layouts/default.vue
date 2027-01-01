@@ -2,11 +2,13 @@
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useUserSession, useRoute, useCookie, navigateTo } from '#imports'
 import { useMembers } from '~/composables/useMembers'
+import { useKnechte } from '~/composables/useKnechte'
 import { useProjects } from '~/composables/useProjects'
 import { computed, ref, watch } from 'vue'
 import { useDbImportToasts } from '~/composables/useDbImportToasts'
 import { useSystemInfo } from '~/composables/useSystemInfo'
 import KBgField from '~/components/KBgField.vue'
+import KKnechtAvatar from '~/components/KKnechtAvatar.vue'
 import KLogo from '~/components/KLogo.vue'
 import KNavHighlight from '~/components/KNavHighlight.vue'
 import KAppSearch from '~/components/KAppSearch.vue'
@@ -33,6 +35,7 @@ watch(() => route.fullPath, () => {
 const NAV = [
   { label: 'Projects', icon: 'i-lucide-box', to: '/projects', match: ['/', '/projects'] },
   { label: 'Workflows', icon: 'i-lucide-workflow', to: '/workflows', match: ['/workflows'] },
+  { label: 'Knechte', icon: 'i-lucide-bot', to: '/knechte', match: ['/knechte'] },
   { label: 'Sessions', icon: 'i-lucide-play', to: '/sessions', match: ['/sessions'] },
 ]
 
@@ -40,19 +43,58 @@ function isActive(item: typeof NAV[number]) {
   return item.match.some(m => m === '/' ? route.path === '/' : route.path.startsWith(m))
 }
 
+interface SubNav {
+  parent: string
+  base: string
+  name: string
+  favicon?: string | null
+  knecht?: { avatar: string | null }
+  pages: { label: string, icon: string, path: string }[]
+}
+
 const { data: projects } = useProjects()
-const currentProject = computed(() => {
+const { data: knechte } = useKnechte()
+const subNav = computed<SubNav | null>(() => {
   const id = Number(route.params.id)
-  return route.path.startsWith('/projects/') ? projects.value.find(p => p.id === id) ?? null : null
+  if (route.path.startsWith('/projects/')) {
+    const project = projects.value.find(p => p.id === id)
+    return project
+      ? {
+          parent: '/projects',
+          base: `/projects/${id}`,
+          name: project.name,
+          favicon: project.favicon,
+          pages: [
+            { label: 'Sessions', icon: 'i-lucide-messages-square', path: 'sessions' },
+            { label: 'Health', icon: 'i-lucide-heart-pulse', path: 'health' },
+            { label: 'Settings', icon: 'i-lucide-settings', path: 'settings' },
+          ],
+        }
+      : null
+  }
+  if (route.path.startsWith('/knechte/')) {
+    const knecht = knechte.value.find(k => k.id === id)
+    return knecht
+      ? {
+          parent: '/knechte',
+          base: `/knechte/${id}`,
+          name: `@${knecht.name}`,
+          knecht,
+          pages: [{ label: 'Settings', icon: 'i-lucide-settings', path: 'settings' }],
+        }
+      : null
+  }
+  return null
 })
-const projectNav = computed(() => {
-  const p = currentProject.value
-  if (!p) return []
-  const base = `/projects/${p.id}`
+const subItems = computed(() => {
+  const nav = subNav.value
+  if (!nav) return []
   return [
-    { label: 'Sessions', icon: 'i-lucide-messages-square', to: `${base}/sessions`, active: route.path.startsWith(`${base}/sessions`) },
-    { label: 'Health', icon: 'i-lucide-heart-pulse', to: `${base}/health`, active: route.path.startsWith(`${base}/health`) },
-    { label: 'Settings', icon: 'i-lucide-settings', to: `${base}/settings`, active: route.path.startsWith(`${base}/settings`) },
+    { label: nav.name, icon: null, to: nav.base, active: route.path === nav.base },
+    ...nav.pages.map((p) => {
+      const to = `${nav.base}/${p.path}`
+      return { label: p.label, icon: p.icon, to, active: route.path.startsWith(to) }
+    }),
   ]
 })
 
@@ -176,7 +218,7 @@ const updateTarget = computed(() =>
             <NuxtLink
               :to="item.to"
               data-nav-item
-              :data-nav-active="isActive(item) && !(item.to === '/projects' && currentProject)"
+              :data-nav-active="isActive(item) && item.to !== subNav?.parent"
               class="group relative flex items-center gap-3 rounded-md border border-transparent py-2 text-sm font-medium transition-colors"
               :class="[
                 isActive(item) ? 'text-highlighted' : 'text-muted hover:text-default',
@@ -184,7 +226,7 @@ const updateTarget = computed(() =>
               ]"
             >
               <span
-                v-if="isActive(item) && !(item.to === '/projects' && currentProject)"
+                v-if="isActive(item) && item.to !== subNav?.parent"
                 class="absolute inset-y-2 -left-px w-0.5 rounded-sm bg-primary"
               />
               <UIcon
@@ -197,12 +239,12 @@ const updateTarget = computed(() =>
           </UTooltip>
 
           <div
-            v-if="item.to === '/projects' && currentProject"
+            v-if="item.to === subNav?.parent"
             class="flex flex-col gap-0.5"
             :class="collapsed ? 'ml-5 border-l border-default pl-2 lg:ml-0 lg:border-l-0 lg:pl-0' : 'ml-5 border-l border-default pl-2'"
           >
             <UTooltip
-              v-for="sub in [{ label: currentProject.name, icon: '', to: `/projects/${currentProject.id}`, active: route.path === `/projects/${currentProject.id}` }, ...projectNav]"
+              v-for="sub in subItems"
               :key="sub.to"
               :text="sub.label"
               :disabled="!collapsed"
@@ -230,9 +272,14 @@ const updateTarget = computed(() =>
                   class="size-4 flex-none"
                   :class="sub.active && 'text-primary'"
                 />
+                <KKnechtAvatar
+                  v-else-if="subNav?.knecht"
+                  :avatar="subNav.knecht.avatar"
+                  class="-mx-0.5 size-5"
+                />
                 <img
-                  v-else-if="currentProject.favicon"
-                  :src="currentProject.favicon"
+                  v-else-if="subNav?.favicon"
+                  :src="subNav.favicon"
                   alt=""
                   class="size-4 flex-none rounded-sm object-contain"
                 >
