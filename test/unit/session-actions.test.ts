@@ -5,14 +5,14 @@ import { runActionRefusal, sessionActionRefusal, sessionActions, type RunFacts, 
 type Facts = RunFacts & Omit<SessionFacts, 'currentRun'>
 
 const idle: Facts = {
-  status: 'success', kind: 'workflow', workflowId: 1, hasSteps: true, sessionStart: false, resumes: false,
+  status: 'success', kind: 'workflow', hasSteps: true, resumes: false,
   hasCheckout: true, envState: 'up', operation: null, working: false, preview: 'ready',
 }
 const code: Partial<Facts> = { preview: 'none' }
 
 function sessionOf(facts: Partial<Facts>): SessionFacts {
-  const { status, kind, workflowId, hasSteps, sessionStart, resumes, ...session } = { ...idle, ...facts }
-  return { ...session, currentRun: { status, kind, workflowId, hasSteps, sessionStart, resumes } }
+  const { status, kind, hasSteps, resumes, ...session } = { ...idle, ...facts }
+  return { ...session, currentRun: { status, kind, hasSteps, resumes } }
 }
 const actionsOf = (facts: Partial<Facts>) => sessionActions(sessionOf(facts)).actions
 
@@ -50,7 +50,7 @@ describe('sessionActions for the environment', () => {
   })
 })
 
-const stoppedBoot: Partial<Facts> = { preview: 'unfinished', envState: 'stopped', status: 'cancelled', workflowId: null, sessionStart: true }
+const stoppedBoot: Partial<Facts> = { preview: 'unfinished', envState: 'stopped', status: 'cancelled', kind: 'session-start' }
 
 describe('sessionActions for the run', () => {
   it.each<[string, Partial<Facts>, SessionAction[], SessionAction | null]>([
@@ -60,7 +60,7 @@ describe('sessionActions for the run', () => {
     ['a failed run with finished steps in an archived session', { status: 'failed', resumes: true, hasCheckout: false, envState: 'archived' }, ['runAgain', 'retry', 'start', 'replaceDbBase'], 'runAgain'],
     ['a failed run with finished steps whose checkout is gone', { status: 'failed', resumes: true, hasCheckout: false }, ['runAgain', 'terminal', 'ide', 'stop', 'replaceDbBase'], 'runAgain'],
     ['a cancelled workflow that only boots', { preview: 'unfinished', status: 'cancelled', envState: 'stopped' }, ['runAgain', 'retry', 'archive', 'start'], 'runAgain'],
-    ['a failed run of a deleted workflow', { status: 'failed', workflowId: null }, ['retry', 'terminal', 'ide', 'stop', 'replaceDbBase'], 'retry'],
+    ['a failed run of a deleted workflow', { status: 'failed', kind: 'task' }, ['retry', 'terminal', 'ide', 'stop', 'replaceDbBase'], 'retry'],
     ['a failed preview start', { ...stoppedBoot, status: 'failed' }, ['archive', 'start'], 'start'],
     ['a cancelled preview start', stoppedBoot, ['archive', 'start'], 'start'],
     ['a cancelled preview start in an archived session', { ...stoppedBoot, envState: 'archived' }, ['start'], 'start'],
@@ -80,10 +80,8 @@ describe('sessionActions for the run', () => {
   it('changes nothing but the archive action when a stopped environment is archived', () => {
     const facts = fc.record({
       status: fc.constantFrom('success', 'failed', 'cancelled'),
-      kind: fc.constantFrom('workflow' as const, 'mention' as const),
-      workflowId: fc.constantFrom(null, 1),
+      kind: fc.constantFrom('workflow' as const, 'mention' as const, 'session-start' as const, 'task' as const),
       hasSteps: fc.boolean(),
-      sessionStart: fc.boolean(),
       resumes: fc.boolean(),
       preview: fc.constantFrom('none' as const, 'booting' as const, 'ready' as const, 'unfinished' as const, 'lost' as const),
     })

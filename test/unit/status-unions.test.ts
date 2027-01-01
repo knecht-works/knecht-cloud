@@ -46,7 +46,7 @@ describe('every run status', () => {
 
   it('decides what a run can be asked to do', () => {
     const facts = (status: RunStatus): SessionFacts => {
-      const run: RunFacts = { status, kind: 'workflow', workflowId: 1, hasSteps: true, sessionStart: false, resumes: false }
+      const run: RunFacts = { status, kind: 'workflow', hasSteps: true, resumes: false }
       return { envState: 'up', operation: null, preview: 'ready', hasCheckout: true, working: false, currentRun: run }
     }
     const refusal = (action: 'cancelRun' | 'runAgain' | 'retry') => by(RUN, (status) => {
@@ -63,7 +63,7 @@ describe('every run status', () => {
 
   it('leaves a session start unfinished only when it ended early', () => {
     const unfinished = by(RUN, status => startUnfinished({
-      currentRun: { status, kind: 'workflow', workflowId: null, hasSteps: true, sessionStart: true, resumes: false },
+      currentRun: { status, kind: 'session-start', hasSteps: true, resumes: false },
       preview: 'unfinished',
     }))
     expect(unfinished).toEqual({ queued: false, running: false, success: false, failed: true, cancelled: true, paused: false })

@@ -13,8 +13,8 @@ export function useSessionLogs(sessionId: number, runs: () => SessionRun[], foll
   const { data, refresh } = useFetch(`/api/sessions/${sessionId}/logs`, { key: `session-logs:${sessionId}`, immediate: false, default: () => [] })
   if (import.meta.client) watch(() => runs().map(r => `${r.id}:${r.status}`).join(), () => refresh(), { immediate: true })
 
-  const workflowRuns = computed(() => runs().filter(r => r.kind === 'workflow'))
-  const streamedRun = computed(() => currentRun(workflowRuns.value))
+  const runnerRuns = computed(() => runs().filter(r => r.kind !== 'mention'))
+  const streamedRun = computed(() => currentRun(runnerRuns.value))
   const streamedId = computed(() => streamedRun.value?.id ?? null)
 
   const streamedLog = useRunLog(streamedId)
@@ -33,7 +33,7 @@ export function useSessionLogs(sessionId: number, runs: () => SessionRun[], foll
 
   const logs = computed<LogRun[]>(() => {
     const loaded = new Map(data.value.map(l => [l.runId, l]))
-    return workflowRuns.value.toReversed().map((r) => {
+    return runnerRuns.value.toReversed().map((r) => {
       const streamed = r.id === streamedId.value
       const steps = (streamed && streamedSteps.value?.runId === r.id ? streamedSteps.value.steps : null) ?? loaded.get(r.id)?.steps ?? []
       return {
