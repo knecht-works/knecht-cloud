@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import type { PrismEditor } from 'prism-code-editor'
-import { insertText } from 'prism-code-editor/utils'
+import { insertText as insertInEditor } from 'prism-code-editor/utils'
 import type { StepField, VarGroup } from '~/utils/workflow-steps'
-import { computed, ref, watch, onUnmounted, nextTick } from 'vue'
+import { computed, inject, ref, watch, onUnmounted, nextTick } from 'vue'
+import { usePromptPicker } from '~/composables/usePromptPicker'
+import { PROMPT_KNECHTE } from '~/utils/chat'
+import { agentItemsAt, insertText, rankItems, type PickerItem } from '~/utils/prompt-picker'
+import KPromptPicker from '~/components/KPromptPicker.vue'
 import WorkflowModelSelect from '~/components/workflow/ModelSelect.vue'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KCodeInput from '~/components/KCodeInput.vue'
@@ -27,17 +31,31 @@ function el(): HTMLInputElement | HTMLTextAreaElement | null {
 }
 
 const flatVars = computed(() => props.groups.flatMap(g => g.vars))
-const open = ref(false)
-const active = ref(0)
-const token = ref<{ start: number, partial: string } | null>(null)
+const knechte = inject(PROMPT_KNECHTE, null)
+const caret = ref(0)
+const text = computed(() => typeof model.value === 'string' ? model.value : '')
 
-const matches = computed(() => {
-  if (!token.value) return []
-  const q = token.value.partial.toLowerCase()
-  return flatVars.value.filter(v => v.path.toLowerCase().includes(q))
+const picker = usePromptPicker({
+  text: () => text.value,
+  items: () => {
+    const variable = /\{\{\s*([\w.]*)$/.exec(text.value.slice(0, caret.value))
+    if (variable) {
+      const closing = /^\s*\}\}/.exec(text.value.slice(caret.value))?.[0].length ?? 0
+      return rankItems(flatVars.value.map(v => ({
+        label: v.path,
+        description: v.hint,
+        insert: `{{ ${v.path} }}`,
+        start: variable.index,
+        end: caret.value + closing,
+      })), variable[1]!)
+    }
+    if (!props.field.knechte || !knechte) return []
+    return agentItemsAt(text.value, caret.value, knechte.value.map(k => ({ ...k, source: 'knecht' })))
+  },
+  pick,
 })
+const shown = computed(() => picker.items.value.length > 0)
 
-const list = ref<HTMLElement>()
 const pos = ref({ top: 0, left: 0, width: 0 })
 
 function place() {
@@ -45,7 +63,8 @@ function place() {
   if (rect) pos.value = { top: rect.bottom + 4, left: rect.left, width: rect.width }
 }
 
-watch(open, (on) => {
+watch(shown, (on) => {
+  if (on) nextTick(place)
   const opts = { capture: true, passive: true } as const
   if (on) {
     window.addEventListener('scroll', place, opts)
@@ -61,59 +80,22 @@ onUnmounted(() => {
   window.removeEventListener('resize', place)
 })
 
-function refreshToken() {
-  const input = el()
-  if (!input || typeof model.value !== 'string') return close()
-  const cursor = input.selectionStart ?? model.value.length
-  const m = /\{\{\s*([\w.]*)$/.exec(model.value.slice(0, cursor))
-  if (!m) return close()
-  token.value = { start: m.index, partial: m[1] ?? '' }
-  active.value = 0
-  open.value = true
-  nextTick(place)
+function openPicker() {
+  caret.value = el()?.selectionStart ?? 0
+  picker.open.value = !!props.field.vars
 }
 
 function close() {
-  open.value = false
-  token.value = null
+  picker.open.value = false
 }
 
-function pick(path: string) {
-  const input = el()
-  if (!input || typeof model.value !== 'string' || !token.value) return
-  const cursor = input.selectionStart ?? model.value.length
-  const trailing = /^\s*\}\}/.exec(model.value.slice(cursor))?.[0].length ?? 0
-  insertAt(`{{ ${path} }}`, token.value.start, cursor + trailing)
+function pick(item: PickerItem) {
+  insertAt(insertText(text.value, item), item.start, item.end)
   close()
 }
 
-function scrollActiveIntoView() {
-  nextTick(() => list.value?.children[active.value]?.scrollIntoView({ block: 'nearest' }))
-}
-
 function onKeydown(e: KeyboardEvent) {
-  if (!open.value || !matches.value.length) return
-  if (e.key === 'ArrowDown') {
-    active.value = (active.value + 1) % matches.value.length
-    scrollActiveIntoView()
-  }
-  else if (e.key === 'ArrowUp') {
-    active.value = (active.value - 1 + matches.value.length) % matches.value.length
-    scrollActiveIntoView()
-  }
-  else if (e.key === 'Enter' || e.key === 'Tab') {
-    pick(matches.value[active.value]!.path)
-  }
-  else if (e.key === 'Escape') {
-    close()
-    return
-  }
-  else {
-    return
-  }
-  // Capture phase: stopping here keeps the code editor's keymap from also acting on Enter/Tab.
-  e.preventDefault()
-  e.stopPropagation()
+  if (!picker.onKeydown(e) && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) close()
 }
 
 // Inserts go through the editor's insertText so its undo/redo history stays intact.
@@ -122,7 +104,7 @@ const codeEditor = ref<{ editor: PrismEditor | null } | null>(null)
 function insertAt(text: string, start: number, end: number) {
   const editor = codeEditor.value?.editor
   if (editor) {
-    insertText(editor, text, start, end)
+    insertInEditor(editor, text, start, end)
     return
   }
   const input = el()
@@ -185,8 +167,8 @@ defineExpose({ insertVar, acceptsVars: () => !!props.field.vars })
           :disabled="disabled"
           :rows="field.rows"
           @keydown.capture="onKeydown"
-          @input="field.vars && refreshToken()"
-          @click="field.vars && refreshToken()"
+          @input="openPicker"
+          @click="openPicker"
           @focusout="close"
         />
       </div>
@@ -199,8 +181,8 @@ defineExpose({ insertVar, acceptsVars: () => !!props.field.vars })
         :color="invalid ? 'warning' : undefined"
         :highlight="invalid"
         class="w-full"
-        @input="field.vars && refreshToken()"
-        @click="field.vars && refreshToken()"
+        @input="openPicker"
+        @click="openPicker"
         @keydown="onKeydown"
         @blur="close"
       />
@@ -213,32 +195,21 @@ defineExpose({ insertVar, acceptsVars: () => !!props.field.vars })
         :color="invalid ? 'warning' : undefined"
         :highlight="invalid"
         class="w-full"
-        @input="field.vars && refreshToken()"
-        @click="field.vars && refreshToken()"
+        @input="openPicker"
+        @click="openPicker"
         @keydown="onKeydown"
         @blur="close"
       />
 
       <Teleport to="body">
-        <div
-          v-if="open && matches.length"
-          ref="list"
-          class="fixed z-50 max-h-60 overflow-y-auto rounded-md border border-default bg-elevated"
+        <KPromptPicker
+          v-if="shown"
+          v-model:index="picker.index.value"
+          :items="picker.items.value"
+          class="fixed z-50"
           :style="{ top: `${pos.top}px`, left: `${pos.left}px`, width: `${pos.width}px` }"
-        >
-          <button
-            v-for="(v, i) in matches"
-            :key="v.path"
-            type="button"
-            class="flex w-full items-baseline gap-2.5 px-3 py-2 text-left"
-            :class="i === active && 'bg-accented'"
-            @mousedown.prevent="pick(v.path)"
-            @mousemove="active = i"
-          >
-            <span class="k-mono text-xs text-default">{{ v.path }}</span>
-            <span class="truncate text-xs text-dimmed">{{ v.hint }}</span>
-          </button>
-        </div>
+          @pick="pick"
+        />
       </Teleport>
     </div>
   </UFormField>

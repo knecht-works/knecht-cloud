@@ -1,5 +1,6 @@
-import type { ComputedRef, InjectionKey } from 'vue'
+import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import type { PromptTokenNames } from '#shared/utils/prompt-tokens'
+import type { Knecht } from '~/composables/useKnechte'
 import type { ChatItem } from '~/composables/useSessionTranscript'
 import { agentImageFile, agentImageFiles } from '#shared/utils/agent-images'
 import { CLEAR_COMMAND, COMPACT_COMMAND, PR_COMMAND, PUBLISH_FOLLOWUP_PROMPT } from '#shared/utils/followup'
@@ -14,6 +15,9 @@ export function displayPrompt(prompt: string): string {
 
 // The names the chat turns into chips, for sent messages as much as for the composer.
 export const PROMPT_TOKEN_NAMES: InjectionKey<ComputedRef<PromptTokenNames>> = Symbol('prompt-token-names')
+
+// The Knechte a prompt can call here, for their avatar and their page.
+export const PROMPT_KNECHTE: InjectionKey<Ref<Knecht[]>> = Symbol('prompt-knechte')
 
 export function recallPrompt(prompt: string): string {
   return prompt === PUBLISH_FOLLOWUP_PROMPT ? PR_COMMAND : prompt

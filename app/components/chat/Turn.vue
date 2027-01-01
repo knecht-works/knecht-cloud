@@ -2,14 +2,13 @@
 import { CLEAR_COMMAND, COMPACT_COMMAND, inlineAttachmentType, turnRetryRefusal } from '#shared/utils/followup'
 import { isActiveStatus } from '#shared/utils/run'
 import type { ChatItem, ChatTurn } from '~/composables/useSessionTranscript'
-import { chatTimestamp, displayPrompt, PROMPT_TOKEN_NAMES } from '~/utils/chat'
+import { chatTimestamp, displayPrompt } from '~/utils/chat'
 import { integrationUi } from '~/utils/integrations'
-import { splitPromptTokens } from '#shared/utils/prompt-tokens'
-import { computed, inject, ref } from 'vue'
-import ChatComark from '~/components/chat/Comark'
+import { computed, ref } from 'vue'
+import ChatPromptMarkdown from '~/components/chat/PromptMarkdown'
 import KChatTranscript from '~/components/KChatTranscript.vue'
 import KIconButton from '~/components/KIconButton.vue'
-import ChatToken from '~/components/chat/Token.vue'
+import ChatPromptText from '~/components/chat/PromptText.vue'
 import { UChatAttachment, UChatMessage, UIcon } from '#components'
 
 const props = defineProps<{
@@ -32,12 +31,6 @@ const isWorkflow = computed(() => props.turn.origin === 'workflow')
 const isLongWorkflowPrompt = computed(() => isWorkflow.value
   && (props.turn.prompt.length > 280 || props.turn.prompt.split('\n').length > 5))
 const expanded = ref(false)
-
-const tokenNames = inject(PROMPT_TOKEN_NAMES, null)
-const promptSegments = computed(() => {
-  const text = displayPrompt(props.turn.prompt)
-  return tokenNames ? splitPromptTokens(text, tokenNames.value) : [{ kind: 'text' as const, text }]
-})
 
 const showsReply = computed(() => !props.waiting && !(props.turn.optimistic && props.turn.status === 'failed'))
 const activeReply = computed(() => props.continued.at(-1) ?? props.turn)
@@ -260,7 +253,7 @@ const userActions = computed(() => {
             class="relative"
             :class="isLongWorkflowPrompt && !expanded ? 'max-h-36 overflow-hidden' : ''"
           >
-            <ChatComark :markdown="turn.prompt" />
+            <ChatPromptMarkdown :markdown="turn.prompt" />
             <div
               v-if="isLongWorkflowPrompt && !expanded"
               class="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-elevated to-transparent"
@@ -283,20 +276,7 @@ const userActions = computed(() => {
           v-else
           class="whitespace-pre-wrap"
         >
-          <template
-            v-for="(segment, i) in promptSegments"
-            :key="i"
-          >
-            <span
-              v-if="segment.kind === 'text'"
-              v-text="segment.text"
-            />
-            <ChatToken
-              v-else
-              :kind="segment.kind"
-              :name="segment.name"
-            />
-          </template>
+          <ChatPromptText :text="displayPrompt(turn.prompt)" />
         </p>
       </template>
       <template
@@ -342,7 +322,7 @@ const userActions = computed(() => {
         </template>
         <template #content>
           <p class="whitespace-pre-wrap">
-            {{ segment.steer.text }}
+            <ChatPromptText :text="segment.steer.text" />
           </p>
         </template>
         <template #actions>

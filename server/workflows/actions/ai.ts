@@ -13,6 +13,7 @@ import { AGENT_KEY_ENV, agentModelRef, buildAgentRules, buildOpencodeConfig } fr
 import { readSandboxAsset } from '#server/utils/sandbox-assets'
 import { agentConfigRules, sandboxAgentConfig } from '#server/utils/agent-config'
 import { hashProjectOpencodeFiles } from '#server/utils/agent-catalog'
+import { knechtAgentFiles } from '#server/utils/knechte'
 import { prepareMcp } from '#server/utils/mcp'
 import { AGENT_BROWSER_CONFIG_FILE, agentBrowserConfig, agentBrowserMcp } from '#server/utils/agent-browser'
 import { AGENT_BROWSER_MCP } from '#shared/utils/mcp'
@@ -386,7 +387,7 @@ async function writeAgentConfig(rt: ActionRuntime, bareModel: string, connection
     files[AGENT_BROWSER_CONFIG_FILE] = agentBrowserConfig(rt.sessionId)
   }
   const global = sandboxAgentConfig()
-  Object.assign(files, global.files)
+  Object.assign(files, global.files, knechtAgentFiles())
   const agents = (await readSandboxAsset('opencode/AGENTS.md')).toString('utf8')
   const allAgents = [agents.trimEnd(), global.rules.trim()].filter(Boolean).join('\n\n')
   if (allAgents) files['AGENTS.md'] = `${allAgents}\n`

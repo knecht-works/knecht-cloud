@@ -446,6 +446,24 @@ export const workflows = sqliteTable('workflows', {
 export type WorkflowRow = typeof workflows.$inferSelect
 export type NewWorkflowRow = typeof workflows.$inferInsert
 
+export const knechte = sqliteTable('knechte', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull().unique(),
+  description: text('description').notNull(),
+  instructions: text('instructions').notNull(),
+  // File name without extension in app/assets/knechte; null shows the default one.
+  avatar: text('avatar'),
+  createdAt: integer('created_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+})
+
+export type Knecht = typeof knechte.$inferSelect
+export type NewKnecht = typeof knechte.$inferInsert
+
 export const settings = sqliteTable('settings', {
   id: integer('id').primaryKey(),
 

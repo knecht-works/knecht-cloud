@@ -4,6 +4,7 @@ import { join, sep } from 'node:path'
 import { AGENT_CONFIG_JSON, extractAgentCatalog, mergeAgentCatalogs, type AgentCatalog } from '#shared/utils/agent-config'
 import { CHAT_COMMANDS } from '#shared/utils/followup'
 import { listAgentConfigFiles } from '#server/stores/agent-config'
+import { knechtAgentFiles } from '#server/utils/knechte'
 import { sessionCheckoutDir } from '#server/utils/storage'
 
 const MAX_FILE_BYTES = 64 * 1024
@@ -153,6 +154,7 @@ function readGlobalCatalogFiles(): [string, string][] {
 
 export function sessionAgentCatalog(sessionId: number): AgentCatalog {
   const globalCatalog = extractAgentCatalog(readGlobalCatalogFiles(), 'global')
+  const knechtCatalog = extractAgentCatalog(Object.entries(knechtAgentFiles()), 'knecht')
   const projectCatalog = extractAgentCatalog(readProjectOpencodeFiles(sessionCheckoutDir(sessionId)), 'project')
-  return mergeAgentCatalogs(globalCatalog, projectCatalog, RESERVED_COMMANDS)
+  return mergeAgentCatalogs(mergeAgentCatalogs(globalCatalog, knechtCatalog), projectCatalog, RESERVED_COMMANDS)
 }

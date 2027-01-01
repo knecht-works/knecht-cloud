@@ -115,10 +115,12 @@ export interface AgentConfigView {
   files: AgentConfigFileView[]
 }
 
+export type AgentCatalogSource = 'global' | 'knecht' | 'project'
+
 export interface AgentCatalogEntry {
   name: string
   description: string
-  source: 'global' | 'project'
+  source: AgentCatalogSource
 }
 
 export interface AgentCatalog {
@@ -142,7 +144,7 @@ function isHiddenAgent(fields: Record<string, unknown>): boolean {
   return fields.mode === 'primary' || fields.disable === true || fields.hidden === true
 }
 
-export function extractAgentCatalog(files: Iterable<[string, string]>, source: 'global' | 'project'): AgentCatalog {
+export function extractAgentCatalog(files: Iterable<[string, string]>, source: AgentCatalogSource): AgentCatalog {
   const commands = new Map<string, AgentCatalogEntry>()
   const agents = new Map<string, AgentCatalogEntry>()
   const skills = new Map<string, AgentCatalogEntry>()
