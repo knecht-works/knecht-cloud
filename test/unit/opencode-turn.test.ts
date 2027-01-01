@@ -226,6 +226,16 @@ describe('opencode SSE replay fixtures', () => {
     expect(items.get('tool:t3')).toMatchObject({ kind: 'preview', text: 'Asked for the preview' })
   })
 
+  it('names the skill that the agent loads', () => {
+    const { items } = replay('ses_root', [
+      { type: 'session.execution.started', data: { sessionID: 'ses_root' } },
+      { type: 'session.tool.called', data: { sessionID: 'ses_root', id: 't1', name: 'skill', input: { id: 'hausstil' } } },
+      { type: 'session.tool.success', data: { sessionID: 'ses_root', id: 't1', content: [{ type: 'text', text: 'Write short sentences.' }] } },
+      { type: 'session.execution.succeeded', data: { sessionID: 'ses_root' } },
+    ])
+    expect(items.get('tool:t1')).toMatchObject({ status: 'completed', text: 'skill hausstil' })
+  })
+
   it('decodes execution lifecycle events even when upstream adds unknown or non-standard fields', () => {
     const started = parseOpencodeEvent({ type: 'session.execution.started', data: { sessionID: 'ses_1', futureField: [1, 2, 3] } })
     const failed = parseOpencodeEvent({ type: 'session.execution.failed', data: { sessionID: 'ses_1', error: 12345 } })

@@ -720,6 +720,7 @@ function derivedTitle(tool: ToolState): string {
   const input = tool.input
   if (input) {
     if (tool.kind === 'execute' && typeof input.command === 'string' && input.command.trim()) return input.command.trim()
+    if (tool.name === 'skill' && typeof input.id === 'string' && input.id.trim()) return `skill ${input.id.trim()}`
     const path = typeof input.filePath === 'string' ? input.filePath : typeof input.path === 'string' ? input.path : undefined
     if (path) return path
     if (typeof input.pattern === 'string' && input.pattern.trim()) return input.pattern.trim()
