@@ -1,5 +1,5 @@
 import type { AgentRequest } from '#shared/utils/agent-requests'
-import { isActiveStatus, type RunDiagnosis } from '#shared/utils/run'
+import { isActiveStatus, type RunDiagnosis, type RunKind } from '#shared/utils/run'
 import type { EnvState, EnvTransition, PreviewState, PrimaryAction, SessionAction } from '#shared/utils/session'
 import type { IntegrationId, ObjectKind } from '#shared/utils/integrations'
 import type { RunStatus } from '#shared/utils/status'
@@ -18,7 +18,7 @@ export interface SessionObject {
 
 export interface SessionRun {
   id: number
-  kind: 'workflow' | 'mention'
+  kind: RunKind
   workflow: string
   workflowId: number | null
   title: string | null
@@ -118,7 +118,7 @@ export function sessionTitle(s: Pick<SessionView, 'objects' | 'runs'>): string {
 // A session started by hand has no workflow and is named "New Preview Session" or "New Code Session".
 export function sessionOrigin(s: Pick<SessionView, 'objects' | 'runs'>): string | null {
   const first = s.runs.at(-1)!
-  if (first.workflowId === null) return first.workflow.replace(/^New /, '')
+  if (first.kind !== 'workflow') return first.workflow.replace(/^New /, '')
   return first.workflow === sessionTitle(s) ? null : first.workflow
 }
 

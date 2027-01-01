@@ -7,7 +7,7 @@ import { sessionCheckoutDir } from '#server/utils/storage'
 import { requireSession, sessionHasActiveWork } from '#server/stores/sessions'
 import { currentSessionRun, requireRun } from '#server/stores/runs'
 import { resumePoint, resumePoints } from '#server/stores/run-steps'
-import { isActiveStatus, isSessionStart } from '#shared/utils/run'
+import { isActiveStatus, runKind } from '#shared/utils/run'
 import { runActionRefusal, sessionActionRefusal, type PreviewState, type RunAction, type RunFacts, type SessionFacts, type SessionOnlyAction } from '#shared/utils/session'
 import { stepsInclude } from '#shared/utils/workflow'
 
@@ -35,10 +35,8 @@ export function previewStates(sessions: { session: Pick<Session, 'id' | 'tier'>,
 function runFacts(run: FactsRun): RunFacts {
   return {
     status: run.status,
-    kind: run.kind,
-    workflowId: run.workflowId,
+    kind: runKind(run),
     hasSteps: !!run.steps,
-    sessionStart: isSessionStart(run),
     resumes: resumePoint(run.id).fromIndex > 0,
   }
 }
