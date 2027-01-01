@@ -7,46 +7,46 @@ import type { Project } from '#server/db/schema'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import type { ActionRuntime } from '#server/workflows/actions/types'
 
-// Keyed by runId so a resumed run gets the same dir back, marker files included.
+// Keyed by sessionId so a resumed run gets the same dir back, marker files included.
 const checkouts = new Map<number, string>()
 
-export async function fakeCheckout(_project: Project, runId: number): Promise<string> {
-  const existing = checkouts.get(runId)
+export async function fakeCheckout(_project: Project, sessionId: number): Promise<string> {
+  const existing = checkouts.get(sessionId)
   if (existing) return existing
-  const dir = sessionCheckoutDir(runId)
+  const dir = sessionCheckoutDir(sessionId)
   mkdirSync(join(dir, '.ddev'), { recursive: true })
   await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir })
-  checkouts.set(runId, dir)
+  checkouts.set(sessionId, dir)
   return dir
 }
 
-export function checkoutDirOf(runId: number): string {
-  const dir = checkouts.get(runId)
-  if (!dir) throw new Error(`no fake checkout for run ${runId}`)
+export function checkoutDirOf(sessionId: number): string {
+  const dir = checkouts.get(sessionId)
+  if (!dir) throw new Error(`no fake checkout for session ${sessionId}`)
   return dir
 }
 
-function mapSandboxPath(runId: number, text: string): string {
-  return text.replaceAll(`/tmp/knecht-js-${runId}.mjs`, join(checkoutDirOf(runId), `knecht-js-${runId}.mjs`))
+function mapSandboxPath(sessionId: number, text: string): string {
+  return text.replaceAll(`/tmp/knecht-js-${sessionId}.mjs`, join(checkoutDirOf(sessionId), `knecht-js-${sessionId}.mjs`))
 }
 
 // A real opencode on the developer's PATH costs over a second a call and writes to their own session store.
 const STUB_PATH = `${join(import.meta.dirname, 'bin')}:${process.env.PATH}`
 
-export function execInSandbox(runId: number, command: string[], options?: Options, env?: Record<string, string>) {
-  const mapped = command.map(part => mapSandboxPath(runId, part))
+export function execInSandbox(sessionId: number, command: string[], options?: Options, env?: Record<string, string>) {
+  const mapped = command.map(part => mapSandboxPath(sessionId, part))
   const [cmd, ...args] = mapped
-  return execa(cmd!, args, { ...options, cwd: checkoutDirOf(runId), env: { PATH: STUB_PATH, ...env } })
+  return execa(cmd!, args, { ...options, cwd: checkoutDirOf(sessionId), env: { PATH: STUB_PATH, ...env } })
 }
 
-export async function copyIntoSandbox(runId: number, hostPath: string, sandboxPath: string): Promise<void> {
-  await copyFile(hostPath, mapSandboxPath(runId, sandboxPath))
+export async function copyIntoSandbox(sessionId: number, hostPath: string, sandboxPath: string): Promise<void> {
+  await copyFile(hostPath, mapSandboxPath(sessionId, sandboxPath))
 }
 
 const STREAM_TAIL_CHARS = 128 * 1024
 
-export function streamInSandbox(runId: number, command: string[], log: (text: string) => void, env?: Record<string, string>, signal?: AbortSignal): Promise<{ code: number, tail: string }> {
-  const sub = execInSandbox(runId, command, { reject: false, buffer: false, cancelSignal: signal }, env)
+export function streamInSandbox(sessionId: number, command: string[], log: (text: string) => void, env?: Record<string, string>, signal?: AbortSignal): Promise<{ code: number, tail: string }> {
+  const sub = execInSandbox(sessionId, command, { reject: false, buffer: false, cancelSignal: signal }, env)
   const chunks: string[] = []
   let size = 0
   const capture = (d: Buffer) => {
@@ -66,27 +66,27 @@ export function streamInSandbox(runId: number, command: string[], log: (text: st
 const STUB_AGENT = join(import.meta.dirname, 'opencode-stub-server.mjs')
 
 // The one binary the checkout does not have: `opencode serve` becomes the stub server.
-export function spawnInSandbox(runId: number, command: string[], env?: Record<string, string>): SandboxProcess {
+export function spawnInSandbox(sessionId: number, command: string[], env?: Record<string, string>): SandboxProcess {
   const [cmd, ...args] = command[0] === 'opencode' && command[1] === 'serve' ? ['node', STUB_AGENT] : command
   return toSandboxProcess(execa(cmd!, args, {
-    cwd: checkoutDirOf(runId),
+    cwd: checkoutDirOf(sessionId),
     env: { ...env },
     stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', buffer: false, reject: false,
   }))
 }
 
-export function sessionSandbox(runId: number, log: (text: string) => void, signal?: AbortSignal): ActionRuntime['sandbox'] {
+export function sessionSandbox(sessionId: number, log: (text: string) => void, signal?: AbortSignal): ActionRuntime['sandbox'] {
   return {
     projectDir: '/var/www/html',
     ensureUp: async () => {},
     withoutPreview: async () => ({
-      stream: (command, opts) => streamInSandbox(runId, command, log, opts?.env, signal),
-      exec: async (command, opts) => String((await execInSandbox(runId, command, { cancelSignal: signal, input: opts?.input, stripFinalNewline: false }, opts?.env)).stdout),
+      stream: (command, opts) => streamInSandbox(sessionId, command, log, opts?.env, signal),
+      exec: async (command, opts) => String((await execInSandbox(sessionId, command, { cancelSignal: signal, input: opts?.input, stripFinalNewline: false }, opts?.env)).stdout),
       release: async () => {},
     }),
-    stream: (command, opts) => streamInSandbox(runId, command, log, opts?.env, signal),
-    exec: async (command, opts) => String((await execInSandbox(runId, command, { cancelSignal: signal, input: opts?.input, stripFinalNewline: false }, opts?.env)).stdout),
-    spawn: (command, opts) => spawnInSandbox(runId, command, opts?.env),
-    copyIn: (hostPath, sandboxPath) => copyIntoSandbox(runId, hostPath, sandboxPath),
+    stream: (command, opts) => streamInSandbox(sessionId, command, log, opts?.env, signal),
+    exec: async (command, opts) => String((await execInSandbox(sessionId, command, { cancelSignal: signal, input: opts?.input, stripFinalNewline: false }, opts?.env)).stdout),
+    spawn: (command, opts) => spawnInSandbox(sessionId, command, opts?.env),
+    copyIn: (hostPath, sandboxPath) => copyIntoSandbox(sessionId, hostPath, sandboxPath),
   }
 }
