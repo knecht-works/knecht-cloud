@@ -6,7 +6,8 @@ import type { EnvVar } from '../../shared/utils/env'
 import type { AgentRequest } from '../../shared/utils/agent-requests'
 import type { ProjectSetupState } from '../../shared/utils/setup'
 import { DDEV_DATABASES, PACKAGE_MANAGERS, type DetectedEnv } from '../../shared/utils/env-spec'
-import { INTEGRATION_IDS, OBJECT_KINDS, REPO_PROVIDERS, TRACKER_IDS, TRIGGER_SOURCES } from '../../shared/utils/integrations'
+import { INTEGRATION_IDS, OBJECT_KINDS, REPO_PROVIDERS, TRACKER_IDS, TRIGGER_SOURCES, type TriggerSource } from '../../shared/utils/integrations'
+import type { ScheduleTriggerConfig, StoredTriggerConfig, TriggerConfig } from '../../shared/utils/trigger-form'
 import type { Step } from '../../shared/utils/workflow'
 import { PREVIEW_ACCESS } from '../../shared/utils/preview-access'
 import { ITEM_STATUSES, RUN_STATUSES, RUN_STEP_STATUSES, TURN_STATUSES } from '../../shared/utils/status'
@@ -607,7 +608,7 @@ export const triggers = sqliteTable('triggers', {
   nextFireAt: integer('next_fire_at', { mode: 'timestamp' }),
 
   config: text('config', { mode: 'json' })
-    .$type<Record<string, unknown>>()
+    .$type<StoredTriggerConfig>()
     .notNull()
     .default(sql`'{}'`),
   // The base of the sessions it creates; null is the project's default branch.
@@ -625,7 +626,12 @@ export const triggers = sqliteTable('triggers', {
     .default(sql`(unixepoch())`),
 })
 
-export type Trigger = typeof triggers.$inferSelect
+export type TriggerRow = typeof triggers.$inferSelect
+// The source decides what the config holds, which the row type of the table cannot say.
+export type Trigger = {
+  [S in TriggerSource]: Omit<TriggerRow, 'source' | 'config'> & { source: S, config: S extends 'schedule' | 'manual' ? ScheduleTriggerConfig : TriggerConfig }
+}[TriggerSource]
+export type FormTrigger = Extract<Trigger, { config: TriggerConfig }>
 export type NewTrigger = typeof triggers.$inferInsert
 
 export const githubApp = sqliteTable('github_app', {

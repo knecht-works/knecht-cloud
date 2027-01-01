@@ -1,10 +1,10 @@
-import type { Session, Trigger } from '#server/db/schema'
+import type { Session, Trigger, TriggerRow } from '#server/db/schema'
 import { dispatchRuns } from '#server/daemon/dispatcher'
 import { emptyInputs, type TriggerInputs } from '#server/utils/inputs'
 import { existingObjectSession, resolveObjectSession, type SessionObject } from '#server/utils/sessions'
 import type { IntegrationId, TrackerId, TriggerSource } from '#shared/utils/integrations'
-import type { TriggerSegment } from '#shared/utils/trigger-form'
-import { getTriggerSource } from '#server/utils/trigger-sources'
+import type { StoredTriggerConfig, TriggerSegment } from '#shared/utils/trigger-form'
+import { describeTrigger } from '#server/utils/trigger-sources'
 import { getWorkflowRow, getWorkflowRows, isWorkflowLive } from '#server/stores/workflows'
 import { getProjects } from '#server/stores/projects'
 import { recordTriggerFired } from '#server/stores/triggers'
@@ -26,7 +26,7 @@ export interface TriggerSummary {
   projects: string[]
   projectIds: number[]
   endpoint: string | null
-  config: Record<string, unknown>
+  config: StoredTriggerConfig
   branch: string | null
   active: boolean
   lastFiredAt: number | null
@@ -46,7 +46,7 @@ export function toSummaries(rows: Trigger[]): TriggerSummary[] {
     source: t.source,
     integration: t.integration,
     via: t.integration ?? (t.source === 'git' ? projects.get(t.projectIds[0]!)?.repoProvider ?? 'github' : null),
-    ...(getTriggerSource(t.source, t.integration)?.describe(t) ?? { event: '', kind: '', on: [], conditions: [] }),
+    ...(describeTrigger(t) ?? { event: '', kind: '', on: [], conditions: [] }),
     workflowId: t.workflowId,
     workflowName: workflowNames.get(t.workflowId) ?? '',
     projects: t.projectIds.map(id => projects.get(id)?.name).filter((n): n is string => !!n),
@@ -74,7 +74,7 @@ export interface FireOverrides {
   existingSessionOnly?: boolean
 }
 
-export function fireTrigger(t: Trigger, opts: FireOverrides = {}): number[] {
+export function fireTrigger(t: TriggerRow, opts: FireOverrides = {}): number[] {
   const workflow = getWorkflowRow(t.workflowId)
   if (!isWorkflowLive(workflow)) return []
 

@@ -1,7 +1,6 @@
 import { tryParseJson } from '#server/utils/json'
 import { linkedProject } from '#server/stores/project-links'
 import { verifySha256Signature } from '#server/utils/signature'
-import type { TriggerConfig } from '#shared/utils/trigger-form'
 import { integrationLabelsUrl, labelFilter, objectVersion, priorityFilter } from '#server/integrations/trigger-config'
 import { matchTrackerEvent, trackerComment, trackerStatusChange, trackerTriggerForm, type TrackerChange, type TrackerDef, type TrackerIssue } from '#server/integrations/tracker'
 import type { Integration, WebhookDelivery } from '#server/integrations/types'
@@ -200,7 +199,7 @@ export const linear: Integration = {
 
     match(trigger, delivery) {
       if (!delivery.event) return null
-      return matchTrackerEvent(LINEAR_TRACKER, trigger.config as unknown as TriggerConfig, delivery.event.payload as TrackerChange)
+      return matchTrackerEvent(LINEAR_TRACKER, trigger.config, delivery.event.payload as TrackerChange)
     },
   },
 

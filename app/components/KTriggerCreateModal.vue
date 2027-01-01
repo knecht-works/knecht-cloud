@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { INTEGRATION_IDS, integrationRole, isTrackerId, type IntegrationId, type TriggerSource } from '#shared/utils/integrations'
-import { triggerTakesBranch, type TriggerFormDef } from '#shared/utils/trigger-form'
+import { triggerTakesBranch, type StoredTriggerConfig, type TriggerDraft, type TriggerFormDef } from '#shared/utils/trigger-form'
 import { computed, ref, watch } from 'vue'
 import { useToast, useFetch, $fetch } from '#imports'
 import { useToastError } from '~/composables/useToastError'
@@ -28,7 +28,7 @@ const props = defineProps<{
     workflowId: number
     projectIds: number[]
     endpoint: string | null
-    config: Record<string, unknown>
+    config: StoredTriggerConfig
     branch: string | null
   } | null
 }>()
@@ -55,7 +55,7 @@ const { data: forms } = useFetch('/api/triggers/forms', { key: 'trigger-forms' }
 const tile = ref<Tile>(TILES[0]!.key)
 const workflowId = ref<number>()
 const projectIds = ref<number[]>([])
-const config = ref<Record<string, unknown>>({})
+const config = ref<TriggerDraft>({})
 const branch = ref<string | null>(null)
 const valid = ref(tile.value === 'manual')
 const creating = ref(false)
@@ -120,8 +120,8 @@ function body(): Record<string, unknown> {
   const base: Record<string, unknown> = { source: source.value, projectIds: projectIds.value }
   if (isTrackerId(tile.value)) base.integration = tile.value
   if (source.value === 'schedule') {
-    base.cron = config.value.cron
-    if (typeof config.value.timezone === 'string' && config.value.timezone) {
+    base.cron = 'cron' in config.value ? config.value.cron : undefined
+    if ('timezone' in config.value && typeof config.value.timezone === 'string' && config.value.timezone) {
       base.config = { timezone: config.value.timezone }
     }
   }
@@ -167,7 +167,7 @@ watch(open, (isOpen) => {
       config.value = props.trigger.source === 'schedule'
         ? {
             cron: props.trigger.endpoint ?? '0 9 * * *',
-            ...(typeof props.trigger.config.timezone === 'string' && props.trigger.config.timezone
+            ...('timezone' in props.trigger.config && typeof props.trigger.config.timezone === 'string' && props.trigger.config.timezone
               ? { timezone: props.trigger.config.timezone }
               : {}),
           }

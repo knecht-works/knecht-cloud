@@ -4,7 +4,7 @@ import { callRoute } from '../helpers/routes'
 import type { Project } from '#server/db/schema'
 import type { TriggerConfig } from '#shared/utils/trigger-form'
 import { attachTestObject, getSessionRow, makeMember, makeProject, makeSession } from '../helpers/db'
-import { describeIntegrationWebhook, makeTrigger, runsOf, type WebhookRequest } from '../helpers/integration-webhook-suite'
+import { describeIntegrationWebhook, makeTrigger, makeWorkflow, runsOf, type WebhookRequest } from '../helpers/integration-webhook-suite'
 import { github as githubApp } from '../helpers/fakes/github'
 
 vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
@@ -14,6 +14,7 @@ vi.mock('#server/utils/security', () => ({ onDefaultBranchPush }))
 
 const { saveGithubAppCredentials } = await import('#server/utils/github-credentials')
 const { github } = await import('#server/integrations/github')
+const { db, schema } = await import('#server/db')
 const handler = (await import('#server/api/github/webhook.post')).default
 
 const SECRET = 'whsec-test'
@@ -55,6 +56,11 @@ function makeRepoProject() {
 
 const ISSUE = { number: 12, title: 'Login broken', body: 'It fails on submit.', html_url: 'https://x/issues/12' }
 const FILLED = { ...ISSUE, user: { login: 'ann' }, assignees: [{ login: 'bob' }], labels: [{ name: 'bug' }] }
+
+function pullRequest(project: Project, action: string, extra: object = {}, fields: object = {}): GithubDelivery {
+  const pr = { number: 7, title: 'Update Craft', html_url: 'https://x/pull/7', head: { ref: 'feat', repo: { full_name: project.fullName } }, base: { ref: 'main' }, ...fields }
+  return { event: 'pull_request', payload: { action, pull_request: pr, repository: repo(project), ...extra } }
+}
 
 function commented(project: Project, body: string, user: { id: number, login: string, type: string }): GithubDelivery {
   return { event: 'issue_comment', payload: { action: 'created', issue: ISSUE, comment: { id: 1, body, user }, repository: repo(project) } }
@@ -101,6 +107,54 @@ describeIntegrationWebhook<Project, GithubDelivery>({
       values: { author: 'ann', assignee: 'bob', label: 'bug', draft: 'draft', head: 'feat', base: 'develop' },
     },
   ],
+  events: [
+    {
+      config: { kind: 'issue', event: { type: 'opened' }, conditions: [] },
+      delivery: project => ({ event: 'issues', payload: { action: 'opened', issue: ISSUE, repository: repo(project) } }),
+      run: { trigger: 'github', branch: 'main', inputs: { event: 'issues', identifier: '12' } },
+    },
+    {
+      config: { kind: 'issue', event: { type: 'labeled', values: ['knecht'] }, conditions: [] },
+      delivery: project => ({ event: 'issues', payload: { action: 'labeled', issue: ISSUE, label: { name: 'knecht' }, repository: repo(project) } }),
+      others: project => [{ event: 'issues', payload: { action: 'labeled', issue: ISSUE, label: { name: 'other' }, repository: repo(project) } }],
+      run: { trigger: 'github', branch: 'main', inputs: { event: 'issues', identifier: '12' } },
+    },
+    {
+      config: { kind: 'issue', event: { type: 'assigned', values: ['bob'] }, conditions: [] },
+      delivery: project => ({ event: 'issues', payload: { action: 'assigned', issue: ISSUE, assignee: { login: 'bob' }, repository: repo(project) } }),
+      others: project => [{ event: 'issues', payload: { action: 'assigned', issue: ISSUE, assignee: { login: 'alice' }, repository: repo(project) } }],
+      run: { trigger: 'github', branch: 'main', inputs: { event: 'issues', identifier: '12' } },
+    },
+    {
+      config: { kind: 'pull_request', event: { type: 'opened' }, conditions: [] },
+      delivery: project => pullRequest(project, 'opened'),
+      run: { trigger: 'github', branch: 'feat', inputs: { event: 'pull_request', identifier: '7' } },
+    },
+    {
+      config: { kind: 'pull_request', event: { type: 'ready_for_review' }, conditions: [] },
+      delivery: project => pullRequest(project, 'ready_for_review'),
+      run: { trigger: 'github', branch: 'feat', inputs: { event: 'pull_request', identifier: '7' } },
+    },
+    {
+      config: { kind: 'pull_request', event: { type: 'pushed' }, conditions: [] },
+      delivery: project => pullRequest(project, 'synchronize'),
+      run: { trigger: 'github', branch: 'feat', inputs: { event: 'pull_request', identifier: '7' } },
+    },
+    {
+      config: { kind: 'pull_request', event: { type: 'labeled', values: ['knecht'] }, conditions: [] },
+      delivery: project => pullRequest(project, 'labeled', { label: { name: 'knecht' } }),
+      others: project => [pullRequest(project, 'labeled', { label: { name: 'other' } })],
+      run: { trigger: 'github', branch: 'feat', inputs: { event: 'pull_request', identifier: '7' } },
+    },
+    {
+      config: { kind: 'pull_request', event: { type: 'merged' }, conditions: [] },
+      delivery: (project) => {
+        makeSession(project, { branch: 'feat' })
+        return pullRequest(project, 'closed', {}, { merged: true })
+      },
+      run: { trigger: 'github', branch: 'feat', inputs: { event: 'pull_request', identifier: '7' } },
+    },
+  ],
   closed: project => ({ event: 'issues', payload: { action: 'closed', issue: ISSUE, repository: repo(project) } }),
   reopened: project => ({ event: 'issues', payload: { action: 'reopened', issue: ISSUE, repository: repo(project) } }),
   comment: {
@@ -123,6 +177,14 @@ describe('github webhook route, vendor specifics', () => {
     onDefaultBranchPush.mockClear()
     await deliver('push', { ref: 'refs/heads/feature', repository: repo(project) })
     expect(onDefaultBranchPush).not.toHaveBeenCalled()
+  })
+
+  it('fires nothing for a stored config without a kind, and still answers the delivery', async () => {
+    const project = makeRepoProject()
+    const trigger = db.insert(schema.triggers).values({ source: 'git', workflowId: makeWorkflow().id, projectIds: [project.id], config: {} }).returning().get()
+    const res = await deliver('issues', { action: 'opened', issue: ISSUE, repository: repo(project) })
+    expect(res.json).toEqual({ ok: true, runIds: [] })
+    expect(runsOf(trigger.id)).toHaveLength(0)
   })
 
   describe('a merged pull request', () => {

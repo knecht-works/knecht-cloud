@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { Trigger } from '#server/db/schema'
 import type { TrackerId, TriggerSource } from '#shared/utils/integrations'
-import { triggerEventLabel, triggerSummary, type TriggerConfig, type TriggerFormDef, type TriggerSegment } from '#shared/utils/trigger-form'
+import { triggerEventLabel, triggerSummary, type StoredTriggerConfig, type TriggerFormDef, type TriggerSegment } from '#shared/utils/trigger-form'
 import { INTEGRATIONS, type Integration } from '#server/integrations'
 import { gitTriggerForm } from '#server/integrations/git-trigger-form'
 import { securityTriggerForm } from '#server/utils/security-trigger-form'
@@ -22,8 +22,9 @@ export interface TriggerSourceDescription {
 export interface TriggerSourceDef {
   source: TriggerSource
   integration: TrackerId | null
-  configSchema: z.ZodType<Record<string, unknown>>
-  describe(trigger: Trigger): TriggerSourceDescription
+  configSchema: z.ZodType<StoredTriggerConfig>
+  // Set for the sources whose config is a TriggerConfig.
+  form?: TriggerFormDef
   validateProjects?(projectIds: number[]): string | null
 }
 
@@ -36,8 +37,8 @@ function relFuture(date: Date): string {
   return `in ${Math.round(hours / 24)}d`
 }
 
-export function scheduleTimezone(config: Record<string, unknown>): string | null {
-  return typeof config.timezone === 'string' && config.timezone ? config.timezone : null
+export function scheduleTimezone(config: StoredTriggerConfig): string | null {
+  return 'timezone' in config && typeof config.timezone === 'string' && config.timezone ? config.timezone : null
 }
 
 // The schedule keeps its own `cron` and `nextFireAt` columns: the scheduler queries them.
@@ -47,17 +48,12 @@ const schedule: TriggerSourceDef = {
   configSchema: z.object({
     timezone: z.string().min(1).refine(isValidTimeZone, 'Invalid timezone').optional(),
   }),
-  describe(t) {
-    const event = !t.active || !t.nextFireAt ? 'Paused' : `Next run ${relFuture(t.nextFireAt)}`
-    return { kind: '', on: [{ kind: 'text', text: event }], conditions: [], event }
-  },
 }
 
 const manual: TriggerSourceDef = {
   source: 'manual',
   integration: null,
   configSchema: z.object({}),
-  describe: () => ({ kind: '', on: [{ kind: 'text', text: 'Run on demand' }], conditions: [], event: 'Run on demand' }),
 }
 
 function validateLinkedProjects(integration: Integration, projectIds: number[]): string | null {
@@ -77,10 +73,7 @@ function formSource(source: TriggerSource, integration: TrackerId | null, form: 
     source,
     integration,
     configSchema: triggerConfigSchema(form),
-    describe: (t) => {
-      const { event, ...description } = triggerSummary(form, t.config as unknown as TriggerConfig)
-      return { ...description, on: event, event: triggerEventLabel({ ...description, event }) }
-    },
+    form,
   }
 }
 
@@ -109,4 +102,17 @@ export const TRIGGER_SOURCE_DEFS: readonly TriggerSourceDef[] = [
 
 export function getTriggerSource(source: string, integration: string | null = null): TriggerSourceDef | undefined {
   return TRIGGER_SOURCE_DEFS.find(def => def.source === source && def.integration === integration)
+}
+
+// undefined: the trigger's integration is gone, so nothing knows its form.
+export function describeTrigger(t: Trigger): TriggerSourceDescription | undefined {
+  if (t.source === 'manual') return { kind: '', on: [{ kind: 'text', text: 'Run on demand' }], conditions: [], event: 'Run on demand' }
+  if (t.source === 'schedule') {
+    const event = !t.active || !t.nextFireAt ? 'Paused' : `Next run ${relFuture(t.nextFireAt)}`
+    return { kind: '', on: [{ kind: 'text', text: event }], conditions: [], event }
+  }
+  const form = getTriggerSource(t.source, t.integration)?.form
+  if (!form) return undefined
+  const { event, ...description } = triggerSummary(form, t.config)
+  return { ...description, on: event, event: triggerEventLabel({ ...description, event }) }
 }
