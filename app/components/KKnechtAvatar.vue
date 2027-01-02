@@ -8,6 +8,6 @@ defineProps<{ avatar: string | null }>()
   <img
     :src="knechtAvatarUrl(avatar)"
     alt=""
-    class="flex-none rounded-full bg-white object-cover"
+    class="flex-none rounded-[25%] bg-white object-cover"
   >
 </template>
