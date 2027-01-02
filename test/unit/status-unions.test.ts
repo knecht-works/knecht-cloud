@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { turnRetryRefusal } from '#shared/utils/followup'
-import { currentRun, isActiveStatus, isEndedEarly } from '#shared/utils/run'
+import { currentRun, isActiveStatus, isEndedEarly, type WorkState } from '#shared/utils/run'
 import { computeRunStats } from '#shared/utils/run-stats'
 import { runActionRefusal, startUnfinished, type RunFacts, type SessionFacts } from '#shared/utils/session'
 import { looksAtPage } from '#shared/utils/setup'
@@ -12,6 +12,7 @@ import { buildStatusMap } from '~/utils/step-status'
 const UNKNOWN = 'paused' as never
 
 const RUN = [...RUN_STATUSES, UNKNOWN]
+const WORK: WorkState[] = ['queued', 'running', 'failed', 'cancelled', 'settled']
 const STEP = [...RUN_STEP_STATUSES, UNKNOWN]
 const TURN = [...TURN_STATUSES, UNKNOWN]
 const ITEM = [...ITEM_STATUSES, UNKNOWN]
@@ -44,29 +45,29 @@ describe('every run status', () => {
     expect(currentRun([])).toBeUndefined()
   })
 
-  it('decides what a run can be asked to do', () => {
-    const facts = (status: RunStatus): SessionFacts => {
-      const run: RunFacts = { status, kind: 'workflow', hasSteps: true, resumes: false }
+  it('decides what a run can be asked to do by where it left its session', () => {
+    const facts = (state: WorkState): SessionFacts => {
+      const run: RunFacts = { state, kind: 'workflow', hasSteps: true, resumes: false }
       return { envState: 'up', operation: null, preview: 'ready', hasCheckout: true, working: false, currentRun: run }
     }
-    const refusal = (action: 'cancelRun' | 'runAgain' | 'retry') => by(RUN, (status) => {
-      const session = facts(status)
+    const refusal = (action: 'cancelRun' | 'runAgain' | 'retry') => by(WORK, (state) => {
+      const session = facts(state)
       return runActionRefusal(action, session.currentRun, session)
     })
     const finished = 'The run already finished.'
     const again = 'Only failed or cancelled runs can be run again.'
     const retried = 'Only failed or cancelled runs can be retried.'
-    expect(refusal('cancelRun')).toEqual({ queued: null, running: null, success: finished, failed: finished, cancelled: finished, paused: finished })
-    expect(refusal('runAgain')).toEqual({ queued: again, running: again, success: again, failed: null, cancelled: null, paused: again })
-    expect(refusal('retry')).toEqual({ queued: retried, running: retried, success: retried, failed: null, cancelled: null, paused: retried })
+    expect(refusal('cancelRun')).toEqual({ queued: null, running: null, failed: finished, cancelled: finished, settled: finished })
+    expect(refusal('runAgain')).toEqual({ queued: again, running: again, failed: null, cancelled: null, settled: again })
+    expect(refusal('retry')).toEqual({ queued: retried, running: retried, failed: null, cancelled: null, settled: retried })
   })
 
   it('leaves a session start unfinished only when it ended early', () => {
-    const unfinished = by(RUN, status => startUnfinished({
-      currentRun: { status, kind: 'session-start', hasSteps: true, resumes: false },
+    const unfinished = by(WORK, state => startUnfinished({
+      currentRun: { state, kind: 'session-start', hasSteps: true, resumes: false },
       preview: 'unfinished',
     }))
-    expect(unfinished).toEqual({ queued: false, running: false, success: false, failed: true, cancelled: true, paused: false })
+    expect(unfinished).toEqual({ queued: false, running: false, failed: true, cancelled: true, settled: false })
   })
 
   it('counts in the stats by how it ended', () => {

@@ -67,6 +67,17 @@ export function sessionHasActiveFollowup(sessionId: number): boolean {
     .get()
 }
 
+// By session, when the newest message that carries the work on began. One that failed or was cancelled does not.
+export function lastMessageTimes(sessionIds: number[]): Map<number, Date> {
+  const { sessionId, startedAt, createdAt, origin, status } = schema.followups
+  const rows = db.select({ sessionId, at: sql`max(coalesce(${startedAt}, ${createdAt}))`.mapWith(createdAt) })
+    .from(schema.followups)
+    .where(and(inArray(sessionId, sessionIds), ne(origin, 'workflow'), ne(status, 'failed')))
+    .groupBy(sessionId)
+    .all()
+  return new Map(rows.map(r => [r.sessionId, r.at]))
+}
+
 export function getRunningFollowup(sessionId: number): Followup | undefined {
   return db.select().from(schema.followups)
     .where(and(eq(schema.followups.sessionId, sessionId), eq(schema.followups.status, 'running'), USER_FOLLOWUP))

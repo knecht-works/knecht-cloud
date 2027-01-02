@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { SessionRun } from '~/utils/session'
+import type { CurrentRun } from '~/utils/session'
 import { computed } from 'vue'
 import { runFailureLine } from '~/utils/session'
 import KSpinner from '~/components/KSpinner.vue'
 import { UButton } from '#components'
 import KAlertBanner from '~/components/KAlertBanner.vue'
 
-const props = defineProps<{ run: SessionRun }>()
+const props = defineProps<{ run: CurrentRun }>()
 
 const diagnosis = computed(() => props.run.failureDiagnosis)
 </script>
