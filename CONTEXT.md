@@ -80,6 +80,9 @@ The AI that works inside a run's sandbox on the checkout, through the ai step or
 An agent with a role that a team defines once and calls by its name (`@reviewer`) in every project: a name, a description the agent hands work over by, instructions, and a **memory**: short notes that members and agents write and that the Knecht has with it in every project. Complements the agents of the global and the project's opencode config; an agent with the same name in either one replaces it. Plural: Knechte.
 _Avoid_: Bot, role, agent (that is the AI working inside a run's sandbox)
 
+**Project memory**:
+Short notes about one project that members and agents write and that every agent in the project has with it. Same rules as the memory of a Knecht.
+
 **Member**:
 A person allowed to use this Knecht instance and to address it via mentions. Has a username of its own, independent of any git provider.
 

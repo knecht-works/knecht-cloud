@@ -5,8 +5,8 @@ import { useKnechte } from '~/composables/useKnechte'
 import { useKnechtField } from '~/composables/useKnechtField'
 import { useKnechtUses } from '~/composables/useKnechtUses'
 import KEmptyState from '~/components/KEmptyState.vue'
-import KKnechtMemory from '~/components/KKnechtMemory.vue'
 import KKnechtUses from '~/components/KKnechtUses.vue'
+import KMemory from '~/components/KMemory.vue'
 import KPanel from '~/components/KPanel.vue'
 import KPromptField from '~/components/KPromptField.vue'
 import KSaveStatus from '~/components/KSaveStatus.vue'
@@ -44,9 +44,11 @@ const usedIn = computed(() => uses.value[id] ?? [])
     </KPanel>
 
     <template #side>
-      <KKnechtMemory
+      <KMemory
         v-if="knecht"
-        :knecht="knecht"
+        :owner="`/api/knechte/${id}`"
+        :empty="`Add what @${knecht.name} should always know.`"
+        :delete-description="`@${knecht.name} forgets the following note in every project.`"
       />
       <KPanel
         title="Used in"

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# The notes that every agent in this project has with it. They live in Knecht,
+# not in the sandbox (server/utils/memory.ts).
+set -euo pipefail
+
+LIB=/usr/local/lib/knecht-bridge-lib
+[ -f "$LIB" ] || { echo "knecht-project-memory is not available: bridge lib not mounted" >&2; exit 1; }
+. "$LIB"
+
+help() {
+  cat <<'EOF'
+usage: knecht-project-memory list
+       knecht-project-memory add "<note>"
+       knecht-project-memory edit <number> "<note>"
+       knecht-project-memory delete <number>
+Reads and changes the memory of this project. Every session of the project sees a change from the next turn on.
+  list    print every note with its number in front.
+  edit    replace the text of a note.
+A note is one fact in at most 300 characters, all notes together have 3,000.
+EOF
+}
+offer_help "$@"
+
+bridge_post_memory knecht-project-memory "" "$@"

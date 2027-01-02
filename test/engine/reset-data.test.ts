@@ -61,6 +61,7 @@ function seed() {
   db.insert(schema.members).values({ login: 'tester' }).run()
   const knecht = db.insert(schema.knechte).values({ name: 'reviewer', description: 'Reviews', instructions: '' }).returning().get()
   db.insert(schema.knechtNotes).values({ knechtId: knecht.id, text: 'Learned here', origin: 'dashboard', projectId: project.id, sessionId }).run()
+  db.insert(schema.projectNotes).values({ projectId: project.id, text: 'Learned here', origin: 'dashboard', sessionId }).run()
   const paths = [
     join(projectsDir(), `run-${sessionId}`),
     join(dataDir(), 'archives', `run-${sessionId}`),

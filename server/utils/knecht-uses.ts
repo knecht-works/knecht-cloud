@@ -1,7 +1,7 @@
 import { createError } from 'h3'
 import type { Knecht, NewKnecht } from '#server/db/schema'
-import { listKnechtNotes, updateKnechtNote } from '#server/stores/knecht-notes'
 import { listKnechte, requireKnecht, updateKnecht } from '#server/stores/knechte'
+import { knechtMemory, projectMemory, type Memory } from '#server/stores/notes'
 import { listProjects, updateProjectConfig } from '#server/stores/projects'
 import { listWorkflowRows, updateWorkflow } from '#server/stores/workflows'
 import { agentConfigView, putAgentConfigFile } from '#server/utils/agent-config'
@@ -35,6 +35,23 @@ function textPrompt(use: KnechtUse, prompt: string, save?: (prompt: string) => v
   }
 }
 
+function promptWithMemory(use: KnechtUse, prompt: string, save: (prompt: string) => void, memory: Memory, ownerId: number): StoredPrompt {
+  const callingNotes = (name: string) => memory.list(ownerId).filter(n => promptCallsAgent(n.text, name))
+  return {
+    use,
+    calls: name => promptCallsAgent(prompt, name) || callingNotes(name).length > 0,
+    rename: (oldName, newName) => {
+      save(renameAgentInPrompt(prompt, oldName, newName))
+      try {
+        for (const note of callingNotes(oldName)) memory.update(note, { text: renameAgentInPrompt(note.text, oldName, newName) })
+      }
+      catch {
+        throw createError({ statusCode: 400, statusMessage: `name: This name does not fit into the memory of ${use.name}. Shorten a note there first.` })
+      }
+    },
+  }
+}
+
 // Scripts of a skill stay out: there, "@name" can be a decorator.
 function configPrompt(path: string, content: string, synced: boolean): StoredPrompt[] {
   const use: KnechtUse = { kind: 'config', to: '/settings/agent', name: path, synced }
@@ -64,27 +81,20 @@ function storedPrompts(): StoredPrompt[] {
         updateWorkflow(id, { steps, draftSteps })
       },
     })),
-    ...listProjects().map(p => textPrompt(
+    ...listProjects().map(p => promptWithMemory(
       { kind: 'project', to: `/projects/${p.id}/settings/agent`, name: p.name },
       p.agentInstructions,
       agentInstructions => updateProjectConfig(p.id, { agentInstructions }),
+      projectMemory,
+      p.id,
     )),
-    ...listKnechte().map((k): StoredPrompt => {
-      const callingNotes = (name: string) => listKnechtNotes(k.id).filter(n => promptCallsAgent(n.text, name))
-      return {
-        use: { kind: 'knecht', to: `/knechte/${k.id}`, name: `@${k.name}`, avatar: k.avatar },
-        calls: name => promptCallsAgent(k.instructions, name) || callingNotes(name).length > 0,
-        rename: (oldName, newName) => {
-          updateKnecht(k.id, { instructions: renameAgentInPrompt(k.instructions, oldName, newName) })
-          try {
-            for (const note of callingNotes(oldName)) updateKnechtNote(note, { text: renameAgentInPrompt(note.text, oldName, newName) })
-          }
-          catch {
-            throw createError({ statusCode: 400, statusMessage: `name: This name does not fit into the memory of @${k.name}. Shorten a note there first.` })
-          }
-        },
-      }
-    }),
+    ...listKnechte().map(k => promptWithMemory(
+      { kind: 'knecht', to: `/knechte/${k.id}`, name: `@${k.name}`, avatar: k.avatar },
+      k.instructions,
+      instructions => updateKnecht(k.id, { instructions }),
+      knechtMemory,
+      k.id,
+    )),
     ...config.files.flatMap(({ path, content }) => content ? configPrompt(path, content, config.source === 'github') : []),
   ]
 }

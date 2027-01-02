@@ -40,7 +40,7 @@ const { encrypt } = await import('#server/utils/crypto')
 const { setProjectAiSettings } = await import('#server/stores/project-ai-settings')
 const { cancelActiveFollowups, getRunningFollowup, sessionHasActiveFollowup } = await import('#server/stores/followups')
 const { closeAllOpencodeServers } = await import('#server/daemon/opencode-server')
-const { getProject } = await import('#server/stores/projects')
+const { getProject, updateProjectConfig } = await import('#server/stores/projects')
 
 afterAll(() => closeAllOpencodeServers())
 
@@ -84,7 +84,7 @@ describe('ai step over opencode serve', () => {
     try {
       const { run } = await runAi({})
       const dir = `${checkoutDirOf(run.id)}/.knecht/opencode`
-      expect(readFileSync(`${dir}/AGENTS.md`, 'utf8')).toBe('# Knecht sandbox instructions\n\n# Team rules\n')
+      expect(readFileSync(`${dir}/AGENTS.md`, 'utf8')).toMatch(/^# Knecht sandbox instructions\n[^]*\n\n# Team rules\n$/)
       expect(readFileSync(`${dir}/skills/review/SKILL.md`, 'utf8')).toBe('---\ndescription: Review\n---\n')
       expect(JSON.parse(readFileSync(`${dir}/opencode.json`, 'utf8'))).toMatchObject({
         model: 'anthropic/claude-sonnet-4-5',
@@ -465,10 +465,9 @@ describe('follow-ups over opencode serve', () => {
 
   it('keeps the agent warm when its config changes, and the next turn already follows the new one', async () => {
     const { replaceAgentConfig } = await import('#server/utils/agent-config')
-    const { projectMemoryDir } = await import('#server/utils/agent-memory')
     const { sessionCheckoutDir } = await import('#server/utils/storage')
     const { createKnecht, deleteKnecht } = await import('#server/stores/knechte')
-    const { createKnechtNote } = await import('#server/stores/knecht-notes')
+    const { knechtMemory, projectMemory } = await import('#server/stores/notes')
     const knecht = createKnecht({ name: 'reviewer', description: 'Reviews', instructions: 'Review.' })
     const { run } = await runAi({})
     const ask = async (model?: string) => {
@@ -481,11 +480,17 @@ describe('follow-ups over opencode serve', () => {
       const { pid } = await ask()
       expect(pid).toBeGreaterThan(0)
 
-      mkdirSync(projectMemoryDir(run.projectId), { recursive: true })
-      writeFileSync(join(projectMemoryDir(run.projectId), 'MEMORY.md'), '- learned between turns\n')
-      expect((await ask()).pid).toBe(pid)
+      const note = projectMemory.create(run.projectId, { text: 'Learned between turns' })
+      const learned = await ask()
+      expect(learned.pid).toBe(pid)
+      expect(learned.rules).toContain(`- [${note.id}] Learned between turns\n`)
+      updateProjectConfig(run.projectId, { autoMemory: false })
+      const byHand = await ask()
+      expect(byHand.pid).toBe(pid)
+      expect(byHand.rules).toContain('Learned between turns')
+      expect(byHand.rules).not.toContain('knecht-project-memory')
 
-      createKnechtNote(knecht.id, { text: 'Customers use Safari 15' })
+      knechtMemory.create(knecht.id, { text: 'Customers use Safari 15' })
       expect((await ask()).pid).toBe(pid)
       expect(readFileSync(join(sessionCheckoutDir(run.sessionId), '.knecht/opencode/agents/reviewer.md'), 'utf8')).toMatch(/^- \[\d+\] Customers use Safari 15$/m)
 

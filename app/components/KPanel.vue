@@ -21,7 +21,7 @@ const open = ref(true)
     <component
       :is="collapsible ? 'button' : 'div'"
       :type="collapsible ? 'button' : undefined"
-      class="flex h-10 items-center gap-2.5 px-4.5"
+      class="flex h-10 flex-none items-center gap-2.5 px-4.5"
       :class="[
         open ? 'border-b border-muted' : '',
         collapsible ? 'w-full text-left' : '',

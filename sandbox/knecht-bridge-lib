@@ -71,3 +71,29 @@ bridge_post() {
     *) cat "$response" >&2; exit 1 ;;
   esac
 }
+
+# bridge_post_memory <tool> <owner> <op> [<number>] [<note>]: reads or changes the notes of a
+# memory. The owner is a JSON member with its trailing comma, empty for the project.
+bridge_post_memory() {
+  local tool="$1" owner="$2" op="${3:-}" id="" text=""
+  shift 2
+  [ "$#" -eq 0 ] || shift
+  case "$op" in
+    edit | delete)
+      # The list shows a number as [12].
+      id="${1:-}"
+      id="${id#[}"
+      id="${id%]}"
+      case "$id" in "" | 0* | *[!0-9]*) usage ;; esac
+      shift
+      ;;
+  esac
+  case "$op" in
+    list | delete) [ "$#" -eq 0 ] || usage ;;
+    add | edit) [ "$#" -ge 1 ] || usage ;;
+    *) usage ;;
+  esac
+  require_bridge "$tool"
+  [ "$#" -eq 0 ] || text=",\"text\":$(json_escape "$*")"
+  bridge_post "{$owner\"op\":\"memory-$op\"${id:+,\"id\":$id}$text}"
+}

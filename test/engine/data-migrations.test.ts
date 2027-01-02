@@ -1,10 +1,13 @@
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { asc, eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
 import { runDataMigrations } from '#server/db/data-migrations'
 import { runLogArchivePath, runLogPath } from '#server/utils/run-logs'
+import { projectMemory } from '#server/stores/notes'
 import { readRunLog } from '#server/stores/runs'
+import { projectMemoryDir } from '#server/utils/storage'
 import { getTriggerSource } from '#server/utils/trigger-sources'
 import { SECURITY_WORKFLOW_NAME } from '#server/utils/security'
 import { SECURITY_WORKFLOW_STEPS } from '#server/utils/security-trigger'
@@ -273,5 +276,46 @@ describe('0013_security_workflow', () => {
     db.insert(schema.triggers).values({ source: 'security', workflowId: own.id, projectIds: [], config: { kind: 'advisory', event: { type: 'published' }, conditions: [] } }).run()
     rerun('0013_security_workflow')
     expect(securityWorkflows()).toHaveLength(0)
+  })
+})
+
+describe('0016_project_notes', () => {
+  const notesOf = (projectId: number) => db.select({ text: schema.projectNotes.text }).from(schema.projectNotes).where(eq(schema.projectNotes.projectId, projectId)).orderBy(asc(schema.projectNotes.id)).all().map(n => n.text)
+  function projectWith(files: Record<string, string>) {
+    const { id } = makeProject()
+    mkdirSync(projectMemoryDir(id), { recursive: true })
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(projectMemoryDir(id), name), text)
+    return id
+  }
+
+  it('makes every line a note, without headings, links to topic files and empty lines', () => {
+    const id = projectWith({
+      'MEMORY.md': '# Project memory\n\n- Run the tests with `ddev npm test`\n\n- [Styles](styles.md): where the styles live\n- Deploys: see deploys.md\n---\n',
+      'styles.md': '## Styles\n- Colors are tokens in src/css\n  * Never use raw hex values  \n- Run the tests with `ddev npm test`\n',
+      'deploys.md': 'Deploys run on Fridays\n',
+    })
+    const without = makeProject().id
+    rerun('0016_project_notes')
+    expect(notesOf(id)).toEqual(['Run the tests with `ddev npm test`', 'Deploys run on Fridays', 'Colors are tokens in src/css', 'Never use raw hex values'])
+    expect(notesOf(without)).toEqual([])
+    expect(readFileSync(join(projectMemoryDir(id), 'styles.md'), 'utf8')).toContain('Colors are tokens')
+  })
+
+  it('keeps what is over the limits, and it can be shortened step by step', () => {
+    const lines = Array.from({ length: 10 }, (_, n) => `${n} `.padEnd(500, 'x'))
+    const id = projectWith({ 'MEMORY.md': lines.join('\n') })
+    rerun('0016_project_notes')
+    expect(notesOf(id)).toEqual(lines)
+    expect(() => projectMemory.create(id, { text: 'y' })).toThrow(/full/)
+    for (const note of projectMemory.list(id)) projectMemory.update(note, { text: note.text.slice(0, 290) })
+    expect(projectMemory.create(id, { text: 'y' }).text).toBe('y')
+  })
+
+  it('runs once, so a deleted note does not come back with the next start', () => {
+    const id = projectWith({ 'MEMORY.md': 'Stale\n' })
+    rerun('0016_project_notes')
+    for (const note of projectMemory.list(id)) projectMemory.remove(note)
+    runDataMigrations()
+    expect(notesOf(id)).toEqual([])
   })
 })

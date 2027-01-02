@@ -28,6 +28,11 @@ export function toolsDir(): string {
   return join(dataDir(), 'tools')
 }
 
+// Where the project memory was before it became notes.
+export function projectMemoryDir(projectId: number): string {
+  return join(dataDir(), 'memory', String(projectId))
+}
+
 export function sessionArchiveDir(sessionId: number): string {
   return join(dataDir(), 'archives', `run-${sessionId}`)
 }
