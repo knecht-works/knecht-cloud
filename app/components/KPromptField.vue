@@ -10,15 +10,18 @@ import KPromptPickerPopup from '~/components/KPromptPickerPopup.vue'
 
 const props = defineProps<{
   label: string
-  placeholder: string
+  placeholder?: string
   disabled?: boolean
   variables?: StepVar[]
   // Instructions are never sent as a message, so no command runs from them.
   noCommands?: boolean
+  singleLine?: boolean
+  autofocus?: boolean
   contentClass?: string
 }>()
 
 const model = defineModel<string>({ required: true })
+const emit = defineEmits<{ submit: [] }>()
 
 const { data: agents } = useAgentCatalog()
 providePromptKnechte(() => agents.value.agents)
@@ -77,13 +80,16 @@ defineExpose({
     <ChatPromptEditor
       ref="editor"
       v-model="model"
-      multiline
+      :multiline="!singleLine"
+      :single-line="singleLine"
+      :autofocus="autofocus"
       :names="names"
       :label="label"
-      :placeholder="placeholder"
+      :placeholder="placeholder ?? ''"
       :disabled="disabled"
-      :content-class="`px-2.5 py-2 text-sm ${contentClass ?? ''}`"
+      :content-class="`text-sm ${contentClass ?? ''}`"
       @cursor="onCursor"
+      @submit="emit('submit')"
     />
     <KPromptPickerPopup
       v-if="picker.items.value.length"

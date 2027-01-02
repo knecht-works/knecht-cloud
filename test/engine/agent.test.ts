@@ -443,6 +443,9 @@ describe('follow-ups over opencode serve', () => {
     const { replaceAgentConfig } = await import('#server/utils/agent-config')
     const { projectMemoryDir } = await import('#server/utils/agent-memory')
     const { sessionCheckoutDir } = await import('#server/utils/storage')
+    const { createKnecht, deleteKnecht } = await import('#server/stores/knechte')
+    const { createKnechtNote } = await import('#server/stores/knecht-notes')
+    const knecht = createKnecht({ name: 'reviewer', description: 'Reviews', instructions: 'Review.' })
     const { run } = await runAi({})
     const ask = async (model?: string) => {
       const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'LOADED_RULES', model }).returning().get()
@@ -457,6 +460,10 @@ describe('follow-ups over opencode serve', () => {
       mkdirSync(projectMemoryDir(run.projectId), { recursive: true })
       writeFileSync(join(projectMemoryDir(run.projectId), 'MEMORY.md'), '- learned between turns\n')
       expect((await ask()).pid).toBe(pid)
+
+      createKnechtNote(knecht.id, { text: 'Customers use Safari 15' })
+      expect((await ask()).pid).toBe(pid)
+      expect(readFileSync(join(sessionCheckoutDir(run.sessionId), '.knecht/opencode/agents/reviewer.md'), 'utf8')).toContain('- Customers use Safari 15\n')
 
       mkdirSync(join(sessionCheckoutDir(run.sessionId), '.opencode/skills/deploy'), { recursive: true })
       writeFileSync(join(sessionCheckoutDir(run.sessionId), '.opencode/skills/deploy/SKILL.md'), '---\ndescription: Deploy\n---\nDeploy steps\n')
@@ -479,6 +486,7 @@ describe('follow-ups over opencode serve', () => {
     }
     finally {
       replaceAgentConfig([])
+      deleteKnecht(knecht.id)
     }
   })
 

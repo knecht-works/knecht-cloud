@@ -157,7 +157,7 @@ async function remove() {
     <KConfirmModal
       v-model:open="confirming"
       :title="`Delete @${knecht.name}?`"
-      description="Projects and workflows can no longer call it."
+      description="Projects and workflows can no longer call it, and its memory is gone."
       :detail="deleteDetail"
       :loading="deleting"
       @confirm="remove"

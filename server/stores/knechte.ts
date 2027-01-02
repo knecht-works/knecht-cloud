@@ -39,6 +39,9 @@ export function updateKnecht(id: number, values: Partial<NewKnecht>, updateCalls
 }
 
 export function deleteKnecht(id: number): void {
-  db.delete(schema.knechte).where(eq(schema.knechte.id, id)).run()
+  db.transaction(() => {
+    db.delete(schema.knechtNotes).where(eq(schema.knechtNotes.knechtId, id)).run()
+    db.delete(schema.knechte).where(eq(schema.knechte.id, id)).run()
+  })
   emitTopics(liveTopics.knechte)
 }

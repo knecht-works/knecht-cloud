@@ -464,6 +464,23 @@ export const knechte = sqliteTable('knechte', {
 export type Knecht = typeof knechte.$inferSelect
 export type NewKnecht = typeof knechte.$inferInsert
 
+export const knechtNotes = sqliteTable('knecht_notes', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  // PRAGMA foreign_keys is off, so the cascade is declarative; deleteKnecht removes the rows.
+  knechtId: integer('knecht_id')
+    .notNull()
+    .references(() => knechte.id, { onDelete: 'cascade' }),
+  text: text('text').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+}, table => [index('knecht_notes_knecht_id_idx').on(table.knechtId)])
+
+export type KnechtNote = typeof knechtNotes.$inferSelect
+
 export const settings = sqliteTable('settings', {
   id: integer('id').primaryKey(),
 
