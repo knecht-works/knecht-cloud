@@ -57,3 +57,13 @@ export function splitPromptTokens(text: string, names: PromptTokenNames, opts: {
   if (last < text.length) segments.push({ kind: 'text', text: text.slice(last) })
   return segments
 }
+
+const agentTokens = (prompt: string, name: string) => splitPromptTokens(prompt, { commands: [], skills: [], agents: [name] })
+
+export function promptCallsAgent(prompt: string, name: string): boolean {
+  return agentTokens(prompt, name).some(s => s.kind === 'agent')
+}
+
+export function renameAgentInPrompt(prompt: string, oldName: string, newName: string): string {
+  return agentTokens(prompt, oldName).map(s => s.kind === 'agent' ? `@${newName}` : s.text).join('')
+}

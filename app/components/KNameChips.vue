@@ -4,7 +4,8 @@ import { useElementWidth } from '~/composables/useElementWidth'
 import { UTooltip } from '#components'
 
 const props = defineProps<{
-  projects: string[]
+  names: string[]
+  empty: string
 }>()
 
 const GAP = 6
@@ -15,7 +16,7 @@ const measure = ref<HTMLElement>()
 const width = useElementWidth(root)
 const fit = ref(2)
 
-const shown = computed(() => props.projects.slice(0, fit.value))
+const shown = computed(() => props.names.slice(0, fit.value))
 
 function layout() {
   if (width.value == null || !measure.value) return
@@ -23,14 +24,14 @@ function layout() {
   let count = 0
   for (const [i, chip] of [...measure.value.children].entries()) {
     used += (chip as HTMLElement).offsetWidth + (i ? GAP : 0)
-    const hasMore = i < props.projects.length - 1
+    const hasMore = i < props.names.length - 1
     if (used + (hasMore ? GAP + MORE_WIDTH : 0) > width.value) break
     count++
   }
   fit.value = Math.max(count, 1)
 }
 
-watch([width, () => props.projects], layout, { flush: 'post' })
+watch([width, () => props.names], layout, { flush: 'post' })
 </script>
 
 <template>
@@ -44,14 +45,14 @@ watch([width, () => props.projects], layout, { flush: 'post' })
       class="invisible absolute flex gap-1.5 whitespace-nowrap"
     >
       <span
-        v-for="p in projects"
+        v-for="p in names"
         :key="p"
         class="k-code text-xs"
       >{{ p }}</span>
     </div>
     <UTooltip
-      :text="projects.join(', ')"
-      :disabled="projects.length <= shown.length"
+      :text="names.join(', ')"
+      :disabled="names.length <= shown.length"
     >
       <div class="flex gap-1.5 overflow-hidden">
         <span
@@ -60,13 +61,13 @@ watch([width, () => props.projects], layout, { flush: 'post' })
           class="k-code min-w-0 truncate text-xs"
         >{{ p }}</span>
         <span
-          v-if="projects.length > shown.length"
+          v-if="names.length > shown.length"
           class="k-code flex-none text-xs"
-        >+{{ projects.length - shown.length }}</span>
+        >+{{ names.length - shown.length }}</span>
         <span
-          v-if="!projects.length"
+          v-if="!names.length"
           class="text-sm text-muted"
-        >No projects</span>
+        >{{ empty }}</span>
       </div>
     </UTooltip>
   </div>

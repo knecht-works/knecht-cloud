@@ -5,13 +5,14 @@ import type { Knecht, NewKnecht } from '#server/db/schema'
 import { getKnechtByName, listKnechte } from '#server/stores/knechte'
 import { globalAgentNames } from '#server/utils/agent-config'
 import { zodBadRequest } from '#server/utils/http'
+import { KNECHT_NAME_RE, KNECHT_NAME_RULE } from '#shared/utils/knecht'
 
 // A file named like one of these would reconfigure opencode's own agent instead of adding one.
 const OPENCODE_AGENTS = new Set(['build', 'plan', 'general', 'explore', 'compaction', 'summary', 'title'])
 
 const knechtFields = z.object({
   name: z.string().trim()
-    .regex(/^[a-z][a-z0-9-]{0,31}$/, 'Use up to 32 lowercase letters, digits and hyphens, starting with a letter.'),
+    .regex(KNECHT_NAME_RE, KNECHT_NAME_RULE),
   description: z.string().trim()
     .min(1, 'Describe what this Knecht is for.')
     .max(300, 'Use at most 300 characters.')
@@ -20,14 +21,14 @@ const knechtFields = z.object({
   avatar: z.string().min(1).max(100).nullable(),
 })
 const newKnecht = knechtFields.partial({ instructions: true, avatar: true })
-const knechtPatch = knechtFields.partial()
+const knechtPatch = knechtFields.partial().extend({ updateCalls: z.boolean().optional() })
 
 export function parseNewKnecht(body: unknown): NewKnecht {
   const { instructions = '', ...fields } = parse(newKnecht, body)
   return { ...fields, instructions }
 }
 
-export const parseKnechtPatch = (body: unknown, id: number): Partial<NewKnecht> => parse(knechtPatch, body, id)
+export const parseKnechtPatch = (body: unknown, id: number) => parse(knechtPatch, body, id)
 
 function parse<T extends typeof newKnecht | typeof knechtPatch>(schema: T, body: unknown, id?: number): z.output<T> {
   const result = schema.safeParse(body)

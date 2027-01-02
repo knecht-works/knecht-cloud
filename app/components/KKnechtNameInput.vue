@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { UInput } from '#components'
 
-const [model, modifiers] = defineModel<string, 'lazy'>({ required: true })
+const model = defineModel<string>({ required: true })
 </script>
 
 <template>
   <UInput
     v-model="model"
-    :model-modifiers="modifiers"
     placeholder="reviewer"
     autocapitalize="off"
     spellcheck="false"

@@ -21,6 +21,7 @@ const emit = defineEmits<{ confirm: [] }>()
     :title="title"
     :description="description"
   >
+    <slot />
     <p class="text-sm text-muted">
       {{ detail }}
     </p>

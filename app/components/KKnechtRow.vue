@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import KKnechtAvatar from '~/components/KKnechtAvatar.vue'
+import KNameChips from '~/components/KNameChips.vue'
 import KTableTitle from '~/components/KTableTitle.vue'
 import { NuxtLink, UIcon } from '#components'
 
@@ -8,6 +9,7 @@ defineProps<{
   name: string
   description: string
   avatar: string | null
+  uses: string[]
 }>()
 </script>
 
@@ -24,7 +26,12 @@ defineProps<{
       <KTableTitle
         :title="`@${name}`"
         :description="description"
-        class="flex-1"
+        class="flex-[2]"
+      />
+      <KNameChips
+        :names="uses"
+        empty="No saved prompt"
+        class="ml-5 hidden flex-1 @2xl:block"
       />
       <UIcon
         name="i-lucide-chevron-right"
