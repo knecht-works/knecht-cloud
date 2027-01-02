@@ -13,6 +13,7 @@ export function useProjectSecurity(id: number) {
 
 export function useSecurityFix(id: number) {
   const toastError = useToastError()
+  // Stays on after a success: every action leaves the page.
   const busy = ref(false)
 
   async function run(action: () => Promise<void>, error: string) {
@@ -22,8 +23,6 @@ export function useSecurityFix(id: number) {
     }
     catch (e) {
       toastError(error, e)
-    }
-    finally {
       busy.value = false
     }
   }

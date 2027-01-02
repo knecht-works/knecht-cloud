@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { liveTopics } from '#shared/utils/live-topics'
 import { previewHostname } from '#shared/utils/preview-host'
 import { formatDatabase, projectEnv } from '#shared/utils/env-spec'
 import { useCookie, useNuxtApp, useRoute, useRequestURL, navigateTo } from '#imports'
@@ -16,7 +15,6 @@ import { integrationUi } from '~/utils/integrations'
 import { useWorkflows, useTriggers } from '~/composables/useWorkflows'
 import { useStartRun } from '~/composables/useStartRun'
 import { useStartSession } from '~/composables/useStartSession'
-import { invalidate } from '~/composables/useLiveTopics'
 import KEmptyState from '~/components/KEmptyState.vue'
 import KPanel from '~/components/KPanel.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
@@ -40,7 +38,7 @@ if (route.query.run || route.query.session) {
 }
 
 // Awaited together: the page appears complete, after its slowest request instead of the sum of them.
-const [{ data: project }, { data: sessions }, { data: security }, { data: workflowList }, { data: triggers }] = await Promise.all([
+const [{ data: project }, { data: liveSessions }, { data: security }, { data: workflowList }, { data: triggers }] = await Promise.all([
   useProject(id),
   useSessions(id),
   useProjectSecurity(id),
@@ -48,6 +46,11 @@ const [{ data: project }, { data: sessions }, { data: security }, { data: workfl
   useTriggers(),
   useRunStats(),
 ])
+
+const { starting, start: startRun } = useStartRun(id)
+const securityFix = useSecurityFix(id)
+// Live topics list a new session before its page is open: the overview waits, so it does not shift on the way out.
+const sessions = computed<SessionView[]>(shown => (shown && (starting.value || securityFix.busy.value) ? shown : liveSessions.value))
 
 // Fades in once it is styled. A page from the server may have loaded it before anything listens.
 const previewLoaded = ref(import.meta.server || !!useNuxtApp().isHydrating)
@@ -143,11 +146,6 @@ const dismissed = useCookie<number[]>('knecht-next-steps-dismissed', { default: 
 const showSteps = computed(() => steps.value.some(step => !step.done) && !dismissed.value.includes(id))
 const startSession = useStartSession(id)
 
-const { starting, start: startRun } = useStartRun(id, async (sessionId) => {
-  await invalidate(liveTopics.runs)
-  await navigateTo(sessionTo({ id: sessionId }))
-})
-const securityFix = useSecurityFix(id)
 function addSecurityWorkflow() {
   const shared = security.value?.sharedWorkflow
   return shared ? securityFix.joinWorkflow(shared.workflowId) : securityFix.createWorkflow()
