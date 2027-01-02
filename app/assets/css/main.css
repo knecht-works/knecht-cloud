@@ -281,12 +281,12 @@ html {
 }
 
 /* Three levels reach the label inside a KSettingRow, since flex and grid ignore
-   text-box. Blocks with an image or a control keep their leading so they are not cut off. */
+   text-box. Images, controls and blocks with one keep their leading so they are not cut off. */
 @utility k-panel-body {
   & > :first-child,
   & > :first-child > :first-child,
   & > :first-child > :first-child > :first-child {
-    &:not(:has(img, svg, button, input, select, textarea)) {
+    &:not(img, svg, button, input, select, textarea, :has(img, svg, button, input, select, textarea)) {
       text-box: trim-start cap alphabetic;
     }
   }
