@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useProjects } from '~/composables/useProjects'
 import { useWorkflows } from '~/composables/useWorkflows'
+import { useKnechte } from '~/composables/useKnechte'
+import { knechtAvatarUrl } from '~/utils/knecht-avatars'
 import { useIntegrations } from '~/composables/useIntegrations'
 import { computed } from 'vue'
 import { defineShortcuts } from '#imports'
@@ -12,6 +14,7 @@ defineProps<{ collapsed?: boolean }>()
 
 const { data: projects } = useProjects()
 const { data: workflows } = useWorkflows()
+const { data: knechte } = useKnechte()
 const { data: integrations } = useIntegrations()
 
 const SETTINGS = [
@@ -53,6 +56,17 @@ const groups = computed(() => [
       suffix: w.description ?? undefined,
       icon: 'i-lucide-workflow',
       to: `/workflows/${w.id}`,
+      onSelect: close,
+    })),
+  },
+  {
+    id: 'knechte',
+    label: 'Knechte',
+    items: knechte.value.map(k => ({
+      label: `@${k.name}`,
+      suffix: k.description,
+      avatar: { src: knechtAvatarUrl(k.avatar), class: 'bg-white' },
+      to: `/knechte/${k.id}`,
       onSelect: close,
     })),
   },
@@ -110,7 +124,7 @@ const groups = computed(() => [
     <template #content>
       <UCommandPalette
         :groups="groups"
-        placeholder="Search projects, workflows and settings…"
+        placeholder="Search projects, workflows, Knechte and settings…"
         class="h-80"
         @update:open="open = $event"
       />

@@ -148,17 +148,13 @@ watch(form, () => {
         class="w-full"
         @update:model-value="form.npm = $event === 'inherit' ? null : $event === 'on'"
       />
-      <div
+      <USwitch
         v-else
-        class="flex @2xl:justify-end"
-      >
-        <USwitch
-          :model-value="form.npm ?? false"
-          :disabled="!editable || preset('securityNpm')"
-          aria-label="npm packages"
-          @update:model-value="form.npm = $event"
-        />
-      </div>
+        :model-value="form.npm ?? false"
+        :disabled="!editable || preset('securityNpm')"
+        aria-label="npm packages"
+        @update:model-value="form.npm = $event"
+      />
     </KSettingRow>
     <KSettingRow
       v-if="project && npmOn"

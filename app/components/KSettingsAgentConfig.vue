@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { $fetch, useFetch, useToast, useUserSession } from '#imports'
+import { $fetch, useFetch, useToast } from '#imports'
 import type { AgentConfigSource, AgentConfigView } from '#shared/utils/agent-config'
-import { useMembers } from '~/composables/useMembers'
 import { useToastError } from '~/composables/useToastError'
 import KPanel from '~/components/KPanel.vue'
 import KSettingRow from '~/components/KSettingRow.vue'
@@ -18,9 +17,6 @@ import { UIcon } from '#components'
 
 const toast = useToast()
 const toastError = useToastError()
-const { user } = useUserSession()
-const { data: members } = await useMembers()
-const isOwner = computed(() => !!members.value?.find(m => m.id === user.value?.id)?.isOwner)
 
 const { data: config, refresh } = await useFetch<AgentConfigView>('/api/agent-config', { key: 'agent-config' })
 
@@ -37,7 +33,7 @@ const source = computed<AgentConfigSource>({
   },
 })
 
-const editable = computed(() => isOwner.value && config.value?.source === 'knecht')
+const editable = computed(() => config.value?.source === 'knecht')
 
 function onConnected(view: AgentConfigView) {
   config.value = view
@@ -102,22 +98,13 @@ const saveError = ref('')
         label="Source"
         :hint="config?.source === 'github'
           ? 'The files come from the repository and are read-only here.'
-          : isOwner
-            ? 'Edit the files here, or import your local folder.'
-            : 'Managed by an owner in Knecht.'"
+          : 'Edit the files here, or import your local folder.'"
       >
         <KSegmented
-          v-if="isOwner"
           v-model="source"
           :options="SOURCES"
           class="h-9 @2xl:mt-0.5"
         />
-        <p
-          v-else
-          class="text-sm text-default"
-        >
-          {{ SOURCES.find(s => s.value === config?.source)?.label }}
-        </p>
       </KSettingRow>
 
       <KSettingRow
@@ -139,10 +126,7 @@ const saveError = ref('')
               target="_blank"
             >{{ config.repo }}</KLink>
           </span>
-          <div
-            v-if="isOwner"
-            class="flex"
-          >
+          <div class="flex">
             <KIconButton
               icon="i-lucide-pencil"
               size="xs"
@@ -177,7 +161,7 @@ const saveError = ref('')
       class="mt-5"
     >
       <template
-        v-if="isOwner && config.source === 'github'"
+        v-if="config.source === 'github'"
         #actions
       >
         <KIconButton

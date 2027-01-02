@@ -20,6 +20,8 @@ export const SANDBOX_TOOLS: SandboxTool[] = [
   { name: 'knecht-preview', from: 'asset', dest: '/usr/local/bin/knecht-preview' },
   { name: 'knecht-logs', from: 'asset', dest: '/usr/local/bin/knecht-logs' },
   { name: 'knecht-ask', from: 'asset', dest: '/usr/local/bin/knecht-ask' },
+  { name: 'knecht-project-memory', from: 'asset', dest: '/usr/local/bin/knecht-project-memory' },
+  { name: 'knecht-subagent-memory', from: 'asset', dest: '/usr/local/bin/knecht-subagent-memory' },
   { name: 'knecht-setup', from: 'asset', dest: '/usr/local/bin/knecht-setup' },
   { name: 'knecht-bridge-lib', from: 'asset', dest: '/usr/local/lib/knecht-bridge-lib' },
   // Shadows the stock in-container ddev shim, which silently no-ops.

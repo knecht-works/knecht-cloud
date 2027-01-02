@@ -6,19 +6,9 @@ import { callRoute } from '../helpers/routes'
 import type { AgentConfigView } from '#shared/utils/agent-config'
 import { github } from '../helpers/fakes/github'
 
-const access = vi.hoisted(() => ({ owner: true }))
-vi.mock('#server/utils/owner', async () => {
-  const { createError } = await import('h3')
-  return {
-    requireOwner: async () => {
-      if (!access.owner) throw createError({ statusCode: 403, statusMessage: 'Only an owner can do this.' })
-    },
-  }
-})
-
 vi.mock('#server/utils/github-app', () => import('../helpers/fakes/github').then(m => m.module))
 
-const { getAgentConfigRow, prepareAgentConfig, replaceAgentConfig, switchToKnechtConfig, onAgentConfigRepoPush } = await import('#server/utils/agent-config')
+const { prepareAgentConfig, replaceAgentConfig, switchToKnechtConfig, onAgentConfigRepoPush } = await import('#server/utils/agent-config')
 const { readProjectOpencodeFiles } = await import('#server/utils/agent-catalog')
 const get = (await import('#server/api/agent-config/index.get')).default
 const putSource = (await import('#server/api/agent-config/source.put')).default
@@ -33,7 +23,6 @@ const prepared = (files: Record<string, string>) => prepareAgentConfig(Object.en
 const blobReads = () => github.reads.filter(e => e.op === 'read-blob').length
 
 beforeEach(() => {
-  access.owner = true
   switchToKnechtConfig()
   replaceAgentConfig([])
 })
@@ -167,7 +156,7 @@ describe('agent config from GitHub', () => {
     expect(config.files.map(f => f.content)).toEqual(['# v1'])
   })
 
-  it('discards an in-flight sync if the owner switches back to Knecht', async () => {
+  it('discards an in-flight sync if a member switches back to Knecht', async () => {
     github.repo.files = { 'opencode/AGENTS.md': { content: '# v1' } }
     await callRoute(putSource, { method: 'POST', body: source })
     github.repo.sha = 'beef'
@@ -205,18 +194,5 @@ describe('agent config from GitHub', () => {
     expect((await view()).files[0]?.content).toBe('# v1')
     onAgentConfigRepoPush('ACME/agent-config', 'main')
     await vi.waitFor(async () => expect((await view()).files[0]?.content).toBe('# v2'))
-  })
-
-  it('only lets an owner change the config or sync it', async () => {
-    access.owner = false
-    const form = new FormData()
-    form.append('AGENTS.md', new Blob(['# Rules']), 'f')
-    expect((await callRoute(get, { method: 'GET' })).status).toBe(200)
-    expect((await callRoute(putSource, { method: 'POST', body: { source: 'knecht' } })).status).toBe(403)
-    expect((await put({ path: 'AGENTS.md', content: '# x' })).status).toBe(403)
-    expect((await callRoute(deleteFile, { method: 'DELETE', body: { path: 'AGENTS.md' } })).status).toBe(403)
-    expect((await callRoute(importFolder, { form })).status).toBe(403)
-    expect((await callRoute(sync, { method: 'POST' })).status).toBe(403)
-    expect(getAgentConfigRow().source).toBe('knecht')
   })
 })

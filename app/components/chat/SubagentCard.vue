@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { ChatItem } from '~/composables/useSessionTranscript'
 import { computed, ref } from 'vue'
+import ChatAgentIcon from '~/components/chat/AgentIcon.vue'
+import ChatAgentLink from '~/components/chat/AgentLink.vue'
 import ChatToolRow from '~/components/chat/ToolRow.vue'
 import KInset from '~/components/KInset.vue'
 import KSpinner from '~/components/KSpinner.vue'
@@ -21,7 +23,7 @@ function inputRecord(item: ChatItem): Record<string, unknown> | null {
 
 const agentName = computed(() => {
   const input = inputRecord(props.item)
-  return typeof input?.agent === 'string' && input.agent.trim() ? `@${input.agent.trim()}` : null
+  return typeof input?.agent === 'string' && input.agent.trim() ? input.agent.trim() : null
 })
 
 const running = computed(() =>
@@ -46,37 +48,42 @@ const metaSummary = computed(() => {
 
 <template>
   <div class="min-w-0">
-    <button
-      type="button"
-      class="group flex h-6 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-sm"
-      :class="hasDetails ? 'cursor-pointer hover:bg-hover' : 'cursor-default'"
-      @click="hasDetails && (open = !open)"
+    <div
+      class="group relative flex h-6 min-w-0 items-center gap-2 rounded-md px-1 text-sm"
+      :class="hasDetails && 'hover:bg-hover'"
     >
-      <span class="flex size-4 flex-none items-center justify-center">
-        <KSpinner
-          v-if="running"
-          class="size-3.5 text-dimmed"
+      <ChatAgentLink
+        :name="agentName"
+        class="flex flex-none items-center gap-2 text-dimmed [a]:z-1"
+      >
+        <ChatAgentIcon
+          :name="agentName"
+          class="size-5 flex-none"
         />
-        <UIcon
-          v-else-if="failed"
-          name="i-lucide-x"
-          class="size-3.5"
-          style="color: var(--status-error)"
-        />
-        <UIcon
-          v-else
-          name="i-lucide-bot"
-          class="size-3.5 text-dimmed"
-        />
-      </span>
-      <span
-        v-if="agentName"
-        class="flex-none text-dimmed"
-      >{{ agentName }}</span>
-      <span
-        class="min-w-0 truncate"
-        :class="running ? 'text-default' : 'text-muted'"
-      >{{ item.text }}</span>
+        <template v-if="agentName">
+          @{{ agentName }}
+        </template>
+      </ChatAgentLink>
+      <component
+        :is="hasDetails ? 'button' : 'span'"
+        :type="hasDetails ? 'button' : undefined"
+        :aria-expanded="hasDetails ? open : undefined"
+        class="min-w-0 truncate text-left"
+        :class="[running ? 'text-default' : 'text-muted', hasDetails && 'cursor-pointer after:absolute after:inset-0']"
+        @click="hasDetails && (open = !open)"
+      >
+        {{ item.text }}
+      </component>
+      <KSpinner
+        v-if="running"
+        class="size-3.5 flex-none text-dimmed"
+      />
+      <UIcon
+        v-else-if="failed"
+        name="i-lucide-x"
+        class="size-3.5 flex-none"
+        style="color: var(--status-error)"
+      />
       <span
         v-if="!open && currentChild"
         class="min-w-0 flex-1 truncate text-dimmed"
@@ -91,7 +98,7 @@ const metaSummary = computed(() => {
         class="ml-auto size-3 flex-none text-dimmed transition-[opacity,transform]"
         :class="[open ? '' : '-rotate-90', open ? 'opacity-100' : 'opacity-0 group-hover:opacity-100']"
       />
-    </button>
+    </div>
     <div
       v-if="open"
       class="ml-3 flex flex-col gap-1 border-l border-muted pl-2"

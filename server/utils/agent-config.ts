@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createError } from 'h3'
+import { createError, isError } from 'h3'
 import { AGENT_CONFIG_JSON, AGENT_CONFIG_LIMITS, AGENT_CONFIG_RULES, KEPT_OPENCODE_JSON_KEYS, isAgentConfigPath, type AgentConfigView } from '#shared/utils/agent-config'
 import { getAgentConfigRow, listAgentConfigFiles, mutateAgentConfigFiles, readAgentConfigFile, replaceAgentConfigSnapshot, updateAgentConfigRow } from '#server/stores/agent-config'
 import { readRepoBlob, readRepoTree } from '#server/utils/github-app'
@@ -19,6 +19,7 @@ export async function httpAgentConfig<T>(fn: () => T | Promise<T>): Promise<T> {
     return await fn()
   }
   catch (e) {
+    if (isError(e)) throw e
     const statusCode = e instanceof AgentConfigError ? e.statusCode : 502
     throw createError({ statusCode, statusMessage: (e as Error).message })
   }
@@ -299,4 +300,13 @@ export function sandboxAgentConfig(): SandboxAgentConfig {
     }
   }
   return result
+}
+
+export function globalAgentNames(): Set<string> {
+  const { files, config } = sandboxAgentConfig()
+  const names = Object.keys(files).flatMap(path => /^agents\/(.+)\.md$/.exec(path)?.[1] ?? [])
+  for (const agents of [config.agent, config.agents]) {
+    if (isRecord(agents)) names.push(...Object.keys(agents))
+  }
+  return new Set(names)
 }

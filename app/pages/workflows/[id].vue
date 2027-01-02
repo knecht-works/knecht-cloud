@@ -37,6 +37,7 @@ import WorkflowAddButton from '~/components/workflow/AddButton.vue'
 import KTriggerCreateModal from '~/components/KTriggerCreateModal.vue'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KIconButton from '~/components/KIconButton.vue'
+import KSideColumn from '~/components/KSideColumn.vue'
 import KSpinner from '~/components/KSpinner.vue'
 import { UButton, UTooltip, UIcon, UPopover, USelectMenu, UFormField, UDropdownMenu } from '#components'
 
@@ -735,8 +736,7 @@ const pr = computed(() => {
     </KEmptyState>
 
     <template v-else>
-      <!-- Sidebar sizing matches projects/[id]/index.vue, keep them in sync. -->
-      <div class="grid grid-cols-1 items-start gap-4.5 lg:not-pointer-coarse:grid-cols-[minmax(0,1fr)_clamp(340px,26vw,560px)]">
+      <KSideColumn mouse-only>
         <div class="min-w-0">
           <div
             v-if="mode === 'running'"
@@ -1079,15 +1079,15 @@ const pr = computed(() => {
           </div>
         </div>
 
-        <div class="pointer-coarse:hidden lg:sticky lg:top-5">
+        <template #side>
           <WorkflowStepLibrary
             :editable="editable"
             @add="addStep"
             @drag="startLibDrag"
             @dragend="endDrag"
           />
-        </div>
-      </div>
+        </template>
+      </KSideColumn>
     </template>
 
     <KTriggerCreateModal

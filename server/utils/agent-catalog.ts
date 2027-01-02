@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, sep } from 'node:path'
-import { AGENT_CONFIG_JSON, extractAgentCatalog, mergeAgentCatalogs, type AgentCatalog } from '#shared/utils/agent-config'
+import { AGENT_CONFIG_JSON, extractAgentCatalog, matchCommand, mergeAgentCatalogs, referencedSkills, skillHint, type AgentCatalog } from '#shared/utils/agent-config'
 import { CHAT_COMMANDS } from '#shared/utils/followup'
 import { listAgentConfigFiles } from '#server/stores/agent-config'
+import { knechtAgentFiles } from '#server/utils/knechte'
 import { sessionCheckoutDir } from '#server/utils/storage'
 
 const MAX_FILE_BYTES = 64 * 1024
@@ -151,8 +152,23 @@ function readGlobalCatalogFiles(): [string, string][] {
   return files
 }
 
-export function sessionAgentCatalog(sessionId: number): AgentCatalog {
+// What every project has, for prompts that are written without a session.
+export function globalAgentCatalog(): AgentCatalog {
   const globalCatalog = extractAgentCatalog(readGlobalCatalogFiles(), 'global')
+  const knechtCatalog = extractAgentCatalog(Object.entries(knechtAgentFiles()), 'knecht')
+  return mergeAgentCatalogs(globalCatalog, knechtCatalog, RESERVED_COMMANDS)
+}
+
+export function sessionAgentCatalog(sessionId: number): AgentCatalog {
   const projectCatalog = extractAgentCatalog(readProjectOpencodeFiles(sessionCheckoutDir(sessionId)), 'project')
-  return mergeAgentCatalogs(globalCatalog, projectCatalog, RESERVED_COMMANDS)
+  return mergeAgentCatalogs(globalAgentCatalog(), projectCatalog, RESERVED_COMMANDS)
+}
+
+// What a prompt calls by name, read the same way for a follow-up and for a workflow step.
+export function promptCalls(sessionId: number, prompt: string) {
+  const catalog = sessionAgentCatalog(sessionId)
+  return {
+    command: matchCommand(catalog, prompt),
+    hint: skillHint(referencedSkills(prompt, catalog.skills.map(s => s.name))),
+  }
 }

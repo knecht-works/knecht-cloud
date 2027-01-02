@@ -154,6 +154,7 @@ body {
   background: var(--ui-bg-base);
   color: var(--ui-text);
   font-family: var(--font-sans);
+  overflow-wrap: break-word;
 }
 
 ::selection {

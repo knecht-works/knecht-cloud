@@ -14,6 +14,7 @@ import { ITEM_STATUSES, RUN_STATUSES, RUN_STEP_STATUSES, TURN_STATUSES } from '.
 import { MCP_AUTH_MODES } from '../../shared/utils/mcp'
 import type { ProjectPlan } from '@knecht-works/bote'
 import { ALERT_SEVERITIES } from '../../shared/utils/security'
+import { NOTE_ORIGINS } from '../../shared/utils/memory'
 import { AGENT_CONFIG_SOURCES } from '../../shared/utils/agent-config'
 import { decrypt, encrypt } from '../utils/crypto'
 
@@ -93,6 +94,8 @@ export const projects = sqliteTable('projects', {
     .notNull()
     .default(sql`'[]'`),
   agentInstructions: text('agent_instructions').notNull().default(''),
+  // Off: only people change the notes, agents still read them.
+  autoMemory: integer('auto_memory', { mode: 'boolean' }).notNull().default(true),
 
   bootCommands: text('boot_commands').notNull().default(''),
 
@@ -447,6 +450,65 @@ export const workflows = sqliteTable('workflows', {
 
 export type WorkflowRow = typeof workflows.$inferSelect
 export type NewWorkflowRow = typeof workflows.$inferInsert
+
+export const knechte = sqliteTable('knechte', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull().unique(),
+  description: text('description').notNull(),
+  instructions: text('instructions').notNull(),
+  // File name without extension in app/assets/knechte; null shows the default one.
+  avatar: text('avatar'),
+  // Off: only people change the notes, agents still read them.
+  autoMemory: integer('auto_memory', { mode: 'boolean' }).notNull().default(true),
+  createdAt: integer('created_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+})
+
+export type Knecht = typeof knechte.$inferSelect
+export type NewKnecht = typeof knechte.$inferInsert
+
+export const knechtNotes = sqliteTable('knecht_notes', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  // PRAGMA foreign_keys is off, so the cascade is declarative; deleteKnecht removes the rows.
+  knechtId: integer('knecht_id')
+    .notNull()
+    .references(() => knechte.id, { onDelete: 'cascade' }),
+  text: text('text').notNull(),
+  // The turn in which an agent wrote it, null once a person did. Session and project can be gone by now.
+  origin: text('origin', { enum: NOTE_ORIGINS }),
+  projectId: integer('project_id').references(() => projects.id, { onDelete: 'set null' }),
+  sessionId: integer('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+  createdAt: integer('created_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+}, table => [index('knecht_notes_knecht_id_idx').on(table.knechtId)])
+
+export type KnechtNote = typeof knechtNotes.$inferSelect
+
+export const projectNotes = sqliteTable('project_notes', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  // PRAGMA foreign_keys is off, so the cascade is declarative; deleteProjectCascade removes the rows.
+  projectId: integer('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  text: text('text').notNull(),
+  // The turn in which an agent wrote it, null once a person did. The session can be gone by now.
+  origin: text('origin', { enum: NOTE_ORIGINS }),
+  sessionId: integer('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+  createdAt: integer('created_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+}, table => [index('project_notes_project_id_idx').on(table.projectId)])
 
 export const settings = sqliteTable('settings', {
   id: integer('id').primaryKey(),

@@ -10,6 +10,7 @@ import 'prism-code-editor/languages/bash'
 import 'prism-code-editor/languages/clike'
 import 'prism-code-editor/layout.css'
 import 'prism-code-editor/themes/github-dark.css'
+import { useFormField } from '#imports'
 import { ref, shallowRef, onMounted, watch, onBeforeUnmount } from 'vue'
 
 const props = defineProps<{
@@ -21,6 +22,8 @@ const props = defineProps<{
 }>()
 
 const model = defineModel<string>({ default: '' })
+
+const { id } = useFormField()
 
 const host = ref<HTMLElement>()
 const editor = shallowRef<PrismEditor | null>(null)
@@ -35,6 +38,7 @@ onMounted(() => {
     tabSize: 2,
     onUpdate: value => model.value = value,
   }, editorCommands(defaultKeymap), editHistory(), matchBrackets(true))
+  if (id.value) editor.value.textarea.id = id.value
 })
 
 watch(model, (value) => {

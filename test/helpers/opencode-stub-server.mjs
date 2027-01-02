@@ -93,7 +93,7 @@ async function runTurnInner(session, text, command) {
     return
   }
 
-  if (command) {
+  if (command && !text.includes('WRITE_OUTPUT')) {
     broadcast('session.text.delta', {
       sessionID: sid,
       assistantMessageID: 'm0',
@@ -504,7 +504,7 @@ const server = createServer(async (req, res) => {
     const body = await readJson(req)
     res.writeHead(204)
     res.end()
-    setImmediate(() => void runTurn(session, '', { name: body.name ?? '', args: body.text ?? '' }))
+    setImmediate(() => void runTurn(session, `${body.text ?? ''}\n\n${session.synthetic}`, { name: body.name ?? '', args: body.text ?? '' }))
     return
   }
 

@@ -5,7 +5,10 @@ import { isActiveStatus } from '#shared/utils/run'
 import { liveTopics } from '#shared/utils/live-topics'
 import type { SessionDetail, SessionRun } from '~/utils/session'
 import type { ChatTurn } from '~/composables/useSessionTranscript'
-import { invalidate } from '~/composables/useLiveTopics'
+import { providePromptKnechte } from '~/composables/usePromptKnecht'
+import { usePromptPicker } from '~/composables/usePromptPicker'
+import { insertText, promptItemsAt, promptNames, type PickerItem, type PromptCatalog } from '~/utils/prompt-picker'
+import { invalidate, onLiveTopics } from '~/composables/useLiveTopics'
 import { CHAT_IMAGES, chatImages, copyToClipboard, PROMPT_TOKEN_NAMES, recallPrompt } from '~/utils/chat'
 import { AGENT_IMAGE_FILE } from '#shared/utils/agent-images'
 import { replyItems } from '~/utils/chat-activity'
@@ -25,6 +28,7 @@ import ChatLightbox from '~/components/chat/Lightbox.vue'
 import ChatContextRing from '~/components/chat/ContextRing.vue'
 import ChatModelPicker from '~/components/chat/ModelPicker.vue'
 import ChatPromptEditor from '~/components/chat/PromptEditor.vue'
+import KPromptPicker from '~/components/KPromptPicker.vue'
 import KResizeHandle from '~/components/KResizeHandle.vue'
 import KPanel from '~/components/KPanel.vue'
 import KIconButton from '~/components/KIconButton.vue'
@@ -48,6 +52,7 @@ const catalogRequest = useFetch<AgentCatalog>(
   { default: () => ({ commands: [], agents: [], skills: [] }) },
 )
 const { data: agentCatalog, refresh: refreshCatalog } = catalogRequest
+onLiveTopics(() => [liveTopics.knechte], () => refreshCatalog())
 
 const activeModel = defineModel<boolean>('active', { default: false })
 watch(active, (v, was) => {
@@ -139,17 +144,18 @@ function scrollToBottom() {
 }
 
 const prompt = ref('')
-const promptEditor = ref<{ focus: () => void, setCursor: (offset: number) => void } | null>(null)
+const promptEditor = ref<InstanceType<typeof ChatPromptEditor> | null>(null)
 function focusPrompt() {
   promptEditor.value?.focus()
 }
 
-const tokenNames = computed(() => ({
-  commands: [...CHAT_COMMANDS.map(c => c.name.slice(1)), ...agentCatalog.value.commands.map(c => c.name)],
-  skills: agentCatalog.value.skills.map(s => s.name),
-  agents: agentCatalog.value.agents.map(a => a.name),
+const promptCatalog = computed<PromptCatalog>(() => ({
+  ...agentCatalog.value,
+  commands: [...CHAT_COMMANDS.map(c => ({ name: c.name.slice(1), description: c.description, source: 'global' as const })), ...agentCatalog.value.commands],
 }))
+const tokenNames = computed(() => promptNames(promptCatalog.value))
 provide(PROMPT_TOKEN_NAMES, tokenNames)
+providePromptKnechte(() => agentCatalog.value.agents)
 
 const MODEL_KEY = `knecht.chat.model:${projectId}`
 const model = ref<string | null>(null)
@@ -304,88 +310,14 @@ function isWaiting(turn: ChatTurn): boolean {
   })
 }
 
-interface PaletteItem {
-  label: string
-  description: string
-  insert: string
-  start: number
-  end: number
-  badge?: string
-}
-
 const cursor = ref(0)
-
-// Esc hides the palette for the current input; typing brings it back.
-const paletteDismissed = ref(false)
-const paletteMatches = computed<PaletteItem[]>(() => {
-  if (paletteDismissed.value) return []
-  const text = prompt.value
-  const rank = (items: PaletteItem[], q: string) => {
-    if (!q) return items
-    const lower = q.toLowerCase()
-    const filtered = items.filter(i => i.label.slice(1).toLowerCase().includes(lower))
-    return filtered.sort((a, b) => Number(b.label.slice(1).toLowerCase().startsWith(lower)) - Number(a.label.slice(1).toLowerCase().startsWith(lower)))
-  }
-  const skillItem = (s: AgentCatalog['skills'][number], start: number, end: number): PaletteItem => ({
-    label: `/${s.name}`,
-    description: s.description,
-    insert: `/${s.name} `,
-    start,
-    end,
-    badge: s.source === 'project' ? 'project skill' : 'skill',
-  })
-  if (/^\/\S*$/.test(text)) {
-    const commandNames = new Set(tokenNames.value.commands)
-    const items: PaletteItem[] = [
-      ...CHAT_COMMANDS.map(c => ({ label: c.name, description: c.description, insert: c.name, start: 0, end: text.length })),
-      ...agentCatalog.value.commands.map(c => ({
-        label: `/${c.name}`,
-        description: c.description,
-        insert: `/${c.name} `,
-        start: 0,
-        end: text.length,
-        badge: c.source === 'project' ? 'project' : undefined,
-      })),
-      ...agentCatalog.value.skills.filter(s => !commandNames.has(s.name)).map(s => skillItem(s, 0, text.length)),
-    ]
-    return rank(items, text.slice(1))
-  }
-  const pos = Math.min(cursor.value, text.length)
-  const slash = /(?:^|\s)\/([\w-]*)$/.exec(text.slice(0, pos))
-  if (slash) {
-    const q = slash[1] ?? ''
-    return rank(agentCatalog.value.skills.map(s => skillItem(s, pos - q.length - 1, pos)), q)
-  }
-  const agents = agentCatalog.value.agents
-  if (!agents.length) return []
-  const match = /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, pos))
-  if (!match) return []
-  const q = match[1] ?? ''
-  const start = pos - q.length - 1
-  return rank(agents.map(a => ({
-    label: `@${a.name}`,
-    description: a.description,
-    insert: `@${a.name} `,
-    start,
-    end: pos,
-    badge: a.source === 'project' ? 'project' : undefined,
-  })), q)
-})
-const paletteIndex = ref(0)
-watch(paletteMatches, () => {
-  paletteIndex.value = 0
-})
+const palette = usePromptPicker({ text: () => prompt.value, items: () => promptItemsAt(prompt.value, cursor.value, promptCatalog.value), pick: pickPaletteItem })
 watch(prompt, () => {
-  paletteDismissed.value = false
+  palette.open.value = true
 })
 
-function pickPaletteItem(item: PaletteItem) {
-  const after = prompt.value.slice(item.end)
-  const insert = item.insert.endsWith(' ') && after.startsWith(' ') ? item.insert.slice(0, -1) : item.insert
-  const nextPos = item.start + insert.length
-  prompt.value = `${prompt.value.slice(0, item.start)}${insert}${after}`
-  cursor.value = nextPos
-  nextTick(() => promptEditor.value?.setCursor(nextPos))
+function pickPaletteItem(item: PickerItem) {
+  promptEditor.value?.replace(item.start, item.end, insertText(prompt.value, item))
 }
 
 function lastOwnPrompt(): string | null {
@@ -395,38 +327,12 @@ function lastOwnPrompt(): string | null {
 
 // Runs in the capture phase so the prompt's own Enter and Esc handlers see nothing.
 function onPromptKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && paletteMatches.value.length) {
-    e.preventDefault()
-    e.stopPropagation()
-    paletteDismissed.value = true
-    return
-  }
+  if (palette.onKeydown(e)) return
   if (e.key === 'Escape' && active.value) {
     e.preventDefault()
     e.stopPropagation()
     stopTurn()
     return
-  }
-  const matches = paletteMatches.value
-  if (matches.length) {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      e.stopPropagation()
-      paletteIndex.value = (paletteIndex.value + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length
-      return
-    }
-    const picked = matches[paletteIndex.value]
-    if (picked && !e.shiftKey) {
-      const complete = e.key === 'Tab'
-        ? prompt.value !== picked.insert
-        : e.key === 'Enter' && prompt.value !== picked.label && prompt.value !== picked.insert
-      if (complete) {
-        e.preventDefault()
-        e.stopPropagation()
-        pickPaletteItem(picked)
-        return
-      }
-    }
   }
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
     e.preventDefault()
@@ -568,33 +474,13 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
           @keydown.capture="onPromptKeydown"
           @paste="onPaste"
         >
-          <ul
-            v-if="paletteMatches.length"
-            class="k-card absolute inset-x-0 bottom-full z-10 mb-2 flex max-h-56 flex-col overflow-y-auto p-1"
-          >
-            <li
-              v-for="(item, i) in paletteMatches"
-              :key="`${item.badge}${item.label}`"
-            >
-              <button
-                type="button"
-                class="flex w-full cursor-pointer items-baseline gap-3 rounded-md px-2 py-1.5 text-left"
-                :class="i === paletteIndex ? 'bg-hover' : ''"
-                @mouseenter="paletteIndex = i"
-                @mousedown.prevent="pickPaletteItem(item)"
-              >
-                <span class="k-mono shrink-0 text-xs text-highlighted">{{ item.label }}</span>
-                <span
-                  v-if="item.description"
-                  class="min-w-0 flex-1 truncate text-xs text-muted"
-                >{{ item.description }}</span>
-                <span
-                  v-if="item.badge"
-                  class="shrink-0 text-xs text-dimmed"
-                >{{ item.badge }}</span>
-              </button>
-            </li>
-          </ul>
+          <KPromptPicker
+            v-if="palette.items.value.length"
+            v-model:index="palette.index.value"
+            :items="palette.items.value"
+            class="absolute inset-x-0 bottom-full z-10 mb-2"
+            @pick="pickPaletteItem"
+          />
           <UChatPrompt
             v-model="prompt"
             class="w-full"
@@ -609,6 +495,8 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
                 :class="ui.body()"
                 :names="tokenNames"
                 :placeholder="agentCatalog.agents.length ? 'Message the agent, / for commands and skills, @ for agents' : 'Message the agent, or type / for commands and skills'"
+                label="Message"
+                content-class="max-h-44 min-h-14 overflow-y-auto py-2 text-base/5 sm:min-h-18"
                 :disabled="promptDisabled"
                 @submit="submit(prompt)"
                 @cursor="cursor = $event"

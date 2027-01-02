@@ -6,11 +6,13 @@ import { useRoute, $fetch } from '#imports'
 import { useProject } from '~/composables/useProjects'
 import { ref, watch, computed } from 'vue'
 import { useAutosave } from '~/composables/useAutosave'
+import { useSavedField } from '~/composables/useSavedField'
 import { useWorkflows } from '~/composables/useWorkflows'
 import { useIntegrations } from '~/composables/useIntegrations'
 import { integrationUi } from '~/utils/integrations'
 import KSaveStatus from '~/components/KSaveStatus.vue'
-import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
+import KPromptField from '~/components/KPromptField.vue'
+import KMemory from '~/components/KMemory.vue'
 import KPanel from '~/components/KPanel.vue'
 import KSettingsMcp from '~/components/KSettingsMcp.vue'
 import KSettingsAi from '~/components/KSettingsAi.vue'
@@ -34,6 +36,10 @@ watch(agentInstructions, () => {
   if (agentInstructions.value === (project.value?.agentInstructions ?? '')) return
   scheduleInstructions()
 })
+
+const autoMemory = useSavedField(computed(() => project.value?.autoMemory ?? true), 'autoMemory', async (value) => {
+  await $fetch(`/api/projects/${id}`, { method: 'PATCH', body: { autoMemory: value } })
+}, 0)
 
 const mentionPreview = ref(project.value?.mentionPreview ?? true)
 async function setMentionPreview(value: boolean) {
@@ -82,35 +88,65 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
   >
     <KSettingsAi :project-id="project.id" />
     <KSettingsMcp :project-id="project.id" />
-    <KPanel
-      title="Agent instructions"
-      icon="i-lucide-list-checks"
-      accent="var(--status-orange)"
-    >
-      <template #action>
-        <KSaveStatus
-          v-if="instructionsState !== 'idle'"
-          :state="instructionsState"
-          :error-text="instructionsError"
-        />
-      </template>
-      <div>
-        <p class="mb-2.5 text-sm text-muted">
-          Rules the agent follows in this project only, on top of the global AGENTS.md from the
-          <KLink
-            to="/settings/agent"
-          >Agent settings</KLink>.
-        </p>
-        <div class="k-code-box">
-          <WorkflowCodeEditor
-            v-model="agentInstructions"
-            lang="markdown"
-            :rows="12"
-            placeholder="Styles live in src/css. Use the existing design tokens, never raw hex values."
+    <div class="grid grid-cols-1 gap-4.5 xl:grid-cols-2">
+      <KPanel
+        title="Agent instructions"
+        icon="i-lucide-list-checks"
+        accent="var(--status-orange)"
+      >
+        <template #action>
+          <KSaveStatus
+            v-if="instructionsState !== 'idle'"
+            :state="instructionsState"
+            :error-text="instructionsError"
           />
+        </template>
+        <div>
+          <p class="mb-2.5 text-sm text-muted">
+            Rules the agent follows in this project only, on top of the global AGENTS.md from the
+            <KLink
+              to="/settings/agent"
+            >Agent settings</KLink>.
+          </p>
+          <div class="k-code-box">
+            <KPromptField
+              v-model="agentInstructions"
+              label="Agent instructions"
+              no-commands
+              content-class="min-h-64 px-2.5 py-2"
+              placeholder="Styles live in src/css. Use the existing design tokens, never raw hex values."
+            />
+          </div>
         </div>
-      </div>
-    </KPanel>
+      </KPanel>
+      <!-- Without its own size, a long list scrolls instead of making both panels taller. -->
+      <KMemory
+        :owner="`/api/projects/${id}`"
+        accent="var(--status-orange)"
+        class="xl:max-h-none xl:contain-size"
+        empty="Add what the agent should always know in this project."
+        delete-description="The agent forgets the following note."
+      >
+        <template #settings>
+          <KSettingRow
+            label="Automatic memory"
+            hint="Agents add, edit and delete notes as they learn."
+          >
+            <div class="flex items-center gap-2">
+              <KSaveStatus
+                v-if="autoMemory.state === 'error'"
+                state="error"
+                :error-text="autoMemory.error"
+              />
+              <USwitch
+                v-model="autoMemory.value"
+                aria-label="Automatic memory"
+              />
+            </div>
+          </KSettingRow>
+        </template>
+      </KMemory>
+    </div>
     <KPanel
       title="Mentions"
       icon="i-lucide-at-sign"
@@ -126,13 +162,11 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
             >Add them in Environment</KLink>.
           </template>
         </template>
-        <div class="flex @2xl:justify-end">
-          <USwitch
-            :model-value="mentionPreview"
-            aria-label="Start with a preview"
-            @update:model-value="setMentionPreview"
-          />
-        </div>
+        <USwitch
+          :model-value="mentionPreview"
+          aria-label="Start with a preview"
+          @update:model-value="setMentionPreview"
+        />
       </KSettingRow>
       <KSettingRow
         label="Setup workflow"
@@ -152,7 +186,7 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
         label="Works in"
         hint="Mention Knecht in a comment. It does what you ask and replies in the thread."
       >
-        <div class="flex flex-wrap items-center gap-1.5 @2xl:justify-end">
+        <div class="flex flex-wrap items-center gap-1.5">
           <UTooltip
             v-for="i in mentionIntegrations"
             :key="i.id"

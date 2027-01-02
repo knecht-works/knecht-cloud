@@ -1,7 +1,7 @@
 import { Node, type JSONContent } from '@tiptap/core'
 import { Node as PMNode, type Fragment } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
-import { promptTokenText, splitPromptTokens, type PromptTokenKind, type PromptTokenNames } from '#shared/utils/prompt-tokens'
+import { splitPromptTokens, type PromptTokenNames } from '#shared/utils/prompt-tokens'
 
 // The prompt string stays the source of truth: the editor document is rebuilt from it and serializes back to it.
 // One paragraph per line, a token as an atom that writes its source text back.
@@ -12,26 +12,22 @@ export const PromptToken = Node.create({
   atom: true,
   selectable: true,
   addAttributes() {
-    return { kind: { default: 'skill' }, name: { default: '' } }
+    return { kind: { default: 'skill' }, name: { default: '' }, text: { default: '' } }
   },
   parseHTML() {
     return [{ tag: 'span[data-prompt-token]' }]
   },
   renderHTML({ node }) {
-    return ['span', { 'data-prompt-token': node.attrs.kind }, tokenSource(node)]
+    return ['span', { 'data-prompt-token': node.attrs.kind }, node.attrs.text]
   },
   renderText({ node }) {
-    return tokenSource(node)
+    return node.attrs.text
   },
 })
 
-function tokenSource(node: PMNode): string {
-  return promptTokenText(node.attrs.kind as PromptTokenKind, node.attrs.name as string)
-}
-
 function sourceLength(node: PMNode): number {
   if (node.isText) return node.text!.length
-  if (node.type.name === PromptToken.name) return tokenSource(node).length
+  if (node.type.name === PromptToken.name) return node.attrs.text.length
   return textOfFragment(node.content).length
 }
 
@@ -39,7 +35,7 @@ export function docFromText(text: string, names: PromptTokenNames, skipEndingAt?
   const paragraphs: JSONContent[][] = [[]]
   for (const segment of splitPromptTokens(text, names, { skipEndingAt })) {
     if (segment.kind !== 'text') {
-      paragraphs.at(-1)!.push({ type: PromptToken.name, attrs: { kind: segment.kind, name: segment.name } })
+      paragraphs.at(-1)!.push({ type: PromptToken.name, attrs: segment })
       continue
     }
     segment.text.split('\n').forEach((line, i) => {
@@ -61,7 +57,7 @@ export function textOfFragment(fragment: Fragment): string {
       lines.push(textOfFragment(node.content))
     }
     else {
-      inline += node.isText ? node.text! : tokenSource(node)
+      inline += node.isText ? node.text! : node.attrs.text
     }
   })
   if (inline || !lines.length) lines.push(inline)
@@ -131,7 +127,7 @@ export function chipify(tr: Transaction, names: PromptTokenNames, skipEndingAt?:
     if (segment.kind === 'text') continue
     const from = posAt(doc, start)
     if (!doc.nodeAt(from)?.isText) continue
-    edits.push({ from, to: posAt(doc, offset), node: type.create({ kind: segment.kind, name: segment.name }) })
+    edits.push({ from, to: posAt(doc, offset), node: type.create(segment) })
   }
   for (const edit of edits.reverse()) tr.replaceWith(edit.from, edit.to, edit.node)
   return edits.length > 0

@@ -42,15 +42,6 @@ carry everything they need and nothing else.
 - `knecht-ask` asks the user for an env variable or a decision, when you
   cannot finish without it. It only works in a task from the dashboard.
 
-## Project memory
-
-`.knecht/opencode/memory/` survives across runs: `MEMORY.md` indexes short
-topic files. Read what your task touches before exploring the code. Only add
-a convention or gotcha a future run would otherwise get wrong, above all one
-a user corrected you on. Write one line per fact and point to the file that
-shows it instead of copying code; rewrite or delete stale notes instead of
-appending.
-
 ## Git
 
 Plain `git` works, credentials and identity included. Never work on the

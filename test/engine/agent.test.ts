@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
+import { parse } from 'yaml'
 import { db, schema } from '#server/db'
 import { readRunLog } from '#server/stores/runs'
 import type { Step } from '#shared/utils/workflow'
@@ -39,7 +40,7 @@ const { encrypt } = await import('#server/utils/crypto')
 const { setProjectAiSettings } = await import('#server/stores/project-ai-settings')
 const { cancelActiveFollowups, getRunningFollowup, sessionHasActiveFollowup } = await import('#server/stores/followups')
 const { closeAllOpencodeServers } = await import('#server/daemon/opencode-server')
-const { getProject } = await import('#server/stores/projects')
+const { getProject, updateProjectConfig } = await import('#server/stores/projects')
 
 afterAll(() => closeAllOpencodeServers())
 
@@ -83,7 +84,7 @@ describe('ai step over opencode serve', () => {
     try {
       const { run } = await runAi({})
       const dir = `${checkoutDirOf(run.id)}/.knecht/opencode`
-      expect(readFileSync(`${dir}/AGENTS.md`, 'utf8')).toBe('# Knecht sandbox instructions\n\n# Team rules\n')
+      expect(readFileSync(`${dir}/AGENTS.md`, 'utf8')).toMatch(/^# Knecht sandbox instructions\n[^]*\n\n# Team rules\n$/)
       expect(readFileSync(`${dir}/skills/review/SKILL.md`, 'utf8')).toBe('---\ndescription: Review\n---\n')
       expect(JSON.parse(readFileSync(`${dir}/opencode.json`, 'utf8'))).toMatchObject({
         model: 'anthropic/claude-sonnet-4-5',
@@ -94,6 +95,92 @@ describe('ai step over opencode serve', () => {
     finally {
       replaceAgentConfig([])
     }
+  })
+
+  it('hands every Knecht to the agent as a subagent with its instructions', async () => {
+    const { createKnecht, deleteKnecht } = await import('#server/stores/knechte')
+    const { id } = createKnecht({ name: 'auditor', description: 'Audits: risky changes', instructions: 'Read the diff first.' })
+    try {
+      const { run } = await runAi({})
+      const file = readFileSync(`${checkoutDirOf(run.id)}/.knecht/opencode/agents/auditor.md`, 'utf8')
+      const [, frontmatter, body] = /^---\n([\s\S]+?)\n---\n([\s\S]*)$/.exec(file)!
+      expect(parse(frontmatter!)).toEqual({ description: 'Audits: risky changes', mode: 'subagent' })
+      expect(body!.trim()).toMatch(/^Read the diff first\.\n/)
+    }
+    finally {
+      deleteKnecht(id)
+    }
+  })
+
+  it('tells the agent only about the subagents whose memory it can change', async () => {
+    const { createKnecht, deleteKnecht } = await import('#server/stores/knechte')
+    const rules = async () => {
+      const { run } = await runAi({})
+      return readFileSync(`${checkoutDirOf(run.id)}/.knecht/opencode/AGENTS.md`, 'utf8')
+    }
+    const byHand = createKnecht({ name: 'byhand', description: 'x', instructions: 'x', autoMemory: false })
+    try {
+      expect(await rules()).not.toContain('knecht-subagent-memory')
+      const learning = createKnecht({ name: 'learning', description: 'x', instructions: 'x' })
+      try {
+        const text = await rules()
+        expect(text).toContain('`learning`')
+        expect(text).not.toContain('byhand')
+      }
+      finally {
+        deleteKnecht(learning.id)
+      }
+    }
+    finally {
+      deleteKnecht(byHand.id)
+    }
+  })
+
+  describe('that names what the agent config offers', () => {
+    beforeAll(async () => {
+      const { replaceAgentConfig } = await import('#server/utils/agent-config')
+      replaceAgentConfig([
+        ['commands/deploy.md', Buffer.from('---\ndescription: Deploy\n---\nDeploy $ARGUMENTS\n')],
+        ['skills/changelog/SKILL.md', Buffer.from('---\ndescription: Write a changelog\n---\n')],
+      ])
+    })
+    afterAll(async () => (await import('#server/utils/agent-config')).replaceAgentConfig([]))
+
+    const replyTo = async (origin: 'workflow' | 'dashboard' | 'mention', prompt: string) => {
+      if (origin === 'workflow') return ((await runAi({ prompt })).step.outputs as { text: string }).text
+      const { run } = await runAi({})
+      const followup = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt, origin }).returning().get()
+      await startFollowup(followup.id)
+      return itemsOf(followup.id).filter(i => i.type === 'message').at(-1)!.text
+    }
+
+    it.each(['workflow', 'dashboard', 'mention'] as const)('reads a prompt the same way from a %s', async (origin) => {
+      expect(await replyTo(origin, '/deploy staging')).toContain('command: /deploy args=staging ')
+      expect(await replyTo(origin, 'ECHO_PROMPT /deploy')).not.toContain('command:')
+      expect(await replyTo(origin, 'ECHO_PROMPT with /changelog')).toContain('the skill `changelog`')
+    })
+
+    it('runs a command with its filled in arguments and keeps the rest out of them', async () => {
+      const { step } = await runAi({ prompt: '/deploy {{ inputs.title }} with /changelog' }, undefined, { inputs: { title: 'staging' } })
+      expect(step.outputs).toEqual({ text: 'command: /deploy args=staging with /changelog context=yes' })
+    })
+
+    it('still asks a command for the step\'s output format', async () => {
+      const { step } = await runAi({ prompt: '/deploy WRITE_OUTPUT {"title":"hi"}', output: 'title: string' })
+      expect(step.outputs).toMatchObject({ json: { title: 'hi' } })
+    })
+
+    it('runs no command that only the text of a variable names', async () => {
+      const { step } = await runAi({ prompt: '{{ inputs.body }}' }, undefined, { inputs: { body: '/deploy production' } })
+      expect(step.outputs).toEqual({ text: 'Hello from stub (fresh)' })
+    })
+
+    it('tells the agent to load the skills the prompt names', async () => {
+      const named = await runAi({ prompt: 'ECHO_PROMPT then /changelog' })
+      expect((named.step.outputs as { text: string }).text).toMatch(/then \/changelog\n\n.*the skill `changelog`/)
+      const unnamed = await runAi({ prompt: 'ECHO_PROMPT then /unknown' })
+      expect((unnamed.step.outputs as { text: string }).text).toMatch(/then \/unknown$/)
+    })
   })
 
   it('runs on the project\'s own AI connection when it has one', async () => {
@@ -378,8 +465,10 @@ describe('follow-ups over opencode serve', () => {
 
   it('keeps the agent warm when its config changes, and the next turn already follows the new one', async () => {
     const { replaceAgentConfig } = await import('#server/utils/agent-config')
-    const { projectMemoryDir } = await import('#server/utils/agent-memory')
     const { sessionCheckoutDir } = await import('#server/utils/storage')
+    const { createKnecht, deleteKnecht } = await import('#server/stores/knechte')
+    const { knechtMemory, projectMemory } = await import('#server/stores/notes')
+    const knecht = createKnecht({ name: 'reviewer', description: 'Reviews', instructions: 'Review.' })
     const { run } = await runAi({})
     const ask = async (model?: string) => {
       const turn = db.insert(schema.followups).values({ sessionId: run.sessionId, runId: run.id, prompt: 'LOADED_RULES', model }).returning().get()
@@ -391,9 +480,19 @@ describe('follow-ups over opencode serve', () => {
       const { pid } = await ask()
       expect(pid).toBeGreaterThan(0)
 
-      mkdirSync(projectMemoryDir(run.projectId), { recursive: true })
-      writeFileSync(join(projectMemoryDir(run.projectId), 'MEMORY.md'), '- learned between turns\n')
+      const note = projectMemory.create(run.projectId, { text: 'Learned between turns' })
+      const learned = await ask()
+      expect(learned.pid).toBe(pid)
+      expect(learned.rules).toContain(`- [${note.id}] Learned between turns\n`)
+      updateProjectConfig(run.projectId, { autoMemory: false })
+      const byHand = await ask()
+      expect(byHand.pid).toBe(pid)
+      expect(byHand.rules).toContain('Learned between turns')
+      expect(byHand.rules).not.toContain('knecht-project-memory')
+
+      knechtMemory.create(knecht.id, { text: 'Customers use Safari 15' })
       expect((await ask()).pid).toBe(pid)
+      expect(readFileSync(join(sessionCheckoutDir(run.sessionId), '.knecht/opencode/agents/reviewer.md'), 'utf8')).toMatch(/^- \[\d+\] Customers use Safari 15$/m)
 
       mkdirSync(join(sessionCheckoutDir(run.sessionId), '.opencode/skills/deploy'), { recursive: true })
       writeFileSync(join(sessionCheckoutDir(run.sessionId), '.opencode/skills/deploy/SKILL.md'), '---\ndescription: Deploy\n---\nDeploy steps\n')
@@ -416,6 +515,7 @@ describe('follow-ups over opencode serve', () => {
     }
     finally {
       replaceAgentConfig([])
+      deleteKnecht(knecht.id)
     }
   })
 

@@ -4,7 +4,7 @@ import type { RunStats } from '#shared/utils/run-stats'
 import KWorkflowTitle from '~/components/KWorkflowTitle.vue'
 import KIntegrationIcons from '~/components/KIntegrationIcons.vue'
 import KStepChain from '~/components/KStepChain.vue'
-import KProjectChips from '~/components/KProjectChips.vue'
+import KNameChips from '~/components/KNameChips.vue'
 import KRunSparkline from '~/components/KRunSparkline.vue'
 import KRunStatsText from '~/components/KRunStatsText.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
@@ -49,8 +49,9 @@ const emit = defineEmits<{ toggle: [] }>()
         class="hidden flex-1 @3xl:flex"
       />
 
-      <KProjectChips
-        :projects="projects"
+      <KNameChips
+        :names="projects"
+        empty="No projects"
         class="hidden w-40 flex-none @6xl:block"
       />
 

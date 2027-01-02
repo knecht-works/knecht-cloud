@@ -13,7 +13,14 @@ import ChatToken from '~/components/chat/Token.vue'
 const props = defineProps<{
   names: PromptTokenNames
   placeholder: string
+  label: string
   disabled?: boolean
+  // Enter starts a new line instead of sending.
+  multiline?: boolean
+  // One line that only wraps: no key and no paste breaks it.
+  singleLine?: boolean
+  autofocus?: boolean
+  contentClass: string
 }>()
 
 const emit = defineEmits<{
@@ -57,8 +64,9 @@ let echoed = model.value
 const editor = useEditor({
   content: docFromText(model.value, props.names),
   editable: !props.disabled,
+  autofocus: props.autofocus && 'end',
   extensions: [
-    Document.extend({ content: 'paragraph+' }),
+    Document.extend({ content: props.singleLine ? 'paragraph' : 'paragraph+' }),
     Paragraph,
     Text,
     UndoRedo,
@@ -67,10 +75,10 @@ const editor = useEditor({
     ChipOnType,
   ],
   editorProps: {
-    attributes: { 'class': 'max-h-44 min-h-14 overflow-y-auto whitespace-pre-wrap break-words py-2 text-base/5 text-highlighted outline-none sm:min-h-18', 'aria-label': 'Message' },
+    attributes: { 'class': `whitespace-pre-wrap break-words text-highlighted outline-none ${props.contentClass}`, 'role': 'textbox', 'aria-multiline': 'true', 'aria-label': props.label },
     handleKeyDown(_view, event) {
       if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return false
-      if (event.shiftKey) return editor.value!.commands.splitBlock()
+      if (!props.singleLine && (event.shiftKey || props.multiline)) return editor.value!.commands.splitBlock()
       emit('submit')
       return true
     },
@@ -80,7 +88,7 @@ const editor = useEditor({
       const pasted = event.clipboardData?.getData('text/plain')
       if (!pasted) return false
       const { from, to } = view.state.selection
-      const lines = pasted.split(/\r?\n/)
+      const lines = props.singleLine ? [pasted.replace(/\s*\n\s*/g, ' ')] : pasted.split(/\r?\n/)
       let tr = view.state.tr.insertText(lines[0]!, from, to)
       for (const line of lines.slice(1)) {
         tr = tr.split(tr.selection.from).insertText(line)
@@ -112,7 +120,7 @@ watch(model, (text) => {
   setText(text, text.length)
 })
 
-watch(() => JSON.stringify([[...props.names.commands], [...props.names.skills], [...props.names.agents]]), () => {
+watch(() => JSON.stringify([[...props.names.commands], [...props.names.skills], [...props.names.agents], [...props.names.variables ?? []]]), () => {
   const e = editor.value
   if (!e) return
   const caret = offsetAt(e.state.doc, e.state.selection.from)
@@ -123,24 +131,33 @@ watch(() => props.disabled, disabled => editor.value?.setEditable(!disabled))
 
 defineExpose({
   focus: () => editor.value?.commands.focus(),
-  setCursor(offset: number) {
+  replace(start: number, end: number, text: string) {
     const e = editor.value
     if (!e) return
-    e.chain().focus().setTextSelection(posAt(e.state.doc, offset)).run()
-    emit('cursor', offset)
+    const from = posAt(e.state.doc, start)
+    const tr = e.state.tr.insertText(text, from, posAt(e.state.doc, end))
+    tr.setSelection(TextSelection.near(tr.doc.resolve(from + text.length)))
+    chipify(tr, props.names)
+    e.view.dispatch(tr)
+    e.commands.focus()
+  },
+  caretRect() {
+    const e = editor.value
+    return e ? e.view.coordsAtPos(e.state.selection.from) : null
   },
 })
 </script>
 
 <!-- The editor mounts on the client only: the box holds its height and placeholder until then, so nothing shifts. -->
 <template>
-  <div class="k-prompt-editor min-h-14 sm:min-h-18">
+  <div class="k-prompt-editor">
     <EditorContent :editor="editor" />
     <p
       v-if="!editor"
-      class="py-2 text-base/5 text-dimmed"
+      class="whitespace-pre-wrap break-words"
+      :class="[contentClass, model ? 'text-highlighted' : 'text-dimmed']"
     >
-      {{ placeholder }}
+      {{ model || placeholder }}
     </p>
   </div>
 </template>
@@ -151,6 +168,7 @@ defineExpose({
   float: left;
   height: 0;
   pointer-events: none;
+  white-space: pre-wrap;
   color: var(--ui-text-dimmed);
 }
 </style>

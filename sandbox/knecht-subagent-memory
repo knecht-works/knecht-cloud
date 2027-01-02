@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The notes that a Knecht has with it in every project. They live in Knecht, not
+# in the sandbox (server/utils/memory.ts).
+set -euo pipefail
+
+LIB=/usr/local/lib/knecht-bridge-lib
+[ -f "$LIB" ] || { echo "knecht-subagent-memory is not available: bridge lib not mounted" >&2; exit 1; }
+. "$LIB"
+
+help() {
+  cat <<'EOF'
+usage: knecht-subagent-memory list <subagent>
+       knecht-subagent-memory add <subagent> "<note>"
+       knecht-subagent-memory edit <subagent> <number> "<note>"
+       knecht-subagent-memory delete <subagent> <number>
+Reads and changes the memory of a subagent, such as reviewer. Every project sees a change from the next turn on.
+  list    print every note with its number in front.
+  edit    replace the text of a note.
+A note is one fact in at most 300 characters, all notes of a subagent together have 3,000.
+EOF
+}
+offer_help "$@"
+
+[ "$#" -ge 2 ] || usage
+op="$1"
+knecht="$2"
+shift 2
+bridge_post_memory knecht-subagent-memory "\"knecht\":$(json_escape "$knecht")," "$op" "$@"

@@ -3,7 +3,6 @@ import {
   agentModelRef,
   buildAgentRules,
   buildOpencodeConfig,
-  MEMORY_INDEX_PATH,
   RULES_PATH,
 } from '#server/utils/opencode-config'
 
@@ -14,7 +13,7 @@ describe('buildOpencodeConfig', () => {
     const config = buildOpencodeConfig({ provider: 'anthropic', region: 'eu', model: 'claude-sonnet-4-5', subtaskModel: null })
     // Few entries: opencode adds a prompt-cache breakpoint per
     // file and Anthropic caps cache_control blocks at 4 per request.
-    expect(config.instructions).toEqual([RULES_PATH, MEMORY_INDEX_PATH])
+    expect(config.instructions).toEqual([RULES_PATH])
     expect(config.provider).toEqual({ anthropic: { options: { apiKey: '{env:KNECHT_AI_KEY}' }, models: { 'claude-sonnet-4-5': {} } } })
   })
 

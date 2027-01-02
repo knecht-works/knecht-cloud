@@ -29,6 +29,7 @@ const WIDTH = { sm: 'max-w-lg', md: 'max-w-2xl', lg: 'max-w-4xl', xl: 'max-w-6xl
     :ui="{
       content: [CENTERED, WIDTH[size]],
       header: 'flex-none',
+      wrapper: 'min-w-0',
       body: slots.footer ? 'border-b-0 pb-2 sm:pb-2' : 'border-b-0',
       footer: 'flex-none justify-end gap-2',
     }"

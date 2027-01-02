@@ -1,4 +1,4 @@
-const VARIANT_PREFIX = /^(?:(?:\[[^\]]+\]|[a-z0-9/_-]+):)*/
+const VARIANT_PREFIX = /^(?:(?:\[[^\]]+\]|[a-z0-9@/_-]+):)*/
 
 const DISALLOWED_SIZES = /^text-(?:3xs|2xs|2sm|[3-9]xl)(?:\/\S+)?$/
 const ARBITRARY_FONT_SIZE = /^text-\[\d+(?:\.\d+)?(?:px|rem|em)\](?:\/\S+)?$/
@@ -9,6 +9,8 @@ const VISIBLE_BORDER = /^(?:border(?:-(?:[trblxyse]|muted|default|accented|prima
 const GRAY_TEXT = /^text-(?:muted|dimmed|default)$/
 const DASH_CHARS = /[\u2014\u2013]/g
 const TALL_PADDING = /^py-(?:[89]|\d{2,})$/
+const ROW_ALIGN = /^(?:justify-(?:start|end)|ml-auto|ms-auto|self-(?:start|end)|items-end|text-(?:left|right))$/
+const SIDE_COLUMN = /^grid-cols-\[minmax\(0,1fr\)_clamp\(/
 const HOVER_FILL = /(?:^|[:-])(?:hover|data-highlighted):(?:[a-z-]+:)*bg-(base|default|elevated|muted)$/
 
 const STATUS_WORDS = /\b(?:ok|failed|running|waiting|receiving|connected|disconnected|offline|online|idle|error|pending|paused|stopped|archived|active|live|cancelled|queued|no authentication|not connected)\b/i
@@ -233,6 +235,31 @@ export const emptyState = {
           context.report({ node: el.startTag, message: 'Use KEmptyState for a centered placeholder block instead of hand-built markup.' })
         }
       },
+    })
+  },
+}
+
+export const settingRowAlign = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    if (!context.sourceCode.parserServices?.defineTemplateBodyVisitor) return {}
+    return context.sourceCode.parserServices.defineTemplateBodyVisitor({
+      VElement(el) {
+        if (el.parent.type !== 'VElement' || el.parent.rawName !== 'KSettingRow') return
+        const aligned = splitClasses(getAttr(el, 'class')?.value?.value ?? '').find(t => ROW_ALIGN.test(stripVariants(t)))
+        if (aligned) context.report({ node: el.startTag, message: `KSettingRow aligns its control on its own, remove ${aligned}.` })
+      },
+    })
+  },
+}
+
+export const sideColumn = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    return visitStringTokens(context, (node, value) => {
+      if (splitClasses(value).some(t => SIDE_COLUMN.test(stripVariants(t)))) {
+        context.report({ node, message: 'Use KSideColumn for a page with a column beside its content.' })
+      }
     })
   },
 }

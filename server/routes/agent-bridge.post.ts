@@ -13,6 +13,7 @@ import { verifyBridgeToken } from '#server/utils/agent-bridge'
 import { gitProvider } from '#server/git'
 import { brokenLinksMessage, brokenPreviewLinks } from '#server/utils/preview-links'
 import { attachPullRequest, describeObject, primaryObject, recordAgentReply, sessionObjects, withSessionFooter, withSessionLinks, workObject, type SessionObject } from '#server/utils/sessions'
+import { changeMemory } from '#server/utils/memory'
 import { ticketFetched } from '#server/utils/object-freshness'
 import { writeObjectSnapshot } from '#server/utils/object-snapshot'
 import { sessionCheckoutDir } from '#server/utils/storage'
@@ -56,6 +57,8 @@ import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody }
 //   - `ask-env`, `ask`, `withdraw` (knecht-ask): what only the user has or may
 //     decide. The dashboard shows it in a card, so only its own tasks ask.
 //     An env value goes to the project, never here.
+//   - `memory-list`, `memory-add`, `memory-edit`, `memory-delete` (knecht-project-memory,
+//     and knecht-subagent-memory with a `knecht`): the notes of the project or of a Knecht.
 //   - `setup-check`, `setup-done` (knecht-setup): the last steps of a project
 //     setup, only in its session.
 // Outside /api on purpose: the session gate (server/middleware/auth.ts) skips
@@ -88,6 +91,10 @@ const bodySchema = z.discriminatedUnion('op', [
     text: z.string().trim().min(1, 'the text is empty').max(140, 'keep the text under 100 characters'),
     options: z.array(z.string().trim().min(1).max(30, 'keep an option under 20 characters')).max(4, 'at most 4 options').default([]),
   }),
+  z.object({ op: z.literal('memory-list'), knecht: z.string().optional() }),
+  z.object({ op: z.literal('memory-add'), knecht: z.string().optional(), text: z.string() }),
+  z.object({ op: z.literal('memory-edit'), knecht: z.string().optional(), id: z.number().int(), text: z.string() }),
+  z.object({ op: z.literal('memory-delete'), knecht: z.string().optional(), id: z.number().int() }),
   z.object({ op: z.literal('setup-check'), emptyDatabase: z.boolean().default(false), withoutDevServer: z.boolean().default(false) }),
   z.object({ op: z.literal('setup-done') }),
 ])
@@ -144,7 +151,7 @@ export default defineEventHandler(async (event) => {
             ? `${body.key} is not in a ${integration.name} project linked to this Knecht project`
             : `loading another object by key is not supported for ${integration.name} yet`)
         }
-        return reply(event, 200, await viaIntegration(async () => {
+        return reply(event, 200, await refusable(async () => {
           const context = await integration.objects.context(project, target)
           const fetchedAt = new Date()
           const index = await writeObjectSnapshot(sessionSandbox(sessionId, log), context, fetchedAt)
@@ -161,7 +168,7 @@ export default defineEventHandler(async (event) => {
         // Still addressed to whoever asked, only no longer under their comment.
         const replyTo = body.newThread && target ? { ...target, thread: null } : target
         await requireWorkingLinks(session, body.body)
-        const comment = await viaIntegration(() => integration.capabilities.comment(project, object, withSessionLinks(body.body, sessionId, object), replyTo))
+        const comment = await refusable(() => integration.capabilities.comment(project, object, withSessionLinks(body.body, sessionId, object), replyTo))
         if (isWork) recordAgentReply(sessionId)
         log(`\nagent-reply: commented on ${label}\n`)
         return reply(event, 200, `posted the reply on ${label}${comment.url ? `: ${comment.url}` : ''}`)
@@ -169,14 +176,14 @@ export default defineEventHandler(async (event) => {
       case 'label': {
         const { integration, object, label } = requireObject(session, 'work', body.on)
         requireRepliesEnabled(sessionId)
-        const did = await viaIntegration(() => applyLabels(integration, project, object, body.add ?? [], body.remove ?? []))
+        const did = await refusable(() => applyLabels(integration, project, object, body.add ?? [], body.remove ?? []))
         log(`\nagent-label: ${did} on ${label}\n`)
         return reply(event, 200, `${did} on ${label}`)
       }
       case 'status': {
         const { integration, object, label } = requireObject(session, 'primary', body.on)
         requireRepliesEnabled(sessionId)
-        const did = await viaIntegration(() => moveToStatus(integration, project, object, body.status))
+        const did = await refusable(() => moveToStatus(integration, project, object, body.status))
         log(`\nagent-status: ${did} on ${label}\n`)
         return reply(event, 200, `${did} on ${label}`)
       }
@@ -224,6 +231,14 @@ export default defineEventHandler(async (event) => {
         addRequest(sessionId, kind === 'question' ? { kind, text, options } : { kind, text }, turn)
         log(`\nagent-ask: ${text}\n`)
         return reply(event, 200, `asked the user. ${ASKED}`)
+      }
+      case 'memory-list':
+      case 'memory-add':
+      case 'memory-edit':
+      case 'memory-delete': {
+        const did = await refusable(async () => changeMemory(session, project, body))
+        if (body.op !== 'memory-list') log(`\nagent-memory: ${body.knecht === undefined ? 'project' : `@${body.knecht}`}: ${did}\n`)
+        return reply(event, 200, did)
       }
       case 'setup-check': {
         requireSetup(project, sessionId)
@@ -364,8 +379,8 @@ function objectByKey(sessionId: number, key: string): SessionObject {
   return object
 }
 
-// A refused or failed provider call is the agent's problem to read, not a server fault.
-async function viaIntegration<T>(fn: () => Promise<T>): Promise<T> {
+// A refused change or a failed provider call is the agent's problem to read, not a server fault.
+async function refusable<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn()
   }

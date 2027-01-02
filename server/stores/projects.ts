@@ -118,6 +118,7 @@ export function deleteProjectCascade(id: number, sessionIds: number[]): void {
     deleteProjectAiSettings(id, tx)
     deleteSecurityPlan(id, tx)
     deleteProjectMcpServers(id, tx)
+    tx.delete(schema.projectNotes).where(eq(schema.projectNotes.projectId, id)).run()
     tx.delete(schema.projects).where(eq(schema.projects.id, id)).run()
   })
   projectChanged(id)

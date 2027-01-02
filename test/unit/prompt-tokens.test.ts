@@ -30,6 +30,13 @@ describe('splitPromptTokens', () => {
     expect(splitPromptTokens(text, names).map(s => s.text).join('')).toBe(text)
   })
 
+  it('reads the variables that exist, in code too, and keeps how they were written', () => {
+    const text = '/review {{run.id}} and {{ run.idd }}, run `{{ run.id }}` @docs'
+    const segments = splitPromptTokens(text, { ...names, variables: ['run.id'] })
+    expect(segments.flatMap(s => s.kind === 'text' ? [] : [`${s.kind}:${s.text}`])).toEqual(['command:/review', 'variable:{{run.id}}', 'variable:{{ run.id }}', 'agent:@docs'])
+    expect(segments.map(s => s.text).join('')).toBe(text)
+  })
+
   it('leaves the token that ends at the caret alone while it is being typed', () => {
     expect(kinds('try /changelog', 14)).toEqual(['try /changelog'])
     expect(kinds('/review', 7)).toEqual(['/review'])
@@ -39,10 +46,10 @@ describe('splitPromptTokens', () => {
 
 describe('prompt document', () => {
   const schema = getSchema([Document.extend({ content: 'paragraph+' }), Paragraph, Text, PromptToken])
-  const doc = (text: string) => PMNode.fromJSON(schema, docFromText(text, names))
+  const doc = (text: string) => PMNode.fromJSON(schema, docFromText(text, { ...names, variables: ['run.id'] }))
 
   it('turns tokens into atoms and serializes back to the same text', () => {
-    for (const text of ['', 'plain', '/review it\n\nwith /changelog @docs', 'a\n/codename']) {
+    for (const text of ['', 'plain', '/review it\n\nwith /changelog @docs', 'a\n/codename', '{{run.id}}\n\n  - {{  run.id }}\n| a | b |\n<rules>\n']) {
       expect(textOfFragment(doc(text).content)).toBe(text)
     }
   })
