@@ -105,10 +105,34 @@ describe('ai step over opencode serve', () => {
       const file = readFileSync(`${checkoutDirOf(run.id)}/.knecht/opencode/agents/auditor.md`, 'utf8')
       const [, frontmatter, body] = /^---\n([\s\S]+?)\n---\n([\s\S]*)$/.exec(file)!
       expect(parse(frontmatter!)).toEqual({ description: 'Audits: risky changes', mode: 'subagent' })
-      expect(body!.trim()).toBe('Read the diff first.')
+      expect(body!.trim()).toMatch(/^Read the diff first\.\n/)
     }
     finally {
       deleteKnecht(id)
+    }
+  })
+
+  it('tells the agent only about the subagents whose memory it can change', async () => {
+    const { createKnecht, deleteKnecht } = await import('#server/stores/knechte')
+    const rules = async () => {
+      const { run } = await runAi({})
+      return readFileSync(`${checkoutDirOf(run.id)}/.knecht/opencode/AGENTS.md`, 'utf8')
+    }
+    const byHand = createKnecht({ name: 'byhand', description: 'x', instructions: 'x', autoMemory: false })
+    try {
+      expect(await rules()).not.toContain('knecht-subagent-memory')
+      const learning = createKnecht({ name: 'learning', description: 'x', instructions: 'x' })
+      try {
+        const text = await rules()
+        expect(text).toContain('`learning`')
+        expect(text).not.toContain('byhand')
+      }
+      finally {
+        deleteKnecht(learning.id)
+      }
+    }
+    finally {
+      deleteKnecht(byHand.id)
     }
   })
 
@@ -463,7 +487,7 @@ describe('follow-ups over opencode serve', () => {
 
       createKnechtNote(knecht.id, { text: 'Customers use Safari 15' })
       expect((await ask()).pid).toBe(pid)
-      expect(readFileSync(join(sessionCheckoutDir(run.sessionId), '.knecht/opencode/agents/reviewer.md'), 'utf8')).toContain('- Customers use Safari 15\n')
+      expect(readFileSync(join(sessionCheckoutDir(run.sessionId), '.knecht/opencode/agents/reviewer.md'), 'utf8')).toMatch(/^- \[\d+\] Customers use Safari 15$/m)
 
       mkdirSync(join(sessionCheckoutDir(run.sessionId), '.opencode/skills/deploy'), { recursive: true })
       writeFileSync(join(sessionCheckoutDir(run.sessionId), '.opencode/skills/deploy/SKILL.md'), '---\ndescription: Deploy\n---\nDeploy steps\n')

@@ -32,6 +32,7 @@ const emit = defineEmits<{ enter: [], blur: [], delete: [] }>()
         state="error"
         :error-text="error"
       />
+      <slot />
     </div>
     <KIconButton
       icon="i-lucide-trash-2"

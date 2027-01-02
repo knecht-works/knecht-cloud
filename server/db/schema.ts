@@ -455,6 +455,8 @@ export const knechte = sqliteTable('knechte', {
   instructions: text('instructions').notNull(),
   // File name without extension in app/assets/knechte; null shows the default one.
   avatar: text('avatar'),
+  // Off: only people change the notes, agents still read them.
+  autoMemory: integer('auto_memory', { mode: 'boolean' }).notNull().default(true),
   createdAt: integer('created_at', { mode: 'timestamp' })
     .notNull()
     .default(sql`(unixepoch())`),
@@ -473,6 +475,10 @@ export const knechtNotes = sqliteTable('knecht_notes', {
     .notNull()
     .references(() => knechte.id, { onDelete: 'cascade' }),
   text: text('text').notNull(),
+  // The turn in which an agent wrote it, null once a person did. Session and project can be gone by now.
+  origin: text('origin', { enum: ['dashboard', 'mention', 'workflow'] }),
+  projectId: integer('project_id').references(() => projects.id, { onDelete: 'set null' }),
+  sessionId: integer('session_id').references(() => sessions.id, { onDelete: 'set null' }),
   createdAt: integer('created_at', { mode: 'timestamp' })
     .notNull()
     .default(sql`(unixepoch())`),

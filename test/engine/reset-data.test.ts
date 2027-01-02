@@ -59,6 +59,8 @@ function seed() {
   db.insert(schema.mcpServerProjectOff).values({ projectId: project.id, serverId: global.id }).run()
   db.insert(schema.securityPlans).values({ projectId: project.id, key: 'k', plan: {} as never, plannedAt: new Date() }).run()
   db.insert(schema.members).values({ login: 'tester' }).run()
+  const knecht = db.insert(schema.knechte).values({ name: 'reviewer', description: 'Reviews', instructions: '' }).returning().get()
+  db.insert(schema.knechtNotes).values({ knechtId: knecht.id, text: 'Learned here', origin: 'dashboard', projectId: project.id, sessionId }).run()
   const paths = [
     join(projectsDir(), `run-${sessionId}`),
     join(dataDir(), 'archives', `run-${sessionId}`),
@@ -88,7 +90,8 @@ describe('npm run data:reset', () => {
 
     expect(count(schema.projects)).toBe(0)
     const left = OWNED.filter(t => count(t) > 0).map(getTableName)
-    expect(left.sort()).toEqual(['mcp_servers'])
+    expect(left.sort()).toEqual(['knecht_notes', 'mcp_servers'])
+    expect(db.select().from(schema.knechtNotes).all()).toMatchObject([{ text: 'Learned here', projectId: null, sessionId: null }])
     expect(db.select().from(schema.mcpServers).all().map(s => s.name)).toEqual(['global'])
     expect(db.select().from(schema.workflows).all().map(w => w.name).sort()).toEqual(['Security updates', 'boot-and-preview', 'demo-pr'])
     expect(count(schema.members)).toBe(1)

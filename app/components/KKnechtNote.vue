@@ -2,10 +2,13 @@
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { $fetch } from '#imports'
 import { liveTopics } from '#shared/utils/live-topics'
+import { sessionWorkspacePath } from '#shared/utils/routes'
 import type { KnechtNote } from '~/composables/useKnechtNotes'
 import { invalidate } from '~/composables/useLiveTopics'
 import { useSavedField } from '~/composables/useSavedField'
+import { KNECHT_NOTE_ORIGINS } from '~/utils/knecht'
 import KKnechtNoteRow from '~/components/KKnechtNoteRow.vue'
+import KLink from '~/components/KLink.vue'
 
 const props = defineProps<{ note: KnechtNote }>()
 const emit = defineEmits<{ delete: [], state: [state: 'idle' | 'saving' | 'saved' | 'error'] }>()
@@ -30,5 +33,16 @@ const blur = () => (document.activeElement as HTMLElement | null)?.blur()
     :error="text.state === 'error' ? text.error || 'Not saved' : undefined"
     @enter="blur"
     @delete="emit('delete')"
-  />
+  >
+    <span
+      v-if="note.origin"
+      class="text-xs text-muted"
+    >
+      Learned in <KLink
+        v-if="note.projectId && note.sessionId"
+        :to="sessionWorkspacePath(note.projectId, note.sessionId)"
+      >{{ KNECHT_NOTE_ORIGINS[note.origin] }}</KLink>
+      <template v-else>{{ KNECHT_NOTE_ORIGINS[note.origin] }}</template>{{ note.projectName ? `, ${note.projectName}` : '' }}
+    </span>
+  </KKnechtNoteRow>
 </template>

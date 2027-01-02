@@ -8,6 +8,7 @@ import { useKnechtNotes, type KnechtNote } from '~/composables/useKnechtNotes'
 import { invalidate } from '~/composables/useLiveTopics'
 import { useToastError } from '~/composables/useToastError'
 import { errMsg } from '~/utils/dashboard'
+import { knechtNoteSource } from '~/utils/knecht'
 import KConfirmModal from '~/components/KConfirmModal.vue'
 import KEmptyState from '~/components/KEmptyState.vue'
 import KIconButton from '~/components/KIconButton.vue'
@@ -27,7 +28,7 @@ const editing = ref<number | null>(null)
 const visible = computed(() => {
   const words = query.value.toLowerCase().split(/\s+/)
   // A note stays while it is edited, even when its new text no longer matches.
-  return notes.value.toReversed().filter(n => n.id === editing.value || words.every(w => n.text.toLowerCase().includes(w)))
+  return notes.value.toReversed().filter(n => n.id === editing.value || words.every(w => `${n.text} ${knechtNoteSource(n)}`.toLowerCase().includes(w)))
 })
 const usage = computed(() => knechtMemoryUsage(notes.value))
 

@@ -5,7 +5,7 @@ import type { Knecht } from '~/composables/useKnechte'
 import { invalidate } from '~/composables/useLiveTopics'
 import { useSavedField } from '~/composables/useSavedField'
 
-type Field = 'description' | 'instructions' | 'avatar'
+type Field = 'description' | 'instructions' | 'avatar' | 'autoMemory'
 
 // One field of a Knecht that saves itself, so a refused description does not hold back the others.
 export function useKnechtField<F extends Field>(knecht: Ref<Knecht | undefined>, field: F, delayMs?: number) {
