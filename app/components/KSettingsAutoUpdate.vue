@@ -82,13 +82,11 @@ watch([autoUpdateCron, prereleaseUpdates], () => {
           to="/system"
         >System</KLink> page. They can be unstable. The schedule always installs stable releases only.
       </template>
-      <div class="flex @2xl:justify-end">
-        <USwitch
-          v-model="prereleaseUpdates"
-          :disabled="!editable || isPreset(settings, 'prereleaseUpdates')"
-          aria-label="Offer release candidates"
-        />
-      </div>
+      <USwitch
+        v-model="prereleaseUpdates"
+        :disabled="!editable || isPreset(settings, 'prereleaseUpdates')"
+        aria-label="Offer release candidates"
+      />
     </KSettingRow>
   </KPanel>
 </template>

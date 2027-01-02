@@ -117,14 +117,12 @@ async function removeProject() {
         label="Disconnect project"
         hint="Removes the project from Knecht with all its runs, sessions, preview environments, DB dumps, shared folders and agent memory. The GitHub repo is not touched."
       >
-        <div class="flex @2xl:justify-end">
-          <UButton
-            size="lg"
-            color="error"
-            label="Disconnect"
-            @click="confirmDisconnect = true"
-          />
-        </div>
+        <UButton
+          size="lg"
+          color="error"
+          label="Disconnect"
+          @click="confirmDisconnect = true"
+        />
       </KSettingRow>
     </KPanel>
 

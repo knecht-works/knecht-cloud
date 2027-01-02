@@ -19,39 +19,37 @@ watch(upload, (started) => {
 </script>
 
 <template>
-  <div>
-    <KDumpProgress
-      v-if="progress"
-      :progress="progress"
-      :uploading="!!upload"
-      @cancel="cancel"
-    />
-    <KValueField
-      v-else-if="dumpName"
-      icon="i-lucide-database"
-      :value="dumpName"
-      :detail="project?.dbDumpSize ? formatBytes(project.dbDumpSize) : undefined"
-    >
-      <KIconButton
-        size="xs"
-        icon="i-lucide-pencil"
-        label="Edit dump"
-        @click="emit('edit')"
-      />
-      <KDumpRemove v-model:project="project" />
-    </KValueField>
-    <UButton
-      v-else
-      label="Choose dump"
-      color="neutral"
-      variant="subtle"
+  <KDumpProgress
+    v-if="progress"
+    :progress="progress"
+    :uploading="!!upload"
+    @cancel="cancel"
+  />
+  <KValueField
+    v-else-if="dumpName"
+    icon="i-lucide-database"
+    :value="dumpName"
+    :detail="project?.dbDumpSize ? formatBytes(project.dbDumpSize) : undefined"
+  >
+    <KIconButton
+      size="xs"
+      icon="i-lucide-pencil"
+      label="Edit dump"
       @click="emit('edit')"
     />
-    <p
-      v-if="uploadError"
-      class="mt-1 text-sm wrap-break-word text-(--status-error)"
-    >
-      {{ uploadError }}
-    </p>
-  </div>
+    <KDumpRemove v-model:project="project" />
+  </KValueField>
+  <UButton
+    v-else
+    label="Choose dump"
+    color="neutral"
+    variant="subtle"
+    @click="emit('edit')"
+  />
+  <p
+    v-if="uploadError"
+    class="mt-1 text-sm wrap-break-word text-(--status-error)"
+  >
+    {{ uploadError }}
+  </p>
 </template>

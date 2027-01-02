@@ -126,13 +126,11 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
             >Add them in Environment</KLink>.
           </template>
         </template>
-        <div class="flex @2xl:justify-end">
-          <USwitch
-            :model-value="mentionPreview"
-            aria-label="Start with a preview"
-            @update:model-value="setMentionPreview"
-          />
-        </div>
+        <USwitch
+          :model-value="mentionPreview"
+          aria-label="Start with a preview"
+          @update:model-value="setMentionPreview"
+        />
       </KSettingRow>
       <KSettingRow
         label="Setup workflow"
@@ -152,7 +150,7 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
         label="Works in"
         hint="Mention Knecht in a comment. It does what you ask and replies in the thread."
       >
-        <div class="flex flex-wrap items-center gap-1.5 @2xl:justify-end">
+        <div class="flex flex-wrap items-center gap-1.5">
           <UTooltip
             v-for="i in mentionIntegrations"
             :key="i.id"

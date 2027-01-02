@@ -4,9 +4,9 @@ import { fileURLToPath } from 'node:url'
 import withNuxt from './.nuxt/eslint.config.mjs'
 import { buttonClasses, buttonVariant, controlRowSize, defaultControlSize, iconButton, iconOrLabel, labeledControl, themedOnly, helpBelow } from './eslint/form-rules.mjs'
 import { neutralTokens } from './eslint/color-rules.mjs'
-import { badgeTone, emptyState, hoverFill, inlineLink, inset, noShadow, noDashes, noStatusDotWithText, noUAlert, noUBadge, noUModal, noUppercaseLabel, rareMono, spinner, statusSurface, typeScale } from './eslint/design-rules.mjs'
+import { badgeTone, emptyState, hoverFill, inlineLink, inset, noShadow, noDashes, noStatusDotWithText, noUAlert, noUBadge, noUModal, noUppercaseLabel, rareMono, settingRowAlign, spinner, statusSurface, typeScale } from './eslint/design-rules.mjs'
 
-const knechtDesign = { rules: { 'no-ubadge': noUBadge, 'badge-tone': badgeTone, 'inline-link': inlineLink, 'spinner': spinner, 'inset': inset, 'no-shadow': noShadow, 'no-umodal': noUModal, 'no-ualert': noUAlert, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes, 'hover-fill': hoverFill, 'empty-state': emptyState } }
+const knechtDesign = { rules: { 'no-ubadge': noUBadge, 'badge-tone': badgeTone, 'inline-link': inlineLink, 'spinner': spinner, 'inset': inset, 'no-shadow': noShadow, 'no-umodal': noUModal, 'no-ualert': noUAlert, 'no-uppercase-label': noUppercaseLabel, 'type-scale': typeScale, 'rare-mono': rareMono, 'status-surface': statusSurface, 'no-status-dot-with-text': noStatusDotWithText, 'no-dashes': noDashes, 'hover-fill': hoverFill, 'empty-state': emptyState, 'setting-row-align': settingRowAlign } }
 
 // ESLint's cache only notices a changed rule through its plugin's version.
 const ruleFiles = globSync(fileURLToPath(new URL('./{eslint.config,eslint/*}.mjs', import.meta.url))).sort()
@@ -117,6 +117,7 @@ export default withNuxt(
       'knecht-design/no-dashes': 'error',
       'knecht-design/hover-fill': 'error',
       'knecht-design/empty-state': 'error',
+      'knecht-design/setting-row-align': 'error',
     },
   },
   {
@@ -196,7 +197,7 @@ export default withNuxt(
   },
   {
     // The field components define their look once and are labeled by the UFormField around them.
-    files: ['app/components/{KSecretField,KCodeInput,KPasswordInput,KUnitInput}.vue', 'app/components/chat/ModelPicker.vue'],
+    files: ['app/components/{KSecretField,KCodeInput,KPasswordInput,KUnitInput,KKnechtNameInput}.vue', 'app/components/chat/ModelPicker.vue'],
     rules: { 'knecht-forms/labeled-control': 'off', 'knecht-forms/themed-only': 'off' },
   },
 )
