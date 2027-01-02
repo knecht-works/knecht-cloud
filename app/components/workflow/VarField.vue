@@ -133,7 +133,7 @@ defineExpose({ insertVar, acceptsVars: () => !!props.field.vars })
           :placeholder="field.placeholder ?? ''"
           :disabled="disabled"
           :variables="flatVars"
-          content-class="min-h-24"
+          content-class="min-h-24 px-2.5 py-2"
           @update:model-value="model = $event"
         />
         <WorkflowCodeEditor

@@ -106,7 +106,7 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
             v-model="agentInstructions"
             label="Agent instructions"
             no-commands
-            content-class="min-h-64"
+            content-class="min-h-64 px-2.5 py-2"
             placeholder="Styles live in src/css. Use the existing design tokens, never raw hex values."
           />
         </div>

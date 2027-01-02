@@ -17,6 +17,9 @@ const props = defineProps<{
   disabled?: boolean
   // Enter starts a new line instead of sending.
   multiline?: boolean
+  // One line that only wraps: no key and no paste breaks it.
+  singleLine?: boolean
+  autofocus?: boolean
   contentClass: string
 }>()
 
@@ -61,8 +64,9 @@ let echoed = model.value
 const editor = useEditor({
   content: docFromText(model.value, props.names),
   editable: !props.disabled,
+  autofocus: props.autofocus && 'end',
   extensions: [
-    Document.extend({ content: 'paragraph+' }),
+    Document.extend({ content: props.singleLine ? 'paragraph' : 'paragraph+' }),
     Paragraph,
     Text,
     UndoRedo,
@@ -74,7 +78,7 @@ const editor = useEditor({
     attributes: { 'class': `whitespace-pre-wrap break-words text-highlighted outline-none ${props.contentClass}`, 'role': 'textbox', 'aria-multiline': 'true', 'aria-label': props.label },
     handleKeyDown(_view, event) {
       if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return false
-      if (event.shiftKey || props.multiline) return editor.value!.commands.splitBlock()
+      if (!props.singleLine && (event.shiftKey || props.multiline)) return editor.value!.commands.splitBlock()
       emit('submit')
       return true
     },
@@ -84,7 +88,7 @@ const editor = useEditor({
       const pasted = event.clipboardData?.getData('text/plain')
       if (!pasted) return false
       const { from, to } = view.state.selection
-      const lines = pasted.split(/\r?\n/)
+      const lines = props.singleLine ? [pasted.replace(/\s*\n\s*/g, ' ')] : pasted.split(/\r?\n/)
       let tr = view.state.tr.insertText(lines[0]!, from, to)
       for (const line of lines.slice(1)) {
         tr = tr.split(tr.selection.from).insertText(line)

@@ -5,6 +5,7 @@ export const liveTopics = {
   session: (id: number) => `session:${id}`,
   workflows: 'workflows',
   knechte: 'knechte',
+  knechtNotes: 'knecht-notes',
   triggers: 'triggers',
   integrations: 'integrations',
   members: 'members',

@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import type { KnechtUse } from '~/composables/useKnechtUses'
 import KKnechtAvatar from '~/components/KKnechtAvatar.vue'
+import KPanelRow from '~/components/KPanelRow.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
 import KTableTitle from '~/components/KTableTitle.vue'
-import { NuxtLink, UIcon } from '#components'
+import { UIcon } from '#components'
 
 const KINDS: Record<KnechtUse['kind'], { detail: string, icon: string }> = {
   workflow: { detail: 'Workflow', icon: 'i-lucide-workflow' },
   project: { detail: 'Project instructions', icon: 'i-lucide-box' },
-  knecht: { detail: 'Instructions', icon: 'i-lucide-bot' },
+  knecht: { detail: 'Knecht', icon: 'i-lucide-bot' },
   config: { detail: 'Global opencode config', icon: 'i-lucide-folder-cog' },
 }
 
@@ -20,12 +21,11 @@ defineProps<{
 
 <template>
   <div :class="{ 'k-scrollbar-slim max-h-60 overflow-y-auto rounded-md border border-default': boxed }">
-    <NuxtLink
+    <KPanelRow
       v-for="use in uses"
       :key="`${use.to} ${use.name}`"
       :to="use.to"
       :target="boxed ? '_blank' : undefined"
-      class="flex items-center gap-3 border-b border-muted py-3 transition-colors last:border-b-0 hover:bg-elevated"
       :class="boxed ? 'px-3.5' : 'px-5'"
     >
       <KKnechtAvatar
@@ -49,6 +49,6 @@ defineProps<{
         :name="boxed ? 'i-lucide-external-link' : 'i-lucide-arrow-right'"
         class="size-4 flex-none text-dimmed"
       />
-    </NuxtLink>
+    </KPanelRow>
   </div>
 </template>

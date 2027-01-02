@@ -5,6 +5,7 @@ import { useKnechte } from '~/composables/useKnechte'
 import { useKnechtField } from '~/composables/useKnechtField'
 import { useKnechtUses } from '~/composables/useKnechtUses'
 import KEmptyState from '~/components/KEmptyState.vue'
+import KKnechtMemory from '~/components/KKnechtMemory.vue'
 import KKnechtUses from '~/components/KKnechtUses.vue'
 import KPanel from '~/components/KPanel.vue'
 import KPromptField from '~/components/KPromptField.vue'
@@ -43,6 +44,10 @@ const usedIn = computed(() => uses.value[id] ?? [])
     </KPanel>
 
     <template #side>
+      <KKnechtMemory
+        v-if="knecht"
+        :knecht="knecht"
+      />
       <KPanel
         title="Used in"
         icon="i-lucide-zap"
