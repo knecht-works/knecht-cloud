@@ -47,7 +47,7 @@ const now = useNow()
 
 const id = computed(() => Number(route.params.id))
 
-const { data: workflows } = await useWorkflows()
+const { data: workflows, refresh: refreshWorkflows } = await useWorkflows()
 const { data: projectRows } = useProjects()
 const projects = computed(() => projectRows.value.map(p => ({ ...p, label: p.fullName })))
 const { data: allTriggers, status: triggersStatus } = useTriggers()
@@ -55,6 +55,8 @@ const { data: allTriggers, status: triggersStatus } = useTriggers()
 if (route.query.trigger) await confirmKept('triggers')
 
 const saved = computed(() => workflows.value?.find(w => w.id === id.value) ?? null)
+// The search keeps this list loaded, so a workflow created a moment ago may not be in it yet.
+if (import.meta.client && !saved.value) await refreshWorkflows()
 const notFound = computed(() => !saved.value)
 
 const meta = reactive({ name: '', description: '' })
