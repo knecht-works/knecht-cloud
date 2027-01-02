@@ -19,14 +19,14 @@ function choose(next: string | null) {
   <button
     type="button"
     aria-label="Change avatar"
-    class="group relative flex-none cursor-pointer self-start rounded-full"
+    class="group relative flex-none cursor-pointer self-start rounded-[25%]"
     @click="open = true"
   >
     <KKnechtAvatar
       :avatar="avatar"
       class="size-24"
     />
-    <span class="absolute right-0 bottom-0 grid size-7 place-items-center rounded-full border border-default bg-elevated text-muted transition-colors group-hover:border-accented group-hover:text-highlighted">
+    <span class="absolute -right-1.5 -bottom-1.5 grid size-7 place-items-center rounded-full border border-default bg-elevated text-muted transition-colors group-hover:border-accented group-hover:text-highlighted">
       <UIcon
         name="i-lucide-pencil"
         class="size-3.5"
@@ -47,7 +47,7 @@ function choose(next: string | null) {
         type="button"
         :aria-label="option ?? 'Default'"
         :aria-pressed="avatar === option"
-        class="w-full cursor-pointer rounded-full border-2 border-transparent p-0.5 transition-colors hover:border-accented aria-pressed:border-primary"
+        class="w-full cursor-pointer rounded-[28%] border-2 border-transparent p-0.5 transition-colors hover:border-accented aria-pressed:border-primary"
         @click="choose(option)"
       >
         <KKnechtAvatar
