@@ -3,9 +3,9 @@ import { computed } from 'vue'
 import { useRoute } from '#imports'
 import { useKnechte } from '~/composables/useKnechte'
 import { useKnechtField } from '~/composables/useKnechtField'
+import KPromptField from '~/components/KPromptField.vue'
 import KPanel from '~/components/KPanel.vue'
 import KSaveStatus from '~/components/KSaveStatus.vue'
-import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 
 const id = Number(useRoute().params.id)
 
@@ -25,12 +25,12 @@ const instructions = useKnechtField(computed(() => knechte.value.find(k => k.id 
         :error-text="instructions.error"
       />
     </template>
-    <WorkflowCodeEditor
+    <KPromptField
       v-model="instructions.value"
-      lang="markdown"
-      aria-label="Instructions"
+      label="Instructions"
+      no-commands
       placeholder="You review code changes. Read the full diff first, then …"
-      class="px-2 py-1.5 [&_.prism-code-editor]:min-h-[calc(100dvh-13rem)]! [&_.prism-code-editor]:resize-none!"
+      content-class="min-h-[calc(100dvh-13rem)] px-4.5 py-3.5"
     />
   </KPanel>
 </template>

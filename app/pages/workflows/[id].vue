@@ -6,9 +6,7 @@ import { useToastError } from '~/composables/useToastError'
 import { useNow } from '~/composables/useNow'
 import { computed, reactive, ref, shallowRef, nextTick, onMounted, toRaw, watch, provide, onUnmounted } from 'vue'
 import { useWorkflows, useTriggers } from '~/composables/useWorkflows'
-import { useKnechte } from '~/composables/useKnechte'
 import { useProjects } from '~/composables/useProjects'
-import { PROMPT_KNECHTE } from '~/utils/chat'
 import { confirmKept } from '~/composables/useKeptFetch'
 import type { WorkflowStep } from '~/utils/dashboard'
 import type { StepIssue } from '~/utils/workflow-steps'
@@ -51,7 +49,6 @@ const id = computed(() => Number(route.params.id))
 
 const { data: workflows, refresh: refreshWorkflows } = await useWorkflows()
 const { data: projectRows } = useProjects()
-provide(PROMPT_KNECHTE, useKnechte().data)
 const projects = computed(() => projectRows.value.map(p => ({ ...p, label: p.fullName })))
 const { data: allTriggers, status: triggersStatus } = useTriggers()
 // A trigger added meanwhile must be known before the watcher below decides to create one.

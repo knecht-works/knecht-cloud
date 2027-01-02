@@ -2,11 +2,11 @@
 import type { PrismEditor } from 'prism-code-editor'
 import { insertText as insertInEditor } from 'prism-code-editor/utils'
 import type { StepField, VarGroup } from '~/utils/workflow-steps'
-import { computed, inject, ref, watch, onUnmounted, nextTick } from 'vue'
+import { computed, ref, nextTick } from 'vue'
 import { usePromptPicker } from '~/composables/usePromptPicker'
-import { PROMPT_KNECHTE } from '~/utils/chat'
-import { agentItemsAt, insertText, rankItems, type PickerItem } from '~/utils/prompt-picker'
-import KPromptPicker from '~/components/KPromptPicker.vue'
+import { insertText, variableItemsAt, type PickerItem } from '~/utils/prompt-picker'
+import KPromptField from '~/components/KPromptField.vue'
+import KPromptPickerPopup from '~/components/KPromptPickerPopup.vue'
 import WorkflowModelSelect from '~/components/workflow/ModelSelect.vue'
 import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
 import KCodeInput from '~/components/KCodeInput.vue'
@@ -31,54 +31,15 @@ function el(): HTMLInputElement | HTMLTextAreaElement | null {
 }
 
 const flatVars = computed(() => props.groups.flatMap(g => g.vars))
-const knechte = inject(PROMPT_KNECHTE, null)
 const caret = ref(0)
 const text = computed(() => typeof model.value === 'string' ? model.value : '')
 
 const picker = usePromptPicker({
   text: () => text.value,
-  items: () => {
-    const variable = /\{\{\s*([\w.]*)$/.exec(text.value.slice(0, caret.value))
-    if (variable) {
-      const closing = /^\s*\}\}/.exec(text.value.slice(caret.value))?.[0].length ?? 0
-      return rankItems(flatVars.value.map(v => ({
-        label: v.path,
-        description: v.hint,
-        insert: `{{ ${v.path} }}`,
-        start: variable.index,
-        end: caret.value + closing,
-      })), variable[1]!)
-    }
-    if (!props.field.knechte || !knechte) return []
-    return agentItemsAt(text.value, caret.value, knechte.value.map(k => ({ ...k, source: 'knecht' })))
-  },
+  items: () => variableItemsAt(text.value, caret.value, flatVars.value),
   pick,
 })
-const shown = computed(() => picker.items.value.length > 0)
-
-const pos = ref({ top: 0, left: 0, width: 0 })
-
-function place() {
-  const rect = el()?.getBoundingClientRect()
-  if (rect) pos.value = { top: rect.bottom + 4, left: rect.left, width: rect.width }
-}
-
-watch(shown, (on) => {
-  if (on) nextTick(place)
-  const opts = { capture: true, passive: true } as const
-  if (on) {
-    window.addEventListener('scroll', place, opts)
-    window.addEventListener('resize', place)
-  }
-  else {
-    window.removeEventListener('scroll', place, opts)
-    window.removeEventListener('resize', place)
-  }
-})
-onUnmounted(() => {
-  window.removeEventListener('scroll', place, { capture: true })
-  window.removeEventListener('resize', place)
-})
+const anchor = () => el()?.getBoundingClientRect() ?? null
 
 function openPicker() {
   caret.value = el()?.selectionStart ?? 0
@@ -99,6 +60,7 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 // Inserts go through the editor's insertText so its undo/redo history stays intact.
+const promptField = ref<InstanceType<typeof KPromptField> | null>(null)
 const codeEditor = ref<{ editor: PrismEditor | null } | null>(null)
 
 function insertAt(text: string, start: number, end: number) {
@@ -119,6 +81,10 @@ function insertAt(text: string, start: number, end: number) {
 
 function insertVar(path: string) {
   if (typeof model.value === 'boolean') return
+  if (promptField.value) {
+    promptField.value.insert(`{{ ${path} }}`)
+    return
+  }
   const value = model.value ?? ''
   const cursor = el()?.selectionStart ?? value.length
   insertAt(`{{ ${path} }}`, cursor, cursor)
@@ -152,14 +118,26 @@ defineExpose({ insertVar, acceptsVars: () => !!props.field.vars })
       @focusin="emit('focus')"
     >
       <div
-        v-if="field.input === 'code'"
+        v-if="field.input === 'code' || field.input === 'prompt'"
         class="w-full overflow-hidden rounded-md ring ring-inset transition-colors focus-within:ring-2 focus-within:ring-primary"
         :class="[
           invalid ? 'ring-(--status-orange)' : disabled ? 'ring-muted' : 'ring-accented',
           disabled ? 'bg-default' : 'bg-elevated',
         ]"
       >
+        <KPromptField
+          v-if="field.input === 'prompt'"
+          ref="promptField"
+          :model-value="text"
+          :label="field.label"
+          :placeholder="field.placeholder ?? ''"
+          :disabled="disabled"
+          :variables="flatVars"
+          content-class="min-h-24"
+          @update:model-value="model = $event"
+        />
         <WorkflowCodeEditor
+          v-else
           ref="codeEditor"
           v-model="model as string"
           :lang="field.lang ?? 'bash'"
@@ -201,16 +179,13 @@ defineExpose({ insertVar, acceptsVars: () => !!props.field.vars })
         @blur="close"
       />
 
-      <Teleport to="body">
-        <KPromptPicker
-          v-if="shown"
-          v-model:index="picker.index.value"
-          :items="picker.items.value"
-          class="fixed z-50"
-          :style="{ top: `${pos.top}px`, left: `${pos.left}px`, width: `${pos.width}px` }"
-          @pick="pick"
-        />
-      </Teleport>
+      <KPromptPickerPopup
+        v-if="picker.items.value.length"
+        v-model:index="picker.index.value"
+        :items="picker.items.value"
+        :anchor="anchor"
+        @pick="pick"
+      />
     </div>
   </UFormField>
 </template>

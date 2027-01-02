@@ -5,11 +5,11 @@ import { isActiveStatus } from '#shared/utils/run'
 import { liveTopics } from '#shared/utils/live-topics'
 import type { SessionDetail, SessionRun } from '~/utils/session'
 import type { ChatTurn } from '~/composables/useSessionTranscript'
-import { useKnechte } from '~/composables/useKnechte'
+import { providePromptKnechte } from '~/composables/usePromptKnecht'
 import { usePromptPicker } from '~/composables/usePromptPicker'
-import { agentItemsAt, insertText, rankItems, type PickerItem } from '~/utils/prompt-picker'
+import { insertText, promptItemsAt, promptNames, type PickerItem, type PromptCatalog } from '~/utils/prompt-picker'
 import { invalidate, onLiveTopics } from '~/composables/useLiveTopics'
-import { CHAT_IMAGES, chatImages, copyToClipboard, PROMPT_KNECHTE, PROMPT_TOKEN_NAMES, recallPrompt } from '~/utils/chat'
+import { CHAT_IMAGES, chatImages, copyToClipboard, PROMPT_TOKEN_NAMES, recallPrompt } from '~/utils/chat'
 import { AGENT_IMAGE_FILE } from '#shared/utils/agent-images'
 import { replyItems } from '~/utils/chat-activity'
 import { useToastError } from '~/composables/useToastError'
@@ -144,22 +144,18 @@ function scrollToBottom() {
 }
 
 const prompt = ref('')
-const promptEditor = ref<{ focus: () => void, setCursor: (offset: number) => void } | null>(null)
+const promptEditor = ref<InstanceType<typeof ChatPromptEditor> | null>(null)
 function focusPrompt() {
   promptEditor.value?.focus()
 }
 
-const tokenNames = computed(() => ({
-  commands: [...CHAT_COMMANDS.map(c => c.name.slice(1)), ...agentCatalog.value.commands.map(c => c.name)],
-  skills: agentCatalog.value.skills.map(s => s.name),
-  agents: agentCatalog.value.agents.map(a => a.name),
+const promptCatalog = computed<PromptCatalog>(() => ({
+  ...agentCatalog.value,
+  commands: [...CHAT_COMMANDS.map(c => ({ name: c.name.slice(1), description: c.description, source: 'global' as const })), ...agentCatalog.value.commands],
 }))
+const tokenNames = computed(() => promptNames(promptCatalog.value))
 provide(PROMPT_TOKEN_NAMES, tokenNames)
-
-const { data: knechte } = useKnechte()
-// A project agent of the same name replaces a Knecht.
-provide(PROMPT_KNECHTE, computed(() => knechte.value.filter(k =>
-  agentCatalog.value.agents.some(a => a.source === 'knecht' && a.name === k.name))))
+providePromptKnechte(() => agentCatalog.value.agents)
 
 const MODEL_KEY = `knecht.chat.model:${projectId}`
 const model = ref<string | null>(null)
@@ -315,53 +311,13 @@ function isWaiting(turn: ChatTurn): boolean {
 }
 
 const cursor = ref(0)
-
-function paletteItems(): PickerItem[] {
-  const text = prompt.value
-  const skillItem = (s: AgentCatalog['skills'][number], start: number, end: number): PickerItem => ({
-    label: `/${s.name}`,
-    description: s.description,
-    insert: `/${s.name} `,
-    start,
-    end,
-    badge: s.source === 'project' ? 'project skill' : 'skill',
-  })
-  if (/^\/\S*$/.test(text)) {
-    const commandNames = new Set(tokenNames.value.commands)
-    const items: PickerItem[] = [
-      ...CHAT_COMMANDS.map(c => ({ label: c.name, description: c.description, insert: c.name, start: 0, end: text.length })),
-      ...agentCatalog.value.commands.map(c => ({
-        label: `/${c.name}`,
-        description: c.description,
-        insert: `/${c.name} `,
-        start: 0,
-        end: text.length,
-        badge: c.source === 'project' ? 'project' : undefined,
-      })),
-      ...agentCatalog.value.skills.filter(s => !commandNames.has(s.name)).map(s => skillItem(s, 0, text.length)),
-    ]
-    return rankItems(items, text.slice(1))
-  }
-  const pos = Math.min(cursor.value, text.length)
-  const slash = /(?:^|\s)\/([\w-]*)$/.exec(text.slice(0, pos))
-  if (slash) {
-    const q = slash[1] ?? ''
-    return rankItems(agentCatalog.value.skills.map(s => skillItem(s, pos - q.length - 1, pos)), q)
-  }
-  return agentItemsAt(text, pos, agentCatalog.value.agents)
-}
-
-const palette = usePromptPicker({ text: () => prompt.value, items: paletteItems, pick: pickPaletteItem })
+const palette = usePromptPicker({ text: () => prompt.value, items: () => promptItemsAt(prompt.value, cursor.value, promptCatalog.value), pick: pickPaletteItem })
 watch(prompt, () => {
   palette.open.value = true
 })
 
 function pickPaletteItem(item: PickerItem) {
-  const insert = insertText(prompt.value, item)
-  const nextPos = item.start + insert.length
-  prompt.value = `${prompt.value.slice(0, item.start)}${insert}${prompt.value.slice(item.end)}`
-  cursor.value = nextPos
-  nextTick(() => promptEditor.value?.setCursor(nextPos))
+  promptEditor.value?.replace(item.start, item.end, insertText(prompt.value, item))
 }
 
 function lastOwnPrompt(): string | null {
@@ -539,6 +495,8 @@ await Promise.all([ready, projectAiRequest, catalogRequest])
                 :class="ui.body()"
                 :names="tokenNames"
                 :placeholder="agentCatalog.agents.length ? 'Message the agent, / for commands and skills, @ for agents' : 'Message the agent, or type / for commands and skills'"
+                label="Message"
+                content-class="max-h-44 min-h-14 overflow-y-auto py-2 text-base/5 sm:min-h-18"
                 :disabled="promptDisabled"
                 @submit="submit(prompt)"
                 @cursor="cursor = $event"
