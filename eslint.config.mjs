@@ -181,6 +181,7 @@ export default withNuxt(
       'app/components/KSecurityIssueList.vue',
       'app/pages/sessions/index.vue',
       'app/pages/projects/\\[id\\]/index.vue',
+      'app/components/KKnechtUses.vue',
       'app/pages/workflows/\\[id\\].vue',
     ],
     rules: { 'knecht-design/hover-fill': ['error', { allowElevated: true }] },

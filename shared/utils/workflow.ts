@@ -1,3 +1,5 @@
+import { promptCallsAgent, renameAgentInPrompt } from './prompt-tokens'
+
 export const DEFAULT_STEP_TIMEOUT_SECONDS = 600
 export const MAX_STEP_TIMEOUT_SECONDS = 21_600
 export const STEP_TIMEOUT_DEFAULTS: Partial<Record<Step['type'], number>> = {
@@ -94,6 +96,17 @@ export function mapStepChildren(step: Step, fn: (children: Step[]) => Step[]): S
 
 export function flattenSteps(steps: Step[]): Step[] {
   return steps.flatMap(step => [step, ...flattenSteps(stepChildren(step).flat())])
+}
+
+export function callsAgent(steps: Step[], name: string): boolean {
+  // A draft may hold an ai step that has no prompt yet.
+  return flattenSteps(steps).some(step => step.type === 'ai' && promptCallsAgent(step.prompt ?? '', name))
+}
+
+export function renameAgentCalls(steps: Step[], oldName: string, newName: string): void {
+  for (const step of flattenSteps(steps)) {
+    if (step.type === 'ai' && step.prompt) step.prompt = renameAgentInPrompt(step.prompt, oldName, newName)
+  }
 }
 
 export const MAX_STEP_DEPTH = 3

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { RunStatusMeta, WorkflowStep } from '~/utils/dashboard'
 import type { RunStats } from '#shared/utils/run-stats'
-import KProjectChips from '~/components/KProjectChips.vue'
+import KNameChips from '~/components/KNameChips.vue'
 import KWorkflowTitle from '~/components/KWorkflowTitle.vue'
 import KStatusBadge from '~/components/KStatusBadge.vue'
 import KStepChain from '~/components/KStepChain.vue'
@@ -36,8 +36,9 @@ const emit = defineEmits<{ toggle: [] }>()
         :name="name"
         class="min-w-0 flex-1"
       >
-        <KProjectChips
-          :projects="projects"
+        <KNameChips
+          :names="projects"
+          empty="No projects"
         />
       </KWorkflowTitle>
       <UTooltip
