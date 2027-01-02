@@ -2,13 +2,11 @@ import { defineEventHandler } from 'h3'
 import { AGENT_CONFIG_LIMITS } from '#shared/utils/agent-config'
 import { agentConfigView, httpAgentConfig, replaceAgentConfig } from '#server/utils/agent-config'
 import { readBoundedFormData } from '#server/utils/http'
-import { requireOwner } from '#server/utils/owner'
 
 const MAX_IMPORT_BYTES = AGENT_CONFIG_LIMITS.totalBytes + 1024 * 1024
 
 // One part per file, named by its path in the config; the browser already left out what Knecht does not take.
 export default defineEventHandler(async (event) => {
-  await requireOwner(event)
   const form = await readBoundedFormData(
     event,
     MAX_IMPORT_BYTES,
