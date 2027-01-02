@@ -6,35 +6,50 @@ import { envTransition, lostPreviews } from '#server/daemon/envs'
 import { sessionCheckoutDir } from '#server/utils/storage'
 import { requireSession, sessionHasActiveWork } from '#server/stores/sessions'
 import { currentSessionRun, requireRun } from '#server/stores/runs'
+import { lastMessageTimes } from '#server/stores/followups'
 import { resumePoint, resumePoints } from '#server/stores/run-steps'
-import { isActiveStatus, runKind } from '#shared/utils/run'
+import { isActiveStatus, isEndedEarly, runKind, type WorkState } from '#shared/utils/run'
 import { runActionRefusal, sessionActionRefusal, type PreviewState, type RunAction, type RunFacts, type SessionFacts, type SessionOnlyAction } from '#shared/utils/session'
 import { stepsInclude } from '#shared/utils/workflow'
 
-type FactsRun = Pick<Run, 'id' | 'status' | 'kind' | 'workflowId' | 'steps'>
+type StateRun = Pick<Run, 'id' | 'sessionId' | 'status' | 'finishedAt' | 'startedAt' | 'createdAt'>
+type FactsRun = StateRun & Pick<Run, 'kind' | 'workflowId' | 'steps'>
+
+// By run.
+export function workStates(runs: StateRun[]): Map<number, WorkState> {
+  const messages = lastMessageTimes(runs.map(r => r.sessionId))
+  const state = ({ status, sessionId, finishedAt, startedAt, createdAt }: StateRun): WorkState => {
+    if (isActiveStatus(status)) return status
+    const messageAt = messages.get(sessionId)
+    // Times are whole seconds, and a message that waited behind the run starts in the second the run ends.
+    const wentOn = !!messageAt && messageAt >= (finishedAt ?? startedAt ?? createdAt)
+    return isEndedEarly(status) && !wentOn ? status : 'settled'
+  }
+  return new Map(runs.map(r => [r.id, state(r)]))
+}
 
 // By session, for many at once: the list of sessions asks for all of them on every change.
-export function previewStates(sessions: { session: Pick<Session, 'id' | 'tier'>, current: FactsRun }[]): Map<number, PreviewState> {
+export function previewStates(sessions: { session: Pick<Session, 'id' | 'tier'>, current: Pick<Run, 'id' | 'steps'>, state: WorkState }[]): Map<number, PreviewState> {
   const lost = lostPreviews(sessions.map(s => s.session))
-  const booting = sessions.map(s => s.current).filter(run => run.status !== 'success' && !!run.steps && stepsInclude(run.steps, 'ddev-start'))
+  const booting = sessions.filter(s => s.state !== 'settled').map(s => s.current).filter(run => !!run.steps && stepsInclude(run.steps, 'ddev-start'))
   const resume = resumePoints(booting.map(run => run.id))
   // A boot step behind the point a retry goes on from was skipped by its `if`.
-  const bootAhead = ({ id, steps }: FactsRun) => {
+  const bootAhead = ({ id, steps }: Pick<Run, 'id' | 'steps'>) => {
     const at = resume.get(id)
     return !!at && stepsInclude(steps!.slice(at.fromIndex), 'ddev-start')
   }
-  const state = ({ session, current }: (typeof sessions)[number]): PreviewState => {
+  const preview = ({ session, current, state }: (typeof sessions)[number]): PreviewState => {
     if (session.tier === 'preview') return 'ready'
     if (lost.has(session.id)) return 'lost'
     if (!bootAhead(current)) return 'none'
-    return isActiveStatus(current.status) ? 'booting' : 'unfinished'
+    return isActiveStatus(state) ? 'booting' : 'unfinished'
   }
-  return new Map(sessions.map(s => [s.session.id, state(s)]))
+  return new Map(sessions.map(s => [s.session.id, preview(s)]))
 }
 
 function runFacts(run: FactsRun): RunFacts {
   return {
-    status: run.status,
+    state: workStates([run]).get(run.id)!,
     kind: runKind(run),
     hasSteps: !!run.steps,
     resumes: resumePoint(run.id).fromIndex > 0,
@@ -42,13 +57,14 @@ function runFacts(run: FactsRun): RunFacts {
 }
 
 export function sessionFacts(session: Session, current: FactsRun): SessionFacts {
+  const currentRun = runFacts(current)
   return {
     envState: session.envState,
     operation: envTransition(session.id),
-    preview: previewStates([{ session, current }]).get(session.id)!,
+    preview: previewStates([{ session, current, state: currentRun.state }]).get(session.id)!,
     hasCheckout: existsSync(join(sessionCheckoutDir(session.id), '.git')),
     working: sessionHasActiveWork(session.id),
-    currentRun: runFacts(current),
+    currentRun,
   }
 }
 

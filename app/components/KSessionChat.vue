@@ -6,7 +6,6 @@ import { liveTopics } from '#shared/utils/live-topics'
 import type { SessionDetail, SessionRun } from '~/utils/session'
 import type { ChatTurn } from '~/composables/useSessionTranscript'
 import { invalidate } from '~/composables/useLiveTopics'
-import { sessionRun } from '~/utils/session'
 import { CHAT_IMAGES, chatImages, copyToClipboard, PROMPT_TOKEN_NAMES, recallPrompt } from '~/utils/chat'
 import { AGENT_IMAGE_FILE } from '#shared/utils/agent-images'
 import { replyItems } from '~/utils/chat-activity'
@@ -60,7 +59,7 @@ watch(active, (v, was) => {
 const followupHint = computed(() => {
   if (props.session.envState === 'stopped') return 'The environment is stopped. Sending a message starts it, so the first reply takes a few seconds longer.'
   if (props.session.envState === 'archived') return 'The environment is archived. Sending a message starts it, so the first reply takes a few minutes longer.'
-  if (props.session.envState === 'down' && !isActiveStatus(sessionRun(props.session).status)) {
+  if (props.session.envState === 'down' && !isActiveStatus(props.session.workState)) {
     return 'The environment is gone. Sending a message starts a fresh one from what was pushed, and the agent no longer knows this conversation.'
   }
   return null

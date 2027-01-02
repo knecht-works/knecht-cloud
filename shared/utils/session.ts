@@ -1,5 +1,4 @@
-import { isActiveStatus, isEndedEarly, type RunKind } from './run'
-import type { RunStatus } from './status'
+import { isActiveStatus, isEndedEarly, type RunKind, type WorkState } from './run'
 
 export const ENV_STATES = ['down', 'up', 'stopped', 'archived'] as const
 export type EnvState = (typeof ENV_STATES)[number]
@@ -37,7 +36,7 @@ function isRunAction(action: SessionAction): action is RunAction {
 }
 
 export interface RunFacts {
-  status: RunStatus
+  state: WorkState
   kind: RunKind
   hasSteps: boolean
   // Steps completed before, so a retry goes on with the files they left.
@@ -75,13 +74,13 @@ function busyRefusal(action: SessionAction, session: SessionFacts): string | nul
 function runRefusal(action: RunAction, run: RunFacts, session: SessionFacts): string | null {
   switch (action) {
     case 'cancelRun':
-      return isActiveStatus(run.status) ? null : 'The run already finished.'
+      return isActiveStatus(run.state) ? null : 'The run already finished.'
     case 'runAgain':
-      if (!isEndedEarly(run.status)) return 'Only failed or cancelled runs can be run again.'
+      if (!isEndedEarly(run.state)) return 'Only failed or cancelled runs can be run again.'
       if (run.kind === 'mention') return 'A mention run cannot be run again. Mention Knecht on the thread again instead.'
       return run.kind === 'workflow' ? null : 'This run has no workflow to run again.'
     case 'retry':
-      if (!isEndedEarly(run.status)) return 'Only failed or cancelled runs can be retried.'
+      if (!isEndedEarly(run.state)) return 'Only failed or cancelled runs can be retried.'
       if (run.kind === 'mention') return 'A mention run cannot be retried. Mention Knecht on the thread again instead.'
       if (run.kind === 'session-start') return 'This run only starts the session. Start the environment instead.'
       if (!run.hasSteps) return 'This run has no steps to resume. Run the workflow again.'
@@ -93,7 +92,7 @@ function runRefusal(action: RunAction, run: RunFacts, session: SessionFacts): st
 
 // The session's own start never got through, so starting the environment means finishing that run.
 export function startUnfinished({ currentRun, preview }: Pick<SessionFacts, 'currentRun' | 'preview'>): boolean {
-  return isEndedEarly(currentRun.status) && currentRun.kind === 'session-start' && preview !== 'ready'
+  return isEndedEarly(currentRun.state) && currentRun.kind === 'session-start' && preview !== 'ready'
 }
 
 function envRefusal(action: SessionOnlyAction, session: SessionFacts): string | null {

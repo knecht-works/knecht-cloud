@@ -3,7 +3,7 @@ import type { SessionRequestAction } from '~/composables/useSessionActions'
 import type { SessionDetail } from '~/utils/session'
 import { isActiveStatus } from '#shared/utils/run'
 import { computed } from 'vue'
-import { previewOnline, sessionRun } from '~/utils/session'
+import { previewOnline } from '~/utils/session'
 import KEnvLifecycle from '~/components/KEnvLifecycle.vue'
 import KPreviewBrowser from '~/components/KPreviewBrowser.vue'
 
@@ -18,7 +18,7 @@ defineEmits<{
 
 const online = computed(() => previewOnline(props.session))
 const busy = computed(() => props.session.envTransition
-  ?? (isActiveStatus(sessionRun(props.session).status) && !online.value ? 'booting' : null))
+  ?? (isActiveStatus(props.session.workState) && !online.value ? 'booting' : null))
 </script>
 
 <template>

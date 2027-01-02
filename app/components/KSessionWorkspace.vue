@@ -65,7 +65,7 @@ await ready
       />
     </KSessionHeader>
     <KRunFailure
-      v-if="run.status === 'failed'"
+      v-if="session.workState === 'failed'"
       :run="run"
     />
 
