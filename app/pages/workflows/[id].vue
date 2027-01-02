@@ -184,29 +184,28 @@ const workflowTriggers = computed(() =>
   saved.value ? (allTriggers.value ?? []).filter(t => t.workflowId === saved.value!.id) : [])
 const projectChips = (names: string[]) => (names.length > 3 ? [...names.slice(0, 2), `+${names.length - 2}`] : names)
 const triggerModalOpen = ref(false)
-const editingTrigger = ref<(typeof workflowTriggers)['value'][number] | null>(null)
+type WorkflowTrigger = (typeof workflowTriggers)['value'][number]
+const editingTrigger = ref<WorkflowTrigger | null>(null)
+const presetTrigger = ref<{ source: 'security', projectIds: number[] } | null>(null)
 
-function editTrigger(t: (typeof workflowTriggers)['value'][number]) {
-  editingTrigger.value = t
+// Set on opening, never cleared on closing: the modal still shows them while it fades out.
+function openTriggerModal({ trigger, preset }: { trigger?: WorkflowTrigger, preset?: { source: 'security', projectIds: number[] } } = {}) {
+  editingTrigger.value = trigger ?? null
+  presetTrigger.value = preset ?? null
   triggerModalOpen.value = true
 }
+
 // Coming from a project's Automate button: its security trigger opens with the project added.
-const presetTrigger = ref<{ source: 'security', projectIds: number[] } | null>(null)
 watch([saved, allTriggers, triggersStatus], () => {
   const projectId = Number(route.query.project)
   // allTriggers defaults to [] until the fetch lands, which would hide the existing trigger and create a second one.
   if (route.query.trigger !== 'security' || !projectId || !saved.value || triggersStatus.value !== 'success') return
   const existing = workflowTriggers.value.find(t => t.source === 'security')
-  if (existing) editingTrigger.value = { ...existing, projectIds: [...new Set([...existing.projectIds, projectId])] }
-  else presetTrigger.value = { source: 'security', projectIds: [projectId] }
-  triggerModalOpen.value = true
+  openTriggerModal(existing
+    ? { trigger: { ...existing, projectIds: [...new Set([...existing.projectIds, projectId])] } }
+    : { preset: { source: 'security', projectIds: [projectId] } })
   void navigateTo({ query: { ...route.query, trigger: undefined, project: undefined } }, { replace: true })
 }, { immediate: true })
-watch(triggerModalOpen, (isOpen) => {
-  if (isOpen) return
-  editingTrigger.value = null
-  presetTrigger.value = null
-})
 
 async function toggleTrigger(t: { id: number, active: boolean }) {
   try {
@@ -835,7 +834,7 @@ const pr = computed(() => {
                     class="group flex min-w-0 flex-1 items-start gap-3 text-left enabled:cursor-pointer"
                     aria-label="Edit trigger"
                     :disabled="!editable"
-                    @click="editTrigger(t)"
+                    @click="openTriggerModal({ trigger: t })"
                   >
                     <KStepIcon
                       :icon="triggerMeta(t).icon"
@@ -947,14 +946,14 @@ const pr = computed(() => {
                   label="Add trigger"
                   variant="row"
                   class="hover:bg-elevated"
-                  @click="triggerModalOpen = true"
+                  @click="openTriggerModal()"
                 />
               </div>
               <WorkflowAddButton
                 v-else-if="editable"
                 label="Add trigger"
                 variant="trigger"
-                @click="triggerModalOpen = true"
+                @click="openTriggerModal()"
               />
             </div>
 

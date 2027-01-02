@@ -47,13 +47,15 @@ async function createWorkflow() {
   }
   catch (e) {
     toastError('Failed to create workflow', e)
-  }
-  finally {
     creating.value = false
   }
 }
 
-const enriched = computed(() => (workflows.value ?? []).map((w) => {
+const importing = ref(false)
+// Live topics list a new workflow before its page is open: the list waits, so the row does not flash by.
+const listed = computed<WorkflowItem[]>(shown => (shown && (creating.value || importing.value) ? shown : workflows.value ?? []))
+
+const enriched = computed(() => listed.value.map((w) => {
   const wRuns = (runs.value ?? []).filter(r => r.workflowId === w.id)
   const durations = wRuns
     .filter(r => r.status === 'success' && r.startedAt && r.finishedAt)
@@ -78,7 +80,6 @@ const enriched = computed(() => (workflows.value ?? []).map((w) => {
 }))
 
 const importInput = ref<HTMLInputElement>()
-const importing = ref(false)
 async function importFile(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   if (importInput.value) importInput.value.value = ''
@@ -91,8 +92,6 @@ async function importFile(e: Event) {
   }
   catch (err) {
     toastError('Import failed', err)
-  }
-  finally {
     importing.value = false
   }
 }

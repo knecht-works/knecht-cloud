@@ -158,34 +158,33 @@ async function create() {
   }
 }
 
+// Reset on opening, not on closing: the form stays on screen while the modal fades out.
 watch(open, (isOpen) => {
-  if (isOpen) {
-    if (props.trigger) {
-      tile.value = props.trigger.via ?? (props.trigger.source === 'manual' || props.trigger.source === 'security' ? props.trigger.source : 'schedule')
-      workflowId.value = props.trigger.workflowId
-      projectIds.value = [...props.trigger.projectIds]
-      config.value = props.trigger.source === 'schedule'
-        ? {
-            cron: props.trigger.endpoint ?? '0 9 * * *',
-            ...('timezone' in props.trigger.config && typeof props.trigger.config.timezone === 'string' && props.trigger.config.timezone
-              ? { timezone: props.trigger.config.timezone }
-              : {}),
-          }
-        : { ...props.trigger.config }
-      branch.value = props.trigger.branch
-      return
-    }
-    if (props.presetWorkflowId) workflowId.value = props.presetWorkflowId
-    if (props.presetSource) tile.value = props.presetSource
-    if (props.presetProjectIds?.length) projectIds.value = [...props.presetProjectIds]
-    return
-  }
+  if (!isOpen) return
   tile.value = TILES[0]!.key
   workflowId.value = undefined
   projectIds.value = []
   config.value = {}
   branch.value = null
   attempted.value = false
+  if (props.trigger) {
+    tile.value = props.trigger.via ?? (props.trigger.source === 'manual' || props.trigger.source === 'security' ? props.trigger.source : 'schedule')
+    workflowId.value = props.trigger.workflowId
+    projectIds.value = [...props.trigger.projectIds]
+    config.value = props.trigger.source === 'schedule'
+      ? {
+          cron: props.trigger.endpoint ?? '0 9 * * *',
+          ...('timezone' in props.trigger.config && typeof props.trigger.config.timezone === 'string' && props.trigger.config.timezone
+            ? { timezone: props.trigger.config.timezone }
+            : {}),
+        }
+      : { ...props.trigger.config }
+    branch.value = props.trigger.branch
+    return
+  }
+  if (props.presetWorkflowId) workflowId.value = props.presetWorkflowId
+  if (props.presetSource) tile.value = props.presetSource
+  if (props.presetProjectIds?.length) projectIds.value = [...props.presetProjectIds]
 }, { immediate: true })
 </script>
 
