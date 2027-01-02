@@ -3,7 +3,10 @@ import { join } from 'node:path'
 import { and, eq, sql } from 'drizzle-orm'
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { db, schema } from '#server/db/index'
+import { createKnecht } from '#server/stores/knechte'
 import { prependAgentConfigRules } from '#server/utils/agent-config'
+import { DEFAULT_KNECHTE } from '#server/utils/default-knechte'
+import { knechtNameConflict } from '#server/utils/knechte'
 import { writeRunLogFile } from '#server/utils/run-logs'
 import { SECURITY_WORKFLOW_NAME } from '#server/utils/security'
 import { createSecurityWorkflow } from '#server/utils/security-trigger'
@@ -32,6 +35,7 @@ const MIGRATIONS: { name: string, run: () => void }[] = [
   { name: '0014_instructions_to_agents_md', run: instructionsToAgentsMd },
   { name: '0015_encrypt_env_vars', run: encryptEnvVars },
   { name: '0016_project_notes', run: projectNotes },
+  { name: '0017_default_knechte', run: defaultKnechte },
 ]
 
 export function runDataMigrations(): void {
@@ -42,6 +46,12 @@ export function runDataMigrations(): void {
     if (applied.has(migration.name)) continue
     migration.run()
     db.insert(schema.dataMigrations).values({ name: migration.name }).run()
+  }
+}
+
+function defaultKnechte(): void {
+  for (const knecht of DEFAULT_KNECHTE) {
+    if (!knechtNameConflict(knecht.name)) createKnecht(knecht)
   }
 }
 

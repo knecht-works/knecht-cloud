@@ -35,12 +35,12 @@ export const parseKnechtPatch = (body: unknown, id: number) => parse(knechtPatch
 function parse<T extends typeof newKnecht | typeof knechtPatch>(schema: T, body: unknown, id?: number): z.output<T> {
   const result = schema.safeParse(body)
   if (!result.success) zodBadRequest(result.error, 'Invalid Knecht')
-  const message = result.data.name === undefined ? null : nameConflict(result.data.name, id)
+  const message = result.data.name === undefined ? null : knechtNameConflict(result.data.name, id)
   if (message) throw createError({ statusCode: 400, statusMessage: `name: ${message}` })
   return result.data as z.output<T>
 }
 
-function nameConflict(name: string, exceptId?: number): string | null {
+export function knechtNameConflict(name: string, exceptId?: number): string | null {
   const existing = getKnechtByName(name)
   if (existing && existing.id !== exceptId) return 'Another Knecht has this name.'
   if (OPENCODE_AGENTS.has(name)) return 'This is the name of a built-in agent.'

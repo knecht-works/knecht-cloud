@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { asc, eq } from 'drizzle-orm'
 import { db, schema } from '#server/db'
 import { runDataMigrations } from '#server/db/data-migrations'
+import { deleteKnecht, listKnechte } from '#server/stores/knechte'
+import { replaceAgentConfig } from '#server/utils/agent-config'
+import { parseNewKnecht } from '#server/utils/knechte'
 import { runLogArchivePath, runLogPath } from '#server/utils/run-logs'
 import { projectMemory } from '#server/stores/notes'
 import { readRunLog } from '#server/stores/runs'
@@ -276,6 +279,34 @@ describe('0013_security_workflow', () => {
     db.insert(schema.triggers).values({ source: 'security', workflowId: own.id, projectIds: [], config: { kind: 'advisory', event: { type: 'published' }, conditions: [] } }).run()
     rerun('0013_security_workflow')
     expect(securityWorkflows()).toHaveLength(0)
+  })
+})
+
+describe('0017_default_knechte', () => {
+  const names = () => listKnechte().map(k => k.name)
+  const clear = () => listKnechte().forEach(k => deleteKnecht(k.id))
+
+  it('creates Knechte that the dashboard accepts too, and never brings back a deleted one', () => {
+    clear()
+    rerun('0017_default_knechte')
+    const created = listKnechte()
+    expect(created.map(k => k.name)).toEqual(['reviewer', 'tester'])
+    clear()
+    for (const { name, description, instructions, avatar } of created) {
+      expect(parseNewKnecht({ name, description, instructions, avatar })).toEqual({ name, description, instructions, avatar })
+      expect(existsSync(`app/assets/knechte/${avatar}.webp`), avatar!).toBe(true)
+    }
+    runDataMigrations()
+    expect(names()).toEqual([])
+  })
+
+  it('leaves a Knecht and a global agent with the same name alone', () => {
+    clear()
+    db.insert(schema.knechte).values({ name: 'reviewer', description: 'Mine', instructions: 'My way' }).run()
+    replaceAgentConfig([['agents/tester.md', Buffer.from('Tests')]])
+    rerun('0017_default_knechte')
+    expect(listKnechte()).toMatchObject([{ name: 'reviewer', description: 'Mine', instructions: 'My way' }])
+    replaceAgentConfig([])
   })
 })
 
