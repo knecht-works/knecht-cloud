@@ -5,6 +5,7 @@ import { useKnechte } from '~/composables/useKnechte'
 import KEmptyState from '~/components/KEmptyState.vue'
 import KKnechtAvatar from '~/components/KKnechtAvatar.vue'
 import KKnechtCreateModal from '~/components/KKnechtCreateModal.vue'
+import KKnechtToggle from '~/components/KKnechtToggle.vue'
 import KPageHeader from '~/components/KPageHeader.vue'
 import KSectionTitle from '~/components/KSectionTitle.vue'
 import { NuxtPage, UButton } from '#components'
@@ -46,6 +47,7 @@ const SECTIONS = [
         <KKnechtAvatar
           :avatar="knecht.avatar"
           class="size-12"
+          :class="{ 'opacity-60': !knecht.enabled }"
         />
       </template>
 
@@ -60,6 +62,17 @@ const SECTIONS = [
       </template>
 
       <template #actions>
+        <div class="mr-1.5 flex items-center gap-2.5 text-sm text-muted">
+          <span
+            class="w-6 sm:text-right"
+            aria-hidden="true"
+          >{{ knecht.enabled ? 'On' : 'Off' }}</span>
+          <KKnechtToggle
+            :id="knecht.id"
+            :name="knecht.name"
+            :enabled="knecht.enabled"
+          />
+        </div>
         <UButton
           size="lg"
           label="New Knecht"

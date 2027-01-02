@@ -55,6 +55,7 @@ const creating = ref(false)
         :name="k.name"
         :description="k.description"
         :avatar="k.avatar"
+        :enabled="k.enabled"
         :uses="[...new Set((uses[k.id] ?? []).map(use => use.name))]"
       />
     </div>

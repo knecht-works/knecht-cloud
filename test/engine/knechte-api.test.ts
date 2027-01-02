@@ -109,6 +109,19 @@ describe('Knechte API', () => {
     }
   })
 
+  it('hides a Knecht that is turned off from agents and keeps its name taken', async () => {
+    const { id } = (await post()).json as Knecht
+    await post({ name: 'auditor' })
+    const callable = () => sessionAgentCatalog(1).agents.filter(a => a.source === 'knecht').map(a => a.name)
+    expect(callable()).toEqual(['auditor', 'reviewer'])
+    expect((await update(id, { enabled: false })).status).toBe(200)
+    expect(callable()).toEqual(['auditor'])
+    expect(await all()).toMatchObject([{ name: 'auditor', enabled: true }, { ...reviewer, enabled: false }])
+    expect((await post()).status).toBe(400)
+    await update(id, { enabled: true })
+    expect(callable()).toEqual(['auditor', 'reviewer'])
+  })
+
   it('creates a Knecht before it has instructions', async () => {
     const res = await callRoute(create, { body: { name: 'auditor', description: 'Checks' } })
     expect(res.json).toMatchObject({ name: 'auditor', instructions: '', avatar: null })

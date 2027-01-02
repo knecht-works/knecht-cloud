@@ -20,9 +20,10 @@ const knechtFields = z.object({
     .transform(text => text.replace(/\s+/g, ' ')),
   instructions: z.string().trim().max(32 * 1024, 'Use at most 32,768 characters.'),
   avatar: z.string().min(1).max(100).nullable(),
+  enabled: z.boolean(),
   autoMemory: z.boolean(),
 })
-const newKnecht = knechtFields.partial({ instructions: true, avatar: true, autoMemory: true })
+const newKnecht = knechtFields.partial({ instructions: true, avatar: true, enabled: true, autoMemory: true })
 const knechtPatch = knechtFields.partial().extend({ updateCalls: z.boolean().optional() })
 
 export function parseNewKnecht(body: unknown): NewKnecht {
@@ -35,12 +36,12 @@ export const parseKnechtPatch = (body: unknown, id: number) => parse(knechtPatch
 function parse<T extends typeof newKnecht | typeof knechtPatch>(schema: T, body: unknown, id?: number): z.output<T> {
   const result = schema.safeParse(body)
   if (!result.success) zodBadRequest(result.error, 'Invalid Knecht')
-  const message = result.data.name === undefined ? null : nameConflict(result.data.name, id)
+  const message = result.data.name === undefined ? null : knechtNameConflict(result.data.name, id)
   if (message) throw createError({ statusCode: 400, statusMessage: `name: ${message}` })
   return result.data as z.output<T>
 }
 
-function nameConflict(name: string, exceptId?: number): string | null {
+export function knechtNameConflict(name: string, exceptId?: number): string | null {
   const existing = getKnechtByName(name)
   if (existing && existing.id !== exceptId) return 'Another Knecht has this name.'
   if (OPENCODE_AGENTS.has(name)) return 'This is the name of a built-in agent.'
@@ -66,6 +67,6 @@ export function knechtAgentFiles(): Record<string, string> {
   const taken = globalAgentNames()
   const notes = knechtMemory.all()
   return Object.fromEntries(listKnechte()
-    .filter(k => !taken.has(k.name))
+    .filter(k => k.enabled && !taken.has(k.name))
     .map(k => [`agents/${k.name}.md`, knechtAgentFile(k, notes.filter(n => n.ownerId === k.id))]))
 }
