@@ -1,4 +1,4 @@
-export type PromptTokenKind = 'command' | 'skill' | 'agent'
+export type PromptTokenKind = 'command' | 'skill' | 'agent' | 'variable'
 
 export type PromptSegment
   = | { kind: 'text', text: string }
@@ -8,19 +8,18 @@ export interface PromptTokenNames {
   commands: Iterable<string>
   skills: Iterable<string>
   agents: Iterable<string>
+  variables?: Iterable<string>
 }
 
 const CODE_RE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g
 const COMMAND_RE = /^\/([\w@+-][\w.@+/:-]*)(?=\s|$)/
+const VARIABLE_RE = /\{\{\s*([\w.]+)\s*\}\}/g
 // A token ends at whitespace or punctuation, so "/var/www" and "@scope/pkg" never become one.
 const TOKEN_RE = /(?<=^|\s)([/@])([\w-]+)(?=$|[\s.,;:!?)])/g
 
-export function promptTokenText(kind: PromptTokenKind, name: string): string {
-  return `${kind === 'agent' ? '@' : '/'}${name}`
-}
-
 // The one reading of a prompt that the composer, the transcript and the server share.
 // A command counts only at the very start; skills and agents anywhere. Unknown names and code stay text.
+// A variable is filled in everywhere, so it counts in code too.
 // skipEndingAt leaves the token that ends at the caret alone, so a name still being typed never turns into a chip.
 export function splitPromptTokens(text: string, names: PromptTokenNames, opts: { skipEndingAt?: number } = {}): PromptSegment[] {
   const commands = new Set(names.commands)
@@ -42,6 +41,11 @@ export function splitPromptTokens(text: string, names: PromptTokenNames, opts: {
     if (kind) tokens.push({ start, end, kind, name })
   }
   if (tokens[0]?.kind === 'command' && tokens[0].end === opts.skipEndingAt) tokens.shift()
+  const variables = new Set(names.variables)
+  for (const match of text.matchAll(VARIABLE_RE)) {
+    if (variables.has(match[1]!)) tokens.push({ start: match.index, end: match.index + match[0].length, kind: 'variable', name: match[1]! })
+  }
+  tokens.sort((a, b) => a.start - b.start)
 
   const segments: PromptSegment[] = []
   let last = 0

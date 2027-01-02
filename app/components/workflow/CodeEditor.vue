@@ -19,7 +19,6 @@ const props = defineProps<{
   disabled?: boolean
   rows?: number
   maxHeight?: number
-  ariaLabel?: string
 }>()
 
 const model = defineModel<string>({ default: '' })
@@ -40,7 +39,6 @@ onMounted(() => {
     onUpdate: value => model.value = value,
   }, editorCommands(defaultKeymap), editHistory(), matchBrackets(true))
   if (id.value) editor.value.textarea.id = id.value
-  if (props.ariaLabel) editor.value.textarea.ariaLabel = props.ariaLabel
 })
 
 watch(model, (value) => {

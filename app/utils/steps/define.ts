@@ -4,14 +4,13 @@ import type { StepKind } from '~/utils/dashboard'
 export interface StepField {
   key: string
   label: string
-  input: 'text' | 'textarea' | 'switch' | 'model' | 'code'
-  lang?: 'javascript' | 'bash' | 'markdown'
+  input: 'text' | 'textarea' | 'switch' | 'model' | 'code' | 'prompt'
+  lang?: 'javascript' | 'bash'
   hint?: string
   placeholder?: string
   required?: boolean
   rows?: number
   vars?: boolean
-  knechte?: boolean
   width?: 25 | 50 | 75
 }
 

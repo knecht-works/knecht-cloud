@@ -15,6 +15,7 @@ const STYLES: Record<PromptTokenKind, { icon?: string, class: string }> = {
   command: { icon: 'i-lucide-square-slash', class: 'bg-(--chart-orange-bg) text-(--chart-orange)' },
   skill: { icon: 'i-lucide-box', class: 'bg-(--chart-purple-bg) text-(--chart-purple)' },
   agent: { class: 'bg-(--chart-blue-bg) text-(--chart-blue)' },
+  variable: { icon: 'i-lucide-braces', class: 'bg-accented text-default' },
 }
 </script>
 

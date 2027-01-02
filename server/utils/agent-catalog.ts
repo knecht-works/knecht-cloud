@@ -152,11 +152,16 @@ function readGlobalCatalogFiles(): [string, string][] {
   return files
 }
 
-export function sessionAgentCatalog(sessionId: number): AgentCatalog {
+// What every project has, for prompts that are written without a session.
+export function globalAgentCatalog(): AgentCatalog {
   const globalCatalog = extractAgentCatalog(readGlobalCatalogFiles(), 'global')
   const knechtCatalog = extractAgentCatalog(Object.entries(knechtAgentFiles()), 'knecht')
+  return mergeAgentCatalogs(globalCatalog, knechtCatalog, RESERVED_COMMANDS)
+}
+
+export function sessionAgentCatalog(sessionId: number): AgentCatalog {
   const projectCatalog = extractAgentCatalog(readProjectOpencodeFiles(sessionCheckoutDir(sessionId)), 'project')
-  return mergeAgentCatalogs(mergeAgentCatalogs(globalCatalog, knechtCatalog), projectCatalog, RESERVED_COMMANDS)
+  return mergeAgentCatalogs(globalAgentCatalog(), projectCatalog, RESERVED_COMMANDS)
 }
 
 // What a prompt calls by name, read the same way for a follow-up and for a workflow step.

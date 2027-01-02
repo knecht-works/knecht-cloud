@@ -10,7 +10,7 @@ import { useWorkflows } from '~/composables/useWorkflows'
 import { useIntegrations } from '~/composables/useIntegrations'
 import { integrationUi } from '~/utils/integrations'
 import KSaveStatus from '~/components/KSaveStatus.vue'
-import WorkflowCodeEditor from '~/components/workflow/CodeEditor.vue'
+import KPromptField from '~/components/KPromptField.vue'
 import KPanel from '~/components/KPanel.vue'
 import KSettingsMcp from '~/components/KSettingsMcp.vue'
 import KSettingsAi from '~/components/KSettingsAi.vue'
@@ -102,10 +102,11 @@ function mentionHint(i: { id: IntegrationId, accountName: string | null }) {
           >Agent settings</KLink>.
         </p>
         <div class="k-code-box">
-          <WorkflowCodeEditor
+          <KPromptField
             v-model="agentInstructions"
-            lang="markdown"
-            :rows="12"
+            label="Agent instructions"
+            no-commands
+            content-class="min-h-64"
             placeholder="Styles live in src/css. Use the existing design tokens, never raw hex values."
           />
         </div>
