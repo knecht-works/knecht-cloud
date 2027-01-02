@@ -16,7 +16,6 @@ const props = defineProps<{
     defaultBranch: string
   }
 }>()
-const emit = defineEmits<{ sessionStarted: [sessionId: number] }>()
 
 const { data: workflowList } = useWorkflows()
 const startableWorkflows = computed(() => (workflowList.value ?? []).filter(w => !w.issues.length))
@@ -40,13 +39,15 @@ const filteredWorkflows = computed(() => {
     w.name.toLowerCase().includes(q) || w.description?.toLowerCase().includes(q))
 })
 
-const { starting, start, startSession } = useStartRun(props.project.id, (sessionId) => {
+const { starting, start, startSession } = useStartRun(props.project.id, () => {
   open.value = false
-  return emit('sessionStarted', sessionId)
 })
 
+// Reset on opening, not on closing: the form stays on screen while the modal fades out.
 watch(open, (isOpen) => {
-  if (!isOpen) query.value = ''
+  if (!isOpen) return
+  query.value = ''
+  starting.value = false
 })
 </script>
 

@@ -10,8 +10,6 @@ import { UButton, UIcon, UTooltip } from '#components'
 
 const props = defineProps<{ projectId: number }>()
 
-const emit = defineEmits<{ sessionStarted: [sessionId: number] }>()
-
 const startOpen = useStartSession(props.projectId)
 
 const { data: project } = await useProject(props.projectId)
@@ -80,7 +78,6 @@ const sections = computed(() => {
     <KStartSessionModal
       v-model:open="startOpen"
       :project="project"
-      @session-started="sessionId => emit('sessionStarted', sessionId)"
     />
   </div>
 </template>
