@@ -1,9 +1,9 @@
 import { createError } from 'h3'
 import { stringify } from 'yaml'
 import { z } from 'zod'
-import type { Knecht, KnechtNote, NewKnecht } from '#server/db/schema'
-import { listAllKnechtNotes } from '#server/stores/knecht-notes'
+import type { Knecht, NewKnecht } from '#server/db/schema'
 import { getKnechtByName, listKnechte } from '#server/stores/knechte'
+import { knechtMemory, type Note } from '#server/stores/notes'
 import { globalAgentNames } from '#server/utils/agent-config'
 import { zodBadRequest } from '#server/utils/http'
 import { KNECHT_NAME_RE, KNECHT_NAME_RULE } from '#shared/utils/knecht'
@@ -49,9 +49,9 @@ function nameConflict(name: string, exceptId?: number): string | null {
 }
 
 // An agent changes a note by its number.
-export const numberedNotes = (notes: Pick<KnechtNote, 'id' | 'text'>[]) => notes.map(n => `- [${n.id}] ${n.text}\n`).join('')
+export const numberedNotes = (notes: Pick<Note, 'id' | 'text'>[]) => notes.map(n => `- [${n.id}] ${n.text}\n`).join('')
 
-export function knechtAgentFile({ name, description, instructions, autoMemory }: Pick<Knecht, 'name' | 'description' | 'instructions' | 'autoMemory'>, notes: Pick<KnechtNote, 'id' | 'text'>[]): string {
+export function knechtAgentFile({ name, description, instructions, autoMemory }: Pick<Knecht, 'name' | 'description' | 'instructions' | 'autoMemory'>, notes: Pick<Note, 'id' | 'text'>[]): string {
   const memory = notes.length
     ? `What you know from earlier work. It applies in every project.\n\n${numberedNotes(notes)}`
     : 'Still empty.\n'
@@ -64,8 +64,8 @@ You are the subagent \`${name}\`, and ${autoMemory ? '`knecht-subagent-memory` c
 // The global config can gain an agent with a Knecht's name after the Knecht was created; that agent wins.
 export function knechtAgentFiles(): Record<string, string> {
   const taken = globalAgentNames()
-  const notes = listAllKnechtNotes()
+  const notes = knechtMemory.all()
   return Object.fromEntries(listKnechte()
     .filter(k => !taken.has(k.name))
-    .map(k => [`agents/${k.name}.md`, knechtAgentFile(k, notes.filter(n => n.knechtId === k.id))]))
+    .map(k => [`agents/${k.name}.md`, knechtAgentFile(k, notes.filter(n => n.ownerId === k.id))]))
 }

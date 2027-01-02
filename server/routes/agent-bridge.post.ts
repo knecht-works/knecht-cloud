@@ -13,7 +13,7 @@ import { verifyBridgeToken } from '#server/utils/agent-bridge'
 import { gitProvider } from '#server/git'
 import { brokenLinksMessage, brokenPreviewLinks } from '#server/utils/preview-links'
 import { attachPullRequest, describeObject, primaryObject, recordAgentReply, sessionObjects, withSessionFooter, withSessionLinks, workObject, type SessionObject } from '#server/utils/sessions'
-import { changeKnechtMemory } from '#server/utils/knecht-memory'
+import { changeMemory } from '#server/utils/memory'
 import { ticketFetched } from '#server/utils/object-freshness'
 import { writeObjectSnapshot } from '#server/utils/object-snapshot'
 import { sessionCheckoutDir } from '#server/utils/storage'
@@ -57,8 +57,8 @@ import { setResponseStatus, setHeader, defineEventHandler, getHeader, readBody }
 //   - `ask-env`, `ask`, `withdraw` (knecht-ask): what only the user has or may
 //     decide. The dashboard shows it in a card, so only its own tasks ask.
 //     An env value goes to the project, never here.
-//   - `memory-list`, `memory-add`, `memory-edit`, `memory-delete` (knecht-subagent-memory):
-//     the notes of a Knecht, which live in Knecht and go to every project.
+//   - `memory-list`, `memory-add`, `memory-edit`, `memory-delete` (knecht-project-memory,
+//     and knecht-subagent-memory with a `knecht`): the notes of the project or of a Knecht.
 //   - `setup-check`, `setup-done` (knecht-setup): the last steps of a project
 //     setup, only in its session.
 // Outside /api on purpose: the session gate (server/middleware/auth.ts) skips
@@ -91,10 +91,10 @@ const bodySchema = z.discriminatedUnion('op', [
     text: z.string().trim().min(1, 'the text is empty').max(140, 'keep the text under 100 characters'),
     options: z.array(z.string().trim().min(1).max(30, 'keep an option under 20 characters')).max(4, 'at most 4 options').default([]),
   }),
-  z.object({ op: z.literal('memory-list'), knecht: z.string() }),
-  z.object({ op: z.literal('memory-add'), knecht: z.string(), text: z.string() }),
-  z.object({ op: z.literal('memory-edit'), knecht: z.string(), id: z.number().int(), text: z.string() }),
-  z.object({ op: z.literal('memory-delete'), knecht: z.string(), id: z.number().int() }),
+  z.object({ op: z.literal('memory-list'), knecht: z.string().optional() }),
+  z.object({ op: z.literal('memory-add'), knecht: z.string().optional(), text: z.string() }),
+  z.object({ op: z.literal('memory-edit'), knecht: z.string().optional(), id: z.number().int(), text: z.string() }),
+  z.object({ op: z.literal('memory-delete'), knecht: z.string().optional(), id: z.number().int() }),
   z.object({ op: z.literal('setup-check'), emptyDatabase: z.boolean().default(false), withoutDevServer: z.boolean().default(false) }),
   z.object({ op: z.literal('setup-done') }),
 ])
@@ -236,8 +236,8 @@ export default defineEventHandler(async (event) => {
       case 'memory-add':
       case 'memory-edit':
       case 'memory-delete': {
-        const did = await refusable(async () => changeKnechtMemory(session, body))
-        if (body.op !== 'memory-list') log(`\nagent-memory: @${body.knecht}: ${did}\n`)
+        const did = await refusable(async () => changeMemory(session, project, body))
+        if (body.op !== 'memory-list') log(`\nagent-memory: ${body.knecht === undefined ? 'project' : `@${body.knecht}`}: ${did}\n`)
         return reply(event, 200, did)
       }
       case 'setup-check': {

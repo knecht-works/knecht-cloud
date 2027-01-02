@@ -37,6 +37,7 @@ export const projectConfigSchema = z.object({
   urlMode: z.enum(['env', 'rewrite']).optional(),
   sharedFolders: envSettings.sharedFolders.optional(),
   agentInstructions: z.string().max(AGENT_INSTRUCTIONS_MAX).optional(),
+  autoMemory: z.boolean().optional(),
   bootCommands: envSettings.bootCommands.optional(),
   mentionsEnabled: z.boolean().optional(),
   mentionPreview: z.boolean().optional(),

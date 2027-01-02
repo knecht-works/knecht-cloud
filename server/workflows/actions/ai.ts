@@ -8,13 +8,13 @@ import { type AiConnection, resolveAiConnection } from '#server/utils/ai-connect
 import { decrypt } from '#server/utils/crypto'
 import { tryParseJson } from '#server/utils/json'
 import { bridgeEnv } from '#server/utils/knecht-env'
-import { agentMemoryFiles, installAgentFiles, persistAgentMemory } from '#server/utils/agent-memory'
+import { installAgentFiles } from '#server/utils/agent-files'
 import { AGENT_KEY_ENV, agentModelRef, buildAgentRules, buildOpencodeConfig } from '#server/utils/opencode-config'
 import { readSandboxAsset } from '#server/utils/sandbox-assets'
 import { agentConfigRules, sandboxAgentConfig } from '#server/utils/agent-config'
 import { hashProjectOpencodeFiles, promptCalls } from '#server/utils/agent-catalog'
 import { knechtAgentFiles } from '#server/utils/knechte'
-import { subagentMemoryRules } from '#server/utils/knecht-memory'
+import { projectMemoryRules, subagentMemoryRules } from '#server/utils/memory'
 import { prepareMcp } from '#server/utils/mcp'
 import { AGENT_BROWSER_CONFIG_FILE, agentBrowserConfig, agentBrowserMcp } from '#server/utils/agent-browser'
 import { AGENT_BROWSER_MCP } from '#shared/utils/mcp'
@@ -114,7 +114,6 @@ async function runAiStep(
     if (handover) updateSession(rt.sessionId, { agentHandover: null })
     if (notes) updateSession(rt.sessionId, { agentNotes: null })
     await agent.close()
-    await persistAgentMemory(rt.project.id, rt.sandbox, memoryLog(rt))
   }
 }
 
@@ -260,14 +259,6 @@ export async function runFollowupPrompt(
   finally {
     unregisterSteer()
     await agent.close()
-    await persistAgentMemory(rt.project.id, rt.sandbox, memoryLog(rt))
-  }
-}
-
-// A cancel also cancels the copy-back, and its error says nothing the user can act on.
-function memoryLog(rt: ActionRuntime): (text: string) => void {
-  return (text) => {
-    if (!rt.signal.aborted) rt.log(text)
   }
 }
 
@@ -398,8 +389,8 @@ async function writeAgentConfig(rt: ActionRuntime, bareModel: string, connection
   const global = sandboxAgentConfig()
   Object.assign(files, global.files, knechtAgentFiles())
   const agents = (await readSandboxAsset('opencode/AGENTS.md')).toString('utf8')
-  const allAgents = [agents.trimEnd(), subagentMemoryRules(rt.sessionId), global.rules.trim()].filter(Boolean).join('\n\n')
-  if (allAgents) files['AGENTS.md'] = `${allAgents}\n`
+  const allAgents = [agents, projectMemoryRules(rt.project), subagentMemoryRules(rt.sessionId), global.rules].map(text => text.trim()).filter(Boolean).join('\n\n')
+  files['AGENTS.md'] = `${allAgents}\n`
   // Always written, empty when unset, so the static path in the generated config resolves.
   files['rules.md'] = buildAgentRules(rt.project.agentInstructions)
   files['opencode.json'] = JSON.stringify({
@@ -413,12 +404,11 @@ async function writeAgentConfig(rt: ActionRuntime, bareModel: string, connection
       permission: global.config.permission,
     }),
   }, null, 2)
-  for (const [name, text] of Object.entries(await agentMemoryFiles(rt.project.id))) files[`memory/${name}`] = text
   await installAgentFiles(rt.sandbox, files)
   const hash = createHash('sha256')
   for (const [path, content] of Object.entries(files).sort(([a], [b]) => a.localeCompare(b))) {
-    // Rewritten every turn and read on use: the preview token's expiry and memory notes must not reload a warm server.
-    if (path === AGENT_BROWSER_CONFIG_FILE || path.startsWith('memory/')) continue
+    // Rewritten every turn and read on use: the preview token's expiry must not reload a warm server.
+    if (path === AGENT_BROWSER_CONFIG_FILE) continue
     hash.update(path).update('\0').update(content).update('\0')
   }
   hash.update('project:').update(hashProjectOpencodeFiles(rt.checkoutDir)).update('\0')

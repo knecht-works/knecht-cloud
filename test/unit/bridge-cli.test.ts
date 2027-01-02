@@ -43,6 +43,7 @@ const POSTS: Record<string, { args: string[], json: Record<string, unknown> }> =
   'knecht-preview': { args: ['start', AWKWARD], json: { op: 'preview', action: 'start', task: AWKWARD } },
   'knecht-logs': { args: ['--service', AWKWARD, '--lines', '08'], json: { op: 'logs', source: AWKWARD, lines: 8 } },
   'knecht-ask': { args: ['env', '--suggest', AWKWARD, 'STRIPE_KEY', AWKWARD], json: { op: 'ask-env', key: 'STRIPE_KEY', reason: AWKWARD, suggested: AWKWARD } },
+  'knecht-project-memory': { args: ['edit', '[12]', AWKWARD], json: { op: 'memory-edit', id: 12, text: AWKWARD } },
   'knecht-subagent-memory': { args: ['edit', AWKWARD, '[12]', AWKWARD], json: { op: 'memory-edit', knecht: AWKWARD, id: 12, text: AWKWARD } },
   'knecht-setup': { args: ['check', '--without-dev-server', '--empty-database'], json: { op: 'setup-check', withoutDevServer: true, emptyDatabase: true } },
 }
@@ -58,6 +59,11 @@ describe('bridge CLIs', () => {
     ['knecht-ask', ['env', 'STRIPE_KEY', '--value', 'abc', 'the checkout needs it']],
     ['knecht-ask', []],
     ['knecht-setup', ['check', 'now']],
+    ['knecht-project-memory', []],
+    ['knecht-project-memory', ['list', 'reviewer']],
+    ['knecht-project-memory', ['add']],
+    ['knecht-project-memory', ['edit', 'The tests need a database', 'The tests need a preview']],
+    ['knecht-project-memory', ['delete']],
     ['knecht-subagent-memory', ['list']],
     ['knecht-subagent-memory', ['add', 'reviewer']],
     ['knecht-subagent-memory', ['edit', 'reviewer', 'Customers use Safari 15', 'Customers use Safari 16']],
@@ -117,7 +123,7 @@ describe('bridge CLIs', () => {
     expect([...empty.received, ...none.received].map(r => (r.json as { suggested?: string }).suggested)).toEqual(['', undefined])
   })
 
-  it.each(['knecht-git', 'knecht-preview', 'knecht-logs', 'knecht-ask', 'knecht-subagent-memory', 'knecht-setup'])('%s works in a session without a ticket', async (name) => {
+  it.each(['knecht-git', 'knecht-preview', 'knecht-logs', 'knecht-ask', 'knecht-project-memory', 'knecht-subagent-memory', 'knecht-setup'])('%s works in a session without a ticket', async (name) => {
     const { received } = await post(name, POSTS[name]!.args, { env: { KNECHT_OBJECT: '' } })
     expect(received).toHaveLength(1)
   })

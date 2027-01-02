@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { callRoute } from '../helpers/routes'
-import type { KnechtNote } from '#server/db/schema'
+import type { Note } from '#server/stores/notes'
 
 vi.mock('#server/utils/owner', async () => {
   const { createError } = await import('h3')
@@ -25,9 +25,9 @@ const at = (knecht: number, note: number) => ({ route: '/:id/:noteId', path: `/$
 const add = (text: unknown, knecht = knechtId) => callRoute(create, { route: '/:id', path: `/${knecht}`, body: { text } })
 const edit = (note: number, text: string, knecht = knechtId) => callRoute(patch, { method: 'PATCH', ...at(knecht, note), body: { text } })
 const destroy = (note: number, knecht = knechtId) => callRoute(remove, { method: 'DELETE', ...at(knecht, note) })
-const notes = async (knecht = knechtId) => (await callRoute(list, { method: 'GET', route: '/:id', path: `/${knecht}` })).json as KnechtNote[]
+const notes = async (knecht = knechtId) => (await callRoute(list, { method: 'GET', route: '/:id', path: `/${knecht}` })).json as Note[]
 const texts = async (knecht = knechtId) => (await notes(knecht)).map(n => n.text)
-const added = async (text: string, knecht = knechtId) => ((await add(text, knecht)).json as KnechtNote).id
+const added = async (text: string, knecht = knechtId) => ((await add(text, knecht)).json as Note).id
 const agentFile = (name = 'reviewer') => knechtAgentFiles()[`agents/${name}.md`]!
 
 beforeEach(() => {

@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { and, eq, sql } from 'drizzle-orm'
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { db, schema } from '#server/db/index'
@@ -5,8 +7,10 @@ import { prependAgentConfigRules } from '#server/utils/agent-config'
 import { writeRunLogFile } from '#server/utils/run-logs'
 import { SECURITY_WORKFLOW_NAME } from '#server/utils/security'
 import { createSecurityWorkflow } from '#server/utils/security-trigger'
+import { projectMemoryDir } from '#server/utils/storage'
 import { stripLegacyModelPrefix } from '#shared/utils/ai'
 import { TRACKER_IDS } from '#shared/utils/integrations'
+import { noteText } from '#shared/utils/memory'
 import type { TriggerCondition } from '#shared/utils/trigger-form'
 import { deriveStepId, ensureStepIds, flattenSteps, renameStepReferences } from '#shared/utils/workflow'
 
@@ -27,6 +31,7 @@ const MIGRATIONS: { name: string, run: () => void }[] = [
   { name: '0013_security_workflow', run: securityWorkflow },
   { name: '0014_instructions_to_agents_md', run: instructionsToAgentsMd },
   { name: '0015_encrypt_env_vars', run: encryptEnvVars },
+  { name: '0016_project_notes', run: projectNotes },
 ]
 
 export function runDataMigrations(): void {
@@ -38,6 +43,37 @@ export function runDataMigrations(): void {
     migration.run()
     db.insert(schema.dataMigrations).values({ name: migration.name }).run()
   }
+}
+
+// The project memory was files that the agent wrote. They stay on disk.
+// Nothing is dropped for its length: the agent or a person shortens what is over the limits.
+function projectNotes(): void {
+  const { projectId } = schema.projectNotes
+  for (const { id } of db.select({ id: schema.projects.id }).from(schema.projects).all()) {
+    // An interrupted migration runs again.
+    if (db.select({ projectId }).from(schema.projectNotes).where(eq(projectId, id)).get()) continue
+    const notes = notesInFiles(projectMemoryDir(id))
+    if (notes.length) db.insert(schema.projectNotes).values(notes.map(({ text }) => ({ projectId: id, text }))).run()
+  }
+}
+
+function notesInFiles(dir: string): { text: string }[] {
+  let names: string[]
+  try {
+    names = readdirSync(dir, { withFileTypes: true }).filter(f => f.isFile() && f.name.endsWith('.md')).map(f => f.name)
+  }
+  catch {
+    return []
+  }
+  const topics = names.filter(name => name !== 'MEMORY.md').sort()
+  const index = names.filter(name => name === 'MEMORY.md')
+  const notes: { text: string }[] = []
+  for (const line of [...index, ...topics].flatMap(name => readFileSync(join(dir, name), 'utf8').split('\n'))) {
+    const note = { text: noteText(line).replace(/^[-*+] /, '') }
+    const isNote = /[\p{L}\p{N}]/u.test(note.text) && !/^#+ /.test(note.text) && !topics.some(name => note.text.includes(name))
+    if (isNote && !notes.some(n => n.text === note.text)) notes.push(note)
+  }
+  return notes
 }
 
 // Only rows still in plain text, so an interrupted migration goes on where it stopped.
