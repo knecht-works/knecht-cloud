@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useKnechte } from '~/composables/useKnechte'
+import { useKnechtUses } from '~/composables/useKnechtUses'
 import KTopBar from '~/components/KTopBar.vue'
 import KEmptyState from '~/components/KEmptyState.vue'
 import KKnechtRow from '~/components/KKnechtRow.vue'
@@ -8,6 +9,7 @@ import KKnechtCreateModal from '~/components/KKnechtCreateModal.vue'
 import { UButton } from '#components'
 
 const { data: knechte, error, refresh } = await useKnechte()
+const { data: uses } = await useKnechtUses()
 const creating = ref(false)
 </script>
 
@@ -53,6 +55,7 @@ const creating = ref(false)
         :name="k.name"
         :description="k.description"
         :avatar="k.avatar"
+        :uses="[...new Set((uses[k.id] ?? []).map(use => use.name))]"
       />
     </div>
 

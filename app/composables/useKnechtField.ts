@@ -5,9 +5,9 @@ import { useAutosave } from '~/composables/useAutosave'
 import type { Knecht } from '~/composables/useKnechte'
 import { invalidate } from '~/composables/useLiveTopics'
 
-type Field = 'name' | 'description' | 'instructions' | 'avatar'
+type Field = 'description' | 'instructions' | 'avatar'
 
-// One field of a Knecht that saves itself, so a refused name does not hold back the others.
+// One field of a Knecht that saves itself, so a refused description does not hold back the others.
 export function useKnechtField<F extends Field>(knecht: Ref<Knecht | undefined>, field: F, delayMs?: number) {
   const stored = computed(() => knecht.value?.[field] ?? null)
   const value = ref(stored.value) as Ref<Knecht[F]>

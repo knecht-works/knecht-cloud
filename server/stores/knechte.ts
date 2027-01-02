@@ -25,12 +25,15 @@ export function createKnecht(values: NewKnecht): Knecht {
   return knecht
 }
 
-export function updateKnecht(id: number, values: Partial<NewKnecht>): Knecht {
-  const knecht = db.update(schema.knechte)
-    .set({ ...values, updatedAt: new Date() })
-    .where(eq(schema.knechte.id, id))
-    .returning()
-    .get()
+export function updateKnecht(id: number, values: Partial<NewKnecht>, updateCalls?: () => void): Knecht {
+  const knecht = db.transaction(() => {
+    updateCalls?.()
+    return db.update(schema.knechte)
+      .set({ ...values, updatedAt: new Date() })
+      .where(eq(schema.knechte.id, id))
+      .returning()
+      .get()
+  })
   emitTopics(liveTopics.knechte)
   return knecht!
 }

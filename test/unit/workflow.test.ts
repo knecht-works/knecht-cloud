@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  callsAgent,
   aiOutputFields,
   ensureStepIds,
   isDerivedStepId,
@@ -72,6 +73,23 @@ describe('stepsInclude', () => {
     ] as Step[]
     expect(stepsInclude(steps, 'ddev-start')).toBe(true)
     expect(stepsInclude(steps, 'ai')).toBe(false)
+  })
+})
+
+describe('callsAgent', () => {
+  const calls = (prompt: string) => callsAgent([{ type: 'loop', items: '', steps: [{ type: 'ai', prompt }] }], 'reviewer')
+
+  it('finds the name in nested prompts, but not inside another word or code', () => {
+    expect(calls('Ask @reviewer, then stop.')).toBe(true)
+    expect(['Ask @reviewer-two', 'mail me@reviewer', 'run `@reviewer`', 'reviewer'].map(calls)).toEqual([false, false, false, false])
+  })
+
+  it('ignores steps that are not sent to an agent', () => {
+    expect(callsAgent([{ type: 'bash', command: 'echo @reviewer' }], 'reviewer')).toBe(false)
+  })
+
+  it('reads a draft whose ai step has no prompt yet', () => {
+    expect(callsAgent([{ type: 'ai' } as Step], 'reviewer')).toBe(false)
   })
 })
 
