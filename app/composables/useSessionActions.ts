@@ -5,7 +5,7 @@ import { isActiveStatus } from '#shared/utils/run'
 import type { EnvTransition, SessionAction } from '#shared/utils/session'
 import { invalidate } from '~/composables/useLiveTopics'
 import { useToastError } from '~/composables/useToastError'
-import { sessionRun, type SessionDetail } from '~/utils/session'
+import type { SessionDetail } from '~/utils/session'
 
 // The actions that are one request. The terminal, the IDE and the database copy open something of their own.
 export type SessionRequestAction = Exclude<SessionAction, 'terminal' | 'ide' | 'replaceDbBase'>
@@ -39,7 +39,7 @@ export function useSessionActions(session: Ref<SessionDetail | undefined>) {
     return { ...session.value, envTransition: session.value.envTransition ?? transition, actions: [], primaryAction: null }
   })
 
-  const answered = computed(() => !!session.value && (isActiveStatus(sessionRun(session.value).status) || !!session.value.envTransition))
+  const answered = computed(() => !!session.value && (isActiveStatus(session.value.workState) || !!session.value.envTransition))
   watch(answered, (yes) => {
     if (yes && clicked.value?.transition) clicked.value = null
   })

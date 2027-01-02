@@ -4,13 +4,17 @@ import type { Step } from './workflow'
 // A run or turn with work ahead of it, as opposed to 'running' alone: something executes right now.
 export const ACTIVE_STATUSES = ['queued', 'running'] as const
 
-export function isActiveStatus(status: RunStatus | TurnStatus | null | undefined): boolean {
+export function isActiveStatus(status: RunStatus | TurnStatus | WorkState | null | undefined): status is (typeof ACTIVE_STATUSES)[number] {
   return ACTIVE_STATUSES.some(s => s === status)
 }
 
-export function isEndedEarly(status: RunStatus): boolean {
+export function isEndedEarly(status: RunStatus | WorkState): status is 'failed' | 'cancelled' {
   return status === 'failed' || status === 'cancelled'
 }
+
+// Where a run leaves its session, as opposed to how the run itself ended: one that failed or was cancelled
+// is settled once the session went on with a message, unless that one failed or was cancelled as well.
+export type WorkState = Exclude<RunStatus, 'success'> | 'settled'
 
 export type RunDiagnosis
   = | { state: 'pending' }

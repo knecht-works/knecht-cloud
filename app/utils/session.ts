@@ -1,5 +1,5 @@
 import type { AgentRequest } from '#shared/utils/agent-requests'
-import { isActiveStatus, type RunDiagnosis, type RunKind } from '#shared/utils/run'
+import { isActiveStatus, type RunDiagnosis, type RunKind, type WorkState } from '#shared/utils/run'
 import type { EnvState, EnvTransition, PreviewState, PrimaryAction, SessionAction } from '#shared/utils/session'
 import type { IntegrationId, ObjectKind } from '#shared/utils/integrations'
 import type { RunStatus } from '#shared/utils/status'
@@ -48,6 +48,7 @@ export interface SessionView {
   objects: SessionObject[]
   lastActivityAt: TimeValue
   currentRunId: number
+  workState: WorkState
   // Newest first.
   runs: SessionRun[]
 }
@@ -59,7 +60,10 @@ export interface SessionDetail extends SessionView {
   archiveExpiresAt: string | null
 }
 
-export function sessionRun({ runs, currentRunId }: Pick<SessionView, 'runs' | 'currentRunId'>): SessionRun {
+// Without its status: whether the session still has to do with how the run ended is its workState.
+export type CurrentRun = Omit<SessionRun, 'status'>
+
+export function sessionRun({ runs, currentRunId }: Pick<SessionView, 'runs' | 'currentRunId'>): CurrentRun {
   return runs.find(r => r.id === currentRunId)!
 }
 
@@ -87,8 +91,7 @@ const TRANSITION_LABEL: Record<EnvTransition, string> = {
 // The session's own state: a question to the user, else what it is doing, else its environment. How its runs ended shows on the runs.
 export function sessionStatusMeta(s: SessionView): RunStatusMeta {
   if (s.needsAnswer) return NEEDS_ANSWER_META
-  const { status } = sessionRun(s)
-  if (isActiveStatus(status)) return RUN_STATUS_META[status]
+  if (isActiveStatus(s.workState)) return RUN_STATUS_META[s.workState]
   if (s.envTransition) return { dot: 'orange', text: 'var(--status-orange)', label: TRANSITION_LABEL[s.envTransition] }
   if (previewOnline(s)) return { ...ENV_META.up, label: 'Live' }
   if (s.envState === 'down' && s.status === 'closed') return { ...ENV_META.down, label: 'Closed' }
@@ -163,9 +166,9 @@ export function sessionStatusLine(s: SessionView): string {
   if (s.needsAnswer) return 'Knecht has a question for you. Open the session to answer it.'
   const run = sessionRun(s)
   if (s.envTransition === 'waiting') return 'The server is at its limit. This preview starts as soon as there is room for it.'
-  if (run.status === 'queued') return `${run.workflow} is queued and starts once the runs ahead of it finish.`
-  if (run.status === 'running') return `Working on ${run.workflow} right now.`
-  if (run.status === 'failed') return runFailureLine(run)
+  if (s.workState === 'queued') return `${run.workflow} is queued and starts once the runs ahead of it finish.`
+  if (s.workState === 'running') return `Working on ${run.workflow} right now.`
+  if (s.workState === 'failed') return runFailureLine(run)
   const transition = s.envTransition && TRANSITION_LINE[s.envTransition]
   if (transition) return transition
   if (s.preview === 'none') return 'This session has code only. Start a preview to boot the project.'

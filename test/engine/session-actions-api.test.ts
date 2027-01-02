@@ -118,6 +118,7 @@ const situations = fc.record({
   bootedBefore: fc.boolean(),
   stepDone: fc.boolean(),
   checkout: fc.boolean(),
+  writtenSince: fc.constantFrom(null, 'success', 'failed'),
 })
 type Situation = typeof situations extends fc.Arbitrary<infer T> ? T : never
 
@@ -136,6 +137,8 @@ async function inSituation<T>(s: Situation, ask: (sessionId: number) => Promise<
   if (s.checkout) mkdirSync(join(sessionCheckoutDir(session.id), '.git'), { recursive: true })
   if (s.later) makeRun(project, [], { sessionId: session.id, status: s.later.status, ...RUNS[s.later.run] })
 
+  if (s.writtenSince) db.insert(schema.followups).values({ sessionId: session.id, runId: run.id, prompt: 'x', status: s.writtenSince, createdAt: new Date(Date.now() + 60_000) }).run()
+
   if (!s.operation) return ask(session.id)
   let answer!: Promise<T>
   await inMailbox(session.id, s.operation, () => (answer = ask(session.id)).catch(() => {})).catch(() => {})
@@ -144,7 +147,7 @@ async function inSituation<T>(s: Situation, ask: (sessionId: number) => Promise<
 
 async function viewOf(sessionId: number) {
   const res = await callRoute(view, { method: 'GET', route: '/:id', path: `/${sessionId}` })
-  return res.json as { actions: SessionAction[], currentRunId: number, preview: string }
+  return res.json as { actions: SessionAction[], currentRunId: number, preview: string, workState: string }
 }
 
 describe('session actions', () => {
@@ -162,7 +165,8 @@ describe('session actions', () => {
 
   it('offers exactly what the endpoints accept, and every refusal names its reason', async () => {
     await fc.assert(fc.asyncProperty(situations, async (situation) => {
-      const { actions } = await inSituation(situation, viewOf)
+      const { actions, workState } = await inSituation(situation, viewOf)
+      if (workState === 'settled') expect(actions).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(retry|runAgain)$/)]))
       const idle = !situation.operation && !situation.otherWork && !isActiveStatus(situation.status) && !isActiveStatus(situation.later?.status)
       for (const { actions: carriedOut, call } of CALLS) {
         const answer = await inSituation(situation, async sessionId => call({ sessionId, runId: (await viewOf(sessionId)).currentRunId }))
@@ -234,6 +238,18 @@ describe('session actions', () => {
     const run = makeRun(project, [], { sessionId: makeSession(project, { envState: 'stopped' }).id, status: 'cancelled', ...RUNS[kind] })
     expect(await viewOf(run.sessionId)).toMatchObject({ primaryAction })
     expect((await post(ENDPOINTS.followups, run.sessionId, { prompt: 'Skip the tests and commit' })).status).toBe(200)
+  })
+
+  it.each(Object.keys(RUNS) as (keyof typeof RUNS)[])('never leaves a session without a next step when someone writes after a failed %s', async (kind) => {
+    for (const envState of ENV_STATES) {
+      const project = makeProject()
+      const { id: sessionId } = makeSession(project, { envState, tier: 'code' })
+      const run = makeRun(project, [], { sessionId, status: 'failed', finishedAt: new Date(Date.now() - 60_000), ...RUNS[kind] })
+      db.insert(schema.followups).values({ sessionId, runId: run.id, prompt: 'x', status: 'success' }).run()
+      expect(await viewOf(sessionId)).toMatchObject({ workState: 'settled', preview: 'none', primaryAction: envState === 'up' ? 'startPreview' : 'start' })
+      for (const endpoint of [ENDPOINTS.retry, ENDPOINTS.again]) expect((await post(endpoint, run.id)).status).toBe(409)
+      expect((await post(ENDPOINTS.preview, sessionId)).status).toBe(200)
+    }
   })
 
   it('offers to start a preview whose boot step the failed run had skipped', async () => {

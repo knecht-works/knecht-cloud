@@ -7,7 +7,7 @@ import { useSessions } from '~/composables/useSessions'
 import { computed, ref } from 'vue'
 import { isActiveStatus } from '#shared/utils/run'
 import { NEEDS_ANSWER_META, SETUP_OPEN_META, frameworkMeta } from '~/utils/dashboard'
-import { projectBadgeMeta, sessionRun } from '~/utils/session'
+import { projectBadgeMeta } from '~/utils/session'
 import { integrationUi } from '~/utils/integrations'
 import { useFilterPreference, useQueryPreference, oneOf } from '~/composables/useQueryPreference'
 import KTopBar from '~/components/KTopBar.vue'
@@ -87,9 +87,8 @@ function lastActivity(id: number) {
 function attentionRank(id: number) {
   if (statusByProject.value.get(id) === NEEDS_ANSWER_META) return -1
   const latest = sessionsByProject.value.get(id)?.[0]
-  const status = latest && sessionRun(latest).status
-  if (status === 'failed') return 0
-  if (isActiveStatus(status) || latest?.envTransition) return 1
+  if (latest?.workState === 'failed') return 0
+  if (isActiveStatus(latest?.workState) || latest?.envTransition) return 1
   if (activityByProject.value.get(id)?.live) return 2
   return 3
 }

@@ -73,7 +73,7 @@ const otherSessions = computed(() => activeSessions.value.filter(s => s.id !== l
 const doneSessions = computed(() => sessions.value.filter(s => s.id !== latest.value?.id).length - otherSessions.value.length)
 
 const latestRun = computed(() => latest.value && sessionRun(latest.value))
-const latestDiagnosis = computed(() => latestRun.value?.status === 'failed' ? latestRun.value.failureDiagnosis : null)
+const latestDiagnosis = computed(() => latest.value?.workState === 'failed' ? sessionRun(latest.value).failureDiagnosis : null)
 const latestTicket = computed(() => {
   const o = latest.value && sessionTicket(latest.value)
   return o ? { ...o, meta: sessionObjectMeta(o.integration, o.kind) } : null

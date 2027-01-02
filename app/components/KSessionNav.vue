@@ -3,7 +3,7 @@ import type { RouteLocationRaw } from 'vue-router'
 import type { SessionView } from '~/utils/session'
 import { computed, ref } from 'vue'
 import { sessionObjectMeta, timeAgo, DOT_COLOR_VAR, RUN_STATUS_META } from '~/utils/dashboard'
-import { sessionBranch, sessionOrigin, sessionPrs, sessionRun, sessionStatusMeta, sessionTicket, sessionTitle } from '~/utils/session'
+import { sessionBranch, sessionOrigin, sessionPrs, sessionStatusMeta, sessionTicket, sessionTitle } from '~/utils/session'
 import { integrationUi } from '~/utils/integrations'
 import KEmptyState from '~/components/KEmptyState.vue'
 import KIconButton from '~/components/KIconButton.vue'
@@ -26,7 +26,7 @@ const rows = computed(() => props.sessions.map((s) => {
   const ticket = sessionTicket(s)
   const pr = sessionPrs(s)[0]
   // The list is where a session needing attention has to stand out, so a failed run outranks the environment.
-  const status = sessionRun(s).status === 'failed' && !s.envTransition && !s.needsAnswer ? RUN_STATUS_META.failed : sessionStatusMeta(s)
+  const status = s.workState === 'failed' && !s.envTransition && !s.needsAnswer ? RUN_STATUS_META.failed : sessionStatusMeta(s)
   const at = s.lastActivityAt
   return {
     session: s,

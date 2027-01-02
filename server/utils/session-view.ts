@@ -6,8 +6,8 @@ import { listRunsOfSessions } from '#server/stores/runs'
 import { listObjectRowsOfSessions } from '#server/stores/session-objects'
 import { getSessionViewRow, listSessionViewRows, type SessionViewRow } from '#server/stores/sessions'
 import { hasPreviewTarget } from '#server/utils/preview-target'
-import { previewStates, sessionFacts } from '#server/utils/session-actions'
-import { currentRun, runKind } from '#shared/utils/run'
+import { previewStates, sessionFacts, workStates } from '#server/utils/session-actions'
+import { currentRun, runKind, type WorkState } from '#shared/utils/run'
 import { sessionActions, type PreviewState } from '#shared/utils/session'
 import { flattenSteps, type Step } from '#shared/utils/workflow'
 
@@ -26,7 +26,7 @@ function startsFresh(steps: Step[] | null): boolean {
   return flattenSteps(steps ?? []).some(s => s.type === 'ai' && s.freshContext)
 }
 
-function baseView({ session, project, lastActivityAt }: SessionViewRow, runs: RunRow[], current: RunRow, preview: PreviewState, objects: SessionObjectRow[]) {
+function baseView({ session, project, lastActivityAt }: SessionViewRow, runs: RunRow[], current: RunRow, workState: WorkState, preview: PreviewState, objects: SessionObjectRow[]) {
   return {
     id: session.id,
     projectId: session.projectId,
@@ -42,6 +42,7 @@ function baseView({ session, project, lastActivityAt }: SessionViewRow, runs: Ru
     // Primary first.
     objects: objects.map(objectView),
     currentRunId: current.id,
+    workState,
     // Newest first.
     runs: runs.map(runView),
   }
@@ -57,9 +58,11 @@ export function listSessionViews(projectId: number | undefined, limit: number) {
     const current = currentRun(own)
     return current ? [{ row, session: row.session, own, current }] : []
   })
-  const previews = previewStates(shown)
-  return shown.map(({ row, session, own, current }) =>
-    baseView(row, own, current, previews.get(session.id)!, objects.get(session.id) ?? []))
+  const states = workStates(shown.map(s => s.current))
+  const stated = shown.map(s => ({ ...s, state: states.get(s.current.id)! }))
+  const previews = previewStates(stated)
+  return stated.map(({ row, session, own, current, state }) =>
+    baseView(row, own, current, state, previews.get(session.id)!, objects.get(session.id) ?? []))
 }
 
 export function requireSessionView(id: number) {
@@ -69,7 +72,7 @@ export function requireSessionView(id: number) {
   if (!row || !current) throw createError({ statusCode: 404, statusMessage: 'Session not found' })
   const facts = sessionFacts(row.session, current)
   return {
-    ...baseView(row, runs, current, facts.preview, listObjectRowsOfSessions([id])),
+    ...baseView(row, runs, current, facts.currentRun.state, facts.preview, listObjectRowsOfSessions([id])),
     ...sessionActions(facts),
     requests: openRequests(id),
     archiveExpiresAt: archiveExpiresAt(id),
