@@ -458,6 +458,8 @@ export const knechte = sqliteTable('knechte', {
   instructions: text('instructions').notNull(),
   // File name without extension in app/assets/knechte; null shows the default one.
   avatar: text('avatar'),
+  // Off: no agent can call it, and its name stays taken.
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
   // Off: only people change the notes, agents still read them.
   autoMemory: integer('auto_memory', { mode: 'boolean' }).notNull().default(true),
   createdAt: integer('created_at', { mode: 'timestamp' })

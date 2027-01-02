@@ -20,9 +20,10 @@ const knechtFields = z.object({
     .transform(text => text.replace(/\s+/g, ' ')),
   instructions: z.string().trim().max(32 * 1024, 'Use at most 32,768 characters.'),
   avatar: z.string().min(1).max(100).nullable(),
+  enabled: z.boolean(),
   autoMemory: z.boolean(),
 })
-const newKnecht = knechtFields.partial({ instructions: true, avatar: true, autoMemory: true })
+const newKnecht = knechtFields.partial({ instructions: true, avatar: true, enabled: true, autoMemory: true })
 const knechtPatch = knechtFields.partial().extend({ updateCalls: z.boolean().optional() })
 
 export function parseNewKnecht(body: unknown): NewKnecht {
@@ -66,6 +67,6 @@ export function knechtAgentFiles(): Record<string, string> {
   const taken = globalAgentNames()
   const notes = knechtMemory.all()
   return Object.fromEntries(listKnechte()
-    .filter(k => !taken.has(k.name))
+    .filter(k => k.enabled && !taken.has(k.name))
     .map(k => [`agents/${k.name}.md`, knechtAgentFile(k, notes.filter(n => n.ownerId === k.id))]))
 }
