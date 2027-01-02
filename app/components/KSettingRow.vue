@@ -21,14 +21,15 @@ defineProps<{
       </div>
       <p
         v-if="hint || $slots.hint"
-        class="mt-0.5 max-w-2xl text-sm text-muted"
+        class="mt-0.5 max-w-2xl text-sm wrap-anywhere text-muted"
       >
         <slot name="hint">
           {{ hint }}
         </slot>
       </p>
     </div>
-    <div class="min-w-0">
+    <!-- A control narrower than the column sits at its right edge: inline ones by text-right, flex ones like a switch by justify-end. -->
+    <div class="min-w-0 *:align-top @2xl:text-right @2xl:*:text-left @2xl:[&>div]:justify-end">
       <slot />
       <p
         v-if="preset"

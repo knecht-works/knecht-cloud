@@ -21,6 +21,7 @@ const RULES = {
   'no-dashes': designRules.noDashes,
   'hover-fill': designRules.hoverFill,
   'empty-state': designRules.emptyState,
+  'setting-row-align': designRules.settingRowAlign,
   'help-below': formRules.helpBelow,
   'icon-button': formRules.iconButton,
   'control-row-size': formRules.controlRowSize,
@@ -145,6 +146,12 @@ describe('knecht-design lint rules', () => {
     expect(lint('empty-state', '<div class="flex flex-col items-center py-8" />')).toHaveLength(1)
     expect(lint('empty-state', '<KEmptyState icon="i-lucide-plug">Nothing here.</KEmptyState>')).toEqual([])
     expect(lint('empty-state', '<div class="flex flex-col items-center gap-2 py-2" /><div class="flex items-center justify-center py-16" />')).toEqual([])
+  })
+
+  it('setting-row-align leaves the position of a control to KSettingRow', () => {
+    expect(lint('setting-row-align', '<KSettingRow><div class="flex @2xl:justify-end"><USwitch /></div></KSettingRow>')).toHaveLength(1)
+    expect(lint('setting-row-align', '<KSettingRow><UButton class="ml-auto" label="Delete" /></KSettingRow>')).toHaveLength(1)
+    expect(lint('setting-row-align', '<KSettingRow><UInput class="w-full" /></KSettingRow><div class="flex justify-end" />')).toEqual([])
   })
 
   it('help-below keeps field descriptions under the field', () => {
