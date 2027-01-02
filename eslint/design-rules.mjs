@@ -10,6 +10,7 @@ const GRAY_TEXT = /^text-(?:muted|dimmed|default)$/
 const DASH_CHARS = /[\u2014\u2013]/g
 const TALL_PADDING = /^py-(?:[89]|\d{2,})$/
 const ROW_ALIGN = /^(?:justify-(?:start|end)|ml-auto|ms-auto|self-(?:start|end)|items-end|text-(?:left|right))$/
+const SIDE_COLUMN = /^grid-cols-\[minmax\(0,1fr\)_clamp\(/
 const HOVER_FILL = /(?:^|[:-])(?:hover|data-highlighted):(?:[a-z-]+:)*bg-(base|default|elevated|muted)$/
 
 const STATUS_WORDS = /\b(?:ok|failed|running|waiting|receiving|connected|disconnected|offline|online|idle|error|pending|paused|stopped|archived|active|live|cancelled|queued|no authentication|not connected)\b/i
@@ -248,6 +249,17 @@ export const settingRowAlign = {
         const aligned = splitClasses(getAttr(el, 'class')?.value?.value ?? '').find(t => ROW_ALIGN.test(stripVariants(t)))
         if (aligned) context.report({ node: el.startTag, message: `KSettingRow aligns its control on its own, remove ${aligned}.` })
       },
+    })
+  },
+}
+
+export const sideColumn = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    return visitStringTokens(context, (node, value) => {
+      if (splitClasses(value).some(t => SIDE_COLUMN.test(stripVariants(t)))) {
+        context.report({ node, message: 'Use KSideColumn for a page with a column beside its content.' })
+      }
     })
   },
 }

@@ -22,6 +22,7 @@ const RULES = {
   'hover-fill': designRules.hoverFill,
   'empty-state': designRules.emptyState,
   'setting-row-align': designRules.settingRowAlign,
+  'side-column': designRules.sideColumn,
   'help-below': formRules.helpBelow,
   'icon-button': formRules.iconButton,
   'control-row-size': formRules.controlRowSize,
@@ -152,6 +153,11 @@ describe('knecht-design lint rules', () => {
     expect(lint('setting-row-align', '<KSettingRow><div class="flex @2xl:justify-end"><USwitch /></div></KSettingRow>')).toHaveLength(1)
     expect(lint('setting-row-align', '<KSettingRow><UButton class="ml-auto" label="Delete" /></KSettingRow>')).toHaveLength(1)
     expect(lint('setting-row-align', '<KSettingRow><UInput class="w-full" /></KSettingRow><div class="flex justify-end" />')).toEqual([])
+  })
+
+  it('side-column points a page with a column to KSideColumn', () => {
+    expect(lint('side-column', '<div class="grid lg:grid-cols-[minmax(0,1fr)_clamp(300px,25vw,500px)]" />')).toHaveLength(1)
+    expect(lint('side-column', '<div class="grid lg:grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-2" /><KSideColumn />')).toEqual([])
   })
 
   it('help-below keeps field descriptions under the field', () => {

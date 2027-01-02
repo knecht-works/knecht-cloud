@@ -27,6 +27,7 @@ import KRunSparkline from '~/components/KRunSparkline.vue'
 import KRunStatsText from '~/components/KRunStatsText.vue'
 import KStepIcon from '~/components/KStepIcon.vue'
 import KIconButton from '~/components/KIconButton.vue'
+import KSideColumn from '~/components/KSideColumn.vue'
 import KSpinner from '~/components/KSpinner.vue'
 import { UIcon, NuxtLink, UButton, UTooltip } from '#components'
 
@@ -165,11 +166,7 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
     v-if="project?.setup"
     :project="project"
   />
-  <div
-    v-else-if="project"
-    class="grid grid-cols-1 items-start gap-4.5 lg:grid-cols-[minmax(0,1fr)_clamp(340px,26vw,560px)]"
-  >
-    <!-- Sidebar sizing matches workflows/[id].vue, keep them in sync. -->
+  <KSideColumn v-else-if="project">
     <div class="flex min-w-0 flex-col gap-4.5">
       <KSecurityTeaser
         :project-id="id"
@@ -357,7 +354,7 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
       </div>
     </div>
 
-    <div class="flex flex-col gap-4.5 lg:sticky lg:top-5">
+    <template #side>
       <KPanel
         title="Environment"
         icon="i-lucide-box"
@@ -477,6 +474,6 @@ function startWorkflow(row: { id: number, trigger: { source: string, branch: str
           </div>
         </div>
       </KPanel>
-    </div>
-  </div>
+    </template>
+  </KSideColumn>
 </template>
