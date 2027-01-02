@@ -6,7 +6,7 @@ import { listAllKnechtNotes } from '#server/stores/knecht-notes'
 import { getKnechtByName, listKnechte } from '#server/stores/knechte'
 import { globalAgentNames } from '#server/utils/agent-config'
 import { zodBadRequest } from '#server/utils/http'
-import { KNECHT_NAME_RE, KNECHT_NAME_RULE, knechtMemory } from '#shared/utils/knecht'
+import { KNECHT_NAME_RE, KNECHT_NAME_RULE } from '#shared/utils/knecht'
 
 // A file named like one of these would reconfigure opencode's own agent instead of adding one.
 const OPENCODE_AGENTS = new Set(['build', 'plan', 'general', 'explore', 'compaction', 'summary', 'title'])
@@ -20,8 +20,9 @@ const knechtFields = z.object({
     .transform(text => text.replace(/\s+/g, ' ')),
   instructions: z.string().trim().max(32 * 1024, 'Use at most 32,768 characters.'),
   avatar: z.string().min(1).max(100).nullable(),
+  autoMemory: z.boolean(),
 })
-const newKnecht = knechtFields.partial({ instructions: true, avatar: true })
+const newKnecht = knechtFields.partial({ instructions: true, avatar: true, autoMemory: true })
 const knechtPatch = knechtFields.partial().extend({ updateCalls: z.boolean().optional() })
 
 export function parseNewKnecht(body: unknown): NewKnecht {
@@ -47,16 +48,17 @@ function nameConflict(name: string, exceptId?: number): string | null {
   return null
 }
 
-const MEMORY_SECTION = `
+// An agent changes a note by its number.
+export const numberedNotes = (notes: Pick<KnechtNote, 'id' | 'text'>[]) => notes.map(n => `- [${n.id}] ${n.text}\n`).join('')
+
+export function knechtAgentFile({ name, description, instructions, autoMemory }: Pick<Knecht, 'name' | 'description' | 'instructions' | 'autoMemory'>, notes: Pick<KnechtNote, 'id' | 'text'>[]): string {
+  const memory = notes.length
+    ? `What you know from earlier work. It applies in every project.\n\n${numberedNotes(notes)}`
+    : 'Still empty.\n'
+  return `---\n${stringify({ description, mode: 'subagent' }, { lineWidth: 0 })}---\n${instructions}\n
 ## Your memory
 
-What you know from earlier work. It applies in every project.
-
-`
-
-export function knechtAgentFile({ description, instructions }: Pick<Knecht, 'description' | 'instructions'>, notes: Pick<KnechtNote, 'text'>[]): string {
-  const memory = notes.length ? MEMORY_SECTION + knechtMemory(notes) : ''
-  return `---\n${stringify({ description, mode: 'subagent' }, { lineWidth: 0 })}---\n${instructions}\n${memory}`
+You are the subagent \`${name}\`, and ${autoMemory ? '`knecht-subagent-memory` changes' : 'only people change'} your memory. ${memory}`
 }
 
 // The global config can gain an agent with a Knecht's name after the Knecht was created; that agent wins.

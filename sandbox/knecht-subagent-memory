@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# The notes that a Knecht has with it in every project. They live in Knecht, not
+# in the sandbox (server/utils/knecht-memory.ts).
+set -euo pipefail
+
+LIB=/usr/local/lib/knecht-bridge-lib
+[ -f "$LIB" ] || { echo "knecht-subagent-memory is not available: bridge lib not mounted" >&2; exit 1; }
+. "$LIB"
+
+help() {
+  cat <<'EOF'
+usage: knecht-subagent-memory list <subagent>
+       knecht-subagent-memory add <subagent> "<note>"
+       knecht-subagent-memory edit <subagent> <number> "<note>"
+       knecht-subagent-memory delete <subagent> <number>
+Reads and changes the memory of a subagent, such as reviewer. Every project sees a change from the next turn on.
+  list    print every note with its number in front.
+  edit    replace the text of a note.
+A note is one fact in at most 300 characters, all notes of a subagent together have 3,000.
+EOF
+}
+offer_help "$@"
+
+op="${1:-}"
+knecht="${2:-}"
+number="${3:-}"
+case "$op" in
+  list) [ $# -eq 2 ] || usage ;;
+  add) [ $# -ge 3 ] || usage ;;
+  edit) [ $# -ge 4 ] || usage ;;
+  delete) [ $# -eq 3 ] || usage ;;
+  *) usage ;;
+esac
+# The list shows a number as [12].
+number="${number#[}"
+number="${number%]}"
+case "$op $number" in
+  edit\ *[!0-9]* | delete\ *[!0-9]* | edit\ | delete\ | edit\ 0* | delete\ 0*) usage ;;
+esac
+require_bridge knecht-subagent-memory
+
+target="\"op\":\"memory-$op\",\"knecht\":$(json_escape "$knecht")"
+case "$op" in
+  list) bridge_post "{$target}" ;;
+  add) shift 2; bridge_post "{$target,\"text\":$(json_escape "$*")}" ;;
+  edit) shift 3; bridge_post "{$target,\"id\":$number,\"text\":$(json_escape "$*")}" ;;
+  delete) bridge_post "{$target,\"id\":$number}" ;;
+esac

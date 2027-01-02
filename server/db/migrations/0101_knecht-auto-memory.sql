@@ -1,0 +1,1 @@
+ALTER TABLE `knechte` ADD `auto_memory` integer DEFAULT true NOT NULL;

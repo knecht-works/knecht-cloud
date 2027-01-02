@@ -14,6 +14,7 @@ import { readSandboxAsset } from '#server/utils/sandbox-assets'
 import { agentConfigRules, sandboxAgentConfig } from '#server/utils/agent-config'
 import { hashProjectOpencodeFiles, promptCalls } from '#server/utils/agent-catalog'
 import { knechtAgentFiles } from '#server/utils/knechte'
+import { subagentMemoryRules } from '#server/utils/knecht-memory'
 import { prepareMcp } from '#server/utils/mcp'
 import { AGENT_BROWSER_CONFIG_FILE, agentBrowserConfig, agentBrowserMcp } from '#server/utils/agent-browser'
 import { AGENT_BROWSER_MCP } from '#shared/utils/mcp'
@@ -397,7 +398,7 @@ async function writeAgentConfig(rt: ActionRuntime, bareModel: string, connection
   const global = sandboxAgentConfig()
   Object.assign(files, global.files, knechtAgentFiles())
   const agents = (await readSandboxAsset('opencode/AGENTS.md')).toString('utf8')
-  const allAgents = [agents.trimEnd(), global.rules.trim()].filter(Boolean).join('\n\n')
+  const allAgents = [agents.trimEnd(), subagentMemoryRules(rt.sessionId), global.rules.trim()].filter(Boolean).join('\n\n')
   if (allAgents) files['AGENTS.md'] = `${allAgents}\n`
   // Always written, empty when unset, so the static path in the generated config resolves.
   files['rules.md'] = buildAgentRules(rt.project.agentInstructions)

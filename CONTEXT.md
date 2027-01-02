@@ -77,7 +77,7 @@ A boot in the setup's session from a fresh checkout with the agent's changes, fo
 The AI that works inside a run's sandbox on the checkout, through the ai step or a follow-up.
 
 **Knecht**:
-An agent with a role that a team defines once and calls by its name (`@reviewer`) in every project: a name, a description the agent hands work over by, instructions, and a **memory**: short notes that any member can edit and that the Knecht has with it in every project. Complements the agents of the global and the project's opencode config; an agent with the same name in either one replaces it. Plural: Knechte.
+An agent with a role that a team defines once and calls by its name (`@reviewer`) in every project: a name, a description the agent hands work over by, instructions, and a **memory**: short notes that members and agents write and that the Knecht has with it in every project. Complements the agents of the global and the project's opencode config; an agent with the same name in either one replaces it. Plural: Knechte.
 _Avoid_: Bot, role, agent (that is the AI working inside a run's sandbox)
 
 **Member**:

@@ -17,7 +17,7 @@ import KKnechtUses from '~/components/KKnechtUses.vue'
 import KPanel from '~/components/KPanel.vue'
 import KSaveStatus from '~/components/KSaveStatus.vue'
 import KSettingRow from '~/components/KSettingRow.vue'
-import { UButton, UFormField, UTextarea } from '#components'
+import { UButton, UFormField, USwitch, UTextarea } from '#components'
 
 const id = Number(useRoute().params.id)
 const toastError = useToastError()
@@ -27,8 +27,9 @@ const knecht = computed(() => knechte.value.find(k => k.id === id))
 
 const avatar = useKnechtField(knecht, 'avatar', 0)
 const description = useKnechtField(knecht, 'description')
+const autoMemory = useKnechtField(knecht, 'autoMemory', 0)
 const saveState = computed(() => {
-  const states = [avatar.state, description.state]
+  const states = [avatar.state, description.state, autoMemory.state]
   return (['error', 'saving', 'saved'] as const).find(state => states.includes(state)) ?? 'idle'
 })
 
@@ -134,6 +135,15 @@ async function remove() {
             class="w-full"
           />
         </UFormField>
+      </KSettingRow>
+      <KSettingRow
+        label="Automatic memory"
+        hint="Agents add, edit and delete notes as they learn."
+      >
+        <USwitch
+          v-model="autoMemory.value"
+          aria-label="Automatic memory"
+        />
       </KSettingRow>
     </KPanel>
     <KPanel

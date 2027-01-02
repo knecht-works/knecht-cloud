@@ -50,7 +50,7 @@ describe('the memory of a Knecht', () => {
     const before = agentFile('auditor')
     await add('Customers use\n\n  Safari 15 ')
     await add('# Not a heading')
-    expect(agentFile()).toMatch(/Read the diff first\.\n[^]*\n- Customers use Safari 15\n- # Not a heading\n$/)
+    expect(agentFile()).toMatch(/Read the diff first\.\n[^]*\n- \[\d+\] Customers use Safari 15\n- \[\d+\] # Not a heading\n$/)
     expect(agentFile('auditor')).toBe(before)
     expect(await notes(other)).toEqual([])
   })
@@ -62,19 +62,15 @@ describe('the memory of a Knecht', () => {
     expect(await texts()).toEqual(['x'.repeat(300)])
   })
 
-  it('takes no more when it is full, but notes can still get shorter', async () => {
+  it('takes 3,000 characters and no more, but notes can still get shorter', async () => {
     let id = 0
-    let status = 200
-    while (status === 200) {
-      const res = await add('ü'.repeat(300))
-      status = res.status
-      if (status === 200) id = (res.json as KnechtNote).id
-      else expect((res.json as { statusMessage: string }).statusMessage).toMatch(/full/)
-    }
-    expect(status).toBe(400)
-    expect(Buffer.byteLength(agentFile())).toBeLessThan(17 * 1024)
+    for (let n = 0; n < 10; n++) id = await added('ü'.repeat(300))
+    const refused = await add('x')
+    expect(refused.status).toBe(400)
+    expect((refused.json as { statusMessage: string }).statusMessage).toMatch(/full/)
     expect((await edit(id, 'short')).status).toBe(200)
     expect((await edit(id, 'x'.repeat(300))).status).toBe(200)
+    expect((await add('x')).status).toBe(400)
   })
 
   it('is only reachable through its own Knecht', async () => {

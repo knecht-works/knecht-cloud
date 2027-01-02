@@ -2,7 +2,7 @@ import { computed, reactive, ref, watch, type Ref } from 'vue'
 import { useAutosave } from '~/composables/useAutosave'
 
 // One stored value that saves itself and follows changes from elsewhere. An API error names its field first.
-export function useSavedField<T extends string | null>(stored: Ref<T>, field: string, save: (value: T) => Promise<void>, delayMs?: number) {
+export function useSavedField<T extends string | boolean | null>(stored: Ref<T>, field: string, save: (value: T) => Promise<void>, delayMs?: number) {
   const value = ref(stored.value) as Ref<T>
   // What this field last showed or sent. The server may store it tidied up, so it is not compared with that.
   let synced = stored.value
